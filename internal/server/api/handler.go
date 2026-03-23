@@ -12,7 +12,6 @@ package api
 import (
 	"net/http"
 	"sort"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -58,6 +57,9 @@ type eventResponse struct {
 	HttpStatus      int32   `json:"http_status,omitempty"`
 	HttpContentType string  `json:"http_content_type,omitempty"`
 	LatencyMs       float64 `json:"latency_ms,omitempty"`
+	RemotePod       string  `json:"remote_pod,omitempty"`
+	RemoteNs        string  `json:"remote_ns,omitempty"`
+	RemoteIp        uint32  `json:"remote_ip,omitempty"`
 	GrpcPath        string  `json:"grpc_path,omitempty"`
 	GrpcStatus      int32   `json:"grpc_status,omitempty"`
 	GrpcStreamId    uint32  `json:"grpc_stream_id,omitempty"`
@@ -167,6 +169,9 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 			GrpcPath:        ev.GrpcPath,
 			GrpcStatus:      ev.GrpcStatus,
 			GrpcStreamId:    ev.GrpcStreamId,
+			RemotePod:       ev.RemotePod,
+			RemoteNs:        ev.RemoteNs,
+			RemoteIp:        ev.RemoteIp,
 		})
 	}
 	return result
@@ -316,14 +321,15 @@ type edgeLatencyQuery struct {
 }
 
 type edgeLatencyResponse struct {
-	Src          string                        `json:"src"`
-	Dst          string                        `json:"dst"`
-	WindowSec    int                           `json:"window_sec"`
-	SampleCount  int                           `json:"sample_count"`
-	AvgLatencyMs float64                       `json:"avg_latency_ms"`
-	P95Ms        float64                       `json:"p95_ms"`
-	P99Ms        float64                       `json:"p99_ms"`
-	Timeseries   []aggregator.TimeseriesPoint  `json:"timeseries"`
+	Src           string                       `json:"src"`
+	Dst           string                       `json:"dst"`
+	WindowSec     int                          `json:"window_sec"`
+	SampleCount   int                          `json:"sample_count"`   // LatencyNs>0인 샘플 수
+	MatchedEvents int                          `json:"matched_events"` // 엣지 매칭 이벤트 수 (latency 유무 무관)
+	AvgLatencyMs  float64                      `json:"avg_latency_ms"`
+	P95Ms         float64                      `json:"p95_ms"`
+	P99Ms         float64                      `json:"p99_ms"`
+	Timeseries    []aggregator.TimeseriesPoint `json:"timeseries"`
 }
 
 // GET /api/v1/topology/edge/latency?src=ns/wl-a&dst=ns/wl-b&window=300
@@ -346,24 +352,25 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	srcNs, srcWl := splitNodeID(q.Src)
 	dstNs, dstWl := splitNodeID(q.Dst)
 
-	// 시간 범위 cutoff (ns 단위)
-	cutoffNs := uint64(time.Now().UnixNano()) - uint64(q.Window)*1_000_000_000
-
-	// namespace 필터로 스캔 범위 축소 (src ns가 있으면 우선 사용)
-	filterNs := srcNs
-	if filterNs == "" {
-		filterNs = dstNs
+	// 이벤트 수집 전략:
+	// 이 엣지의 이벤트는 src ns(클라이언트)와 dst ns(서버) 양쪽에 존재한다.
+	// Recent(all)은 다른 namespace 이벤트에 묻혀버리므로, namespace별로 스캔 후 합친다.
+	var events []*nefiv1.TraceEvent
+	if srcNs == dstNs {
+		// 같은 namespace: 한 번만 스캔
+		events = h.store.RecentFiltered(scanLimit, srcNs)
+	} else {
+		// 다른 namespace: 각각 절반씩 스캔 후 합산
+		evSrc := h.store.RecentFiltered(scanLimit/2, srcNs)
+		evDst := h.store.RecentFiltered(scanLimit/2, dstNs)
+		events = append(evSrc, evDst...)
 	}
-	events := h.store.RecentFiltered(scanLimit, filterNs)
 
 	// 최신 순으로 스캔 — 조기 종료
 	latencies := make([]float64, 0, maxEdgeSamples)
+	matchedEvents := 0
 	for i := len(events) - 1; i >= 0 && len(latencies) < maxEdgeSamples; i-- {
 		ev := events[i]
-		if ev.LatencyNs == 0 || ev.TimestampNs < cutoffNs {
-			continue
-		}
-
 		localWl := aggregator.WorkloadName(ev.PodName)
 		remoteWl := aggregator.WorkloadName(ev.RemotePod)
 
@@ -377,7 +384,12 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 			matched = localWl == dstWl && ev.Namespace == dstNs &&
 				remoteWl == srcWl && ev.RemoteNs == srcNs
 		}
-		if matched {
+		if !matched {
+			continue
+		}
+		matchedEvents++
+		// LatencyNs == 0이면 connTracker miss → 카운트만 하고 latency 샘플은 제외
+		if ev.LatencyNs > 0 {
 			latencies = append(latencies, float64(ev.LatencyNs)/1e6)
 		}
 	}
@@ -396,14 +408,15 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	ts := h.agg.SnapshotEdgeTimeseries(q.Src, q.Dst, q.Window)
 
 	c.JSON(http.StatusOK, edgeLatencyResponse{
-		Src:          q.Src,
-		Dst:          q.Dst,
-		WindowSec:    q.Window,
-		SampleCount:  len(latencies),
-		AvgLatencyMs: avg,
-		P95Ms:        p95,
-		P99Ms:        p99,
-		Timeseries:   ts,
+		Src:           q.Src,
+		Dst:           q.Dst,
+		WindowSec:     q.Window,
+		SampleCount:   len(latencies),
+		MatchedEvents: matchedEvents,
+		AvgLatencyMs:  avg,
+		P95Ms:         p95,
+		P99Ms:         p99,
+		Timeseries:    ts,
 	})
 }
 
