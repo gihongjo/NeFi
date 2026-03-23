@@ -49,7 +49,7 @@ struct user_pt_regs {
 #define MSG_RESPONSE 2
 
 // ─── data_event_t: exact same packed layout as nefi_trace.c ─────
-// Total size: 8+4+4+4+1+1+1+16+4096 = 4135 bytes
+// Total size: 8+4+4+4+1+1+1+16+4+2+2+4096 = 4143 bytes
 
 struct data_event_t {
 	u64  timestamp_ns;
@@ -60,6 +60,9 @@ struct data_event_t {
 	u8   protocol;
 	u8   msg_type;  // 0 = unknown, 1 = request, 2 = response
 	char comm[16];
+	u32  remote_ip;   // 0 for uprobe events (not available)
+	u16  remote_port; // 0 for uprobe events (not available)
+	u16  _pad;
 	char msg[MAX_MSG_SIZE];
 } __attribute__((packed));
 
@@ -153,6 +156,9 @@ static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction
 	event->direction    = direction;
 	event->msg_size     = (u32)bytes;
 	event->protocol     = PROTO_TLS;
+	event->remote_ip    = 0;
+	event->remote_port  = 0;
+	event->_pad         = 0;
 	// direction=0 (send) → request; direction=1 (recv) → response
 	event->msg_type     = (direction == 0) ? MSG_REQUEST : MSG_RESPONSE;
 	bpf_get_current_comm(&event->comm, sizeof(event->comm));

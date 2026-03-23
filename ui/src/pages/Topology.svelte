@@ -3,6 +3,7 @@
   import { fetchTopology } from '../api/client.js';
   import { settings } from '../lib/settings.svelte.js';
   import { THEMES } from '../lib/themes.js';
+  import { nsFilter } from '../lib/ns.svelte.js';
 
   // cytoscape + dagre를 lazy load — Dashboard 진입 시 번들 로드 안 함
   async function loadCytoscape() {
@@ -26,7 +27,6 @@
   };
 
   let container = $state(null);
-  let namespace = $state('');
   let limit = $state(5000);
   let tooltip = $state({ visible: false, html: '', x: 0, y: 0 });
 
@@ -265,9 +265,9 @@
   // ── fetch + 렌더 ───────────────────────────────────────────────
   async function load() {
     try {
-      const data = await fetchTopology(limit);
+      const data = await fetchTopology(limit, nsFilter.active);
       currentData = data;
-      const elements = buildElements(data, namespace);
+      const elements = buildElements(data, nsFilter.active);
       if (!cy) {
         initCy(elements);
       } else {
@@ -278,15 +278,18 @@
     }
   }
 
-  // namespace 필터 변경 시 cy 전체 재생성
+  // 전역 namespace 필터 변경 시 cy 전체 재생성 + 재fetch
   let prevNs = '';
   $effect(() => {
-    if (namespace !== prevNs && cy && currentData) {
-      prevNs = namespace;
-      cy.destroy();
-      cy = null;
-      layoutDone = false;
-      initCy(buildElements(currentData, namespace));
+    const ns = nsFilter.active;
+    if (ns !== prevNs) {
+      prevNs = ns;
+      if (cy) {
+        cy.destroy();
+        cy = null;
+        layoutDone = false;
+      }
+      load();
     }
   });
 
@@ -305,10 +308,9 @@
 
 <div class="page">
   <div class="controls">
-    <label>
-      Namespace 필터
-      <input bind:value={namespace} placeholder="전체" />
-    </label>
+    {#if nsFilter.active}
+      <div class="ns-badge">{nsFilter.active}</div>
+    {/if}
     <label>
       이벤트 수
       <input type="number" bind:value={limit} min="100" max="50000" style="width:100px" />
@@ -375,6 +377,21 @@
     height: 100%;
   }
 
+  .ns-badge {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 99px;
+    font-weight: 500;
+    background: var(--c-accent-bg, #1e1b4b);
+    color: var(--c-accent-text, #a5b4fc);
+    align-self: flex-end;
+    margin-bottom: 2px;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .controls {
     display: flex;
     align-items: flex-end;
@@ -393,7 +410,6 @@
     gap: 4px;
   }
 
-  input[type="text"],
   input[type="number"] {
     background: #1e293b;
     border: 1px solid #334155;
@@ -404,7 +420,6 @@
     outline: none;
     width: 150px;
   }
-  input[type="text"]:focus,
   input[type="number"]:focus { border-color: #6366f1; }
 
   .divider {

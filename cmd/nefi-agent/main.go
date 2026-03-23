@@ -2,28 +2,19 @@
 //
 // 역할:
 //   에이전트의 시작부터 종료까지 전체 생명주기를 관리하고,
-//   BPF로부터 올라오는 이벤트를 읽어 stdout에 출력한다.
+//   BPF로부터 올라오는 이벤트를 읽어 nefi-server로 전송한다.
 //
 // 흐름:
-//   1. Loader 초기화 (internal/agent/ebpf)
-//      → BPF 프로그램 로드 + syscall tracepoint attach + ringbuf 구독
-//
-//   2. SSLLoader + ProcScanner 초기화
-//      → ssl_trace.c BPF 로드 (loader의 ringbuf 공유)
-//      → ProcScanner 백그라운드 고루틴 시작 (5초마다 /proc 스캔)
-//      → 실패해도 에이전트는 계속 동작 (TLS 캡처만 비활성화)
-//
-//   3. 이벤트 루프 (for)
-//      → loader.Read()로 ringbuf에서 이벤트 블로킹 대기
-//      → 이벤트 도착 시 방향/PID/FD/프로토콜/페이로드 출력
-//      → ringbuf.ErrClosed 수신 시 (Ctrl+C 등) 루프 종료
-//
-//   4. 종료
-//      → SIGINT/SIGTERM 수신 → loader.Close() → ringbuf 닫힘 → 루프 탈출
-//
-// 출력 형식 예시:
-//   SEND >>> | pid=1234   fd=7    size=80     proto=HTTP    type=REQ [curl]
-//              | GET / HTTP/1.1\r\nHost: example.com...
+//   1. Loader 초기화 — nefi_trace.c (syscall tracepoint)
+//   2. SSLLoader + ProcScanner — ssl_trace.c (TLS uprobe)
+//   3. GRPCLoader + GRPCScanner — grpc_trace.c (Go gRPC uprobe)
+//      → 세 BPF 프로그램이 하나의 ring buffer 공유
+//   4. 이벤트 루프
+//      - ProtoHTTP  : HTTP/1.x 트래픽
+//      - ProtoHTTP2 : HTTP/2(gRPC) 소켓 프레임 — remote IP 확보 후 stream 캐시 업데이트
+//      - ProtoTLS   : TLS uprobe 평문
+//      - ProtoGRPCHeader(14): Go gRPC uprobe 디코딩 헤더 — stream 캐시에서 remote IP 조회
+//   5. 종료 — SIGINT/SIGTERM → loader.Close()
 package main
 
 import (
@@ -33,6 +24,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -42,7 +34,52 @@ import (
 	agentgrpc "github.com/gihongjo/nefi/internal/agent/grpc"
 	agentk8s "github.com/gihongjo/nefi/internal/agent/k8s"
 	"github.com/gihongjo/nefi/internal/model"
+	"github.com/gihongjo/nefi/internal/server/http2parse"
 )
+
+// grpcStreamKey는 (pid, stream_id) 쌍으로 HTTP/2 스트림을 식별한다.
+// ProtoHTTP2 소켓 이벤트 → remote IP를 저장하고,
+// ProtoGRPCHeader uprobe 이벤트에서 조회해 remote 정보를 채운다.
+type grpcStreamKey struct {
+	PID      uint32
+	StreamID uint32
+}
+
+type grpcStreamVal struct {
+	remoteIP  uint32
+	remoteNs  string
+	remotePod string
+	expiresAt time.Time
+}
+
+var (
+	grpcStreamMu    sync.Mutex
+	grpcStreamCache = make(map[grpcStreamKey]grpcStreamVal)
+)
+
+func setGRPCStream(pid, streamID uint32, remoteIP uint32, remoteNs, remotePod string) {
+	if streamID == 0 {
+		return
+	}
+	grpcStreamMu.Lock()
+	grpcStreamCache[grpcStreamKey{pid, streamID}] = grpcStreamVal{
+		remoteIP:  remoteIP,
+		remoteNs:  remoteNs,
+		remotePod: remotePod,
+		expiresAt: time.Now().Add(30 * time.Second),
+	}
+	grpcStreamMu.Unlock()
+}
+
+func getGRPCStream(pid, streamID uint32) (remoteIP uint32, remoteNs, remotePod string, ok bool) {
+	grpcStreamMu.Lock()
+	v, exists := grpcStreamCache[grpcStreamKey{pid, streamID}]
+	grpcStreamMu.Unlock()
+	if !exists {
+		return 0, "", "", false
+	}
+	return v.remoteIP, v.remoteNs, v.remotePod, true
+}
 
 func main() {
 	serverAddr := flag.String("server-addr", "", "nefi-server gRPC address (e.g. nefi-server:9090); empty = stdout only")
@@ -61,7 +98,12 @@ func main() {
 	fmt.Println("[+] BPF loaded and tracepoints attached!")
 	fmt.Printf("[*] PID=%d\n", os.Getpid())
 
-	// SSL/TLS uprobe — graceful degradation if unavailable (e.g. non-Linux).
+	// 에이전트 재시작 후에도 기존 long-lived 연결을 즉시 캡처하기 위해
+	// 이미 열려 있는 소켓 fd를 socket_fds BPF 맵에 일괄 등록한다.
+	n := loader.SeedExistingSockets()
+	fmt.Printf("[+] Seeded %d existing socket FDs into BPF map\n", n)
+
+	// SSL/TLS uprobe — graceful degradation
 	sslLoader, err := agentebpf.NewSSLLoader(loader.EventsMap())
 	if err != nil {
 		log.Printf("[WARN] SSL/TLS tracing disabled: %v", err)
@@ -73,7 +115,19 @@ func main() {
 		fmt.Println("[+] SSL/TLS uprobe active (5 s scan interval)")
 	}
 
-	// K8s pod resolver — graceful degradation if not running in-cluster.
+	// Go gRPC uprobe — graceful degradation
+	grpcLoader, err := agentebpf.NewGRPCLoader(loader.EventsMap())
+	if err != nil {
+		log.Printf("[WARN] Go gRPC header tracing disabled: %v", err)
+	} else {
+		defer grpcLoader.Close()
+		grpcScanner := agentebpf.NewGRPCScanner(grpcLoader, 5*time.Second)
+		grpcScanner.Start()
+		defer grpcScanner.Stop()
+		fmt.Println("[+] Go gRPC uprobe active (5 s scan interval)")
+	}
+
+	// K8s pod resolver — graceful degradation
 	resolver, err := agentk8s.NewResolver()
 	if err != nil {
 		log.Printf("[WARN] K8s resolver disabled: %v", err)
@@ -82,7 +136,7 @@ func main() {
 		fmt.Println("[+] K8s pod resolver active")
 	}
 
-	// gRPC sender — nefi-server로 이벤트 전송 (--server-addr 지정 시 활성화)
+	// nefi-server gRPC sender
 	var sender *agentgrpc.Sender
 	nodeName := os.Getenv("NODE_NAME")
 	if *serverAddr != "" {
@@ -94,23 +148,34 @@ func main() {
 	fmt.Println("[*] Tracing socket I/O... Press Ctrl+C to stop.")
 	fmt.Println()
 
-	// Handle graceful shutdown.
+	// grpcStreamCache 만료 항목 정리 — 30초마다
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			now := time.Now()
+			grpcStreamMu.Lock()
+			for k, v := range grpcStreamCache {
+				if now.After(v.expiresAt) {
+					delete(grpcStreamCache, k)
+				}
+			}
+			grpcStreamMu.Unlock()
+		}
+	}()
+
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-
 	go func() {
 		<-sig
 		fmt.Println("\n[*] Shutting down...")
 		loader.Close()
 	}()
 
-	// nefi-agent 자신의 트래픽(gRPC 등)이 PROTO_HTTP로 오분류되어
-	// store를 오염시키는 것을 방지한다.
 	selfPID := uint32(os.Getpid())
 
 	for {
 		event, err := loader.Read()
-
 		if err != nil {
 			if errors.Is(err, ringbuf.ErrClosed) {
 				break
@@ -119,34 +184,49 @@ func main() {
 			continue
 		}
 
-		comm := event.CommString()
-
 		if event.PID == selfPID {
 			continue
 		}
 
-		if event.Protocol != model.ProtoHTTP {
+		// 처리할 프로토콜: HTTP/1.x, HTTP/2(gRPC 소켓), TLS, Go gRPC uprobe 헤더
+		switch event.Protocol {
+		case model.ProtoHTTP, model.ProtoHTTP2, model.ProtoTLS, model.ProtoGRPCHeader:
+			// 통과
+		default:
 			continue
 		}
 
-		// Resolve local pod (by PID → cgroup → UID).
-		podLabel := comm
-		if resolver != nil {
-			if pod := resolver.Resolve(event.PID); pod != nil {
-				podLabel = pod.Namespace + "/" + pod.PodName + " | " + comm
+		// accept4(fd, NULL, ...) 등으로 remote_ip=0인 서버 측 이벤트 복원.
+		// ProtoGRPCHeader는 fd = stream_id이므로 스킵.
+		if event.Protocol != model.ProtoGRPCHeader && event.RemoteIP == 0 && event.FD != 0 {
+			if ip := agentebpf.FDRemoteIP(event.PID, event.FD); ip != 0 {
+				event.RemoteIP = ip
 			}
 		}
 
-		// Resolve remote pod (by remote IP → cluster-wide podsByIP).
+		// local pod 해석
+		podLabel := event.CommString()
+		namespace, podName := "", ""
+		if resolver != nil {
+			if pod := resolver.Resolve(event.PID); pod != nil {
+				namespace = pod.Namespace
+				podName = pod.PodName
+				podLabel = namespace + "/" + podName + " | " + event.CommString()
+				if namespace == "nefi" {
+					continue
+				}
+			}
+		}
+
+		// remote pod/service 해석
 		remoteLabel := event.RemoteIPString()
 		remoteNs, remotePodName := "", ""
 		if resolver != nil && event.RemoteIP != 0 {
-			if remotePod := resolver.ResolveIP(event.RemoteIP); remotePod != nil {
-				remoteNs = remotePod.Namespace
-				remotePodName = remotePod.PodName
+			if rp := resolver.ResolveIP(event.RemoteIP); rp != nil {
+				remoteNs = rp.Namespace
+				remotePodName = rp.PodName
 				remoteLabel = remoteNs + "/" + remotePodName
 			} else if svc := resolver.ResolveServiceIP(event.RemoteIP); svc != nil {
-				// ClusterIP DNAT 전 주소인 경우 서비스 이름으로 레이블 설정
 				remoteNs = svc.Namespace
 				remotePodName = svc.Name
 				remoteLabel = remoteNs + "/" + remotePodName
@@ -156,19 +236,36 @@ func main() {
 			remoteLabel = fmt.Sprintf("%s:%d", remoteLabel, event.RemotePort)
 		}
 
-		// Forward to nefi-server if sender is active.
-		if sender != nil {
-			namespace, podName := "", ""
-			if resolver != nil {
-				if pod := resolver.Resolve(event.PID); pod != nil {
-					namespace = pod.Namespace
-					podName = pod.PodName
+		// ProtoHTTP2: stream_id 목록을 추출해 (pid, stream_id) → remote 캐시 저장.
+		// 이후 ProtoGRPCHeader 이벤트에서 remote IP를 조회하는 데 사용한다.
+		if event.Protocol == model.ProtoHTTP2 && (remoteNs != "" || event.RemoteIP != 0) {
+			for _, sid := range http2parse.ExtractStreamIDs(event.Payload()) {
+				setGRPCStream(event.PID, sid, event.RemoteIP, remoteNs, remotePodName)
+			}
+		}
+
+		// ProtoGRPCHeader(14): fd 필드 = stream_id. 캐시에서 remote 정보 보완.
+		if event.Protocol == model.ProtoGRPCHeader {
+			if rIP, rNs, rPod, ok := getGRPCStream(event.PID, event.FD); ok {
+				event.RemoteIP = rIP
+				remoteNs = rNs
+				remotePodName = rPod
+				if rNs != "" || rPod != "" {
+					remoteLabel = rNs + "/" + rPod
 				}
 			}
+		}
+
+		// nefi-server로 전송
+		if sender != nil {
 			sender.Send(event, namespace, podName, remoteNs, remotePodName)
 		}
 
-		// Print event with protocol, message type, and remote endpoint.
+		// ProtoGRPCHeader는 stdout 출력 생략 (헤더 메타 이벤트)
+		if event.Protocol == model.ProtoGRPCHeader {
+			continue
+		}
+
 		dir := event.DirectionString()
 		proto := event.Protocol.String()
 		msgType := event.MsgType.String()
@@ -192,7 +289,6 @@ func main() {
 			}
 			fmt.Printf("           | %s\n", string(line))
 		}
-
 	}
 
 	fmt.Println("[*] Done.")

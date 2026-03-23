@@ -1,0 +1,215 @@
+package collector
+
+import (
+	"bytes"
+	"testing"
+
+	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"golang.org/x/net/http2/hpack"
+)
+
+// buildHeadersFrame은 테스트용 HTTP/2 HEADERS 프레임을 생성한다.
+func buildHeadersFrame(streamID uint32, flags uint8, headers []hpack.HeaderField) []byte {
+	var buf bytes.Buffer
+	enc := hpack.NewEncoder(&buf)
+	for _, hf := range headers {
+		enc.WriteField(hf)
+	}
+	block := buf.Bytes()
+
+	const frameHeaderLen = 9
+	frame := make([]byte, frameHeaderLen+len(block))
+	frame[0] = byte(len(block) >> 16)
+	frame[1] = byte(len(block) >> 8)
+	frame[2] = byte(len(block))
+	frame[3] = 0x01 // HEADERS
+	frame[4] = flags
+	frame[5] = byte(streamID >> 24)
+	frame[6] = byte(streamID >> 16)
+	frame[7] = byte(streamID >> 8)
+	frame[8] = byte(streamID)
+	copy(frame[frameHeaderLen:], block)
+	return frame
+}
+
+const (
+	flagEndStream  = 0x01
+	flagEndHeaders = 0x04
+)
+
+func newService() *Service {
+	return &Service{tracker: newConnTracker()}
+}
+
+// TestEnrichGRPC_RequestSetsPath는 HEADERS 요청 프레임이 들어왔을 때
+// event.GrpcPath와 GrpcStreamId가 설정되는지 검증한다.
+func TestEnrichGRPC_RequestSetsPath(t *testing.T) {
+	svc := newService()
+
+	payload := buildHeadersFrame(1, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":method", Value: "POST"},
+		{Name: ":path", Value: "/helloworld.Greeter/SayHello"},
+		{Name: "content-type", Value: "application/grpc"},
+	})
+	ev := &nefiv1.TraceEvent{
+		Protocol:    2,
+		PodName:     "greeter-abc12-xyz01",
+		Pid:         100,
+		Fd:          5,
+		TimestampNs: 1000,
+		Payload:     payload,
+	}
+
+	svc.enrichGRPC(ev)
+
+	if ev.GrpcPath != "/helloworld.Greeter/SayHello" {
+		t.Errorf("GrpcPath: got %q, want /helloworld.Greeter/SayHello", ev.GrpcPath)
+	}
+	if ev.GrpcStreamId != 1 {
+		t.Errorf("GrpcStreamId: got %d, want 1", ev.GrpcStreamId)
+	}
+	if ev.GrpcStatus != -1 {
+		t.Errorf("GrpcStatus: got %d, want -1 (pending)", ev.GrpcStatus)
+	}
+}
+
+// TestEnrichGRPC_TrailerSetsStatus는 trailer 프레임이 들어왔을 때
+// 이전에 저장된 path가 복원되고 grpc-status가 설정되는지 검증한다.
+func TestEnrichGRPC_TrailerSetsStatus(t *testing.T) {
+	svc := newService()
+
+	// 1) 요청 프레임 처리
+	reqPayload := buildHeadersFrame(1, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":path", Value: "/helloworld.Greeter/SayHello"},
+	})
+	evReq := &nefiv1.TraceEvent{
+		Protocol:    2,
+		PodName:     "greeter-abc12-xyz01",
+		Pid:         100,
+		Fd:          5,
+		TimestampNs: 1_000_000,
+		Payload:     reqPayload,
+	}
+	svc.enrichGRPC(evReq)
+
+	// 2) trailer 프레임 처리 (같은 연결, 같은 streamID)
+	trailerPayload := buildHeadersFrame(1, flagEndStream|flagEndHeaders, []hpack.HeaderField{
+		{Name: "grpc-status", Value: "0"},
+	})
+	evResp := &nefiv1.TraceEvent{
+		Protocol:    2,
+		PodName:     "greeter-abc12-xyz01",
+		Pid:         100,
+		Fd:          5,
+		TimestampNs: 5_000_000,
+		Payload:     trailerPayload,
+	}
+	svc.enrichGRPC(evResp)
+
+	if evResp.GrpcPath != "/helloworld.Greeter/SayHello" {
+		t.Errorf("GrpcPath: got %q, want /helloworld.Greeter/SayHello", evResp.GrpcPath)
+	}
+	if evResp.GrpcStatus != 0 {
+		t.Errorf("GrpcStatus: got %d, want 0 (OK)", evResp.GrpcStatus)
+	}
+	// latency = 5_000_000 - 1_000_000 = 4_000_000 ns
+	if evResp.LatencyNs != 4_000_000 {
+		t.Errorf("LatencyNs: got %d, want 4000000", evResp.LatencyNs)
+	}
+}
+
+// TestEnrichGRPC_ErrorStatus는 grpc-status > 0 (에러)가 올바르게 기록되는지 검증한다.
+func TestEnrichGRPC_ErrorStatus(t *testing.T) {
+	svc := newService()
+
+	reqPayload := buildHeadersFrame(3, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":path", Value: "/pkg.Svc/Method"},
+	})
+	svc.enrichGRPC(&nefiv1.TraceEvent{
+		Protocol: 2, PodName: "svc-aaa11-bbb22", Pid: 1, Fd: 2,
+		TimestampNs: 1000, Payload: reqPayload,
+	})
+
+	trailerPayload := buildHeadersFrame(3, flagEndStream|flagEndHeaders, []hpack.HeaderField{
+		{Name: "grpc-status", Value: "14"}, // UNAVAILABLE
+	})
+	evResp := &nefiv1.TraceEvent{
+		Protocol: 2, PodName: "svc-aaa11-bbb22", Pid: 1, Fd: 2,
+		TimestampNs: 2000, Payload: trailerPayload,
+	}
+	svc.enrichGRPC(evResp)
+
+	if evResp.GrpcStatus != 14 {
+		t.Errorf("GrpcStatus: got %d, want 14", evResp.GrpcStatus)
+	}
+}
+
+// TestEnrichGRPC_NonHTTP2Skipped는 Protocol != 2인 이벤트를 건너뛰는지 검증한다.
+func TestEnrichGRPC_NonHTTP2Skipped(t *testing.T) {
+	svc := newService()
+
+	ev := &nefiv1.TraceEvent{
+		Protocol: 1, // HTTP/1.x
+		PodName:  "pod-abc12-xyz01",
+		GrpcPath: "", // enrichGRPC가 건드리지 않아야 함
+	}
+	svc.enrichGRPC(ev)
+
+	if ev.GrpcPath != "" || ev.GrpcStatus != 0 {
+		t.Error("enrichGRPC should not modify HTTP/1.x events")
+	}
+}
+
+// TestEnrichGRPC_MultiStream은 같은 연결의 두 스트림이 독립적으로 추적되는지 검증한다.
+func TestEnrichGRPC_MultiStream(t *testing.T) {
+	svc := newService()
+
+	// stream 1 요청
+	req1 := buildHeadersFrame(1, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":path", Value: "/svc.A/MethodA"},
+	})
+	// stream 3 요청
+	req3 := buildHeadersFrame(3, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":path", Value: "/svc.B/MethodB"},
+	})
+
+	svc.enrichGRPC(&nefiv1.TraceEvent{
+		Protocol: 2, PodName: "pod-aaa11-bbb22", Pid: 10, Fd: 7,
+		TimestampNs: 1000, Payload: req1,
+	})
+	svc.enrichGRPC(&nefiv1.TraceEvent{
+		Protocol: 2, PodName: "pod-aaa11-bbb22", Pid: 10, Fd: 7,
+		TimestampNs: 2000, Payload: req3,
+	})
+
+	// stream 1 trailer
+	tr1 := buildHeadersFrame(1, flagEndStream|flagEndHeaders, []hpack.HeaderField{
+		{Name: "grpc-status", Value: "0"},
+	})
+	evResp1 := &nefiv1.TraceEvent{
+		Protocol: 2, PodName: "pod-aaa11-bbb22", Pid: 10, Fd: 7,
+		TimestampNs: 3000, Payload: tr1,
+	}
+	svc.enrichGRPC(evResp1)
+
+	if evResp1.GrpcPath != "/svc.A/MethodA" {
+		t.Errorf("stream1 path: got %q, want /svc.A/MethodA", evResp1.GrpcPath)
+	}
+
+	// stream 3 trailer
+	tr3 := buildHeadersFrame(3, flagEndStream|flagEndHeaders, []hpack.HeaderField{
+		{Name: "grpc-status", Value: "2"},
+	})
+	evResp3 := &nefiv1.TraceEvent{
+		Protocol: 2, PodName: "pod-aaa11-bbb22", Pid: 10, Fd: 7,
+		TimestampNs: 4000, Payload: tr3,
+	}
+	svc.enrichGRPC(evResp3)
+
+	if evResp3.GrpcPath != "/svc.B/MethodB" {
+		t.Errorf("stream3 path: got %q, want /svc.B/MethodB", evResp3.GrpcPath)
+	}
+	if evResp3.GrpcStatus != 2 {
+		t.Errorf("stream3 status: got %d, want 2", evResp3.GrpcStatus)
+	}
+}

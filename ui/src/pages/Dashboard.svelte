@@ -2,10 +2,10 @@
   import { onMount, onDestroy } from 'svelte';
   import { createWS } from '../lib/websocket.js';
   import { fetchStats } from '../api/client.js';
+  import { nsFilter } from '../lib/ns.svelte.js';
 
   let endpoints = $state([]);
   let connected = $state(false);
-  let namespace = $state('');
   let windowSec = $state(60);
 
   let wsHandle = null;
@@ -41,11 +41,11 @@
     pollTimer = setInterval(poll, 2000);
   });
 
-  // 필터링 + 집계
+  // 필터링 + 집계 (전역 namespace 필터 사용)
   let filtered = $derived(
     endpoints.filter(ep => {
-      const ns = namespace.trim().toLowerCase();
-      return !ns || ep.namespace?.toLowerCase().includes(ns);
+      const ns = nsFilter.active;
+      return !ns || ep.namespace === ns;
     })
   );
 
@@ -77,10 +77,9 @@
       {connected ? '● Live' : '○ Disconnected'}
     </div>
 
-    <label>
-      Namespace
-      <input bind:value={namespace} placeholder="전체" />
-    </label>
+    {#if nsFilter.active}
+      <div class="ns-badge">{nsFilter.active}</div>
+    {/if}
 
     <label>
       윈도우
@@ -187,6 +186,20 @@
     border-bottom: 1px solid #1e293b;
     flex-shrink: 0;
     flex-wrap: wrap;
+  }
+
+  .ns-badge {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 99px;
+    font-weight: 500;
+    background: var(--c-accent-bg, #1e1b4b);
+    color: var(--c-accent-text, #a5b4fc);
+    margin-bottom: 2px;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .status-badge {

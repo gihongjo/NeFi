@@ -1,0 +1,217 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/server/aggregator"
+	"github.com/gihongjo/nefi/internal/server/store"
+)
+
+func init() {
+	gin.SetMode(gin.TestMode)
+}
+
+// fakeStore는 테스트용 Store 스텁이다.
+type fakeStore struct {
+	events []*nefiv1.TraceEvent
+}
+
+func (f *fakeStore) Add(ev *nefiv1.TraceEvent)                 { f.events = append(f.events, ev) }
+func (f *fakeStore) Subscribe() <-chan *nefiv1.TraceEvent {
+	ch := make(chan *nefiv1.TraceEvent, len(f.events)+1)
+	for _, ev := range f.events {
+		ch <- ev
+	}
+	return ch
+}
+func (f *fakeStore) Unsubscribe(_ <-chan *nefiv1.TraceEvent)   {}
+func (f *fakeStore) Recent(n int) []*nefiv1.TraceEvent {
+	if n >= len(f.events) {
+		return f.events
+	}
+	return f.events[len(f.events)-n:]
+}
+func (f *fakeStore) RecentFiltered(n int, namespace string) []*nefiv1.TraceEvent {
+	if namespace == "" {
+		return f.Recent(n)
+	}
+	var filtered []*nefiv1.TraceEvent
+	for _, ev := range f.events {
+		if ev.Namespace == namespace {
+			filtered = append(filtered, ev)
+		}
+	}
+	if n >= len(filtered) {
+		return filtered
+	}
+	return filtered[len(filtered)-n:]
+}
+func (f *fakeStore) Close() {}
+
+var _ store.Store = (*fakeStore)(nil)
+
+func newRouter(s store.Store) *gin.Engine {
+	agg := aggregator.New(s)
+	h := New(s, agg, nil) // pods=nil: K8s 없는 테스트 환경
+	r := gin.New()
+	h.Register(r)
+	return r
+}
+
+// TestGetEvents_GRPCFields는 /api/v1/events 응답에 gRPC 필드가 포함되는지 검증한다.
+func TestGetEvents_GRPCFields(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:    2,
+			Namespace:   "default",
+			PodName:     "greeter-abc12-xyz01",
+			GrpcStreamId: 1,
+			GrpcPath:    "/helloworld.Greeter/SayHello",
+			GrpcStatus:  0,
+			LatencyNs:   5_000_000,
+		},
+	}}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/events?limit=10", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp eventsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.Count != 1 {
+		t.Fatalf("count: got %d, want 1", resp.Count)
+	}
+	ev := resp.Events[0]
+	if ev.GrpcPath != "/helloworld.Greeter/SayHello" {
+		t.Errorf("grpc_path: got %q", ev.GrpcPath)
+	}
+	if ev.GrpcStreamId != 1 {
+		t.Errorf("grpc_stream_id: got %d, want 1", ev.GrpcStreamId)
+	}
+	if ev.LatencyMs < 4.9 || ev.LatencyMs > 5.1 {
+		t.Errorf("latency_ms: got %.2f, want ~5.0", ev.LatencyMs)
+	}
+}
+
+// TestGetTopology_GRPCEdge는 gRPC 이벤트가 topology 엣지에 포함되는지 검증한다.
+func TestGetTopology_GRPCEdge(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:  2,
+			Namespace: "default",
+			PodName:   "greeter-abc12-xyz01",
+			RemotePod: "client-def34-uvw56",
+			RemoteNs:  "default",
+			Direction: 0, // SEND (server-side response)
+			GrpcPath:  "/helloworld.Greeter/SayHello",
+			GrpcStatus: 0, // OK
+		},
+	}}
+
+	r := newRouter(s)
+	time.Sleep(50 * time.Millisecond) // aggregator goroutine이 이벤트를 처리할 시간
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Nodes) < 2 {
+		t.Errorf("nodes: got %d, want at least 2", len(resp.Nodes))
+	}
+	if len(resp.Edges) != 1 {
+		t.Fatalf("edges: got %d, want 1", len(resp.Edges))
+	}
+	edge := resp.Edges[0]
+	if edge.Total != 1 {
+		t.Errorf("edge.total: got %d, want 1", edge.Total)
+	}
+	if edge.Success != 1 {
+		t.Errorf("edge.success: got %d, want 1", edge.Success)
+	}
+	if edge.SuccessRate != 100.0 {
+		t.Errorf("edge.success_rate: got %.1f, want 100.0", edge.SuccessRate)
+	}
+}
+
+// TestGetTopology_GRPCErrorEdge는 gRPC 에러가 topology 엣지의 error count에 반영되는지 검증한다.
+func TestGetTopology_GRPCErrorEdge(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol: 2, Namespace: "ns", PodName: "svc-aaa11-bbb22",
+			RemotePod: "caller-ccc33-ddd44", RemoteNs: "ns",
+			Direction: 0, GrpcPath: "/svc/M", GrpcStatus: 14, // error
+		},
+		{
+			Protocol: 2, Namespace: "ns", PodName: "svc-aaa11-bbb22",
+			RemotePod: "caller-ccc33-ddd44", RemoteNs: "ns",
+			Direction: 0, GrpcPath: "/svc/M", GrpcStatus: 0, // ok
+		},
+	}}
+
+	r := newRouter(s)
+	time.Sleep(50 * time.Millisecond) // aggregator goroutine이 이벤트를 처리할 시간
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	json.Unmarshal(w.Body.Bytes(), &resp)
+
+	if len(resp.Edges) != 1 {
+		t.Fatalf("edges: got %d, want 1", len(resp.Edges))
+	}
+	edge := resp.Edges[0]
+	if edge.Total != 2 {
+		t.Errorf("total: got %d, want 2", edge.Total)
+	}
+	if edge.Success != 1 {
+		t.Errorf("success: got %d, want 1", edge.Success)
+	}
+	if edge.Error != 1 {
+		t.Errorf("error: got %d, want 1", edge.Error)
+	}
+}
+
+// TestGetTopology_PendingGRPCSkipped는 GrpcStatus == -1(응답 대기 중)인
+// 이벤트가 topology에 포함되지 않는지 검증한다.
+func TestGetTopology_PendingGRPCSkipped(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol: 2, Namespace: "ns", PodName: "svc-aaa11-bbb22",
+			RemotePod: "caller-ccc33-ddd44", RemoteNs: "ns",
+			Direction: 0, GrpcPath: "/svc/M", GrpcStatus: -1, // 미수신 sentinel
+		},
+	}}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	json.Unmarshal(w.Body.Bytes(), &resp)
+
+	if len(resp.Edges) != 0 {
+		t.Errorf("pending gRPC should not appear in topology, got %d edges", len(resp.Edges))
+	}
+}

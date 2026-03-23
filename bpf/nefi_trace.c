@@ -191,6 +191,55 @@ static __always_inline s16 read_big_endian_s16(const char *buf)
 
 // ─── Protocol detection (ported from Pixie protocol_inference.h) ─
 
+// HTTP/2
+// 감지 조건:
+//   1. HTTP/2 connection preface: "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" (클라이언트 → 서버)
+//   2. HTTP/2 프레임 헤더: [Length(3)] [Type(1)] [Flags(1)] [StreamID(4)]
+//      - Type 0=DATA, 1=HEADERS, 4=SETTINGS (유효 범위 0-9)
+//      - Length ≤ 16384 (디폴트 max frame size)
+//      - HEADERS/DATA 프레임의 stream_id > 0
+// conn_state에 PROTO_HTTP2가 저장되면 이후 프레임은 추론 없이 통과한다.
+static __noinline u8 infer_http2(const char *buf, u32 count)
+{
+	if (count < 9)
+		return MSG_UNKNOWN;
+
+	// HTTP/2 connection preface (클라이언트 전송)
+	if (buf[0] == 'P' && buf[1] == 'R' && buf[2] == 'I' && buf[3] == ' ')
+		return MSG_REQUEST;
+
+	// HTTP/2 frame heuristic
+	u8 ftype = (u8)buf[3];
+	if (ftype > 9)
+		return MSG_UNKNOWN;
+
+	u32 length = ((u32)(u8)buf[0] << 16) | ((u32)(u8)buf[1] << 8) | (u8)buf[2];
+	if (length > 16384)
+		return MSG_UNKNOWN;
+
+	// HEADERS(1) 또는 DATA(0) 프레임: stream_id > 0 이어야 함
+	if (ftype == 0 || ftype == 1) {
+		u32 sid = ((u32)(u8)buf[5] << 24) | ((u32)(u8)buf[6] << 16) |
+		          ((u32)(u8)buf[7] << 8)  | (u8)buf[8];
+		sid &= 0x7FFFFFFF;
+		if (sid == 0)
+			return MSG_UNKNOWN;
+		// 홀수 stream_id = 클라이언트 개시 (요청), 짝수 = 서버 개시 (응답)
+		return (sid & 1) ? MSG_REQUEST : MSG_RESPONSE;
+	}
+
+	// SETTINGS(4): stream_id=0, 서버/클라이언트 모두 보낼 수 있음
+	if (ftype == 4) {
+		u32 sid = ((u32)(u8)buf[5] << 24) | ((u32)(u8)buf[6] << 16) |
+		          ((u32)(u8)buf[7] << 8)  | (u8)buf[8];
+		sid &= 0x7FFFFFFF;
+		if (sid == 0)
+			return MSG_REQUEST; // 연결 초기 SETTINGS
+	}
+
+	return MSG_UNKNOWN;
+}
+
 // HTTP (Pixie: infer_http_message)
 static __noinline u8 infer_http(const char *buf, u32 count)
 {
@@ -624,11 +673,16 @@ static __always_inline struct infer_result_t infer_protocol(
 	struct infer_result_t r = {PROTO_UNKNOWN, MSG_UNKNOWN};
 	u8 t;
 
-	// Order matches Pixie: TLS → HTTP → CQL → Mongo → PgSQL →
+	// Order matches Pixie: TLS → HTTP/2 → HTTP → CQL → Mongo → PgSQL →
 	//                      MySQL → Mux → Kafka → DNS → AMQP → Redis → NATS
+	// HTTP/2를 HTTP보다 먼저 시도한다: "PRI " 는 HTTP 패턴과 겹치지 않으나
+	// 프레임 휴리스틱이 HTTP 응답("HTTP/")과 충돌할 수 있어 순서가 중요하다.
 
 	if ((t = infer_tls(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_TLS; r.msg_type = t; return r;
+	}
+	if ((t = infer_http2(buf, count)) != MSG_UNKNOWN) {
+		r.protocol = PROTO_HTTP2; r.msg_type = t; return r;
 	}
 	if ((t = infer_http(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_HTTP; r.msg_type = t; return r;

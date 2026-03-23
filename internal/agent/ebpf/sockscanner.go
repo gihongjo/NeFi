@@ -1,0 +1,234 @@
+//go:build linux
+
+package ebpf
+
+import (
+	"bufio"
+	"fmt"
+	"math/bits"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// inodeCacheEntry는 /proc/<pid>/net/tcp 파싱 결과를 캐시한다.
+type inodeCacheEntry struct {
+	m         map[uint64]connInfoT
+	expiresAt time.Time
+}
+
+var (
+	inodeCacheMu  sync.Mutex
+	inodeCacheMap = make(map[uint32]inodeCacheEntry)
+)
+
+// FDRemoteIP는 (pid, fd) 쌍에 대한 원격 IP를 반환한다.
+// accept4(fd, NULL, ...) 처럼 sockaddr를 생략한 서버 측 연결에서
+// BPF가 remote_ip를 0으로 남기는 문제를 /proc를 통해 보완한다.
+// /proc/<pid>/net/tcp 파싱 결과는 pid별로 2초 캐시한다.
+// 연결 정보를 찾지 못하면 0을 반환한다.
+func FDRemoteIP(pid, fd uint32) uint32 {
+	// fd → socket inode
+	fdPath := fmt.Sprintf("/proc/%d/fd/%d", pid, fd)
+	target, err := os.Readlink(fdPath)
+	if err != nil || !strings.HasPrefix(target, "socket:[") {
+		return 0
+	}
+	inodeStr := target[len("socket:[") : len(target)-1]
+	inode, err := strconv.ParseUint(inodeStr, 10, 64)
+	if err != nil {
+		return 0
+	}
+
+	// pid별 inode→connInfo 맵을 2초 캐시
+	inodeCacheMu.Lock()
+	entry := inodeCacheMap[pid]
+	if time.Now().After(entry.expiresAt) {
+		entry = inodeCacheEntry{
+			m:         buildInodeMap(pid),
+			expiresAt: time.Now().Add(2 * time.Second),
+		}
+		inodeCacheMap[pid] = entry
+	}
+	m := entry.m
+	inodeCacheMu.Unlock()
+
+	if ci, ok := m[inode]; ok && ci.RemoteIP != 0 {
+		return ci.RemoteIP
+	}
+	return 0
+}
+
+// connInfoT는 BPF conn_info 맵의 값 타입 (struct conn_info_t 미러).
+// remote_ip / remote_port 모두 host byte order (bpf_ntohl/ntohs 적용 완료).
+type connInfoT struct {
+	RemoteIP   uint32
+	RemotePort uint16
+	Pad        uint16
+}
+
+// SeedExistingSockets는 에이전트 시작 시 /proc/<pid>/fd/ 를 전수 스캔해
+// 이미 열려 있는 소켓 fd를 socket_fds BPF 맵에 등록하고,
+// /proc/<pid>/net/tcp에서 remote IP/port를 읽어 conn_info 맵도 복원한다.
+//
+// 목적:
+//
+//	에이전트가 재시작되면 BPF 맵이 초기화된다.
+//	gRPC처럼 long-lived 연결을 유지하는 프로세스는 이후 connect/accept를
+//	다시 호출하지 않으므로, 재시작 전에 맺어진 연결의 fd·remote_ip가 맵에 없어
+//	write/read 트레이스포인트에서 캡처가 누락된다.
+//	이 함수로 기존 소켓 fd를 일괄 등록하면 다음 write/read 시점부터 즉시 캡처된다.
+//
+// 반환값: 등록된 소켓 수
+func (l *Loader) SeedExistingSockets() int {
+	procs, err := filepath.Glob("/proc/[0-9]*/fd")
+	if err != nil {
+		return 0
+	}
+
+	count := 0
+	for _, fdDir := range procs {
+		// fdDir = "/proc/<pid>/fd"
+		parts := strings.Split(fdDir, "/")
+		// ["", "proc", "<pid>", "fd"]
+		if len(parts) < 4 {
+			continue
+		}
+		pid64, err := strconv.ParseUint(parts[2], 10, 32)
+		if err != nil {
+			continue
+		}
+		pid := uint32(pid64)
+
+		entries, err := os.ReadDir(fdDir)
+		if err != nil {
+			// 프로세스가 이미 종료됐거나 권한 없음 — 무시
+			continue
+		}
+
+		// inode→connInfoT 맵: 소켓을 처음 발견할 때 lazy하게 구축
+		var inodeMap map[uint64]connInfoT
+		inodeMapBuilt := false
+
+		for _, entry := range entries {
+			fdNum, err := strconv.ParseUint(entry.Name(), 10, 32)
+			if err != nil {
+				continue
+			}
+			fd := uint32(fdNum)
+
+			// stdin/stdout/stderr 제외
+			if fd <= 2 {
+				continue
+			}
+
+			// fd → symlink 대상이 "socket:[inode]" 형식인지 확인
+			fdPath := fmt.Sprintf("/proc/%d/fd/%d", pid, fd)
+			target, err := os.Readlink(fdPath)
+			if err != nil {
+				continue
+			}
+			if !strings.HasPrefix(target, "socket:[") {
+				continue
+			}
+
+			// socket_fds 맵에 등록: key = pid<<32 | fd
+			key := (uint64(pid) << 32) | uint64(fd)
+			val := uint8(1)
+			if err := l.objs.SocketFds.Put(key, val); err != nil {
+				continue
+			}
+			count++
+
+			// inode 추출: "socket:[<inode>]"
+			inodeStr := target[len("socket:[") : len(target)-1]
+			inode, err := strconv.ParseUint(inodeStr, 10, 64)
+			if err != nil {
+				continue
+			}
+
+			// pid의 네트워크 네임스페이스에서 TCP 연결 정보 lazy 로드
+			if !inodeMapBuilt {
+				inodeMap = buildInodeMap(pid)
+				inodeMapBuilt = true
+			}
+
+			// conn_info 맵에 remote endpoint 복원
+			if ci, ok := inodeMap[inode]; ok && ci.RemoteIP != 0 {
+				_ = l.objs.ConnInfo.Put(key, ci) // best-effort
+			}
+		}
+	}
+	return count
+}
+
+// buildInodeMap은 /proc/<pid>/net/tcp 를 파싱해 inode → connInfoT 매핑을 반환한다.
+//
+// /proc/net/tcp IP 바이트 오더 주의:
+//
+//	IP  — __be32를 LE u32로 출력 → host byte order로 변환하려면 byteswap 필요
+//	Port — 커널이 ntohs() 후 출력 → 이미 host byte order, swap 불필요
+func buildInodeMap(pid uint32) map[uint64]connInfoT {
+	m := make(map[uint64]connInfoT)
+
+	path := fmt.Sprintf("/proc/%d/net/tcp", pid)
+	f, err := os.Open(path)
+	if err != nil {
+		return m
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	scanner.Scan() // 헤더 줄 skip
+	for scanner.Scan() {
+		line := scanner.Text()
+		// 형식: sl local_addr rem_addr state tx_queue rx_queue tr tm uid timeout inode ...
+		fields := strings.Fields(line)
+		if len(fields) < 10 {
+			continue
+		}
+
+		// state=01 (ESTABLISHED) 만 등록 — 다른 상태는 remote_ip가 의미 없음
+		if fields[3] != "01" {
+			continue
+		}
+
+		// rem_address = "XXXXXXXX:PPPP" (IP:Port, 모두 hex)
+		remParts := strings.SplitN(fields[2], ":", 2)
+		if len(remParts) != 2 {
+			continue
+		}
+
+		ipVal, err := strconv.ParseUint(remParts[0], 16, 32)
+		if err != nil {
+			continue
+		}
+		portVal, err := strconv.ParseUint(remParts[1], 16, 16)
+		if err != nil {
+			continue
+		}
+
+		inodeVal, err := strconv.ParseUint(fields[9], 10, 64)
+		if err != nil {
+			continue
+		}
+
+		// IP byteswap: /proc/net/tcp는 __be32를 LE u32로 printf("%08X").
+		// BPF는 bpf_ntohl(__be32) = bswap32(LE_u32)를 host byte order로 저장.
+		// 따라서 파싱한 ipVal을 byte-reverse하면 conn_info와 같은 표현이 된다.
+		ipHost := bits.ReverseBytes32(uint32(ipVal))
+
+		if ipHost == 0 || portVal == 0 {
+			continue
+		}
+
+		m[inodeVal] = connInfoT{
+			RemoteIP:   ipHost,
+			RemotePort: uint16(portVal),
+		}
+	}
+	return m
+}

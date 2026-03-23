@@ -38,14 +38,15 @@ const (
 	ProtoKafka   Protocol = 10
 	ProtoMux     Protocol = 11
 	ProtoAMQP    Protocol = 12
-	ProtoTLS     Protocol = 13
+	ProtoTLS        Protocol = 13
+	ProtoGRPCHeader Protocol = 14 // Go gRPC uprobe로 캡처된 decoded 헤더 이벤트
 )
 
-var protoNames = [14]string{
+var protoNames = [15]string{
 	"UNKNOWN", "HTTP", "HTTP2", "MySQL",
 	"CQL", "PgSQL", "DNS", "Redis",
 	"NATS", "Mongo", "Kafka", "Mux",
-	"AMQP", "TLS",
+	"AMQP", "TLS", "GRPC_HDR",
 }
 
 func (p Protocol) String() string {

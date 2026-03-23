@@ -2,14 +2,16 @@
 //
 // 엔드포인트:
 //
-//	GET /healthz               — 헬스체크
-//	GET /api/stats?window=60   — aggregator 슬라이딩 윈도우 집계 결과
-//	GET /api/events?limit=100  — store 최근 이벤트 목록
+//	GET /healthz                         — 헬스체크
+//	GET /api/v1/stats?window=60          — aggregator 슬라이딩 윈도우 집계 결과
+//	GET /api/v1/events?limit=100         — store 최근 이벤트 목록
+//	GET /api/v1/topology?limit=5000      — workload 간 트래픽 토폴로지
+//	GET /api/v1/namespaces               — 알려진 namespace 목록
 package api
 
 import (
-	"fmt"
 	"net/http"
+	"sort"
 
 	"github.com/gin-gonic/gin"
 
@@ -25,7 +27,8 @@ type statsQuery struct {
 }
 
 type eventsQuery struct {
-	Limit int `form:"limit" binding:"omitempty,min=1,max=10000"`
+	Limit     int    `form:"limit" binding:"omitempty,min=1,max=10000"`
+	Namespace string `form:"namespace"`
 }
 
 type statsResponse struct {
@@ -53,20 +56,30 @@ type eventResponse struct {
 	HttpPath        string  `json:"http_path,omitempty"`
 	HttpStatus      int32   `json:"http_status,omitempty"`
 	HttpContentType string  `json:"http_content_type,omitempty"`
-	LatencyMs       float64 `json:"latency_ms,omitempty"` // 레이턴시 (ms), 0이면 미측정
+	LatencyMs       float64 `json:"latency_ms,omitempty"`
+	GrpcPath        string  `json:"grpc_path,omitempty"`
+	GrpcStatus      int32   `json:"grpc_status,omitempty"`
+	GrpcStreamId    uint32  `json:"grpc_stream_id,omitempty"`
 }
 
 // ---- Handler ----
+
+// PodLister는 K8s pod 정보를 조회하는 선택적 인터페이스다.
+// nil이어도 무방하며, 없으면 store 이벤트에서 namespace를 추출한다.
+type PodLister interface {
+	ListNamespaces() []string
+}
 
 // Handler는 REST API 핸들러 의존성을 보유한다.
 type Handler struct {
 	store store.Store
 	agg   *aggregator.Aggregator
+	pods  PodLister // nil if no K8s pod source
 }
 
-// New는 Handler를 생성한다.
-func New(s store.Store, agg *aggregator.Aggregator) *Handler {
-	return &Handler{store: s, agg: agg}
+// New는 Handler를 생성한다. pods는 nil이어도 된다.
+func New(s store.Store, agg *aggregator.Aggregator, pods PodLister) *Handler {
+	return &Handler{store: s, agg: agg, pods: pods}
 }
 
 // Register는 라우터에 엔드포인트를 등록한다.
@@ -79,6 +92,7 @@ func (h *Handler) Register(r gin.IRouter) {
 		v1.GET("/stats", h.getStats)
 		v1.GET("/events", h.getEvents)
 		v1.GET("/topology", h.getTopology)
+		v1.GET("/namespaces", h.getNamespaces)
 	}
 }
 
@@ -105,8 +119,9 @@ func (h *Handler) getStats(c *gin.Context) {
 	})
 }
 
-// GET /api/v1/events?limit=100
+// GET /api/v1/events?limit=100&namespace=default
 // limit: 1~10000, 기본값 100
+// namespace: 특정 namespace만 반환 (빈 문자열이면 전체)
 func (h *Handler) getEvents(c *gin.Context) {
 	var q eventsQuery
 	if err := c.ShouldBindQuery(&q); err != nil {
@@ -117,7 +132,7 @@ func (h *Handler) getEvents(c *gin.Context) {
 		q.Limit = 100
 	}
 
-	events := h.store.Recent(q.Limit)
+	events := h.store.RecentFiltered(q.Limit, q.Namespace)
 	c.JSON(http.StatusOK, eventsResponse{
 		Count:  len(events),
 		Events: toEventList(events),
@@ -147,6 +162,9 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 			HttpStatus:      ev.HttpStatus,
 			HttpContentType: ev.HttpContentType,
 			LatencyMs:       latencyMs,
+			GrpcPath:        ev.GrpcPath,
+			GrpcStatus:      ev.GrpcStatus,
+			GrpcStreamId:    ev.GrpcStreamId,
 		})
 	}
 	return result
@@ -155,7 +173,9 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 // ---- Topology ----
 
 type topoQuery struct {
-	Limit int `form:"limit" binding:"omitempty,min=1,max=50000"`
+	Limit     int    `form:"limit" binding:"omitempty,min=1,max=50000"`
+	Namespace string `form:"namespace"`
+	Window    int    `form:"window" binding:"omitempty,min=1,max=300"`
 }
 
 type topoNode struct {
@@ -180,26 +200,9 @@ type topoResponse struct {
 	Edges []topoEdge `json:"edges"`
 }
 
-type edgeKey struct {
-	Src string
-	Dst string
-}
-
-type edgeCounts struct {
-	total        int64
-	success      int64
-	error        int64
-	latencySum   int64 // ns 누적
-	latencyCount int64
-}
-
-// GET /api/v1/topology?limit=5000
-// store의 최근 이벤트에서 workload 간 트래픽 토폴로지를 반환한다.
-//
-// 노드 식별 우선순위: K8s PodName > Comm (프로세스명)
-// 엣지 방향: 요청 방향 (A→B = A가 B를 호출함)
-//   - Direction 0(SEND, 응답 송신): 리모트(클라이언트)→로컬(서버) 요청 방향
-//   - Direction 1(RECV, 응답 수신): 로컬(클라이언트)→리모트(서버) 요청 방향
+// GET /api/v1/topology?limit=5000&namespace=default&window=300
+// 노드: store 최근 이벤트에서 pod 노드 수집 (즉시 표시)
+// 엣지: aggregator 5분 슬라이딩 윈도우에서 수집 (안정적, 링 버퍼 turnover 무관)
 func (h *Handler) getTopology(c *gin.Context) {
 	var q topoQuery
 	if err := c.ShouldBindQuery(&q); err != nil {
@@ -209,18 +212,14 @@ func (h *Handler) getTopology(c *gin.Context) {
 	if q.Limit == 0 {
 		q.Limit = 5000
 	}
+	if q.Window == 0 {
+		q.Window = 300
+	}
 
-	events := h.store.Recent(q.Limit)
-
+	// 노드 수집: store 최근 이벤트에서 PodName이 있는 로컬 노드
+	events := h.store.RecentFiltered(q.Limit, q.Namespace)
 	nodeSet := make(map[string]topoNode)
-	edgeMap := make(map[edgeKey]*edgeCounts)
-
 	for _, ev := range events {
-		if ev.HttpStatus == 0 {
-			continue
-		}
-
-		// 로컬 workload 식별: K8s PodName이 없으면 skip (호스트 프로세스 제외)
 		if ev.PodName == "" {
 			continue
 		}
@@ -229,19 +228,6 @@ func (h *Handler) getTopology(c *gin.Context) {
 		if ev.Namespace != "" {
 			localID = ev.Namespace + "/" + localWorkload
 		}
-
-		// 리모트 workload 식별: pod 이름 > pod IP 순서
-		remoteID := nodeID(ev.RemoteNs, ev.RemotePod)
-		if remoteID == "" {
-			if ev.RemoteIp != 0 {
-				remoteID = fmt.Sprintf("%d.%d.%d.%d",
-					(ev.RemoteIp>>24)&0xff, (ev.RemoteIp>>16)&0xff,
-					(ev.RemoteIp>>8)&0xff, ev.RemoteIp&0xff)
-			} else {
-				continue
-			}
-		}
-
 		if _, ok := nodeSet[localID]; !ok {
 			nodeSet[localID] = topoNode{
 				ID:        localID,
@@ -249,40 +235,46 @@ func (h *Handler) getTopology(c *gin.Context) {
 				Workload:  localWorkload,
 			}
 		}
-		if _, ok := nodeSet[remoteID]; !ok {
-			nodeSet[remoteID] = topoNode{
-				ID:        remoteID,
-				Namespace: ev.RemoteNs,
-				Workload:  aggregator.WorkloadName(ev.RemotePod),
+	}
+
+	// 엣지 수집: aggregator 슬라이딩 윈도우 (5분 기본) — 링 버퍼 turnover와 무관하게 안정적
+	edgesRaw := h.agg.SnapshotEdges(q.Window)
+	edges := make([]topoEdge, 0, len(edgesRaw))
+	for ek, ec := range edgesRaw {
+		// namespace 필터 적용
+		if q.Namespace != "" {
+			srcNs, dstNs := namespaceFromID(ek.Src), namespaceFromID(ek.Dst)
+			if srcNs != q.Namespace && dstNs != q.Namespace {
+				continue
 			}
 		}
 
-		// 요청 방향 엣지: A→B = A가 B를 호출
-		// Direction 0(SEND=응답 송신): 로컬이 서버 → 요청은 리모트(클라이언트)→로컬(서버)
-		// Direction 1(RECV=응답 수신): 로컬이 클라이언트 → 요청은 로컬(클라이언트)→리모트(서버)
-		var src, dst string
-		if ev.Direction == 0 {
-			src, dst = remoteID, localID
-		} else {
-			src, dst = localID, remoteID
+		// 엣지 양 끝 노드가 nodeSet에 없으면 추가 (리모트 노드 포함)
+		for _, id := range []string{ek.Src, ek.Dst} {
+			if _, ok := nodeSet[id]; !ok {
+				ns, workload := splitNodeID(id)
+				nodeSet[id] = topoNode{ID: id, Namespace: ns, Workload: workload}
+			}
 		}
 
-		ek := edgeKey{Src: src, Dst: dst}
-		ec := edgeMap[ek]
-		if ec == nil {
-			ec = &edgeCounts{}
-			edgeMap[ek] = ec
+		rate := 0.0
+		if ec.Total > 0 {
+			rate = float64(ec.Success) / float64(ec.Total) * 100
 		}
-		ec.total++
-		if ev.HttpStatus >= 200 && ev.HttpStatus < 400 {
-			ec.success++
-		} else if ev.HttpStatus >= 400 {
-			ec.error++
+		avgLatencyMs := 0.0
+		if ec.LatencyCount > 0 {
+			avgLatencyMs = float64(ec.LatencySum) / float64(ec.LatencyCount) / 1e6
 		}
-		if ev.LatencyNs > 0 {
-			ec.latencySum += int64(ev.LatencyNs)
-			ec.latencyCount++
-		}
+		edges = append(edges, topoEdge{
+			ID:           ek.Src + "->" + ek.Dst,
+			Source:       ek.Src,
+			Target:       ek.Dst,
+			Total:        ec.Total,
+			Success:      ec.Success,
+			Error:        ec.Error,
+			SuccessRate:  rate,
+			AvgLatencyMs: avgLatencyMs,
+		})
 	}
 
 	nodes := make([]topoNode, 0, len(nodeSet))
@@ -290,35 +282,43 @@ func (h *Handler) getTopology(c *gin.Context) {
 		nodes = append(nodes, n)
 	}
 
-	edges := make([]topoEdge, 0, len(edgeMap))
-	for ek, ec := range edgeMap {
-		rate := 0.0
-		if ec.total > 0 {
-			rate = float64(ec.success) / float64(ec.total) * 100
-		}
-		avgLatencyMs := 0.0
-		if ec.latencyCount > 0 {
-			avgLatencyMs = float64(ec.latencySum) / float64(ec.latencyCount) / 1e6
-		}
-		edges = append(edges, topoEdge{
-			ID:           ek.Src + "->" + ek.Dst,
-			Source:       ek.Src,
-			Target:       ek.Dst,
-			Total:        ec.total,
-			Success:      ec.success,
-			Error:        ec.error,
-			SuccessRate:  rate,
-			AvgLatencyMs: avgLatencyMs,
-		})
-	}
-
 	c.JSON(http.StatusOK, topoResponse{Nodes: nodes, Edges: edges})
 }
 
-func nodeID(ns, podName string) string {
-	workload := aggregator.WorkloadName(podName)
-	if ns == "" {
-		return workload
+// namespaceFromID는 "ns/workload" 형태에서 ns를 반환한다. "/" 없으면 "".
+func namespaceFromID(id string) string {
+	for i, c := range id {
+		if c == '/' {
+			return id[:i]
+		}
 	}
-	return ns + "/" + workload
+	return ""
+}
+
+// splitNodeID는 "ns/workload" → (ns, workload), "workload" → ("", workload).
+func splitNodeID(id string) (ns, workload string) {
+	for i, c := range id {
+		if c == '/' {
+			return id[:i], id[i+1:]
+		}
+	}
+	return "", id
+}
+
+// GET /api/v1/namespaces
+// 최근 5분 이내 트래픽이 관측된 namespace 목록을 반환한다.
+func (h *Handler) getNamespaces(c *gin.Context) {
+	stats := h.agg.Snapshot(300)
+	nsSet := make(map[string]struct{})
+	for _, s := range stats {
+		if s.Namespace != "" {
+			nsSet[s.Namespace] = struct{}{}
+		}
+	}
+	namespaces := make([]string, 0, len(nsSet))
+	for ns := range nsSet {
+		namespaces = append(namespaces, ns)
+	}
+	sort.Strings(namespaces)
+	c.JSON(http.StatusOK, gin.H{"namespaces": namespaces})
 }

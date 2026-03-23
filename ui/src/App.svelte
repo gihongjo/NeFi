@@ -1,19 +1,35 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import Dashboard from './pages/Dashboard.svelte';
   import Topology from './pages/Topology.svelte';
   import Settings from './pages/Settings.svelte';
   import { settings, applyTheme } from './lib/settings.svelte.js';
+  import { nsFilter } from './lib/ns.svelte.js';
+  import { fetchNamespaces } from './api/client.js';
 
   let page = $state(window.location.pathname);
   let expanded = $state(true);
+  let namespaces = $state([]);
+  let nsExpanded = $state(true);
+  let nsTimer = null;
+
+  async function loadNamespaces() {
+    try {
+      const data = await fetchNamespaces();
+      namespaces = data.namespaces ?? [];
+    } catch { /* 연결 안 된 경우 무시 */ }
+  }
 
   onMount(() => {
     applyTheme(settings.themeId);
     const onPop = () => { page = window.location.pathname; };
     window.addEventListener('popstate', onPop);
+    loadNamespaces();
+    nsTimer = setInterval(loadNamespaces, 30000);
     return () => window.removeEventListener('popstate', onPop);
   });
+
+  onDestroy(() => clearInterval(nsTimer));
 
   // 테마 변경 시 즉시 적용
   $effect(() => {
@@ -23,6 +39,12 @@
   function navigate(path) {
     history.pushState({}, '', path);
     page = path;
+  }
+
+  function selectNamespace(ns) {
+    nsFilter.active = nsFilter.active === ns ? '' : ns;
+    // namespace 클릭 시 현재 페이지가 설정이면 Dashboard로 이동
+    if (page === '/settings') navigate('/');
   }
 
   const navItems = [
@@ -55,6 +77,41 @@
         </a>
       {/each}
     </nav>
+
+    <!-- Namespace 섹션 -->
+    {#if expanded && namespaces.length > 0}
+      <div class="ns-section">
+        <button class="ns-header" onclick={() => nsExpanded = !nsExpanded}>
+          <span class="icon">◈</span>
+          <span class="label">Namespace</span>
+          <span class="ns-chevron">{nsExpanded ? '▾' : '▸'}</span>
+        </button>
+        {#if nsExpanded}
+          <div class="ns-list">
+            <button
+              class="ns-item"
+              class:ns-active={nsFilter.active === ''}
+              onclick={() => { nsFilter.active = ''; }}
+            >전체</button>
+            {#each namespaces as ns}
+              <button
+                class="ns-item"
+                class:ns-active={nsFilter.active === ns}
+                onclick={() => selectNamespace(ns)}
+                title={ns}
+              >{ns}</button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {:else if !expanded && namespaces.length > 0}
+      <div class="ns-icon-hint" title="Namespace 필터 (사이드바 확장 시 표시)">
+        <span class="icon">◈</span>
+        {#if nsFilter.active}
+          <span class="ns-dot"></span>
+        {/if}
+      </div>
+    {/if}
 
     <!-- 설정 버튼 (토글 바로 위) -->
     <button
@@ -210,6 +267,83 @@
   .settings-btn.active {
     background: var(--c-accent-bg, #1e1b4b);
     color: var(--c-accent-text, #a5b4fc);
+  }
+
+  /* ── Namespace 섹션 ── */
+  .ns-section {
+    border-top: 1px solid var(--c-border, #1e293b);
+    padding: 8px 0 4px;
+    flex-shrink: 0;
+  }
+
+  .ns-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 6px 10px;
+    margin: 0 8px;
+    width: calc(100% - 16px);
+    border: none;
+    background: transparent;
+    color: var(--c-muted, #64748b);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    border-radius: 6px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .ns-header:hover { background: var(--c-surface, #1e293b); color: var(--c-text, #e2e8f0); }
+
+  .ns-chevron { margin-left: auto; font-size: 10px; }
+
+  .ns-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 8px;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+
+  .ns-item {
+    display: block;
+    width: 100%;
+    padding: 5px 10px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--c-muted, #64748b);
+    font-size: 12px;
+    cursor: pointer;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .ns-item:hover { background: var(--c-surface, #1e293b); color: var(--c-text, #e2e8f0); }
+  .ns-item.ns-active { background: var(--c-accent-bg, #1e1b4b); color: var(--c-accent-text, #a5b4fc); }
+
+  .ns-icon-hint {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    padding: 8px 0;
+    color: var(--c-muted, #64748b);
+    border-top: 1px solid var(--c-border, #1e293b);
+  }
+
+  .ns-dot {
+    position: absolute;
+    top: 6px;
+    right: 10px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c-accent-text, #a5b4fc);
   }
 
   /* ── 토글 버튼 ── */

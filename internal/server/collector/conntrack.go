@@ -16,21 +16,39 @@ type connKey struct {
 }
 
 type connEntry struct {
-	method          string
-	path            string
-	reqTimestampNs  uint64
-	expiresAt       time.Time
+	method         string
+	path           string
+	reqTimestampNs uint64
+	expiresAt      time.Time
 }
 
-// connTracker는 HTTP 요청(method/path)을 fd 단위로 캐시해두고,
+// grpcHdrKey는 Go gRPC uprobe 이벤트(Protocol=14)의 상관관계 키다.
+// fd 대신 stream_id를 사용한다.
+type grpcHdrKey struct {
+	PodName  string
+	PID      uint32
+	StreamID uint32
+}
+
+type grpcHdrEntry struct {
+	path           string
+	reqTimestampNs uint64
+	expiresAt      time.Time
+}
+
+// connTracker는 HTTP 및 gRPC 요청 메타데이터를 캐시해두고,
 // 응답 이벤트가 오면 해당 요청의 메타데이터를 꺼내 쓸 수 있게 한다.
 type connTracker struct {
-	mu    sync.Mutex
-	cache map[connKey]connEntry
+	mu           sync.Mutex
+	cache        map[connKey]connEntry     // HTTP/1.x
+	grpcHdrCache map[grpcHdrKey]grpcHdrEntry // Protocol=14 gRPC uprobe
 }
 
 func newConnTracker() *connTracker {
-	t := &connTracker{cache: make(map[connKey]connEntry)}
+	t := &connTracker{
+		cache:        make(map[connKey]connEntry),
+		grpcHdrCache: make(map[grpcHdrKey]grpcHdrEntry),
+	}
 	go t.cleanup()
 	return t
 }
@@ -59,8 +77,31 @@ func (t *connTracker) pop(key connKey) (method, path string, reqTimestampNs uint
 	return e.method, e.path, e.reqTimestampNs, true
 }
 
+// setGRPCHdr는 Protocol=14 uprobe 이벤트에서 추출한 :path를 저장한다.
+func (t *connTracker) setGRPCHdr(key grpcHdrKey, path string, reqTimestampNs uint64) {
+	t.mu.Lock()
+	t.grpcHdrCache[key] = grpcHdrEntry{
+		path:           path,
+		reqTimestampNs: reqTimestampNs,
+		expiresAt:      time.Now().Add(connTTL),
+	}
+	t.mu.Unlock()
+}
+
+// popGRPCHdr는 grpcHdrCache에서 path와 타임스탬프를 꺼낸다.
+// grpc-status 응답 이벤트 처리 시 path를 얻기 위해 호출한다.
+func (t *connTracker) popGRPCHdr(key grpcHdrKey) (path string, reqTimestampNs uint64, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e, exists := t.grpcHdrCache[key]
+	if !exists {
+		return "", 0, false
+	}
+	delete(t.grpcHdrCache, key)
+	return e.path, e.reqTimestampNs, true
+}
+
 // cleanup은 10초마다 만료된 항목을 제거한다.
-// 응답 없이 연결이 끊긴 경우의 메모리 누수를 방지한다.
 func (t *connTracker) cleanup() {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
@@ -70,6 +111,11 @@ func (t *connTracker) cleanup() {
 		for k, e := range t.cache {
 			if now.After(e.expiresAt) {
 				delete(t.cache, k)
+			}
+		}
+		for k, e := range t.grpcHdrCache {
+			if now.After(e.expiresAt) {
+				delete(t.grpcHdrCache, k)
 			}
 		}
 		t.mu.Unlock()

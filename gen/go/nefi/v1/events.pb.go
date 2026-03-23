@@ -46,8 +46,12 @@ type TraceEvent struct {
 	HttpPath        string `protobuf:"bytes,18,opt,name=http_path,json=httpPath,proto3" json:"http_path,omitempty"`                        // /api/users/123
 	HttpStatus      int32  `protobuf:"varint,19,opt,name=http_status,json=httpStatus,proto3" json:"http_status,omitempty"`                 // 200, 404, 500, ... (0 = request or unknown)
 	HttpContentType string `protobuf:"bytes,20,opt,name=http_content_type,json=httpContentType,proto3" json:"http_content_type,omitempty"` // application/json, text/html, ...
-	// Latency (populated by server collector for HTTP response events)
-	LatencyNs     uint64 `protobuf:"varint,21,opt,name=latency_ns,json=latencyNs,proto3" json:"latency_ns,omitempty"` // request → response latency in nanoseconds (0 = unknown)
+	// Latency (populated by server collector for HTTP/gRPC response events)
+	LatencyNs uint64 `protobuf:"varint,21,opt,name=latency_ns,json=latencyNs,proto3" json:"latency_ns,omitempty"` // request → response latency in nanoseconds (0 = unknown)
+	// gRPC metadata (populated by server collector; empty for non-gRPC)
+	GrpcPath      string `protobuf:"bytes,22,opt,name=grpc_path,json=grpcPath,proto3" json:"grpc_path,omitempty"`                // /package.Service/Method
+	GrpcStatus    int32  `protobuf:"varint,23,opt,name=grpc_status,json=grpcStatus,proto3" json:"grpc_status,omitempty"`         // 0=OK, 2=UNKNOWN, ... (-1 = request, not yet responded)
+	GrpcStreamId  uint32 `protobuf:"varint,24,opt,name=grpc_stream_id,json=grpcStreamId,proto3" json:"grpc_stream_id,omitempty"` // HTTP/2 stream ID
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -229,11 +233,32 @@ func (x *TraceEvent) GetLatencyNs() uint64 {
 	return 0
 }
 
+func (x *TraceEvent) GetGrpcPath() string {
+	if x != nil {
+		return x.GrpcPath
+	}
+	return ""
+}
+
+func (x *TraceEvent) GetGrpcStatus() int32 {
+	if x != nil {
+		return x.GrpcStatus
+	}
+	return 0
+}
+
+func (x *TraceEvent) GetGrpcStreamId() uint32 {
+	if x != nil {
+		return x.GrpcStreamId
+	}
+	return 0
+}
+
 var File_nefi_v1_events_proto protoreflect.FileDescriptor
 
 const file_nefi_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x14nefi/v1/events.proto\x12\anefi.v1\"\xe9\x04\n" +
+	"\x14nefi/v1/events.proto\x12\anefi.v1\"\xcd\x05\n" +
 	"\n" +
 	"TraceEvent\x12!\n" +
 	"\ftimestamp_ns\x18\x01 \x01(\x04R\vtimestampNs\x12\x10\n" +
@@ -262,7 +287,11 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"httpStatus\x12*\n" +
 	"\x11http_content_type\x18\x14 \x01(\tR\x0fhttpContentType\x12\x1d\n" +
 	"\n" +
-	"latency_ns\x18\x15 \x01(\x04R\tlatencyNsB/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
+	"latency_ns\x18\x15 \x01(\x04R\tlatencyNs\x12\x1b\n" +
+	"\tgrpc_path\x18\x16 \x01(\tR\bgrpcPath\x12\x1f\n" +
+	"\vgrpc_status\x18\x17 \x01(\x05R\n" +
+	"grpcStatus\x12$\n" +
+	"\x0egrpc_stream_id\x18\x18 \x01(\rR\fgrpcStreamIdB/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
 
 var (
 	file_nefi_v1_events_proto_rawDescOnce sync.Once

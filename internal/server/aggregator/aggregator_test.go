@@ -1,0 +1,197 @@
+package aggregator
+
+import (
+	"testing"
+	"time"
+
+	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+)
+
+// fakeStore는 테스트용 Store 스텁이다.
+type fakeStore struct {
+	ch chan *nefiv1.TraceEvent
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{ch: make(chan *nefiv1.TraceEvent, 64)}
+}
+
+func (f *fakeStore) Add(ev *nefiv1.TraceEvent) { f.ch <- ev }
+func (f *fakeStore) Subscribe() <-chan *nefiv1.TraceEvent {
+	return f.ch
+}
+func (f *fakeStore) Unsubscribe(_ <-chan *nefiv1.TraceEvent) {}
+func (f *fakeStore) Recent(_ int) []*nefiv1.TraceEvent                   { return nil }
+func (f *fakeStore) RecentFiltered(_ int, _ string) []*nefiv1.TraceEvent { return nil }
+func (f *fakeStore) Close()                                               {}
+
+// feedAndWait는 이벤트를 store에 넣고 aggregator가 소비할 때까지 잠깐 기다린다.
+func feedAndWait(s *fakeStore, events []*nefiv1.TraceEvent) {
+	for _, ev := range events {
+		s.ch <- ev
+	}
+	// consume 고루틴이 ch를 소비할 시간 확보
+	for i := 0; i < 50; i++ {
+		if len(s.ch) == 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(5 * time.Millisecond)
+}
+
+func TestAggregator_GRPCSuccess(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:   2,
+			Namespace:  "default",
+			PodName:    "greeter-abc12-xyz01",
+			GrpcPath:   "/helloworld.Greeter/SayHello",
+			GrpcStatus: 0, // OK
+		},
+		{
+			Protocol:   2,
+			Namespace:  "default",
+			PodName:    "greeter-abc12-xyz01",
+			GrpcPath:   "/helloworld.Greeter/SayHello",
+			GrpcStatus: 0,
+		},
+	})
+
+	stats := a.Snapshot(DefaultWindowSec)
+	if len(stats) != 1 {
+		t.Fatalf("expected 1 endpoint stat, got %d", len(stats))
+	}
+	st := stats[0]
+	if st.Total != 2 {
+		t.Errorf("Total: got %d, want 2", st.Total)
+	}
+	if st.Success != 2 {
+		t.Errorf("Success: got %d, want 2", st.Success)
+	}
+	if st.Error != 0 {
+		t.Errorf("Error: got %d, want 0", st.Error)
+	}
+	if st.SuccessRate != 100.0 {
+		t.Errorf("SuccessRate: got %.1f, want 100.0", st.SuccessRate)
+	}
+	if st.Method != "gRPC" {
+		t.Errorf("Method: got %q, want gRPC", st.Method)
+	}
+	if st.Path != "/helloworld.Greeter/SayHello" {
+		t.Errorf("Path: got %q", st.Path)
+	}
+}
+
+func TestAggregator_GRPCError(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{Protocol: 2, Namespace: "ns", PodName: "svc-aaa11-bbb22", GrpcPath: "/pkg.Svc/Method", GrpcStatus: 0},
+		{Protocol: 2, Namespace: "ns", PodName: "svc-aaa11-bbb22", GrpcPath: "/pkg.Svc/Method", GrpcStatus: 14}, // UNAVAILABLE
+		{Protocol: 2, Namespace: "ns", PodName: "svc-aaa11-bbb22", GrpcPath: "/pkg.Svc/Method", GrpcStatus: 2},  // UNKNOWN
+	})
+
+	stats := a.Snapshot(DefaultWindowSec)
+	if len(stats) != 1 {
+		t.Fatalf("expected 1 stat, got %d", len(stats))
+	}
+	st := stats[0]
+	if st.Total != 3 {
+		t.Errorf("Total: got %d, want 3", st.Total)
+	}
+	if st.Success != 1 {
+		t.Errorf("Success: got %d, want 1", st.Success)
+	}
+	if st.Error != 2 {
+		t.Errorf("Error: got %d, want 2", st.Error)
+	}
+}
+
+func TestAggregator_GRPCLatency(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	// 10ms + 20ms = 평균 15ms
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{Protocol: 2, Namespace: "ns", PodName: "pod-aaa11-bbb22", GrpcPath: "/svc/M", GrpcStatus: 0, LatencyNs: 10_000_000},
+		{Protocol: 2, Namespace: "ns", PodName: "pod-aaa11-bbb22", GrpcPath: "/svc/M", GrpcStatus: 0, LatencyNs: 20_000_000},
+	})
+
+	stats := a.Snapshot(DefaultWindowSec)
+	if len(stats) != 1 {
+		t.Fatalf("expected 1 stat, got %d", len(stats))
+	}
+	got := stats[0].AvgLatencyMs
+	if got < 14.9 || got > 15.1 {
+		t.Errorf("AvgLatencyMs: got %.2f, want ~15.0", got)
+	}
+}
+
+func TestAggregator_GRPCSkipsUnknownStatus(t *testing.T) {
+	// GrpcStatus == -1 (sentinel: 응답 미수신)은 집계하지 않아야 함
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{Protocol: 2, Namespace: "ns", PodName: "pod-aaa11-bbb22", GrpcPath: "/svc/M", GrpcStatus: -1},
+	})
+
+	stats := a.Snapshot(DefaultWindowSec)
+	if len(stats) != 0 {
+		t.Errorf("expected 0 stats for pending gRPC request, got %d", len(stats))
+	}
+}
+
+func TestAggregator_GRPCAndHTTPIsolated(t *testing.T) {
+	// gRPC 이벤트와 HTTP 이벤트가 별도 엔드포인트로 집계되어야 함
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{Protocol: 1, Namespace: "ns", PodName: "pod-aaa11-bbb22", HttpMethod: "GET", HttpPath: "/api", HttpStatus: 200},
+		{Protocol: 2, Namespace: "ns", PodName: "pod-aaa11-bbb22", GrpcPath: "/svc/M", GrpcStatus: 0},
+	})
+
+	stats := a.Snapshot(DefaultWindowSec)
+	if len(stats) != 2 {
+		t.Fatalf("expected 2 stats (HTTP + gRPC), got %d", len(stats))
+	}
+	methods := map[string]bool{}
+	for _, st := range stats {
+		methods[st.Method] = true
+	}
+	if !methods["GET"] {
+		t.Error("missing HTTP GET stat")
+	}
+	if !methods["gRPC"] {
+		t.Error("missing gRPC stat")
+	}
+}
+
+func TestWorkloadName(t *testing.T) {
+	cases := []struct {
+		pod  string
+		want string
+	}{
+		{"greeter-abc123def-xyz01", "greeter"},
+		{"nginx-7d9c4b8f6-xk9pq", "nginx"},
+		{"mysql-0", "mysql"},
+		{"standalone", "standalone"},
+	}
+	for _, tc := range cases {
+		got := WorkloadName(tc.pod)
+		if got != tc.want {
+			t.Errorf("WorkloadName(%q) = %q, want %q", tc.pod, got, tc.want)
+		}
+	}
+}

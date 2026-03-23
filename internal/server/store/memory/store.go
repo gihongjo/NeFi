@@ -110,6 +110,36 @@ func (s *Store) Recent(n int) []*nefiv1.TraceEvent {
 	return result
 }
 
+// RecentFiltered는 특정 namespace의 최근 n개 이벤트를 오래된 것부터 반환한다.
+// ns가 빈 문자열이면 Recent(n)과 동일하게 동작한다.
+func (s *Store) RecentFiltered(n int, ns string) []*nefiv1.TraceEvent {
+	if ns == "" {
+		return s.Recent(n)
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if n <= 0 || s.count == 0 {
+		return []*nefiv1.TraceEvent{}
+	}
+
+	result := make([]*nefiv1.TraceEvent, 0, n)
+	start := ((s.head - s.count) + s.capacity) % s.capacity
+	// 최신 → 오래된 순으로 스캔하여 ns에 해당하는 n개 수집
+	for i := s.count - 1; i >= 0 && len(result) < n; i-- {
+		idx := (start + i) % s.capacity
+		ev := s.ring[idx]
+		if ev != nil && ev.Namespace == ns {
+			result = append(result, ev)
+		}
+	}
+	// 오래된 → 최신 순으로 뒤집기
+	for i, j := 0, len(result)-1; i < j; i, j = i+1, j-1 {
+		result[i], result[j] = result[j], result[i]
+	}
+	return result
+}
+
 // Close는 모든 구독 채널을 닫는다.
 func (s *Store) Close() {
 	s.mu.Lock()

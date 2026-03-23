@@ -62,7 +62,7 @@ func New(cfg Config) (*Server, error) {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(cors.Default(), gin.Logger(), gin.Recovery())
-	api.New(s, agg).Register(r)
+	api.New(s, agg, nil).Register(r)
 	r.GET("/ws", gin.WrapH(h))
 
 	// Svelte 빌드 결과물 (web/dist/) 서빙

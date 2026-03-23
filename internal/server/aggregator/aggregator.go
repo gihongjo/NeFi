@@ -9,6 +9,7 @@
 package aggregator
 
 import (
+	"fmt"
 	"regexp"
 	"sync"
 	"time"
@@ -53,11 +54,27 @@ type EndpointKey struct {
 
 // Counts는 한 bucket 내 한 엔드포인트의 요청 카운터다.
 type Counts struct {
-	Total       int32
-	Success     int32 // 2xx
-	Error       int32 // 4xx, 5xx
-	LatencySum  int64 // 누적 latency (ns), latency가 있는 이벤트만 합산
+	Total        int32
+	Success      int32 // 2xx
+	Error        int32 // 4xx, 5xx
+	LatencySum   int64 // 누적 latency (ns), latency가 있는 이벤트만 합산
 	LatencyCount int32 // latency가 측정된 이벤트 수
+}
+
+// EdgeKey는 workload 간 트래픽 방향을 나타낸다.
+// Src→Dst = Src가 Dst를 호출하는 방향.
+type EdgeKey struct {
+	Src string // "ns/workload" 또는 "ip"
+	Dst string
+}
+
+// EdgeCounts는 한 bucket 내 한 엣지의 트래픽 카운터다.
+type EdgeCounts struct {
+	Total        int64
+	Success      int64
+	Error        int64
+	LatencySum   int64 // ns 누적
+	LatencyCount int64
 }
 
 // EndpointStat는 윈도우 집계 결과 하나다.
@@ -79,14 +96,20 @@ type bucket struct {
 	stats map[EndpointKey]Counts
 }
 
+type edgeBucket struct {
+	sec   int64
+	edges map[EdgeKey]EdgeCounts
+}
+
 // Aggregator는 슬라이딩 윈도우 bucket 집계기다.
 type Aggregator struct {
-	mu      sync.Mutex
-	buckets []bucket
-	subs    map[chan []EndpointStat]struct{}
-	store   store.Store
-	storeSub <-chan *nefiv1.TraceEvent
-	done    chan struct{}
+	mu          sync.Mutex
+	buckets     []bucket
+	edgeBuckets []edgeBucket
+	subs        map[chan []EndpointStat]struct{}
+	store       store.Store
+	storeSub    <-chan *nefiv1.TraceEvent
+	done        chan struct{}
 }
 
 // New는 store를 구독하고 백그라운드 집계를 시작하는 Aggregator를 반환한다.
@@ -199,26 +222,42 @@ func (a *Aggregator) consume() {
 	}
 }
 
-// record는 HTTP 응답 이벤트를 현재 초의 bucket에 기록한다.
-// status가 없는 이벤트(요청)는 집계에서 제외한다.
-// collector의 connTracker가 응답 이벤트에 요청의 method/path를 채워주므로
-// 응답만 집계해도 엔드포인트별 성공률을 올바르게 산출할 수 있다.
+// record는 HTTP 또는 gRPC 응답 이벤트를 현재 초의 bucket에 기록한다.
+// 요청 이벤트(status 미확정)는 집계에서 제외한다.
 func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
-	if ev.HttpStatus == 0 {
+	var method, path string
+	var isSuccess, isError bool
+
+	switch {
+	case ev.HttpStatus != 0:
+		// HTTP/1.x 응답
+		method = ev.HttpMethod
+		path = ev.HttpPath
+		isSuccess = ev.HttpStatus >= 200 && ev.HttpStatus < 400
+		isError = ev.HttpStatus >= 400
+
+	case ev.GrpcStatus >= 0 && ev.GrpcPath != "":
+		// gRPC 응답 (GrpcStatus=-1 이면 아직 요청, 0+ 이면 응답)
+		method = "gRPC"
+		path = ev.GrpcPath
+		isSuccess = ev.GrpcStatus == 0 // 0=OK
+		isError = ev.GrpcStatus > 0
+
+	default:
 		return
 	}
+
 	key := EndpointKey{
 		Namespace: ev.Namespace,
 		PodName:   ev.PodName,
-		Method:    ev.HttpMethod,
-		Path:      ev.HttpPath,
+		Method:    method,
+		Path:      path,
 	}
 	sec := time.Now().Unix()
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	// 현재 초 bucket이 없으면 추가
 	if len(a.buckets) == 0 || a.buckets[len(a.buckets)-1].sec != sec {
 		a.buckets = append(a.buckets, bucket{
 			sec:   sec,
@@ -228,9 +267,9 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 	b := &a.buckets[len(a.buckets)-1]
 	c := b.stats[key]
 	c.Total++
-	if ev.HttpStatus >= 200 && ev.HttpStatus < 400 {
+	if isSuccess {
 		c.Success++
-	} else if ev.HttpStatus >= 400 {
+	} else if isError {
 		c.Error++
 	}
 	if ev.LatencyNs > 0 {
@@ -238,6 +277,72 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 		c.LatencyCount++
 	}
 	b.stats[key] = c
+
+	// 엣지 기록: 리모트 workload가 알려진 경우에만
+	a.recordEdge(sec, ev, isSuccess, isError)
+}
+
+// recordEdge는 응답 이벤트에서 workload 간 엣지 카운터를 edgeBucket에 기록한다.
+// 이미 a.mu.Lock() 상태에서 호출된다.
+func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, isSuccess, isError bool) {
+	if ev.PodName == "" {
+		return
+	}
+
+	// 리모트 ID 결정
+	var remoteID string
+	if ev.RemotePod != "" {
+		remoteWorkload := WorkloadName(ev.RemotePod)
+		if ev.RemoteNs != "" {
+			remoteID = ev.RemoteNs + "/" + remoteWorkload
+		} else {
+			remoteID = remoteWorkload
+		}
+	} else if ev.RemoteIp != 0 {
+		remoteID = fmt.Sprintf("%d.%d.%d.%d",
+			(ev.RemoteIp>>24)&0xff, (ev.RemoteIp>>16)&0xff,
+			(ev.RemoteIp>>8)&0xff, ev.RemoteIp&0xff)
+	} else {
+		return
+	}
+
+	localWorkload := WorkloadName(ev.PodName)
+	var localID string
+	if ev.Namespace != "" {
+		localID = ev.Namespace + "/" + localWorkload
+	} else {
+		localID = localWorkload
+	}
+
+	// 요청 방향: Direction 0(SEND=응답 송신) → 로컬이 서버 → 리모트→로컬
+	//            Direction 1(RECV=응답 수신) → 로컬이 클라이언트 → 로컬→리모트
+	var src, dst string
+	if ev.Direction == 0 {
+		src, dst = remoteID, localID
+	} else {
+		src, dst = localID, remoteID
+	}
+
+	if len(a.edgeBuckets) == 0 || a.edgeBuckets[len(a.edgeBuckets)-1].sec != sec {
+		a.edgeBuckets = append(a.edgeBuckets, edgeBucket{
+			sec:   sec,
+			edges: make(map[EdgeKey]EdgeCounts),
+		})
+	}
+	eb := &a.edgeBuckets[len(a.edgeBuckets)-1]
+	ek := EdgeKey{Src: src, Dst: dst}
+	ec := eb.edges[ek]
+	ec.Total++
+	if isSuccess {
+		ec.Success++
+	} else if isError {
+		ec.Error++
+	}
+	if ev.LatencyNs > 0 {
+		ec.LatencySum += int64(ev.LatencyNs)
+		ec.LatencyCount++
+	}
+	eb.edges[ek] = ec
 }
 
 // tick은 매 1초마다 오래된 bucket을 제거하고 구독자에게 stats를 전파한다.
@@ -282,4 +387,48 @@ func (a *Aggregator) prune() {
 		}
 		a.buckets = a.buckets[i:]
 	}
+
+	// edgeBuckets도 동일하게 prune
+	j := 0
+	for j < len(a.edgeBuckets) && a.edgeBuckets[j].sec <= cutoff {
+		j++
+	}
+	if j > 0 {
+		for k := 0; k < j; k++ {
+			a.edgeBuckets[k].edges = nil
+		}
+		a.edgeBuckets = a.edgeBuckets[j:]
+	}
+}
+
+// SnapshotEdges는 windowSec 범위의 workload 간 엣지 집계 결과를 반환한다.
+// 반환 map의 키는 EdgeKey{Src, Dst}, 값은 누적 EdgeCounts다.
+func (a *Aggregator) SnapshotEdges(windowSec int) map[EdgeKey]EdgeCounts {
+	if windowSec < 1 {
+		windowSec = 1
+	}
+	if windowSec > maxWindowSec {
+		windowSec = maxWindowSec
+	}
+	cutoff := time.Now().Unix() - int64(windowSec)
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	merged := make(map[EdgeKey]EdgeCounts)
+	for _, eb := range a.edgeBuckets {
+		if eb.sec <= cutoff {
+			continue
+		}
+		for ek, ec := range eb.edges {
+			m := merged[ek]
+			m.Total += ec.Total
+			m.Success += ec.Success
+			m.Error += ec.Error
+			m.LatencySum += ec.LatencySum
+			m.LatencyCount += ec.LatencyCount
+			merged[ek] = m
+		}
+	}
+	return merged
 }

@@ -33,6 +33,11 @@ message TraceEvent {
   int32  http_status   = 19; // 200, 404, 500, ... (0 = request or unknown)
   string http_content_type = 20; // application/json, text/html, ...
 
-  // Latency (populated by server collector for HTTP response events)
+  // Latency (populated by server collector for HTTP/gRPC response events)
   uint64 latency_ns = 21; // request → response latency in nanoseconds (0 = unknown)
+
+  // gRPC metadata (populated by server collector; empty for non-gRPC)
+  string grpc_path      = 22; // /package.Service/Method
+  int32  grpc_status    = 23; // 0=OK, 2=UNKNOWN, ... (-1 = request, not yet responded)
+  uint32 grpc_stream_id = 24; // HTTP/2 stream ID
 }
