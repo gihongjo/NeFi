@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import Dashboard from './pages/Dashboard.svelte';
   import Topology from './pages/Topology.svelte';
+  import Latency from './pages/Latency.svelte';
   import Settings from './pages/Settings.svelte';
   import { settings, applyTheme } from './lib/settings.svelte.js';
   import { nsFilter } from './lib/ns.svelte.js';
@@ -48,8 +49,9 @@
   }
 
   const navItems = [
-    { path: '/',         icon: '☰',  label: 'List'  },
-    { path: '/topology', icon: '⬡',  label: 'Graph' },
+    { path: '/',          icon: '☰',  label: 'List'     },
+    { path: '/topology',  icon: '⬡',  label: 'Graph'    },
+    { path: '/latency',   icon: '◷',  label: 'Latency'  },
   ];
 </script>
 
@@ -133,6 +135,8 @@
   <main>
     {#if page === '/topology'}
       <Topology />
+    {:else if page === '/latency'}
+      <Latency />
     {:else if page === '/settings'}
       <Settings />
     {:else}

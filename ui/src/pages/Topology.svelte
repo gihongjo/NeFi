@@ -85,6 +85,17 @@
     return v >= 100 ? `${Math.round(v)}` : v.toFixed(1);
   }
 
+  // ── 엣지 레이턴시 패널 열기 ───────────────────────────────────
+  async function openEdgePanel(src, dst) {
+    panel = { visible: true, loading: true, data: null, src, dst };
+    try {
+      const data = await fetchEdgeLatency(src, dst, 300);
+      panel = { ...panel, loading: false, data };
+    } catch {
+      panel = { ...panel, loading: false };
+    }
+  }
+
   // ── 레이아웃 실행 ──────────────────────────────────────────────
   function runLayout() {
     if (!cy) return;
@@ -276,16 +287,10 @@
     cy.on('mouseout', () => { tooltip = { ...tooltip, visible: false }; });
 
     // 엣지 클릭 → 레이턴시 패널
-    cy.on('tap', 'edge', async (e) => {
+    cy.on('tap', 'edge', (e) => {
       const d = e.target.data();
       e.target.select();
-      panel = { visible: true, loading: true, data: null, src: d.source, dst: d.target };
-      try {
-        const data = await fetchEdgeLatency(d.source, d.target, 300);
-        panel = { ...panel, loading: false, data };
-      } catch {
-        panel = { ...panel, loading: false };
-      }
+      openEdgePanel(d.source, d.target);
     });
 
     // 캔버스 빈 곳 클릭 → 패널 닫기
