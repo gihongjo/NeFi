@@ -22,6 +22,13 @@ export async function fetchEvents(limit = 100, namespace = '') {
   return r.json();
 }
 
+export async function fetchEdgeLatency(src, dst, window = 300) {
+  const url = `${base()}/api/v1/topology/edge/latency?src=${encodeURIComponent(src)}&dst=${encodeURIComponent(dst)}&window=${window}`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`edge-latency ${r.status}`);
+  return r.json();
+}
+
 export async function fetchNamespaces() {
   const r = await fetch(`${base()}/api/v1/namespaces`);
   if (!r.ok) throw new Error(`namespaces ${r.status}`);

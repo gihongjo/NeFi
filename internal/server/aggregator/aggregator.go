@@ -401,6 +401,52 @@ func (a *Aggregator) prune() {
 	}
 }
 
+// TimeseriesPoint는 특정 엣지의 1초 단위 레이턴시 데이터 포인트다.
+type TimeseriesPoint struct {
+	TimeSec      int64   `json:"t"`       // Unix epoch seconds
+	AvgLatencyMs float64 `json:"avg_ms"`
+	Total        int64   `json:"total"`
+	Success      int64   `json:"success"`
+}
+
+// SnapshotEdgeTimeseries는 src→dst 엣지의 windowSec 범위 1초 단위 시계열을 반환한다.
+// 해당 초에 트래픽이 없으면 해당 포인트는 포함되지 않는다.
+func (a *Aggregator) SnapshotEdgeTimeseries(src, dst string, windowSec int) []TimeseriesPoint {
+	if windowSec < 1 {
+		windowSec = 1
+	}
+	if windowSec > maxWindowSec {
+		windowSec = maxWindowSec
+	}
+	cutoff := time.Now().Unix() - int64(windowSec)
+	ek := EdgeKey{Src: src, Dst: dst}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	result := make([]TimeseriesPoint, 0)
+	for _, eb := range a.edgeBuckets {
+		if eb.sec <= cutoff {
+			continue
+		}
+		ec, ok := eb.edges[ek]
+		if !ok {
+			continue
+		}
+		avgMs := 0.0
+		if ec.LatencyCount > 0 {
+			avgMs = float64(ec.LatencySum) / float64(ec.LatencyCount) / 1e6
+		}
+		result = append(result, TimeseriesPoint{
+			TimeSec:      eb.sec,
+			AvgLatencyMs: avgMs,
+			Total:        ec.Total,
+			Success:      ec.Success,
+		})
+	}
+	return result
+}
+
 // SnapshotEdges는 windowSec 범위의 workload 간 엣지 집계 결과를 반환한다.
 // 반환 map의 키는 EdgeKey{Src, Dst}, 값은 누적 EdgeCounts다.
 func (a *Aggregator) SnapshotEdges(windowSec int) map[EdgeKey]EdgeCounts {

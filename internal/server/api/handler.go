@@ -12,6 +12,7 @@ package api
 import (
 	"net/http"
 	"sort"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -92,6 +93,7 @@ func (h *Handler) Register(r gin.IRouter) {
 		v1.GET("/stats", h.getStats)
 		v1.GET("/events", h.getEvents)
 		v1.GET("/topology", h.getTopology)
+		v1.GET("/topology/edge/latency", h.getEdgeLatency)
 		v1.GET("/namespaces", h.getNamespaces)
 	}
 }
@@ -303,6 +305,114 @@ func splitNodeID(id string) (ns, workload string) {
 		}
 	}
 	return "", id
+}
+
+// ---- Edge Latency ----
+
+type edgeLatencyQuery struct {
+	Src    string `form:"src" binding:"required"`
+	Dst    string `form:"dst" binding:"required"`
+	Window int    `form:"window" binding:"omitempty,min=1,max=300"`
+}
+
+type edgeLatencyResponse struct {
+	Src          string                        `json:"src"`
+	Dst          string                        `json:"dst"`
+	WindowSec    int                           `json:"window_sec"`
+	SampleCount  int                           `json:"sample_count"`
+	AvgLatencyMs float64                       `json:"avg_latency_ms"`
+	P95Ms        float64                       `json:"p95_ms"`
+	P99Ms        float64                       `json:"p99_ms"`
+	Timeseries   []aggregator.TimeseriesPoint  `json:"timeseries"`
+}
+
+// GET /api/v1/topology/edge/latency?src=ns/wl-a&dst=ns/wl-b&window=300
+//
+// raw 이벤트에서 최대 maxEdgeSamples개를 최신 순으로 스캔해 P95/P99를 계산한다.
+// 시계열 평균은 aggregator edgeBucket에서 가져온다.
+func (h *Handler) getEdgeLatency(c *gin.Context) {
+	const maxEdgeSamples = 1000
+	const scanLimit = 10000
+
+	var q edgeLatencyQuery
+	if err := c.ShouldBindQuery(&q); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if q.Window == 0 {
+		q.Window = 300
+	}
+
+	srcNs, srcWl := splitNodeID(q.Src)
+	dstNs, dstWl := splitNodeID(q.Dst)
+
+	// 시간 범위 cutoff (ns 단위)
+	cutoffNs := uint64(time.Now().UnixNano()) - uint64(q.Window)*1_000_000_000
+
+	// namespace 필터로 스캔 범위 축소 (src ns가 있으면 우선 사용)
+	filterNs := srcNs
+	if filterNs == "" {
+		filterNs = dstNs
+	}
+	events := h.store.RecentFiltered(scanLimit, filterNs)
+
+	// 최신 순으로 스캔 — 조기 종료
+	latencies := make([]float64, 0, maxEdgeSamples)
+	for i := len(events) - 1; i >= 0 && len(latencies) < maxEdgeSamples; i-- {
+		ev := events[i]
+		if ev.LatencyNs == 0 || ev.TimestampNs < cutoffNs {
+			continue
+		}
+
+		localWl := aggregator.WorkloadName(ev.PodName)
+		remoteWl := aggregator.WorkloadName(ev.RemotePod)
+
+		matched := false
+		if ev.Direction == 1 {
+			// RECV: 로컬=src → 리모트=dst
+			matched = localWl == srcWl && ev.Namespace == srcNs &&
+				remoteWl == dstWl && ev.RemoteNs == dstNs
+		} else {
+			// SEND: 로컬=dst, 리모트=src
+			matched = localWl == dstWl && ev.Namespace == dstNs &&
+				remoteWl == srcWl && ev.RemoteNs == srcNs
+		}
+		if matched {
+			latencies = append(latencies, float64(ev.LatencyNs)/1e6)
+		}
+	}
+
+	sort.Float64s(latencies)
+	p95, p99 := percentile(latencies, 0.95), percentile(latencies, 0.99)
+	avg := 0.0
+	if len(latencies) > 0 {
+		sum := 0.0
+		for _, v := range latencies {
+			sum += v
+		}
+		avg = sum / float64(len(latencies))
+	}
+
+	ts := h.agg.SnapshotEdgeTimeseries(q.Src, q.Dst, q.Window)
+
+	c.JSON(http.StatusOK, edgeLatencyResponse{
+		Src:          q.Src,
+		Dst:          q.Dst,
+		WindowSec:    q.Window,
+		SampleCount:  len(latencies),
+		AvgLatencyMs: avg,
+		P95Ms:        p95,
+		P99Ms:        p99,
+		Timeseries:   ts,
+	})
+}
+
+func percentile(sorted []float64, p float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	idx := int(float64(len(sorted)-1) * p)
+	return sorted[idx]
 }
 
 // GET /api/v1/namespaces

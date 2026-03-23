@@ -1,6 +1,6 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
-  import { fetchTopology } from '../api/client.js';
+  import { fetchTopology, fetchEdgeLatency } from '../api/client.js';
   import { settings } from '../lib/settings.svelte.js';
   import { THEMES } from '../lib/themes.js';
   import { nsFilter } from '../lib/ns.svelte.js';
@@ -41,6 +41,49 @@
   let layoutDone = false;
   let pollTimer = null;
   let currentData = null;
+
+  // ── 엣지 레이턴시 패널 ────────────────────────────────────────
+  let panel = $state({ visible: false, loading: false, data: null, src: '', dst: '' });
+
+  // SVG 라인 차트 계산
+  const CHART = { w: 340, h: 120, pt: 14, pr: 8, pb: 28, pl: 44 };
+
+  function buildChartPath(ts) {
+    if (!ts || ts.length < 2) return { path: '', points: [], yMax: 0, xMin: 0, xMax: 0 };
+    const xMin = ts[0].t, xMax = ts[ts.length - 1].t;
+    const yMax = Math.max(...ts.map(p => p.avg_ms)) * 1.15 || 1;
+    const xRange = xMax - xMin || 1;
+    const xS = x => CHART.pl + (x - xMin) / xRange * (CHART.w - CHART.pl - CHART.pr);
+    const yS = y => CHART.pt + (1 - y / yMax) * (CHART.h - CHART.pt - CHART.pb);
+
+    // gap 처리: 연속하지 않는 포인트는 M으로 끊음
+    let d = '';
+    for (let i = 0; i < ts.length; i++) {
+      const cx = xS(ts[i].t), cy2 = yS(ts[i].avg_ms);
+      if (i === 0 || ts[i].t - ts[i - 1].t > 5) {
+        d += `M${cx},${cy2}`;
+      } else {
+        d += `L${cx},${cy2}`;
+      }
+    }
+
+    // y축 눈금 (3개)
+    const yTicks = [0, yMax * 0.5, yMax].map(v => ({ v, y: yS(v) }));
+    // x축 눈금 (최대 4개)
+    const step = Math.ceil(ts.length / 4);
+    const xTicks = ts.filter((_, i) => i % step === 0 || i === ts.length - 1)
+      .map(p => ({ t: p.t, x: xS(p.t) }));
+
+    return { path: d, yMax, xMin, xMax, yTicks, xTicks };
+  }
+
+  function fmtTime(sec) {
+    return new Date(sec * 1000).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function fmtMs(v) {
+    return v >= 100 ? `${Math.round(v)}` : v.toFixed(1);
+  }
 
   // ── 레이아웃 실행 ──────────────────────────────────────────────
   function runLayout() {
@@ -231,6 +274,27 @@
     });
 
     cy.on('mouseout', () => { tooltip = { ...tooltip, visible: false }; });
+
+    // 엣지 클릭 → 레이턴시 패널
+    cy.on('tap', 'edge', async (e) => {
+      const d = e.target.data();
+      e.target.select();
+      panel = { visible: true, loading: true, data: null, src: d.source, dst: d.target };
+      try {
+        const data = await fetchEdgeLatency(d.source, d.target, 300);
+        panel = { ...panel, loading: false, data };
+      } catch {
+        panel = { ...panel, loading: false };
+      }
+    });
+
+    // 캔버스 빈 곳 클릭 → 패널 닫기
+    cy.on('tap', (e) => {
+      if (e.target === cy) {
+        cy.$(':selected').unselect();
+        panel = { ...panel, visible: false };
+      }
+    });
   }
 
   // ── 데이터 갱신 (노드 위치 유지) ──────────────────────────────
@@ -354,6 +418,58 @@
 
   <div class="cy-wrap">
     <div bind:this={container} class="cy"></div>
+
+    {#if panel.visible}
+      <div class="edge-panel">
+        <button class="panel-close" onclick={() => { cy?.$(':selected').unselect(); panel = { ...panel, visible: false }; }}>✕</button>
+        <div class="panel-title">
+          <span class="node-id">{panel.src}</span>
+          <span class="arrow">→</span>
+          <span class="node-id">{panel.dst}</span>
+        </div>
+
+        {#if panel.loading}
+          <div class="panel-loading">로딩 중...</div>
+        {:else if !panel.data}
+          <div class="panel-loading">데이터를 불러올 수 없습니다.</div>
+        {:else}
+          {@const d = panel.data}
+          {@const chart = buildChartPath(d.timeseries)}
+
+          <div class="stat-row">
+            <div class="stat"><span class="lbl">평균</span><span class="val">{fmtMs(d.avg_latency_ms)} ms</span></div>
+            <div class="stat"><span class="lbl">P95</span><span class="val {d.p95_ms > 200 ? 'red' : d.p95_ms > 50 ? 'yellow' : 'green'}">{d.p95_ms > 0 ? fmtMs(d.p95_ms) + ' ms' : '—'}</span></div>
+            <div class="stat"><span class="lbl">P99</span><span class="val {d.p99_ms > 200 ? 'red' : d.p99_ms > 50 ? 'yellow' : 'green'}">{d.p99_ms > 0 ? fmtMs(d.p99_ms) + ' ms' : '—'}</span></div>
+            <div class="stat"><span class="lbl">샘플</span><span class="val muted">{d.sample_count}</span></div>
+          </div>
+
+          {#if d.timeseries && d.timeseries.length >= 2}
+            <div class="chart-title">평균 레이턴시 (ms)</div>
+            <svg width={CHART.w} height={CHART.h} class="chart">
+              <!-- y축 그리드 + 눈금 -->
+              {#each chart.yTicks as tick}
+                <line x1={CHART.pl} y1={tick.y} x2={CHART.w - CHART.pr} y2={tick.y} class="grid-line" />
+                <text x={CHART.pl - 4} y={tick.y + 4} class="axis-label" text-anchor="end">{fmtMs(tick.v)}</text>
+              {/each}
+
+              <!-- x축 눈금 -->
+              {#each chart.xTicks as tick}
+                <text x={tick.x} y={CHART.h - 6} class="axis-label" text-anchor="middle">{fmtTime(tick.t).slice(-8)}</text>
+              {/each}
+
+              <!-- 라인 -->
+              <path d={chart.path} class="chart-line" />
+
+              <!-- 축 -->
+              <line x1={CHART.pl} y1={CHART.pt} x2={CHART.pl} y2={CHART.h - CHART.pb} class="axis" />
+              <line x1={CHART.pl} y1={CHART.h - CHART.pb} x2={CHART.w - CHART.pr} y2={CHART.h - CHART.pb} class="axis" />
+            </svg>
+          {:else}
+            <div class="panel-loading" style="font-size:11px;margin-top:12px">시계열 데이터 없음 (트래픽 대기 중)</div>
+          {/if}
+        {/if}
+      </div>
+    {/if}
   </div>
 
   <div class="legend">
@@ -495,8 +611,109 @@
     white-space: nowrap;
   }
 
-  .cy-wrap { flex: 1; overflow: hidden; }
+  .cy-wrap { flex: 1; overflow: hidden; position: relative; }
   .cy { width: 100%; height: 100%; }
+
+  /* ── 엣지 레이턴시 패널 ── */
+  .edge-panel {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 364px;
+    background: #0f1117;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 16px;
+    z-index: 10;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.5);
+  }
+
+  .panel-close {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    background: transparent;
+    border: none;
+    color: #475569;
+    font-size: 14px;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+    line-height: 1;
+  }
+  .panel-close:hover { color: #e2e8f0; background: #1e293b; }
+
+  .panel-title {
+    font-size: 12px;
+    color: #94a3b8;
+    margin-bottom: 12px;
+    padding-right: 20px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .node-id {
+    font-family: monospace;
+    color: #a5b4fc;
+    font-size: 11px;
+    background: #1e1b4b;
+    padding: 2px 6px;
+    border-radius: 4px;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .arrow { color: #475569; font-size: 14px; }
+
+  .stat-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .stat {
+    background: #1e293b;
+    border-radius: 6px;
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 72px;
+  }
+  .stat .lbl { font-size: 10px; color: #64748b; }
+  .stat .val { font-size: 15px; font-weight: 700; color: #e2e8f0; }
+  .stat .val.green  { color: #4ade80; }
+  .stat .val.yellow { color: #facc15; }
+  .stat .val.red    { color: #f87171; }
+  .stat .val.muted  { color: #64748b; font-size: 13px; font-weight: 400; }
+
+  .panel-loading {
+    color: #475569;
+    font-size: 13px;
+    text-align: center;
+    padding: 20px 0;
+  }
+
+  .chart-title {
+    font-size: 10px;
+    color: #475569;
+    margin-bottom: 4px;
+  }
+
+  /* SVG 차트 */
+  .chart { display: block; }
+  .chart-line {
+    fill: none;
+    stroke: #6366f1;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .grid-line { stroke: #1e293b; stroke-width: 1; }
+  .axis      { stroke: #334155; stroke-width: 1; }
+  .axis-label { fill: #475569; font-size: 9px; font-family: monospace; }
 
   .legend {
     padding: 10px 32px;
