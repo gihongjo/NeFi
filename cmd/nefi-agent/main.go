@@ -1,3 +1,5 @@
+//go:build linux
+
 // main.go — nefi-agent 진입점
 //
 // 역할:

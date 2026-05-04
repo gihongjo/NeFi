@@ -3,6 +3,7 @@
         ui ui-dev \
         server server-deploy server-logs server-clean \
         proto \
+        demo demo-dev demo-preview \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
 REGISTRY ?= ghcr.io/gihongjo
@@ -89,6 +90,17 @@ bcc-test-logs:
 bcc-test-clean:
 	kubectl delete pod bcc-test -n nefi --ignore-not-found
 
+## Demo (정적 랜딩 페이지 + mock 데모)
+
+demo:
+	cd ../nefi-demo && npm install && npm run build
+
+demo-dev:
+	cd ../nefi-demo && npm run dev
+
+demo-preview:
+	cd ../nefi-demo && npm run preview
+
 ## Help
 
 help:
@@ -114,6 +126,11 @@ help:
 	@echo ""
 	@echo "Proto:"
 	@echo "  make proto                       Regenerate Go code from .proto files"
+	@echo ""
+	@echo "Demo (정적 랜딩):"
+	@echo "  make demo                        Build demo (demo-dist/)"
+	@echo "  make demo-dev                    Start demo dev server (localhost:5174)"
+	@echo "  make demo-preview                Preview demo build"
 	@echo ""
 	@echo "BCC Test:"
 	@echo "  make bcc-test         Build BCC test image"

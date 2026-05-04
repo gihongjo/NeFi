@@ -2,19 +2,22 @@
 // 데이터 구조를 정의한다.
 //
 // 역할:
-//   BPF 프로그램(nefi_trace.c, ssl_trace.c)이 커널에서 캡처한 이벤트를
-//   ringbuf에 바이너리로 써 넣으면, Go에서 그 바이너리를 이 구조체로
-//   그대로 읽어낸다.
+//
+//	BPF 프로그램(nefi_trace.c, ssl_trace.c)이 커널에서 캡처한 이벤트를
+//	ringbuf에 바이너리로 써 넣으면, Go에서 그 바이너리를 이 구조체로
+//	그대로 읽어낸다.
 //
 // 중요 제약:
-//   DataEvent 구조체의 필드 순서와 크기는 C의 data_event_t와 정확히 일치해야 한다.
-//   한 바이트라도 어긋나면 모든 필드가 잘못된 값으로 읽힌다.
+//
+//	DataEvent 구조체의 필드 순서와 크기는 C의 data_event_t와 정확히 일치해야 한다.
+//	한 바이트라도 어긋나면 모든 필드가 잘못된 값으로 읽힌다.
 //
 // 흐름:
-//   커널 BPF → ringbuf에 data_event_t(4143 bytes) 저장
-//   → loader.go가 binary.LittleEndian으로 읽음
-//   → DataEvent 구조체로 변환
-//   → main.go에서 출력
+//
+//	커널 BPF → ringbuf에 data_event_t(4143 bytes) 저장
+//	→ loader.go가 binary.LittleEndian으로 읽음
+//	→ DataEvent 구조체로 변환
+//	→ main.go에서 출력
 package model
 
 import "fmt"
@@ -25,19 +28,19 @@ const MaxMsgSize = 4096
 type Protocol uint8
 
 const (
-	ProtoUnknown Protocol = 0
-	ProtoHTTP    Protocol = 1
-	ProtoHTTP2   Protocol = 2
-	ProtoMySQL   Protocol = 3
-	ProtoCQL     Protocol = 4
-	ProtoPgSQL   Protocol = 5
-	ProtoDNS     Protocol = 6
-	ProtoRedis   Protocol = 7
-	ProtoNATS    Protocol = 8
-	ProtoMongo   Protocol = 9
-	ProtoKafka   Protocol = 10
-	ProtoMux     Protocol = 11
-	ProtoAMQP    Protocol = 12
+	ProtoUnknown    Protocol = 0
+	ProtoHTTP       Protocol = 1
+	ProtoHTTP2      Protocol = 2
+	ProtoMySQL      Protocol = 3
+	ProtoCQL        Protocol = 4
+	ProtoPgSQL      Protocol = 5
+	ProtoDNS        Protocol = 6
+	ProtoRedis      Protocol = 7
+	ProtoNATS       Protocol = 8
+	ProtoMongo      Protocol = 9
+	ProtoKafka      Protocol = 10
+	ProtoMux        Protocol = 11
+	ProtoAMQP       Protocol = 12
 	ProtoTLS        Protocol = 13
 	ProtoGRPCHeader Protocol = 14 // Go gRPC uprobe로 캡처된 decoded 헤더 이벤트
 )
@@ -80,9 +83,10 @@ func (m MsgType) String() string {
 // Field order and sizes must exactly match the C definition.
 //
 // C layout (packed, 4143 bytes total):
-//   u64 timestamp_ns  u32 pid  u32 fd  u32 msg_size
-//   u8 direction  u8 protocol  u8 msg_type  char comm[16]
-//   u32 remote_ip  u16 remote_port  u16 _pad  char msg[4096]
+//
+//	u64 timestamp_ns  u32 pid  u32 fd  u32 msg_size
+//	u8 direction  u8 protocol  u8 msg_type  char comm[16]
+//	u32 remote_ip  u16 remote_port  u16 _pad  char msg[4096]
 type DataEvent struct {
 	TimestampNs uint64
 	PID         uint32

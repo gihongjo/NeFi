@@ -1,3 +1,5 @@
+//go:build linux
+
 // Package ebpf는 BPF 프로그램의 로드, tracepoint attach, 이벤트 읽기를 담당한다.
 //
 // 역할 (loader.go):
