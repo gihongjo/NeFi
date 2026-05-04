@@ -70,6 +70,15 @@ type connInfoT struct {
 	Pad        uint16
 }
 
+// ConnSnapshot is a userspace view of an established TCP socket.
+type ConnSnapshot struct {
+	PID        uint32
+	FD         uint32
+	LocalPort  uint16
+	RemoteIP   uint32
+	RemotePort uint16
+}
+
 // SeedExistingSockets는 에이전트 시작 시 /proc/<pid>/fd/ 를 전수 스캔해
 // 이미 열려 있는 소켓 fd를 socket_fds BPF 맵에 등록하고,
 // /proc/<pid>/net/tcp에서 remote IP/port를 읽어 conn_info 맵도 복원한다.
@@ -110,7 +119,7 @@ func (l *Loader) SeedExistingSockets() int {
 		}
 
 		// inode→connInfoT 맵: 소켓을 처음 발견할 때 lazy하게 구축
-		var inodeMap map[uint64]connInfoT
+		var inodeMap map[uint64]tcpConnInfo
 		inodeMapBuilt := false
 
 		for _, entry := range entries {
@@ -152,17 +161,94 @@ func (l *Loader) SeedExistingSockets() int {
 
 			// pid의 네트워크 네임스페이스에서 TCP 연결 정보 lazy 로드
 			if !inodeMapBuilt {
-				inodeMap = buildInodeMap(pid)
+				inodeMap = buildTCPConnMap(pid)
 				inodeMapBuilt = true
 			}
 
 			// conn_info 맵에 remote endpoint 복원
 			if ci, ok := inodeMap[inode]; ok && ci.RemoteIP != 0 {
-				_ = l.objs.ConnInfo.Put(key, ci) // best-effort
+				_ = l.objs.ConnInfo.Put(key, connInfoT{
+					RemoteIP:   ci.RemoteIP,
+					RemotePort: ci.RemotePort,
+				}) // best-effort
 			}
 		}
 	}
 	return count
+}
+
+// HostPIDs returns numeric host process IDs from /proc.
+func HostPIDs() []uint32 {
+	procs, err := filepath.Glob("/proc/[0-9]*")
+	if err != nil {
+		return nil
+	}
+
+	pids := make([]uint32, 0, len(procs))
+	for _, procDir := range procs {
+		pid64, err := strconv.ParseUint(filepath.Base(procDir), 10, 32)
+		if err != nil {
+			continue
+		}
+		pids = append(pids, uint32(pid64))
+	}
+	return pids
+}
+
+// ScanEstablishedSocketsForPID returns established TCP sockets for one host PID.
+func ScanEstablishedSocketsForPID(pid uint32) []ConnSnapshot {
+	entries, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
+	if err != nil {
+		return nil
+	}
+
+	var out []ConnSnapshot
+	var inodeMap map[uint64]tcpConnInfo
+	inodeMapBuilt := false
+
+	for _, entry := range entries {
+		fdNum, err := strconv.ParseUint(entry.Name(), 10, 32)
+		if err != nil {
+			continue
+		}
+		fd := uint32(fdNum)
+		if fd <= 2 {
+			continue
+		}
+
+		target, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/%d", pid, fd))
+		if err != nil || !strings.HasPrefix(target, "socket:[") {
+			continue
+		}
+		inodeStr := target[len("socket:[") : len(target)-1]
+		inode, err := strconv.ParseUint(inodeStr, 10, 64)
+		if err != nil {
+			continue
+		}
+
+		if !inodeMapBuilt {
+			inodeMap = buildTCPConnMap(pid)
+			inodeMapBuilt = true
+		}
+		ci, ok := inodeMap[inode]
+		if !ok || ci.RemoteIP == 0 || ci.RemotePort == 0 {
+			continue
+		}
+		out = append(out, ConnSnapshot{
+			PID:        pid,
+			FD:         fd,
+			LocalPort:  ci.LocalPort,
+			RemoteIP:   ci.RemoteIP,
+			RemotePort: ci.RemotePort,
+		})
+	}
+	return out
+}
+
+type tcpConnInfo struct {
+	LocalPort  uint16
+	RemoteIP   uint32
+	RemotePort uint16
 }
 
 // buildInodeMap은 /proc/<pid>/net/tcp 를 파싱해 inode → connInfoT 매핑을 반환한다.
@@ -172,7 +258,19 @@ func (l *Loader) SeedExistingSockets() int {
 //	IP  — __be32를 LE u32로 출력 → host byte order로 변환하려면 byteswap 필요
 //	Port — 커널이 ntohs() 후 출력 → 이미 host byte order, swap 불필요
 func buildInodeMap(pid uint32) map[uint64]connInfoT {
-	m := make(map[uint64]connInfoT)
+	full := buildTCPConnMap(pid)
+	m := make(map[uint64]connInfoT, len(full))
+	for inode, ci := range full {
+		m[inode] = connInfoT{
+			RemoteIP:   ci.RemoteIP,
+			RemotePort: ci.RemotePort,
+		}
+	}
+	return m
+}
+
+func buildTCPConnMap(pid uint32) map[uint64]tcpConnInfo {
+	m := make(map[uint64]tcpConnInfo)
 
 	path := fmt.Sprintf("/proc/%d/net/tcp", pid)
 	f, err := os.Open(path)
@@ -193,6 +291,15 @@ func buildInodeMap(pid uint32) map[uint64]connInfoT {
 
 		// state=01 (ESTABLISHED) 만 등록 — 다른 상태는 remote_ip가 의미 없음
 		if fields[3] != "01" {
+			continue
+		}
+
+		localParts := strings.SplitN(fields[1], ":", 2)
+		if len(localParts) != 2 {
+			continue
+		}
+		localPortVal, err := strconv.ParseUint(localParts[1], 16, 16)
+		if err != nil {
 			continue
 		}
 
@@ -225,7 +332,8 @@ func buildInodeMap(pid uint32) map[uint64]connInfoT {
 			continue
 		}
 
-		m[inodeVal] = connInfoT{
+		m[inodeVal] = tcpConnInfo{
+			LocalPort:  uint16(localPortVal),
 			RemoteIP:   ipHost,
 			RemotePort: uint16(portVal),
 		}

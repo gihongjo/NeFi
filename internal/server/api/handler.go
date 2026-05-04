@@ -17,6 +17,7 @@ import (
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
+	"github.com/gihongjo/nefi/internal/server/connstore"
 	"github.com/gihongjo/nefi/internal/server/store"
 )
 
@@ -77,12 +78,13 @@ type PodLister interface {
 type Handler struct {
 	store store.Store
 	agg   *aggregator.Aggregator
+	conns *connstore.Store
 	pods  PodLister // nil if no K8s pod source
 }
 
 // New는 Handler를 생성한다. pods는 nil이어도 된다.
-func New(s store.Store, agg *aggregator.Aggregator, pods PodLister) *Handler {
-	return &Handler{store: s, agg: agg, pods: pods}
+func New(s store.Store, agg *aggregator.Aggregator, conns *connstore.Store, pods PodLister) *Handler {
+	return &Handler{store: s, agg: agg, conns: conns, pods: pods}
 }
 
 // Register는 라우터에 엔드포인트를 등록한다.
@@ -247,6 +249,7 @@ func (h *Handler) getTopology(c *gin.Context) {
 	// 엣지 수집: aggregator 슬라이딩 윈도우 (5분 기본) — 링 버퍼 turnover와 무관하게 안정적
 	edgesRaw := h.agg.SnapshotEdges(q.Window)
 	edges := make([]topoEdge, 0, len(edgesRaw))
+	edgeSet := make(map[string]struct{}, len(edgesRaw))
 	for ek, ec := range edgesRaw {
 		// namespace 필터 적용
 		if q.Namespace != "" {
@@ -272,8 +275,10 @@ func (h *Handler) getTopology(c *gin.Context) {
 		if ec.LatencyCount > 0 {
 			avgLatencyMs = float64(ec.LatencySum) / float64(ec.LatencyCount) / 1e6
 		}
+		id := ek.Src + "->" + ek.Dst
+		edgeSet[id] = struct{}{}
 		edges = append(edges, topoEdge{
-			ID:           ek.Src + "->" + ek.Dst,
+			ID:           id,
 			Source:       ek.Src,
 			Target:       ek.Dst,
 			Total:        ec.Total,
@@ -282,6 +287,26 @@ func (h *Handler) getTopology(c *gin.Context) {
 			SuccessRate:  rate,
 			AvgLatencyMs: avgLatencyMs,
 		})
+	}
+
+	if h.conns != nil {
+		for _, edge := range h.conns.Snapshot(q.Namespace) {
+			id := edge.Key.Src + "->" + edge.Key.Dst
+			if _, ok := edgeSet[id]; ok {
+				continue
+			}
+			for _, nodeID := range []string{edge.Key.Src, edge.Key.Dst} {
+				if _, ok := nodeSet[nodeID]; !ok {
+					ns, workload := splitNodeID(nodeID)
+					nodeSet[nodeID] = topoNode{ID: nodeID, Namespace: ns, Workload: workload}
+				}
+			}
+			edges = append(edges, topoEdge{
+				ID:     id,
+				Source: edge.Key.Src,
+				Target: edge.Key.Dst,
+			})
+		}
 	}
 
 	nodes := make([]topoNode, 0, len(nodeSet))

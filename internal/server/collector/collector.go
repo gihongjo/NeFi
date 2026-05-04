@@ -1,13 +1,15 @@
 // Package collector는 nefi-agent로부터 이벤트를 수신하는 gRPC 서비스를 구현한다.
 //
 // 역할:
-//   NefiCollector.SendEvents: agent가 클라이언트 스트리밍으로 TraceEvent를 push하면
-//   HTTP 요청/응답을 연결(fd)단위로 추적해 메타데이터를 보강한 뒤 Store에 저장한다.
+//
+//	NefiCollector.SendEvents: agent가 클라이언트 스트리밍으로 TraceEvent를 push하면
+//	HTTP 요청/응답을 연결(fd)단위로 추적해 메타데이터를 보강한 뒤 Store에 저장한다.
 //
 // HTTP 연결 추적:
-//   요청 이벤트(method/path 있음, status 없음) → connTracker에 {pod, pid, fd} → {method, path} 저장
-//   응답 이벤트(status 있음, method 없음)      → connTracker에서 꺼내 method/path 채움
-//   이를 통해 응답 이벤트에도 엔드포인트 정보가 기록된다.
+//
+//	요청 이벤트(method/path 있음, status 없음) → connTracker에 {pod, pid, fd} → {method, path} 저장
+//	응답 이벤트(status 있음, method 없음)      → connTracker에서 꺼내 method/path 채움
+//	이를 통해 응답 이벤트에도 엔드포인트 정보가 기록된다.
 package collector
 
 import (
@@ -15,6 +17,7 @@ import (
 	"log"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/server/connstore"
 	"github.com/gihongjo/nefi/internal/server/httpparse"
 	"github.com/gihongjo/nefi/internal/server/store"
 	"golang.org/x/net/http2/hpack"
@@ -24,15 +27,17 @@ import (
 // Service는 NefiCollectorServer 인터페이스를 구현한다.
 type Service struct {
 	nefiv1.UnimplementedNefiCollectorServer
-	store   store.Store
-	tracker *connTracker
+	store     store.Store
+	connStore *connstore.Store
+	tracker   *connTracker
 }
 
 // New는 주어진 Store를 사용하는 CollectorService를 반환한다.
-func New(s store.Store) *Service {
+func New(s store.Store, cs *connstore.Store) *Service {
 	return &Service{
-		store:   s,
-		tracker: newConnTracker(),
+		store:     s,
+		connStore: cs,
+		tracker:   newConnTracker(),
 	}
 }
 
@@ -53,6 +58,11 @@ func (s *Service) SendEvents(stream nefiv1.NefiCollector_SendEventsServer) error
 		if err != nil {
 			log.Printf("[collector] stream error from %s: %v", addr, err)
 			return err
+		}
+		if event.IsConnHint && s.connStore != nil {
+			s.connStore.AddHint(event)
+			received++
+			continue
 		}
 		s.enrichHTTP(event)
 		s.enrichGRPCHeader(event)
@@ -138,11 +148,12 @@ func parseGRPCStatusStr(s string) int32 {
 // enrichGRPC는 Protocol=2 (HTTP/2) 이벤트에서 gRPC 메타데이터를 파싱한다.
 //
 // HTTP/2 HEADERS 프레임 9바이트 헤더:
-//   [0:3] length (big-endian 24-bit)
-//   [3]   type   (0x01 = HEADERS)
-//   [4]   flags  (0x01=END_STREAM, 0x04=END_HEADERS)
-//   [5:9] stream ID (big-endian, 최상위 비트 제거)
-//   [9:]  HPACK-encoded header block
+//
+//	[0:3] length (big-endian 24-bit)
+//	[3]   type   (0x01 = HEADERS)
+//	[4]   flags  (0x01=END_STREAM, 0x04=END_HEADERS)
+//	[5:9] stream ID (big-endian, 최상위 비트 제거)
+//	[9:]  HPACK-encoded header block
 //
 // 요청 HEADERS (:path 있음):  GrpcPath/GrpcStreamId 설정, grpcHdrCache에 저장
 // 응답 trailer (grpc-status): grpcHdrCache에서 path 복원, latency 계산

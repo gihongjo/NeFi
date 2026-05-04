@@ -3,20 +3,21 @@
 // main.go — nefi-agent 진입점
 //
 // 역할:
-//   에이전트의 시작부터 종료까지 전체 생명주기를 관리하고,
-//   BPF로부터 올라오는 이벤트를 읽어 nefi-server로 전송한다.
+//
+//	에이전트의 시작부터 종료까지 전체 생명주기를 관리하고,
+//	BPF로부터 올라오는 이벤트를 읽어 nefi-server로 전송한다.
 //
 // 흐름:
-//   1. Loader 초기화 — nefi_trace.c (syscall tracepoint)
-//   2. SSLLoader + ProcScanner — ssl_trace.c (TLS uprobe)
-//   3. GRPCLoader + GRPCScanner — grpc_trace.c (Go gRPC uprobe)
-//      → 세 BPF 프로그램이 하나의 ring buffer 공유
-//   4. 이벤트 루프
-//      - ProtoHTTP  : HTTP/1.x 트래픽
-//      - ProtoHTTP2 : HTTP/2(gRPC) 소켓 프레임 — remote IP 확보 후 stream 캐시 업데이트
-//      - ProtoTLS   : TLS uprobe 평문
-//      - ProtoGRPCHeader(14): Go gRPC uprobe 디코딩 헤더 — stream 캐시에서 remote IP 조회
-//   5. 종료 — SIGINT/SIGTERM → loader.Close()
+//  1. Loader 초기화 — nefi_trace.c (syscall tracepoint)
+//  2. SSLLoader + ProcScanner — ssl_trace.c (TLS uprobe)
+//  3. GRPCLoader + GRPCScanner — grpc_trace.c (Go gRPC uprobe)
+//     → 세 BPF 프로그램이 하나의 ring buffer 공유
+//  4. 이벤트 루프
+//     - ProtoHTTP  : HTTP/1.x 트래픽
+//     - ProtoHTTP2 : HTTP/2(gRPC) 소켓 프레임 — remote IP 확보 후 stream 캐시 업데이트
+//     - ProtoTLS   : TLS uprobe 평문
+//     - ProtoGRPCHeader(14): Go gRPC uprobe 디코딩 헤더 — stream 캐시에서 remote IP 조회
+//  5. 종료 — SIGINT/SIGTERM → loader.Close()
 package main
 
 import (
@@ -53,6 +54,13 @@ type grpcStreamVal struct {
 	remotePod string
 	expiresAt time.Time
 }
+
+const (
+	connDirUnknown       = 0
+	connDirLocalToRemote = 1
+	connDirRemoteToLocal = 2
+	ephemeralPortStart   = 32768
+)
 
 var (
 	grpcStreamMu    sync.Mutex
@@ -141,10 +149,15 @@ func main() {
 	// nefi-server gRPC sender
 	var sender *agentgrpc.Sender
 	nodeName := os.Getenv("NODE_NAME")
+	selfPID := uint32(os.Getpid())
 	if *serverAddr != "" {
 		sender = agentgrpc.New(*serverAddr, nodeName)
 		defer sender.Close()
 		fmt.Printf("[+] gRPC sender active → %s\n", *serverAddr)
+	}
+	if sender != nil && resolver != nil {
+		go runConnScanner(sender, resolver, selfPID)
+		fmt.Println("[+] TCP connection hints active (30 s scan interval)")
 	}
 
 	fmt.Println("[*] Tracing socket I/O... Press Ctrl+C to stop.")
@@ -173,8 +186,6 @@ func main() {
 		fmt.Println("\n[*] Shutting down...")
 		loader.Close()
 	}()
-
-	selfPID := uint32(os.Getpid())
 
 	for {
 		event, err := loader.Read()
@@ -294,4 +305,70 @@ func main() {
 	}
 
 	fmt.Println("[*] Done.")
+}
+
+func runConnScanner(sender *agentgrpc.Sender, resolver *agentk8s.Resolver, selfPID uint32) {
+	scan := func() {
+		for _, pid := range agentebpf.HostPIDs() {
+			if pid == selfPID {
+				continue
+			}
+			pod := resolver.Resolve(pid)
+			if pod == nil || pod.Namespace == "nefi" {
+				continue
+			}
+
+			for _, c := range agentebpf.ScanEstablishedSocketsForPID(pid) {
+				remoteNs, remotePod := "", ""
+				remoteIsService := false
+				if rp := resolver.ResolveIP(c.RemoteIP); rp != nil {
+					remoteNs = rp.Namespace
+					remotePod = rp.PodName
+				} else if svc := resolver.ResolveServiceIP(c.RemoteIP); svc != nil {
+					remoteNs = svc.Namespace
+					remotePod = svc.Name
+					remoteIsService = true
+				}
+				direction := inferConnDirection(c.LocalPort, c.RemotePort, remoteIsService)
+				if direction == connDirUnknown {
+					continue
+				}
+
+				sender.SendConnHint(
+					c.PID,
+					c.FD,
+					pod.Namespace,
+					pod.PodName,
+					c.RemoteIP,
+					c.RemotePort,
+					remoteNs,
+					remotePod,
+					direction,
+				)
+			}
+		}
+	}
+
+	scan()
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		scan()
+	}
+}
+
+func inferConnDirection(localPort, remotePort uint16, remoteIsService bool) uint32 {
+	if remoteIsService {
+		return connDirLocalToRemote
+	}
+	localEphemeral := localPort >= ephemeralPortStart
+	remoteEphemeral := remotePort >= ephemeralPortStart
+	switch {
+	case localEphemeral && !remoteEphemeral:
+		return connDirLocalToRemote
+	case remoteEphemeral && !localEphemeral:
+		return connDirRemoteToLocal
+	default:
+		return connDirUnknown
+	}
 }

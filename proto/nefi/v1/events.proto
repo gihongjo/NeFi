@@ -40,4 +40,10 @@ message TraceEvent {
   string grpc_path      = 22; // /package.Service/Method
   int32  grpc_status    = 23; // 0=OK, 2=UNKNOWN, ... (-1 = request, not yet responded)
   uint32 grpc_stream_id = 24; // HTTP/2 stream ID
+
+  // TCP connection hint (populated by agent ConnScanner; no payload).
+  // conn_direction: 0=unknown, 1=local->remote, 2=remote->local.
+  reserved 31, 32;
+  bool   is_conn_hint  = 30;
+  uint32 conn_direction = 33;
 }

@@ -75,6 +75,7 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
   - TLS uprobe — OpenSSL (`SSL_write` / `SSL_read`) and Go `crypto/tls`
   - K8s metadata enrichment: PID → Pod, IP → Pod/Service
   - gRPC client-streaming sender with exponential backoff
+  - TCP connection hints from established sockets for topology visibility before request parsing
 
 - [x] **nefi-server**
   - gRPC `CollectorService` receiving events from all agents

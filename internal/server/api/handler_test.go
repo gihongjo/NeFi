@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
+	"github.com/gihongjo/nefi/internal/server/connstore"
 	"github.com/gihongjo/nefi/internal/server/store"
+	"github.com/gin-gonic/gin"
 )
 
 func init() {
@@ -22,7 +23,7 @@ type fakeStore struct {
 	events []*nefiv1.TraceEvent
 }
 
-func (f *fakeStore) Add(ev *nefiv1.TraceEvent)                 { f.events = append(f.events, ev) }
+func (f *fakeStore) Add(ev *nefiv1.TraceEvent) { f.events = append(f.events, ev) }
 func (f *fakeStore) Subscribe() <-chan *nefiv1.TraceEvent {
 	ch := make(chan *nefiv1.TraceEvent, len(f.events)+1)
 	for _, ev := range f.events {
@@ -30,7 +31,7 @@ func (f *fakeStore) Subscribe() <-chan *nefiv1.TraceEvent {
 	}
 	return ch
 }
-func (f *fakeStore) Unsubscribe(_ <-chan *nefiv1.TraceEvent)   {}
+func (f *fakeStore) Unsubscribe(_ <-chan *nefiv1.TraceEvent) {}
 func (f *fakeStore) Recent(n int) []*nefiv1.TraceEvent {
 	if n >= len(f.events) {
 		return f.events
@@ -58,7 +59,15 @@ var _ store.Store = (*fakeStore)(nil)
 
 func newRouter(s store.Store) *gin.Engine {
 	agg := aggregator.New(s)
-	h := New(s, agg, nil) // pods=nil: K8s 없는 테스트 환경
+	h := New(s, agg, nil, nil) // pods=nil: K8s 없는 테스트 환경
+	r := gin.New()
+	h.Register(r)
+	return r
+}
+
+func newRouterWithConns(s store.Store, conns *connstore.Store) *gin.Engine {
+	agg := aggregator.New(s)
+	h := New(s, agg, conns, nil)
 	r := gin.New()
 	h.Register(r)
 	return r
@@ -68,13 +77,13 @@ func newRouter(s store.Store) *gin.Engine {
 func TestGetEvents_GRPCFields(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
 		{
-			Protocol:    2,
-			Namespace:   "default",
-			PodName:     "greeter-abc12-xyz01",
+			Protocol:     2,
+			Namespace:    "default",
+			PodName:      "greeter-abc12-xyz01",
 			GrpcStreamId: 1,
-			GrpcPath:    "/helloworld.Greeter/SayHello",
-			GrpcStatus:  0,
-			LatencyNs:   5_000_000,
+			GrpcPath:     "/helloworld.Greeter/SayHello",
+			GrpcStatus:   0,
+			LatencyNs:    5_000_000,
 		},
 	}}
 
@@ -110,13 +119,13 @@ func TestGetEvents_GRPCFields(t *testing.T) {
 func TestGetTopology_GRPCEdge(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
 		{
-			Protocol:  2,
-			Namespace: "default",
-			PodName:   "greeter-abc12-xyz01",
-			RemotePod: "client-def34-uvw56",
-			RemoteNs:  "default",
-			Direction: 0, // SEND (server-side response)
-			GrpcPath:  "/helloworld.Greeter/SayHello",
+			Protocol:   2,
+			Namespace:  "default",
+			PodName:    "greeter-abc12-xyz01",
+			RemotePod:  "client-def34-uvw56",
+			RemoteNs:   "default",
+			Direction:  0, // SEND (server-side response)
+			GrpcPath:   "/helloworld.Greeter/SayHello",
 			GrpcStatus: 0, // OK
 		},
 	}}
@@ -213,5 +222,38 @@ func TestGetTopology_PendingGRPCSkipped(t *testing.T) {
 
 	if len(resp.Edges) != 0 {
 		t.Errorf("pending gRPC should not appear in topology, got %d edges", len(resp.Edges))
+	}
+}
+
+func TestGetTopology_ConnectionHintEdge(t *testing.T) {
+	s := &fakeStore{}
+	conns := connstore.New(time.Minute)
+	conns.AddHint(&nefiv1.TraceEvent{
+		IsConnHint:    true,
+		Namespace:     "default",
+		PodName:       "frontend-abcdef123-bbb22",
+		RemoteNs:      "default",
+		RemotePod:     "productcatalogservice-abcdef123-ddd44",
+		ConnDirection: connstore.DirectionLocalToRemote,
+	})
+
+	r := newRouterWithConns(s, conns)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Edges) != 1 {
+		t.Fatalf("edges: got %d, want 1", len(resp.Edges))
+	}
+	edge := resp.Edges[0]
+	if edge.Source != "default/frontend" || edge.Target != "default/productcatalogservice" {
+		t.Fatalf("edge = %s -> %s", edge.Source, edge.Target)
+	}
+	if edge.Total != 0 || edge.Success != 0 || edge.Error != 0 {
+		t.Fatalf("connection hint edge should not have metrics: %+v", edge)
 	}
 }

@@ -75,6 +75,7 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
   - TLS uprobe — OpenSSL (`SSL_write` / `SSL_read`) 및 Go `crypto/tls`
   - K8s 메타데이터 enrichment: PID → Pod, IP → Pod/Service
   - 지수 백오프 적용된 gRPC client-streaming 전송
+  - 요청 파싱 전에도 토폴로지를 표시하기 위한 ESTABLISHED TCP 연결 힌트
 
 - [x] **nefi-server**
   - 모든 에이전트로부터 이벤트를 수신하는 gRPC `CollectorService`

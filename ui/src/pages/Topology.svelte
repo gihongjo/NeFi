@@ -184,6 +184,7 @@
 
   // ── 색상 ───────────────────────────────────────────────────────
   function rateColor(rate) {
+    if (rate == null) return '#94a3b8';
     if (rate >= 95) return '#4ade80';
     if (rate >= 80) return '#facc15';
     return '#f87171';
@@ -226,7 +227,8 @@
           error: e.error,
           success_rate: e.success_rate,
           avg_latency_ms: e.avg_latency_ms || 0,
-          color: rateColor(e.success_rate),
+          observed_only: (e.total || 0) === 0,
+          color: (e.total || 0) === 0 ? '#94a3b8' : rateColor(e.success_rate),
         },
       });
     });
@@ -259,6 +261,18 @@
     cy.on('mouseover', 'edge', (e) => {
       const d = e.target.data();
       const pos = e.originalEvent;
+      if (d.observed_only) {
+        tooltip = {
+          visible: true,
+          html: `
+            <div><span class="lbl">경로</span> ${d.source} → ${d.target}</div>
+            <div><span class="lbl">상태</span> TCP 연결 관측</div>
+          `,
+          x: pos.clientX + 14,
+          y: pos.clientY + 14,
+        };
+        return;
+      }
       const cls = d.success_rate >= 95 ? 'green' : d.success_rate >= 80 ? 'yellow' : 'red';
       const latency = d.avg_latency_ms > 0
         ? `<div><span class="lbl">레이턴시</span> <span class="${d.avg_latency_ms < 50 ? 'green' : d.avg_latency_ms < 200 ? 'yellow' : 'red'}">${d.avg_latency_ms.toFixed(1)} ms</span></div>`
@@ -289,6 +303,7 @@
     // 엣지 클릭 → 레이턴시 패널
     cy.on('tap', 'edge', (e) => {
       const d = e.target.data();
+      if (d.observed_only) return;
       e.target.select();
       openEdgePanel(d.source, d.target);
     });

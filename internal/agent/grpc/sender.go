@@ -1,12 +1,14 @@
 // Package grpc는 nefi-agent에서 nefi-server로 이벤트를 전송하는 gRPC 클라이언트다.
 //
 // 역할:
-//   agent의 이벤트 루프에서 DataEvent를 받아 TraceEvent proto로 변환한 뒤,
-//   nefi-server의 NefiCollector.SendEvents 스트림에 전송한다.
+//
+//	agent의 이벤트 루프에서 DataEvent를 받아 TraceEvent proto로 변환한 뒤,
+//	nefi-server의 NefiCollector.SendEvents 스트림에 전송한다.
 //
 // 재연결 전략:
-//   연결이 끊기면 exponential backoff(최대 30초)로 재연결을 시도한다.
-//   server가 잠시 내려가도 agent는 계속 캡처를 유지한다.
+//
+//	연결이 끊기면 exponential backoff(최대 30초)로 재연결을 시도한다.
+//	server가 잠시 내려가도 agent는 계속 캡처를 유지한다.
 package grpc
 
 import (
@@ -68,6 +70,32 @@ func (s *Sender) Send(ev *model.DataEvent, namespace, podName, remoteNs, remoteP
 		RemoteNs:    remoteNs,
 		RemotePod:   remotePod,
 		Payload:     ev.Payload(),
+	}
+
+	select {
+	case s.ch <- proto:
+	default:
+		// 큐 가득 참 → drop
+	}
+}
+
+// SendConnHint sends a payload-free TCP connection hint. These hints let the
+// server show topology edges for long-lived connections even before an
+// application-level request/response record is parsed.
+func (s *Sender) SendConnHint(pid, fd uint32, namespace, podName string, remoteIP uint32, remotePort uint16, remoteNs, remotePod string, connDirection uint32) {
+	proto := &nefiv1.TraceEvent{
+		TimestampNs:   uint64(time.Now().UnixNano()),
+		Pid:           pid,
+		Fd:            fd,
+		Namespace:     namespace,
+		PodName:       podName,
+		NodeName:      s.nodeName,
+		RemoteIp:      remoteIP,
+		RemotePort:    uint32(remotePort),
+		RemoteNs:      remoteNs,
+		RemotePod:     remotePod,
+		IsConnHint:    true,
+		ConnDirection: connDirection,
 	}
 
 	select {

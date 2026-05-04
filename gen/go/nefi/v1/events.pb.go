@@ -52,6 +52,8 @@ type TraceEvent struct {
 	GrpcPath      string `protobuf:"bytes,22,opt,name=grpc_path,json=grpcPath,proto3" json:"grpc_path,omitempty"`                // /package.Service/Method
 	GrpcStatus    int32  `protobuf:"varint,23,opt,name=grpc_status,json=grpcStatus,proto3" json:"grpc_status,omitempty"`         // 0=OK, 2=UNKNOWN, ... (-1 = request, not yet responded)
 	GrpcStreamId  uint32 `protobuf:"varint,24,opt,name=grpc_stream_id,json=grpcStreamId,proto3" json:"grpc_stream_id,omitempty"` // HTTP/2 stream ID
+	IsConnHint    bool   `protobuf:"varint,30,opt,name=is_conn_hint,json=isConnHint,proto3" json:"is_conn_hint,omitempty"`
+	ConnDirection uint32 `protobuf:"varint,33,opt,name=conn_direction,json=connDirection,proto3" json:"conn_direction,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -254,11 +256,25 @@ func (x *TraceEvent) GetGrpcStreamId() uint32 {
 	return 0
 }
 
+func (x *TraceEvent) GetIsConnHint() bool {
+	if x != nil {
+		return x.IsConnHint
+	}
+	return false
+}
+
+func (x *TraceEvent) GetConnDirection() uint32 {
+	if x != nil {
+		return x.ConnDirection
+	}
+	return 0
+}
+
 var File_nefi_v1_events_proto protoreflect.FileDescriptor
 
 const file_nefi_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x14nefi/v1/events.proto\x12\anefi.v1\"\xcd\x05\n" +
+	"\x14nefi/v1/events.proto\x12\anefi.v1\"\xa2\x06\n" +
 	"\n" +
 	"TraceEvent\x12!\n" +
 	"\ftimestamp_ns\x18\x01 \x01(\x04R\vtimestampNs\x12\x10\n" +
@@ -291,7 +307,10 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"\tgrpc_path\x18\x16 \x01(\tR\bgrpcPath\x12\x1f\n" +
 	"\vgrpc_status\x18\x17 \x01(\x05R\n" +
 	"grpcStatus\x12$\n" +
-	"\x0egrpc_stream_id\x18\x18 \x01(\rR\fgrpcStreamIdB/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
+	"\x0egrpc_stream_id\x18\x18 \x01(\rR\fgrpcStreamId\x12 \n" +
+	"\fis_conn_hint\x18\x1e \x01(\bR\n" +
+	"isConnHint\x12%\n" +
+	"\x0econn_direction\x18! \x01(\rR\rconnDirectionJ\x04\b\x1f\x10 J\x04\b \x10!B/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
 
 var (
 	file_nefi_v1_events_proto_rawDescOnce sync.Once

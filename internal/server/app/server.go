@@ -19,6 +19,7 @@ import (
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/api"
 	"github.com/gihongjo/nefi/internal/server/collector"
+	"github.com/gihongjo/nefi/internal/server/connstore"
 	"github.com/gihongjo/nefi/internal/server/hub"
 	"github.com/gihongjo/nefi/internal/server/store"
 	"github.com/gihongjo/nefi/web"
@@ -48,6 +49,7 @@ type Server struct {
 func New(cfg Config) (*Server, error) {
 
 	s := store.New(cfg.Capacity)
+	cs := connstore.New(connstore.DefaultTTL)
 	agg := aggregator.New(s)
 	h := hub.New(s, agg, cfg.AllowedOrigins)
 
@@ -59,7 +61,7 @@ func New(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("gRPC listen %s: %w", cfg.GRPCAddr, err)
 	}
 	grpcSrv := grpc.NewServer()
-	nefiv1.RegisterNefiCollectorServer(grpcSrv, collector.New(s))
+	nefiv1.RegisterNefiCollectorServer(grpcSrv, collector.New(s, cs))
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
@@ -79,7 +81,7 @@ func New(cfg Config) (*Server, error) {
 		}
 		r.Use(cors.New(corsCfg))
 	}
-	api.New(s, agg, nil).Register(r)
+	api.New(s, agg, cs, nil).Register(r)
 	r.GET("/ws", gin.WrapH(h))
 
 	// Svelte 빌드 결과물 (web/dist/) 서빙
