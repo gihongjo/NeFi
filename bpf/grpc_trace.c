@@ -119,6 +119,13 @@ struct data_event_t {
 	char msg[MAX_MSG_SIZE]; // "name\0value\0"
 } __attribute__((packed));
 
+_Static_assert(sizeof(struct data_event_t) == 4143, "data_event_t size must match Go DataEvent binary layout");
+_Static_assert(__builtin_offsetof(struct data_event_t, timestamp_ns) == 0, "data_event_t.timestamp_ns offset changed");
+_Static_assert(__builtin_offsetof(struct data_event_t, direction) == 20, "data_event_t.direction offset changed");
+_Static_assert(__builtin_offsetof(struct data_event_t, comm) == 23, "data_event_t.comm offset changed");
+_Static_assert(__builtin_offsetof(struct data_event_t, remote_ip) == 39, "data_event_t.remote_ip offset changed");
+_Static_assert(__builtin_offsetof(struct data_event_t, msg) == 47, "data_event_t.msg offset changed");
+
 // ─── BPF Maps ─────────────────────────────────────────────────────
 
 // events: MapReplacements로 nefi_trace의 ring buffer와 교체됨

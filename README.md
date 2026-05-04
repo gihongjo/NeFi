@@ -48,7 +48,7 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
 ┌─────────────────────────────────────────┐
 │  nefi-server                            │
 │  ├── gRPC CollectorService   (:9090)    │
-│  ├── In-memory store (500k events)      │  ◀─ source of truth
+│  ├── In-memory store (configurable)     │  ◀─ source of truth
 │  │     ├── Aggregator (1s buckets)      │     for all consumers
 │  │     │     └── WebSocket hub          │
 │  │     └── WebSocket hub (history)      │
@@ -78,9 +78,10 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
 
 - [x] **nefi-server**
   - gRPC `CollectorService` receiving events from all agents
-  - In-memory ring buffer (last 500k events) — single source of truth
+  - In-memory ring buffer (default last 10k events, configurable with `--capacity`) — single source of truth
   - Sliding-window aggregator (1s buckets, up to 5-minute window)
   - WebSocket hub: pushes aggregated stats (1s) and raw events to connected browsers
+  - Same-origin WebSocket/API access by default, with optional `--allowed-origins` for cross-origin deployments
   - REST API: `GET /stats`, `GET /events`, `GET /topology`
 
 - [x] **Web UI**
@@ -98,7 +99,6 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
 - [ ] Multi-cluster support
 - [ ] Dashboard authentication
 - [ ] Helm chart
-- [ ] Struct layout validation — automated check that `DataEvent` (Go) and `data_event_t` (C) field order and sizes match at build time, to catch silent misreads caused by any layout drift
 
 ---
 

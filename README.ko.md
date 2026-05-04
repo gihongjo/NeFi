@@ -48,7 +48,7 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
 ┌─────────────────────────────────────────┐
 │  nefi-server                            │
 │  ├── gRPC CollectorService   (:9090)    │
-│  ├── 인메모리 스토어 (최근 50만 이벤트)  │  ◀─ 모든 소비자의 단일 원본
+│  ├── 인메모리 스토어 (설정 가능)         │  ◀─ 모든 소비자의 단일 원본
 │  │     ├── Aggregator (1초 단위 버킷)   │
 │  │     │     └── WebSocket 허브         │
 │  │     └── WebSocket 허브 (히스토리)    │
@@ -78,9 +78,10 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
 
 - [x] **nefi-server**
   - 모든 에이전트로부터 이벤트를 수신하는 gRPC `CollectorService`
-  - 인메모리 링 버퍼 스토어 (최근 50만 이벤트) — 모든 소비자의 단일 원본
+  - 인메모리 링 버퍼 스토어 (기본 최근 1만 이벤트, `--capacity`로 설정 가능) — 모든 소비자의 단일 원본
   - 슬라이딩 윈도우 집계기 (1초 단위 버킷, 최대 5분)
   - WebSocket 허브: 집계 통계(1초)와 raw 이벤트를 연결된 브라우저에 전송
+  - 기본 same-origin WebSocket/API 접근, cross-origin 배포 시 `--allowed-origins`로 허용 목록 설정
   - REST API: `GET /stats`, `GET /events`, `GET /topology`
 
 - [x] **Web UI**
@@ -98,7 +99,6 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
 - [ ] 멀티 클러스터 지원
 - [ ] 대시보드 인증
 - [ ] Helm chart
-- [ ] 구조체 레이아웃 검증 — `DataEvent` (Go)와 `data_event_t` (C)의 필드 순서·크기 일치 여부를 빌드 타임에 자동으로 검사하는 장치 (레이아웃 불일치로 인한 묵시적 오독 방지)
 
 ---
 

@@ -1,8 +1,9 @@
 // Package hub는 WebSocket 클라이언트에게 이벤트와 집계 통계를 broadcast하는 허브를 구현한다.
 //
 // 메시지 타입 (type 필드로 구분):
-//   {"type":"event", ...}  — raw 캡처 이벤트 (실시간)
-//   {"type":"stats", "window_sec":60, "endpoints":[...]}  — 1초마다 슬라이딩 윈도우 집계
+//
+//	{"type":"event", ...}  — raw 캡처 이벤트 (실시간)
+//	{"type":"stats", "window_sec":60, "endpoints":[...]}  — 1초마다 슬라이딩 윈도우 집계
 //
 // WebSocket 엔드포인트: GET /ws
 //   - 연결 시 최근 100개 이벤트를 먼저 전송 (히스토리)
@@ -13,6 +14,8 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,10 +34,6 @@ const (
 	maxMessageSize = 512
 )
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true }, // 개발 편의상 전체 허용
-}
-
 // WsEvent는 raw 이벤트 WebSocket 메시지다. Type은 항상 "event".
 type WsEvent struct {
 	Type            string `json:"type"` // "event"
@@ -42,7 +41,7 @@ type WsEvent struct {
 	PID             uint32 `json:"pid"`
 	FD              uint32 `json:"fd"`
 	MsgSize         uint32 `json:"msg_size"`
-	Direction       uint32 `json:"direction"`   // 0=send, 1=recv
+	Direction       uint32 `json:"direction"` // 0=send, 1=recv
 	Protocol        uint32 `json:"protocol"`
 	MsgType         uint32 `json:"msg_type"`
 	Comm            string `json:"comm"`
@@ -69,13 +68,15 @@ type WsStats struct {
 
 // Hub는 Store와 Aggregator를 구독하고 WebSocket 클라이언트에게 이벤트/통계를 broadcast한다.
 type Hub struct {
-	store   store.Store
-	agg     *aggregator.Aggregator
-	sub     <-chan *nefiv1.TraceEvent
-	aggSub  <-chan []aggregator.EndpointStat
-	clients map[*client]struct{}
-	mu      sync.Mutex
-	done    chan struct{}
+	store           store.Store
+	agg             *aggregator.Aggregator
+	sub             <-chan *nefiv1.TraceEvent
+	aggSub          <-chan []aggregator.EndpointStat
+	clients         map[*client]struct{}
+	mu              sync.Mutex
+	done            chan struct{}
+	origins         map[string]struct{}
+	allowAllOrigins bool
 }
 
 type client struct {
@@ -84,7 +85,7 @@ type client struct {
 }
 
 // New는 Hub를 생성하고 Store/Aggregator 구독을 시작한다.
-func New(s store.Store, agg *aggregator.Aggregator) *Hub {
+func New(s store.Store, agg *aggregator.Aggregator, allowedOrigins []string) *Hub {
 	h := &Hub{
 		store:   s,
 		agg:     agg,
@@ -92,6 +93,18 @@ func New(s store.Store, agg *aggregator.Aggregator) *Hub {
 		aggSub:  agg.Subscribe(),
 		clients: make(map[*client]struct{}),
 		done:    make(chan struct{}),
+		origins: make(map[string]struct{}),
+	}
+	for _, origin := range allowedOrigins {
+		origin = strings.TrimRight(strings.TrimSpace(origin), "/")
+		if origin == "" {
+			continue
+		}
+		if origin == "*" {
+			h.allowAllOrigins = true
+			continue
+		}
+		h.origins[origin] = struct{}{}
 	}
 	go h.run()
 	return h
@@ -100,6 +113,9 @@ func New(s store.Store, agg *aggregator.Aggregator) *Hub {
 // ServeHTTP는 WebSocket 업그레이드 핸들러다.
 // GET /ws 로 마운트하면 된다.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	upgrader := websocket.Upgrader{
+		CheckOrigin: h.checkOrigin,
+	}
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("[hub] upgrade error: %v", err)
@@ -125,6 +141,24 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 		close(c.send)
 	})
+}
+
+func (h *Hub) checkOrigin(r *http.Request) bool {
+	origin := strings.TrimRight(r.Header.Get("Origin"), "/")
+	if origin == "" {
+		return true
+	}
+	if h.allowAllOrigins {
+		return true
+	}
+	if _, ok := h.origins[origin]; ok {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
 }
 
 // Close는 Hub와 Store/Aggregator 구독을 종료한다.
@@ -228,21 +262,21 @@ func marshalStats(stats []aggregator.EndpointStat) ([]byte, error) {
 
 func marshalEvent(ev *nefiv1.TraceEvent) ([]byte, error) {
 	ws := WsEvent{
-		Type:        "event",
-		TimestampNs: ev.TimestampNs,
-		PID:         ev.Pid,
-		FD:          ev.Fd,
-		MsgSize:     ev.MsgSize,
-		Direction:   ev.Direction,
-		Protocol:    ev.Protocol,
-		MsgType:     ev.MsgType,
-		Comm:        ev.Comm,
-		Namespace:   ev.Namespace,
-		PodName:     ev.PodName,
-		NodeName:    ev.NodeName,
-		RemoteIP:    ev.RemoteIp,
-		RemotePort:  ev.RemotePort,
-		RemoteNs:    ev.RemoteNs,
+		Type:            "event",
+		TimestampNs:     ev.TimestampNs,
+		PID:             ev.Pid,
+		FD:              ev.Fd,
+		MsgSize:         ev.MsgSize,
+		Direction:       ev.Direction,
+		Protocol:        ev.Protocol,
+		MsgType:         ev.MsgType,
+		Comm:            ev.Comm,
+		Namespace:       ev.Namespace,
+		PodName:         ev.PodName,
+		NodeName:        ev.NodeName,
+		RemoteIP:        ev.RemoteIp,
+		RemotePort:      ev.RemotePort,
+		RemoteNs:        ev.RemoteNs,
 		RemotePod:       ev.RemotePod,
 		Payload:         toPrintable(ev.Payload),
 		HttpMethod:      ev.HttpMethod,

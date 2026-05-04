@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-contrib/cors"
@@ -25,9 +26,10 @@ import (
 
 // Config는 서버 설정값을 담는다.
 type Config struct {
-	GRPCAddr string
-	HTTPAddr string
-	Capacity int
+	GRPCAddr       string
+	HTTPAddr       string
+	Capacity       int
+	AllowedOrigins []string
 }
 
 // Server는 nefi-server의 모든 컴포넌트를 소유한다.
@@ -47,7 +49,7 @@ func New(cfg Config) (*Server, error) {
 
 	s := store.New(cfg.Capacity)
 	agg := aggregator.New(s)
-	h := hub.New(s, agg)
+	h := hub.New(s, agg, cfg.AllowedOrigins)
 
 	grpcLis, err := net.Listen("tcp", cfg.GRPCAddr)
 	if err != nil {
@@ -61,7 +63,22 @@ func New(cfg Config) (*Server, error) {
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	r.Use(cors.Default(), gin.Logger(), gin.Recovery())
+	r.Use(gin.Logger(), gin.Recovery())
+	if len(cfg.AllowedOrigins) > 0 {
+		corsCfg := cors.Config{
+			AllowOrigins: cfg.AllowedOrigins,
+			AllowMethods: []string{"GET"},
+			AllowHeaders: []string{"Origin", "Content-Type", "Accept"},
+		}
+		for _, origin := range cfg.AllowedOrigins {
+			if strings.TrimSpace(origin) == "*" {
+				corsCfg.AllowOrigins = nil
+				corsCfg.AllowAllOrigins = true
+				break
+			}
+		}
+		r.Use(cors.New(corsCfg))
+	}
 	api.New(s, agg, nil).Register(r)
 	r.GET("/ws", gin.WrapH(h))
 

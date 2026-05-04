@@ -11,7 +11,9 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/gihongjo/nefi/internal/server/app"
@@ -19,10 +21,16 @@ import (
 
 func main() {
 	cfg := app.Config{}
+	allowedOrigins := ""
 	flag.StringVar(&cfg.GRPCAddr, "grpc-addr", ":9090", "gRPC listen address (agent → server)")
 	flag.StringVar(&cfg.HTTPAddr, "http-addr", ":8080", "HTTP listen address (WebSocket /ws, API /api/...)")
 	flag.IntVar(&cfg.Capacity, "capacity", 10000, "in-memory ring buffer capacity")
+	flag.StringVar(&allowedOrigins, "allowed-origins", "", "comma-separated browser origins allowed for cross-origin API/WebSocket access; empty = same-origin only")
 	flag.Parse()
+	if allowedOrigins == "" {
+		allowedOrigins = os.Getenv("NEFI_ALLOWED_ORIGINS")
+	}
+	cfg.AllowedOrigins = splitCSV(allowedOrigins)
 
 	fmt.Println("============================================================")
 	fmt.Println("  Nefi Server — gRPC Collector + WebSocket Hub")
@@ -41,4 +49,19 @@ func main() {
 		log.Fatalf("server error: %v", err)
 	}
 	fmt.Println("[*] Done.")
+}
+
+func splitCSV(v string) []string {
+	if v == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimRight(strings.TrimSpace(p), "/")
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
