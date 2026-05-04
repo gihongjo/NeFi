@@ -3,6 +3,8 @@ package collector
 import (
 	"sync"
 	"time"
+
+	"golang.org/x/net/http2/hpack"
 )
 
 const connTTL = 30 * time.Second
@@ -36,18 +38,25 @@ type grpcHdrEntry struct {
 	expiresAt      time.Time
 }
 
+type hpackDecoderEntry struct {
+	decoder   *hpack.Decoder
+	expiresAt time.Time
+}
+
 // connTracker는 HTTP 및 gRPC 요청 메타데이터를 캐시해두고,
 // 응답 이벤트가 오면 해당 요청의 메타데이터를 꺼내 쓸 수 있게 한다.
 type connTracker struct {
-	mu           sync.Mutex
-	cache        map[connKey]connEntry     // HTTP/1.x
-	grpcHdrCache map[grpcHdrKey]grpcHdrEntry // Protocol=14 gRPC uprobe
+	mu            sync.Mutex
+	cache         map[connKey]connEntry       // HTTP/1.x
+	grpcHdrCache  map[grpcHdrKey]grpcHdrEntry // Protocol=14 gRPC uprobe
+	hpackDecoders map[connKey]hpackDecoderEntry
 }
 
 func newConnTracker() *connTracker {
 	t := &connTracker{
-		cache:        make(map[connKey]connEntry),
-		grpcHdrCache: make(map[grpcHdrKey]grpcHdrEntry),
+		cache:         make(map[connKey]connEntry),
+		grpcHdrCache:  make(map[grpcHdrKey]grpcHdrEntry),
+		hpackDecoders: make(map[connKey]hpackDecoderEntry),
 	}
 	go t.cleanup()
 	return t
@@ -101,6 +110,32 @@ func (t *connTracker) popGRPCHdr(key grpcHdrKey) (path string, reqTimestampNs ui
 	return e.path, e.reqTimestampNs, true
 }
 
+// hpackDecoder returns a connection-scoped HTTP/2 HPACK decoder. Real gRPC
+// traffic commonly uses HPACK dynamic table references across frames, so a
+// decoder per captured event is not sufficient.
+func (t *connTracker) hpackDecoder(key connKey) *hpack.Decoder {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	entry, ok := t.hpackDecoders[key]
+	if !ok {
+		entry.decoder = hpack.NewDecoder(4096, nil)
+	}
+	entry.expiresAt = time.Now().Add(connTTL)
+	t.hpackDecoders[key] = entry
+	return entry.decoder
+}
+
+func (t *connTracker) resetHpackDecoder(key connKey) *hpack.Decoder {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	entry := hpackDecoderEntry{
+		decoder:   hpack.NewDecoder(4096, nil),
+		expiresAt: time.Now().Add(connTTL),
+	}
+	t.hpackDecoders[key] = entry
+	return entry.decoder
+}
+
 // cleanup은 10초마다 만료된 항목을 제거한다.
 func (t *connTracker) cleanup() {
 	ticker := time.NewTicker(10 * time.Second)
@@ -116,6 +151,11 @@ func (t *connTracker) cleanup() {
 		for k, e := range t.grpcHdrCache {
 			if now.After(e.expiresAt) {
 				delete(t.grpcHdrCache, k)
+			}
+		}
+		for k, e := range t.hpackDecoders {
+			if now.After(e.expiresAt) {
+				delete(t.hpackDecoders, k)
 			}
 		}
 		t.mu.Unlock()

@@ -13,14 +13,15 @@
 package collector
 
 import (
+	"bytes"
 	"io"
 	"log"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	"github.com/gihongjo/nefi/internal/server/connstore"
+	"github.com/gihongjo/nefi/internal/server/http2parse"
 	"github.com/gihongjo/nefi/internal/server/httpparse"
 	"github.com/gihongjo/nefi/internal/server/store"
-	"golang.org/x/net/http2/hpack"
 	"google.golang.org/grpc/peer"
 )
 
@@ -65,6 +66,7 @@ func (s *Service) SendEvents(stream nefiv1.NefiCollector_SendEventsServer) error
 			continue
 		}
 		s.enrichHTTP(event)
+		s.enrichGRPC(event)
 		s.enrichGRPCHeader(event)
 		s.store.Add(event)
 		received++
@@ -146,75 +148,45 @@ func parseGRPCStatusStr(s string) int32 {
 }
 
 // enrichGRPC는 Protocol=2 (HTTP/2) 이벤트에서 gRPC 메타데이터를 파싱한다.
-//
-// HTTP/2 HEADERS 프레임 9바이트 헤더:
-//
-//	[0:3] length (big-endian 24-bit)
-//	[3]   type   (0x01 = HEADERS)
-//	[4]   flags  (0x01=END_STREAM, 0x04=END_HEADERS)
-//	[5:9] stream ID (big-endian, 최상위 비트 제거)
-//	[9:]  HPACK-encoded header block
-//
-// 요청 HEADERS (:path 있음):  GrpcPath/GrpcStreamId 설정, grpcHdrCache에 저장
-// 응답 trailer (grpc-status): grpcHdrCache에서 path 복원, latency 계산
 func (s *Service) enrichGRPC(event *nefiv1.TraceEvent) {
 	if event.Protocol != 2 {
 		return
 	}
-	if len(event.Payload) < 9 {
+	if len(event.Payload) == 0 {
 		return
 	}
 
-	frameType := event.Payload[3]
-	if frameType != 0x01 { // HEADERS only
+	conn := connKey{PodName: event.PodName, PID: event.Pid, FD: event.Fd}
+	decoder := s.tracker.hpackDecoder(conn)
+	if bytes.HasPrefix(event.Payload, []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")) {
+		decoder = s.tracker.resetHpackDecoder(conn)
+	}
+
+	results, _ := http2parse.Parse(event.Payload, decoder)
+	if len(results) == 0 {
 		return
 	}
 
-	frameLen := int(event.Payload[0])<<16 | int(event.Payload[1])<<8 | int(event.Payload[2])
-	if len(event.Payload) < 9+frameLen {
-		return
-	}
+	for _, result := range results {
+		key := grpcHdrKey{PodName: event.PodName, PID: event.Pid, StreamID: result.StreamID}
+		event.GrpcStreamId = result.StreamID
 
-	streamID := uint32(event.Payload[5])<<24 | uint32(event.Payload[6])<<16 |
-		uint32(event.Payload[7])<<8 | uint32(event.Payload[8])
-	streamID &= 0x7fffffff
-	if streamID == 0 {
-		return
-	}
-
-	dec := hpack.NewDecoder(4096, nil)
-	fields, err := dec.DecodeFull(event.Payload[9 : 9+frameLen])
-	if err != nil {
-		return
-	}
-
-	var path, grpcStatusStr string
-	for _, f := range fields {
-		switch f.Name {
-		case ":path":
-			path = f.Value
-		case "grpc-status":
-			grpcStatusStr = f.Value
-		}
-	}
-
-	key := grpcHdrKey{PodName: event.PodName, PID: event.Pid, StreamID: streamID}
-	event.GrpcStreamId = streamID
-
-	if grpcStatusStr != "" {
-		// 응답 trailer
-		event.GrpcStatus = parseGRPCStatusStr(grpcStatusStr)
-		if cachedPath, reqTs, ok := s.tracker.popGRPCHdr(key); ok {
-			event.GrpcPath = cachedPath
-			if reqTs > 0 && event.TimestampNs >= reqTs {
-				event.LatencyNs = event.TimestampNs - reqTs
+		if result.GRPCStatus >= 0 {
+			event.GrpcStatus = result.GRPCStatus
+			if cachedPath, reqTs, ok := s.tracker.popGRPCHdr(key); ok {
+				event.GrpcPath = cachedPath
+				if reqTs > 0 && event.TimestampNs >= reqTs {
+					event.LatencyNs = event.TimestampNs - reqTs
+				}
 			}
+			continue
 		}
-	} else if path != "" {
-		// 요청 HEADERS
-		s.tracker.setGRPCHdr(key, path, event.TimestampNs)
-		event.GrpcPath = path
-		event.GrpcStatus = -1
+
+		if result.Path != "" {
+			s.tracker.setGRPCHdr(key, result.Path, event.TimestampNs)
+			event.GrpcPath = result.Path
+			event.GrpcStatus = -1
+		}
 	}
 }
 
