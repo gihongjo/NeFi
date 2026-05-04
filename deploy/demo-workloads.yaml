@@ -1,0 +1,266 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog
+  namespace: nefi-demo
+  labels:
+    app: catalog
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: catalog
+  template:
+    metadata:
+      labels:
+        app: catalog
+    spec:
+      containers:
+        - name: catalog
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: ["netexec", "--http-port=8080"]
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog
+  namespace: nefi-demo
+spec:
+  selector:
+    app: catalog
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments
+  namespace: nefi-demo
+  labels:
+    app: payments
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payments
+  template:
+    metadata:
+      labels:
+        app: payments
+    spec:
+      containers:
+        - name: payments
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: ["netexec", "--http-port=8080"]
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments
+  namespace: nefi-demo
+spec:
+  selector:
+    app: payments
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: nefi-demo
+  labels:
+    app: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+              name: redis
+          readinessProbe:
+            tcpSocket:
+              port: 6379
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: nefi-demo
+spec:
+  selector:
+    app: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: http-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: http-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: http-trafficgen
+  template:
+    metadata:
+      labels:
+        app: http-trafficgen
+    spec:
+      containers:
+        - name: curl
+          image: curlimages/curl:8.13.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                curl -fsS --max-time 2 "http://catalog:8080/echo?msg=nefi-catalog" >/dev/null || true
+                curl -fsS --max-time 2 -X POST -H "content-type: application/json" \
+                  -d '{"source":"nefi-demo","target":"payments"}' \
+                  "http://payments:8080/echo" >/dev/null || true
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: redis-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis-trafficgen
+  template:
+    metadata:
+      labels:
+        app: redis-trafficgen
+    spec:
+      containers:
+        - name: redis-client
+          image: redis:7-alpine
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                redis-cli -h redis -p 6379 SET nefi-demo "$(date +%s)" >/dev/null || true
+                redis-cli -h redis -p 6379 GET nefi-demo >/dev/null || true
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-monitor
+  namespace: nefi-demo
+  labels:
+    app: redis-monitor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis-monitor
+  template:
+    metadata:
+      labels:
+        app: redis-monitor
+    spec:
+      containers:
+        - name: redis-monitor
+          image: redis:7-alpine
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                redis-cli -h redis -p 6379 MONITOR >/dev/null 2>&1 || true
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
