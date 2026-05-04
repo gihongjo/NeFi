@@ -233,6 +233,98 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  name: grpcbin
+  namespace: nefi-demo
+  labels:
+    app: grpcbin
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grpcbin
+  template:
+    metadata:
+      labels:
+        app: grpcbin
+    spec:
+      containers:
+        - name: grpcbin
+          image: moul/grpcbin:latest
+          ports:
+            - containerPort: 9000
+              name: grpc
+          readinessProbe:
+            tcpSocket:
+              port: 9000
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grpcbin
+  namespace: nefi-demo
+spec:
+  selector:
+    app: grpcbin
+  ports:
+    - name: grpc
+      port: 9000
+      targetPort: 9000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grpc-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: grpc-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grpc-trafficgen
+  template:
+    metadata:
+      labels:
+        app: grpc-trafficgen
+    spec:
+      containers:
+        - name: ghz
+          image: ghcr.io/bojand/ghz:latest
+          args:
+            - --insecure
+            - --call
+            - grpcbin.GRPCBin.Empty
+            - --data
+            - "{}"
+            - --rps
+            - "2"
+            - --concurrency
+            - "1"
+            - --duration
+            - 24h
+            - --format
+            - summary
+            - grpcbin:9000
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
   name: redis-monitor
   namespace: nefi-demo
   labels:
