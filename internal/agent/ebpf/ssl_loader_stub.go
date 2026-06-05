@@ -13,7 +13,7 @@ import (
 type SSLLoader struct{}
 
 // NewSSLLoader always returns an error on non-Linux platforms.
-func NewSSLLoader(_ *ciliumebpf.Map) (*SSLLoader, error) {
+func NewSSLLoader(_, _ *ciliumebpf.Map) (*SSLLoader, error) {
 	return nil, fmt.Errorf("SSL tracing requires Linux")
 }
 
@@ -24,7 +24,7 @@ func (s *SSLLoader) Close() {}
 type ProcScanner struct{}
 
 // NewProcScanner returns a no-op scanner.
-func NewProcScanner(_ *SSLLoader, _ time.Duration) *ProcScanner {
+func NewProcScanner(_ *SSLLoader, _ time.Duration, _ PIDFilter, _, _ bool) *ProcScanner {
 	return &ProcScanner{}
 }
 

@@ -1,5 +1,4 @@
-# Stage 1: Build BPF program + Go binary
-FROM golang:1.25-bookworm AS builder
+FROM golang:1.25-bookworm AS agent-build-base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         clang \
@@ -15,14 +14,20 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 
+FROM agent-build-base AS ebpf-generate
+
 COPY . .
 
 # Generate BPF object + Go bindings via bpf2go
 RUN cd internal/agent/ebpf && go generate
 
-# Build static Go binary (pass --build-arg TARGETARCH=amd64 for x86_64 nodes)
-ARG TARGETARCH=amd64
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -o /nefi-agent ./cmd/nefi-agent
+FROM ebpf-generate AS builder
+
+# Build static Go binary. Docker BuildKit sets TARGETARCH automatically;
+# pass --build-arg TARGETARCH=amd64 or arm64 only when overriding it.
+ARG TARGETARCH
+RUN if [ -z "$TARGETARCH" ]; then TARGETARCH="$(go env GOARCH)"; fi; \
+    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -o /nefi-agent ./cmd/nefi-agent
 
 # Stage 2: Minimal runtime image
 FROM debian:bookworm-slim

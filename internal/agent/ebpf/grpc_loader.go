@@ -20,16 +20,17 @@
 //
 //   GRPCScanner
 //     - 5초마다 /proc 디렉토리를 순회해 Go gRPC 바이너리를 탐지한다.
-//     - seenGRPC 맵으로 중복 처리를 방지한다.
+//     - attach 성공/실패 상태를 분리하고 실패는 backoff 후 재시도한다.
 //
 //   findGRPCOffsets(path)
 //     - Go 바이너리의 ELF 심볼 테이블에서 세 gRPC 함수의 가상 주소를 찾는다.
 //     - 가상 주소를 파일 오프셋으로 변환한다.
-//     - stripped 바이너리는 에러를 반환하고 조용히 skip된다.
+//     - stripped 바이너리는 에러를 반환하고 attach 상태 로그에 이유가 남는다.
 
 package ebpf
 
 import (
+	"debug/buildinfo"
 	"debug/elf"
 	"fmt"
 	"log"
@@ -46,29 +47,34 @@ import (
 
 // gRPC 심볼 이름 (google.golang.org/grpc 패키지)
 const (
-	symLoopyWriterWriteHeader     = "google.golang.org/grpc/internal/transport.(*loopyWriter).writeHeader"
-	symHttp2ClientOperateHeaders  = "google.golang.org/grpc/internal/transport.(*http2Client).operateHeaders"
-	symHttp2ServerOperateHeaders  = "google.golang.org/grpc/internal/transport.(*http2Server).operateHeaders"
+	symLoopyWriterWriteHeader    = "google.golang.org/grpc/internal/transport.(*loopyWriter).writeHeader"
+	symHttp2ClientOperateHeaders = "google.golang.org/grpc/internal/transport.(*http2Client).operateHeaders"
+	symHttp2ServerOperateHeaders = "google.golang.org/grpc/internal/transport.(*http2Server).operateHeaders"
+	grpcModulePath               = "google.golang.org/grpc"
 )
 
 // GRPCLoader는 grpc_trace.c BPF 프로그램을 로드하고 uprobe 링크를 관리한다.
 type GRPCLoader struct {
-	objs     grpcTraceObjects
-	links    []link.Link
-	mu       sync.Mutex
-	seenGRPC map[string]bool // 이미 처리한 바이너리 경로
+	objs        grpcTraceObjects
+	links       []link.Link
+	mu          sync.Mutex
+	attachments *attachTracker
 }
 
-// NewGRPCLoader는 grpc_trace.c BPF 프로그램을 로드하고, sharedEvents ring buffer를 공유한다.
-func NewGRPCLoader(sharedEvents *ciliumebpf.Map) (*GRPCLoader, error) {
+// NewGRPCLoader는 grpc_trace.c BPF 프로그램을 로드하고, shared maps를 공유한다.
+func NewGRPCLoader(sharedEvents, allowedPids *ciliumebpf.Map) (*GRPCLoader, error) {
+	replacements := map[string]*ciliumebpf.Map{
+		"events": sharedEvents,
+	}
+	if allowedPids != nil {
+		replacements["allowed_pids"] = allowedPids
+	}
 	opts := &ciliumebpf.CollectionOptions{
-		MapReplacements: map[string]*ciliumebpf.Map{
-			"events": sharedEvents,
-		},
+		MapReplacements: replacements,
 	}
 
 	l := &GRPCLoader{
-		seenGRPC: make(map[string]bool),
+		attachments: newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
 	}
 
 	if err := loadGrpcTraceObjects(&l.objs, opts); err != nil {
@@ -83,6 +89,10 @@ func NewGRPCLoader(sharedEvents *ciliumebpf.Map) (*GRPCLoader, error) {
 func (g *GRPCLoader) AttachGRPC(exePath string, writeHeaderOff, clientOperateOff, serverOperateOff uint64) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+
+	if g.attachments != nil && g.attachments.isAttached(exePath) {
+		return nil
+	}
 
 	ex, err := link.OpenExecutable(exePath)
 	if err != nil {
@@ -125,18 +135,28 @@ func (g *GRPCLoader) AttachGRPC(exePath string, writeHeaderOff, clientOperateOff
 	return nil
 }
 
-// isSeen reports whether exePath has already been processed.
-func (g *GRPCLoader) isSeen(exePath string) bool {
+func (g *GRPCLoader) shouldAttempt(exePath string, now time.Time) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.seenGRPC[exePath]
+	return g.attachments.shouldAttempt(exePath, now)
 }
 
-// markSeen marks exePath as processed.
-func (g *GRPCLoader) markSeen(exePath string) {
+func (g *GRPCLoader) markAttached(exePath string, now time.Time) attachRecord {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.seenGRPC[exePath] = true
+	return g.attachments.markAttached(exePath, now)
+}
+
+func (g *GRPCLoader) markFailed(exePath string, reason attachReason, err error, now time.Time) attachRecord {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.attachments.markFailed(exePath, reason, err, now)
+}
+
+func (g *GRPCLoader) attachSummary(now time.Time) attachSummary {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.attachments.summary(now)
 }
 
 // Close releases all uprobe links and BPF objects.
@@ -156,14 +176,16 @@ type GRPCScanner struct {
 	loader   *GRPCLoader
 	interval time.Duration
 	stopCh   chan struct{}
+	filter   PIDFilter
 }
 
 // NewGRPCScanner는 interval 주기로 스캔하는 GRPCScanner를 반환한다.
-func NewGRPCScanner(l *GRPCLoader, interval time.Duration) *GRPCScanner {
+func NewGRPCScanner(l *GRPCLoader, interval time.Duration, filter PIDFilter) *GRPCScanner {
 	return &GRPCScanner{
 		loader:   l,
 		interval: interval,
 		stopCh:   make(chan struct{}),
+		filter:   filter,
 	}
 }
 
@@ -181,10 +203,14 @@ func (s *GRPCScanner) run() {
 	s.scan()
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
+	statusTicker := time.NewTicker(attachStatusLogInterval)
+	defer statusTicker.Stop()
 	for {
 		select {
 		case <-ticker.C:
 			s.scan()
+		case <-statusTicker.C:
+			s.logStatus()
 		case <-s.stopCh:
 			return
 		}
@@ -208,6 +234,15 @@ func (s *GRPCScanner) scan() {
 	}
 }
 
+func (s *GRPCScanner) logStatus() {
+	summary := s.loader.attachSummary(time.Now())
+	if summary.Attached == 0 && summary.Failed == 0 {
+		return
+	}
+	log.Printf("[GRPC] attach status: attached=%d failed=%d retry_pending=%d",
+		summary.Attached, summary.Failed, summary.RetryPending)
+}
+
 // scanExeForGRPC reads /proc/<pid>/exe and attempts ELF symbol lookup for
 // Go gRPC transport functions.
 func (s *GRPCScanner) scanExeForGRPC(pid string) {
@@ -215,26 +250,60 @@ func (s *GRPCScanner) scanExeForGRPC(pid string) {
 	if err != nil {
 		return
 	}
-
-	if s.loader.isSeen(exePath) {
+	pidNum, ok := parseProcPID(pid)
+	if !ok {
+		return
+	}
+	comm := readProcComm(pid)
+	if s.filter != nil && !s.filter(pidNum, exePath, comm) {
+		return
+	}
+	attachPath := resolveProcRootPath(pid, exePath)
+	if !hasGRPCDependency(attachPath) {
 		return
 	}
 
-	// Mark as seen immediately so failed binaries are not retried.
-	s.loader.markSeen(exePath)
+	now := time.Now()
+	if !s.loader.shouldAttempt(attachPath, now) {
+		return
+	}
 
-	writeHeaderOff, clientOperateOff, serverOperateOff, err := findGRPCOffsets(exePath)
+	writeHeaderOff, clientOperateOff, serverOperateOff, err := findGRPCOffsets(attachPath)
 	if err != nil {
-		// Not a Go binary with gRPC, or stripped — skip silently.
+		rec := s.loader.markFailed(attachPath, classifySymbolError(err), err, now)
+		if shouldLogAttachFailure(rec) {
+			log.Printf("[GRPC] attach skipped path=%s reason=%s attempts=%d next_retry=%s err=%v",
+				attachPath, rec.Reason, rec.Attempts, rec.NextRetry.Format(time.RFC3339), err)
+		}
 		return
 	}
 
-	if err := s.loader.AttachGRPC(exePath, writeHeaderOff, clientOperateOff, serverOperateOff); err != nil {
-		log.Printf("[GRPC] AttachGRPC %s: %v", exePath, err)
+	if err := s.loader.AttachGRPC(attachPath, writeHeaderOff, clientOperateOff, serverOperateOff); err != nil {
+		rec := s.loader.markFailed(attachPath, classifyAttachError(err), err, now)
+		log.Printf("[GRPC] attach failed path=%s reason=%s attempts=%d next_retry=%s err=%v",
+			attachPath, rec.Reason, rec.Attempts, rec.NextRetry.Format(time.RFC3339), err)
+		return
 	}
+	s.loader.markAttached(attachPath, time.Now())
 }
 
 // ─── ELF symbol helpers ──────────────────────────────────────────
+
+func hasGRPCDependency(path string) bool {
+	info, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	if info.Main.Path == grpcModulePath || info.Path == grpcModulePath {
+		return true
+	}
+	for _, dep := range info.Deps {
+		if dep.Path == grpcModulePath {
+			return true
+		}
+	}
+	return false
+}
 
 // findGRPCOffsets opens a Go ELF binary and returns file offsets for the
 // three gRPC transport functions used by grpc_trace.c.

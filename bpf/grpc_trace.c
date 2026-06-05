@@ -134,6 +134,19 @@ struct {
 	__uint(max_entries, 4 * 1024 * 1024);
 } events SEC(".maps");
 
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 131072);
+	__type(key, u32);  // host PID
+	__type(value, u8);
+} allowed_pids SEC(".maps");
+
+static __always_inline int is_allowed_pid(u32 pid)
+{
+	u8 *allowed = bpf_map_lookup_elem(&allowed_pids, &pid);
+	return allowed && *allowed;
+}
+
 // ─── Go Register ABI 헬퍼 ─────────────────────────────────────────
 //
 // Go 1.17+ arm64: 정수/포인터 인자는 X0-X8 (C ABI와 동일)
@@ -164,6 +177,9 @@ static __always_inline int emit_header_event(u32 pid, u32 stream_id,
                                               const char *name, s64 name_len,
                                               const char *value, s64 value_len)
 {
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	struct data_event_t *ev = bpf_ringbuf_reserve(&events, sizeof(*ev), 0);
 	if (!ev)
 		return 0;
@@ -217,6 +233,9 @@ static __always_inline void submit_headers_from_slice(u32 pid, u32 stream_id,
                                                        u8 direction, u8 end_stream,
                                                        u64 fields_ptr, s64 fields_len)
 {
+	if (!is_allowed_pid(pid))
+		return;
+
 	if (fields_len <= 0 || fields_len > MAX_HEADER_COUNT)
 		return;
 
@@ -277,6 +296,9 @@ static __always_inline void process_meta_headers_frame(struct pt_regs *ctx,
                                                         u32 pid, u64 frame_ptr,
                                                         u8 direction)
 {
+	if (!is_allowed_pid(pid))
+		return;
+
 	if (!frame_ptr)
 		return;
 
@@ -346,6 +368,8 @@ int probe_loopy_writer_write_header(struct pt_regs *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = (u32)(id >> 32);
+	if (!is_allowed_pid(pid))
+		return 0;
 
 	u32 stream_id  = (u32)GO_REG1(ctx);
 	u8  end_stream = (u8)GO_REG2(ctx);
@@ -375,6 +399,9 @@ int probe_http2_client_operate_headers(struct pt_regs *ctx)
 {
 	u64 id       = bpf_get_current_pid_tgid();
 	u32 pid      = (u32)(id >> 32);
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	u64 frame_ptr = (u64)GO_REG1(ctx);  // *MetaHeadersFrame
 
 	// operateHeaders는 서버 응답을 수신 → direction=1 (recv)
@@ -398,6 +425,9 @@ int probe_http2_server_operate_headers(struct pt_regs *ctx)
 {
 	u64 id        = bpf_get_current_pid_tgid();
 	u32 pid       = (u32)(id >> 32);
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	u64 frame_ptr = (u64)GO_REG1(ctx);  // *MetaHeadersFrame
 
 	// operateHeaders는 클라이언트 요청을 수신 → direction=1 (recv)

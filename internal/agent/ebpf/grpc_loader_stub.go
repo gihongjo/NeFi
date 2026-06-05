@@ -13,7 +13,7 @@ import (
 type GRPCLoader struct{}
 
 // NewGRPCLoader always returns an error on non-Linux platforms.
-func NewGRPCLoader(_ *ciliumebpf.Map) (*GRPCLoader, error) {
+func NewGRPCLoader(_, _ *ciliumebpf.Map) (*GRPCLoader, error) {
 	return nil, fmt.Errorf("gRPC tracing requires Linux")
 }
 
@@ -24,7 +24,7 @@ func (g *GRPCLoader) Close() {}
 type GRPCScanner struct{}
 
 // NewGRPCScanner returns a no-op scanner.
-func NewGRPCScanner(_ *GRPCLoader, _ time.Duration) *GRPCScanner {
+func NewGRPCScanner(_ *GRPCLoader, _ time.Duration, _ PIDFilter) *GRPCScanner {
 	return &GRPCScanner{}
 }
 

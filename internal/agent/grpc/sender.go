@@ -30,21 +30,27 @@ const (
 
 // Sender는 nefi-server로 이벤트를 스트리밍하는 gRPC 클라이언트다.
 type Sender struct {
-	serverAddr string
-	nodeName   string
-	ch         chan *nefiv1.TraceEvent
-	done       chan struct{}
+	serverAddr  string
+	nodeName    string
+	ch          chan *nefiv1.TraceEvent
+	done        chan struct{}
+	sendPayload bool
+}
+
+type Options struct {
+	SendPayload bool
 }
 
 // New는 Sender를 생성하고 백그라운드 전송 고루틴을 시작한다.
 // serverAddr: nefi-server gRPC 주소 (예: "nefi-server:9090")
 // nodeName: 이 agent가 실행 중인 노드 이름
-func New(serverAddr, nodeName string) *Sender {
+func New(serverAddr, nodeName string, opts Options) *Sender {
 	s := &Sender{
-		serverAddr: serverAddr,
-		nodeName:   nodeName,
-		ch:         make(chan *nefiv1.TraceEvent, sendChanSize),
-		done:       make(chan struct{}),
+		serverAddr:  serverAddr,
+		nodeName:    nodeName,
+		ch:          make(chan *nefiv1.TraceEvent, sendChanSize),
+		done:        make(chan struct{}),
+		sendPayload: opts.SendPayload,
 	}
 	go s.run()
 	return s
@@ -69,7 +75,9 @@ func (s *Sender) Send(ev *model.DataEvent, namespace, podName, remoteNs, remoteP
 		RemotePort:  uint32(ev.RemotePort),
 		RemoteNs:    remoteNs,
 		RemotePod:   remotePod,
-		Payload:     ev.Payload(),
+	}
+	if s.sendPayload {
+		proto.Payload = ev.Payload()
 	}
 
 	select {

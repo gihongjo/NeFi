@@ -52,7 +52,6 @@ type WsEvent struct {
 	RemotePort      uint32 `json:"remote_port,omitempty"`
 	RemoteNs        string `json:"remote_ns,omitempty"`
 	RemotePod       string `json:"remote_pod,omitempty"`
-	Payload         string `json:"payload,omitempty"` // printable ASCII
 	HttpMethod      string `json:"http_method,omitempty"`
 	HttpPath        string `json:"http_path,omitempty"`
 	HttpStatus      int32  `json:"http_status,omitempty"`
@@ -278,27 +277,10 @@ func marshalEvent(ev *nefiv1.TraceEvent) ([]byte, error) {
 		RemotePort:      ev.RemotePort,
 		RemoteNs:        ev.RemoteNs,
 		RemotePod:       ev.RemotePod,
-		Payload:         toPrintable(ev.Payload),
 		HttpMethod:      ev.HttpMethod,
 		HttpPath:        ev.HttpPath,
 		HttpStatus:      ev.HttpStatus,
 		HttpContentType: ev.HttpContentType,
 	}
 	return json.Marshal(ws)
-}
-
-// toPrintable는 바이너리 페이로드를 출력 가능한 ASCII 문자열로 변환한다.
-func toPrintable(b []byte) string {
-	if len(b) == 0 {
-		return ""
-	}
-	out := make([]byte, len(b))
-	for i, c := range b {
-		if c >= 32 && c < 127 {
-			out[i] = c
-		} else {
-			out[i] = '.'
-		}
-	}
-	return string(out)
 }

@@ -12,10 +12,25 @@ import (
 	"github.com/cilium/ebpf"
 )
 
+type nefiTraceAcceptArgsT struct{ SockaddrPtr uint64 }
+
 type nefiTraceArgsT struct {
 	Buf uint64
 	Fd  uint32
 	_   [4]byte
+}
+
+type nefiTraceConnInfoT struct {
+	RemoteIp   uint32
+	RemotePort uint16
+	Pad        uint16
+}
+
+type nefiTraceConnStateT struct {
+	Protocol  uint8
+	_         [3]byte
+	PrevCount uint32
+	PrevBuf   [4]int8
 }
 
 // loadNefiTrace returns the embedded CollectionSpec for nefiTrace.
@@ -60,15 +75,22 @@ type nefiTraceSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type nefiTraceProgramSpecs struct {
+	TpSysEnterAccept   *ebpf.ProgramSpec `ebpf:"tp_sys_enter_accept"`
+	TpSysEnterAccept4  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_accept4"`
 	TpSysEnterClose    *ebpf.ProgramSpec `ebpf:"tp_sys_enter_close"`
 	TpSysEnterConnect  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_connect"`
 	TpSysEnterRead     *ebpf.ProgramSpec `ebpf:"tp_sys_enter_read"`
+	TpSysEnterReadv    *ebpf.ProgramSpec `ebpf:"tp_sys_enter_readv"`
 	TpSysEnterRecvfrom *ebpf.ProgramSpec `ebpf:"tp_sys_enter_recvfrom"`
+	TpSysEnterRecvmsg  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_recvmsg"`
 	TpSysEnterSendto   *ebpf.ProgramSpec `ebpf:"tp_sys_enter_sendto"`
 	TpSysEnterWrite    *ebpf.ProgramSpec `ebpf:"tp_sys_enter_write"`
+	TpSysExitAccept    *ebpf.ProgramSpec `ebpf:"tp_sys_exit_accept"`
 	TpSysExitAccept4   *ebpf.ProgramSpec `ebpf:"tp_sys_exit_accept4"`
 	TpSysExitRead      *ebpf.ProgramSpec `ebpf:"tp_sys_exit_read"`
+	TpSysExitReadv     *ebpf.ProgramSpec `ebpf:"tp_sys_exit_readv"`
 	TpSysExitRecvfrom  *ebpf.ProgramSpec `ebpf:"tp_sys_exit_recvfrom"`
+	TpSysExitRecvmsg   *ebpf.ProgramSpec `ebpf:"tp_sys_exit_recvmsg"`
 	TpSysExitSendto    *ebpf.ProgramSpec `ebpf:"tp_sys_exit_sendto"`
 	TpSysExitWrite     *ebpf.ProgramSpec `ebpf:"tp_sys_exit_write"`
 }
@@ -77,10 +99,14 @@ type nefiTraceProgramSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type nefiTraceMapSpecs struct {
-	ActiveRecvArgs *ebpf.MapSpec `ebpf:"active_recv_args"`
-	ActiveSendArgs *ebpf.MapSpec `ebpf:"active_send_args"`
-	Events         *ebpf.MapSpec `ebpf:"events"`
-	SocketFds      *ebpf.MapSpec `ebpf:"socket_fds"`
+	ActiveAcceptArgs *ebpf.MapSpec `ebpf:"active_accept_args"`
+	ActiveRecvArgs   *ebpf.MapSpec `ebpf:"active_recv_args"`
+	ActiveSendArgs   *ebpf.MapSpec `ebpf:"active_send_args"`
+	AllowedPids      *ebpf.MapSpec `ebpf:"allowed_pids"`
+	ConnInfo         *ebpf.MapSpec `ebpf:"conn_info"`
+	ConnState        *ebpf.MapSpec `ebpf:"conn_state"`
+	Events           *ebpf.MapSpec `ebpf:"events"`
+	SocketFds        *ebpf.MapSpec `ebpf:"socket_fds"`
 }
 
 // nefiTraceVariableSpecs contains global variables before they are loaded into the kernel.
@@ -109,16 +135,24 @@ func (o *nefiTraceObjects) Close() error {
 //
 // It can be passed to loadNefiTraceObjects or ebpf.CollectionSpec.LoadAndAssign.
 type nefiTraceMaps struct {
-	ActiveRecvArgs *ebpf.Map `ebpf:"active_recv_args"`
-	ActiveSendArgs *ebpf.Map `ebpf:"active_send_args"`
-	Events         *ebpf.Map `ebpf:"events"`
-	SocketFds      *ebpf.Map `ebpf:"socket_fds"`
+	ActiveAcceptArgs *ebpf.Map `ebpf:"active_accept_args"`
+	ActiveRecvArgs   *ebpf.Map `ebpf:"active_recv_args"`
+	ActiveSendArgs   *ebpf.Map `ebpf:"active_send_args"`
+	AllowedPids      *ebpf.Map `ebpf:"allowed_pids"`
+	ConnInfo         *ebpf.Map `ebpf:"conn_info"`
+	ConnState        *ebpf.Map `ebpf:"conn_state"`
+	Events           *ebpf.Map `ebpf:"events"`
+	SocketFds        *ebpf.Map `ebpf:"socket_fds"`
 }
 
 func (m *nefiTraceMaps) Close() error {
 	return _NefiTraceClose(
+		m.ActiveAcceptArgs,
 		m.ActiveRecvArgs,
 		m.ActiveSendArgs,
+		m.AllowedPids,
+		m.ConnInfo,
+		m.ConnState,
 		m.Events,
 		m.SocketFds,
 	)
@@ -134,30 +168,44 @@ type nefiTraceVariables struct {
 //
 // It can be passed to loadNefiTraceObjects or ebpf.CollectionSpec.LoadAndAssign.
 type nefiTracePrograms struct {
+	TpSysEnterAccept   *ebpf.Program `ebpf:"tp_sys_enter_accept"`
+	TpSysEnterAccept4  *ebpf.Program `ebpf:"tp_sys_enter_accept4"`
 	TpSysEnterClose    *ebpf.Program `ebpf:"tp_sys_enter_close"`
 	TpSysEnterConnect  *ebpf.Program `ebpf:"tp_sys_enter_connect"`
 	TpSysEnterRead     *ebpf.Program `ebpf:"tp_sys_enter_read"`
+	TpSysEnterReadv    *ebpf.Program `ebpf:"tp_sys_enter_readv"`
 	TpSysEnterRecvfrom *ebpf.Program `ebpf:"tp_sys_enter_recvfrom"`
+	TpSysEnterRecvmsg  *ebpf.Program `ebpf:"tp_sys_enter_recvmsg"`
 	TpSysEnterSendto   *ebpf.Program `ebpf:"tp_sys_enter_sendto"`
 	TpSysEnterWrite    *ebpf.Program `ebpf:"tp_sys_enter_write"`
+	TpSysExitAccept    *ebpf.Program `ebpf:"tp_sys_exit_accept"`
 	TpSysExitAccept4   *ebpf.Program `ebpf:"tp_sys_exit_accept4"`
 	TpSysExitRead      *ebpf.Program `ebpf:"tp_sys_exit_read"`
+	TpSysExitReadv     *ebpf.Program `ebpf:"tp_sys_exit_readv"`
 	TpSysExitRecvfrom  *ebpf.Program `ebpf:"tp_sys_exit_recvfrom"`
+	TpSysExitRecvmsg   *ebpf.Program `ebpf:"tp_sys_exit_recvmsg"`
 	TpSysExitSendto    *ebpf.Program `ebpf:"tp_sys_exit_sendto"`
 	TpSysExitWrite     *ebpf.Program `ebpf:"tp_sys_exit_write"`
 }
 
 func (p *nefiTracePrograms) Close() error {
 	return _NefiTraceClose(
+		p.TpSysEnterAccept,
+		p.TpSysEnterAccept4,
 		p.TpSysEnterClose,
 		p.TpSysEnterConnect,
 		p.TpSysEnterRead,
+		p.TpSysEnterReadv,
 		p.TpSysEnterRecvfrom,
+		p.TpSysEnterRecvmsg,
 		p.TpSysEnterSendto,
 		p.TpSysEnterWrite,
+		p.TpSysExitAccept,
 		p.TpSysExitAccept4,
 		p.TpSysExitRead,
+		p.TpSysExitReadv,
 		p.TpSysExitRecvfrom,
+		p.TpSysExitRecvmsg,
 		p.TpSysExitSendto,
 		p.TpSysExitWrite,
 	)

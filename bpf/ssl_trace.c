@@ -88,6 +88,13 @@ struct {
 	__uint(max_entries, 4 * 1024 * 1024); // 4 MB placeholder
 } events SEC(".maps");
 
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 131072);
+	__type(key, u32);  // host PID
+	__type(value, u8);
+} allowed_pids SEC(".maps");
+
 // OpenSSL: buf pointer saved between SSL_write entry and ret
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
@@ -112,6 +119,12 @@ struct {
 	__type(key, u64);
 	__type(value, struct ssl_buf_args_t);
 } active_go_tls_read_args SEC(".maps");
+
+static __always_inline int is_allowed_pid(u32 pid)
+{
+	u8 *allowed = bpf_map_lookup_elem(&allowed_pids, &pid);
+	return allowed && *allowed;
+}
 
 // ─── Go register-ABI macros ──────────────────────────────────────
 //
@@ -150,12 +163,14 @@ static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction
 	if (bytes <= 0)
 		return 0;
 
+	u64 id  = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	struct data_event_t *event = bpf_ringbuf_reserve(&events, sizeof(*event), 0);
 	if (!event)
 		return 0;
-
-	u64 id  = bpf_get_current_pid_tgid();
-	u32 pid = id >> 32;
 
 	event->timestamp_ns = bpf_ktime_get_ns();
 	event->pid          = pid;
@@ -171,8 +186,8 @@ static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction
 	bpf_get_current_comm(&event->comm, sizeof(event->comm));
 
 	u32 copy = (u32)bytes;
-	if (copy > MAX_MSG_SIZE)
-		copy = MAX_MSG_SIZE;
+	if (copy >= MAX_MSG_SIZE)
+		copy = MAX_MSG_SIZE - 1;
 	copy &= (MAX_MSG_SIZE - 1); // verifier: prove copy < MAX_MSG_SIZE
 	bpf_probe_read_user(&event->msg, copy + 1, (void *)buf_addr);
 
@@ -191,6 +206,10 @@ SEC("uprobe/SSL_write")
 int uprobe_ssl_write_entry(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	struct ssl_buf_args_t a = {};
 	a.buf = PT_REGS_PARM2(ctx);
 	bpf_map_update_elem(&active_ssl_write_args, &id, &a, BPF_ANY);
@@ -201,8 +220,9 @@ SEC("uretprobe/SSL_write")
 int uretprobe_ssl_write(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_ssl_write_args, &id);
-	if (a)
+	if (a && is_allowed_pid(pid))
 		emit_ssl_event(a->buf, PT_REGS_RC(ctx), 0);
 	bpf_map_delete_elem(&active_ssl_write_args, &id);
 	return 0;
@@ -218,6 +238,10 @@ SEC("uprobe/SSL_read")
 int uprobe_ssl_read_entry(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	struct ssl_buf_args_t a = {};
 	a.buf = PT_REGS_PARM2(ctx);
 	bpf_map_update_elem(&active_ssl_read_args, &id, &a, BPF_ANY);
@@ -228,8 +252,9 @@ SEC("uretprobe/SSL_read")
 int uretprobe_ssl_read(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_ssl_read_args, &id);
-	if (a)
+	if (a && is_allowed_pid(pid))
 		emit_ssl_event(a->buf, PT_REGS_RC(ctx), 1);
 	bpf_map_delete_elem(&active_ssl_read_args, &id);
 	return 0;
@@ -246,6 +271,11 @@ int uretprobe_ssl_read(struct pt_regs *ctx)
 SEC("uprobe/go_tls_write")
 int uprobe_go_tls_write_entry(struct pt_regs *ctx)
 {
+	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	u64 buf = GO_ARG1(ctx);
 	long len = (long)GO_ARG2(ctx);
 	emit_ssl_event(buf, len, 0);
@@ -266,6 +296,10 @@ SEC("uprobe/go_tls_read")
 int uprobe_go_tls_read_entry(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	struct ssl_buf_args_t a = {};
 	a.buf = GO_ARG1(ctx);
 	bpf_map_update_elem(&active_go_tls_read_args, &id, &a, BPF_ANY);
@@ -278,8 +312,9 @@ SEC("uprobe/go_tls_read_ret")
 int uprobe_go_tls_read_ret(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_go_tls_read_args, &id);
-	if (a)
+	if (a && is_allowed_pid(pid))
 		emit_ssl_event(a->buf, GO_RC0(ctx), 1);
 	bpf_map_delete_elem(&active_go_tls_read_args, &id);
 	return 0;

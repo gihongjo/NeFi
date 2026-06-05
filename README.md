@@ -155,6 +155,28 @@ make server-deploy REGISTRY=<your-registry>
 make agent-deploy  REGISTRY=<your-registry>
 ```
 
+### Regenerate eBPF bindings
+
+The `bpf2go` generated Go files and embedded `.o` files under
+`internal/agent/ebpf/` are committed so Linux cross-build tests work from a
+clean checkout. Regenerate them through the Docker Linux toolchain:
+
+```bash
+make generate-ebpf
+```
+
+### Kubernetes smoke test
+
+For a real cluster, build and push an agent image, roll it out, then verify
+demo traffic through the server API:
+
+```bash
+make agent-image AGENT_IMAGE=<registry>/nefi-agent:<tag> TARGETARCH=amd64
+make agent-deploy-image AGENT_IMAGE=<registry>/nefi-agent:<tag>
+make demo-up
+make demo-test
+```
+
 Run `make help` to see all available targets.
 
 ---

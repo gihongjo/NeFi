@@ -3,29 +3,32 @@
 // Package ebpf는 BPF 프로그램의 로드, tracepoint attach, 이벤트 읽기를 담당한다.
 //
 // 역할 (loader.go):
-//   nefi_trace.c를 컴파일한 BPF 오브젝트를 커널에 로드하고,
-//   syscall tracepoint에 attach한 뒤 ringbuf에서 이벤트를 읽어 반환한다.
+//
+//	nefi_trace.c를 컴파일한 BPF 오브젝트를 커널에 로드하고,
+//	syscall tracepoint에 attach한 뒤 ringbuf에서 이벤트를 읽어 반환한다.
 //
 // 흐름:
-//   1. New() 호출
-//      → loadNefiTraceObjects(): BPF .o 파일을 커널에 로드
-//      → attach(): 각 syscall tracepoint에 BPF 프로그램 연결
-//         - connect/accept4  : 소켓 FD를 socket_fds 맵에 등록
-//         - write/read       : socket_fds에 있는 FD만 페이로드 캡처
-//         - sendto/recvfrom  : 자동 FD 등록 + 페이로드 캡처
-//         - close            : socket_fds 및 conn_state 정리
-//      → ringbuf.NewReader(): 커널 ringbuf 구독 시작
 //
-//   2. Read() 반복 호출 (main.go의 루프에서)
-//      → 커널이 이벤트를 ringbuf에 쓸 때까지 블로킹
-//      → 바이너리 데이터를 model.DataEvent 구조체로 역직렬화해서 반환
+//  1. New() 호출
+//     → loadNefiTraceObjects(): BPF .o 파일을 커널에 로드
+//     → attach(): 각 syscall tracepoint에 BPF 프로그램 연결
+//     - connect/accept4  : 소켓 FD를 socket_fds 맵에 등록
+//     - write/read       : socket_fds에 있는 FD만 페이로드 캡처
+//     - sendto/recvfrom  : 자동 FD 등록 + 페이로드 캡처
+//     - close            : socket_fds 및 conn_state 정리
+//     → ringbuf.NewReader(): 커널 ringbuf 구독 시작
 //
-//   3. EventsMap()
-//      → ssl_loader.go(SSLLoader)가 같은 ringbuf를 공유하기 위해 맵을 가져감
-//         (uprobe 이벤트와 tracepoint 이벤트가 같은 루프에서 처리됨)
+//  2. Read() 반복 호출 (main.go의 루프에서)
+//     → 커널이 이벤트를 ringbuf에 쓸 때까지 블로킹
+//     → 바이너리 데이터를 model.DataEvent 구조체로 역직렬화해서 반환
+//
+//  3. EventsMap()
+//     → ssl_loader.go(SSLLoader)가 같은 ringbuf를 공유하기 위해 맵을 가져감
+//     (uprobe 이벤트와 tracepoint 이벤트가 같은 루프에서 처리됨)
 //
 // 생성 파일 (go generate로 자동 생성, 커밋됨):
-//   nefitrace_arm64_bpfel.go  — arm64용 BPF 오브젝트 Go 래퍼
+//
+//	nefitrace_arm64_bpfel.go  — arm64용 BPF 오브젝트 Go 래퍼
 package ebpf
 
 import (
@@ -143,6 +146,42 @@ func (l *Loader) Read() (*model.DataEvent, error) {
 // uprobe events into the same reader loop as the tracepoint events.
 func (l *Loader) EventsMap() *ciliumebpf.Map {
 	return l.objs.Events
+}
+
+// AllowedPidsMap returns the PID allowlist map shared by all BPF programs.
+func (l *Loader) AllowedPidsMap() *ciliumebpf.Map {
+	return l.objs.AllowedPids
+}
+
+// ReplaceAllowedPIDs atomically reconciles the BPF PID allowlist with pids.
+func (l *Loader) ReplaceAllowedPIDs(pids []uint32) error {
+	allowed := make(map[uint32]struct{}, len(pids))
+	for _, pid := range pids {
+		allowed[pid] = struct{}{}
+	}
+
+	iter := l.objs.AllowedPids.Iterate()
+	var key uint32
+	var value uint8
+	for iter.Next(&key, &value) {
+		if _, ok := allowed[key]; ok {
+			continue
+		}
+		if err := l.objs.AllowedPids.Delete(key); err != nil {
+			return fmt.Errorf("deleting stale allowed pid %d: %w", key, err)
+		}
+	}
+	if err := iter.Err(); err != nil {
+		return fmt.Errorf("iterating allowed pids: %w", err)
+	}
+
+	value = 1
+	for pid := range allowed {
+		if err := l.objs.AllowedPids.Put(pid, value); err != nil {
+			return fmt.Errorf("allowing pid %d: %w", pid, err)
+		}
+	}
+	return nil
 }
 
 // Close releases all BPF resources.

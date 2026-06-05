@@ -25,13 +25,13 @@
 //     - 5초마다 /proc 디렉토리를 순회하며 새로운 프로세스를 감지한다.
 //     - /proc/<pid>/maps → "libssl" 포함 줄 → AttachOpenSSL()
 //     - /proc/<pid>/exe  → Go 바이너리 감지 → findGoTLSOffsets() → AttachGoTLS()
-//     - 이미 처리한 경로는 seenSSL/seenGoTLS 맵으로 중복 처리를 방지한다.
+//     - attach 성공/실패 상태를 분리하고 실패는 backoff 후 재시도한다.
 //     - 에이전트 시작 후 새로 뜨는 프로세스도 커버하기 위해 주기적으로 실행한다.
 //
 //   findGoTLSOffsets(path)
 //     - Go 바이너리의 ELF .symtab에서 crypto/tls.(*Conn).Write / .Read 심볼을 찾는다.
 //     - ELF 가상 주소(VA)를 uprobe에 필요한 파일 오프셋으로 변환한다.
-//     - stripped 바이너리(심볼 테이블 없음)이면 에러를 반환하고 조용히 skip된다.
+//     - stripped 바이너리(심볼 테이블 없음)이면 에러를 반환하고 attach 상태 로그에 이유가 남는다.
 //
 // 한계:
 //   stripped Go 바이너리는 .symtab이 없어 crypto/tls 심볼을 찾지 못한다.
@@ -60,25 +60,29 @@ import (
 // attachments. The shared events ring buffer is passed in from the main Loader
 // so both uprobe and tracepoint events flow through the same reader loop.
 type SSLLoader struct {
-	objs      sslTraceObjects
-	links     []link.Link
-	mu        sync.Mutex
-	seenSSL   map[string]bool // libssl.so paths already attached
-	seenGoTLS map[string]bool // Go binary paths already attached
+	objs    sslTraceObjects
+	links   []link.Link
+	mu      sync.Mutex
+	openssl *attachTracker
+	goTLS   *attachTracker
 }
 
-// NewSSLLoader initialises the SSL uprobe BPF programs, replacing the
-// placeholder `events` ring buffer with the one shared by the main Loader.
-func NewSSLLoader(sharedEvents *ciliumebpf.Map) (*SSLLoader, error) {
+// NewSSLLoader initialises the SSL uprobe BPF programs, replacing shared maps
+// with the ones owned by the main Loader.
+func NewSSLLoader(sharedEvents, allowedPids *ciliumebpf.Map) (*SSLLoader, error) {
+	replacements := map[string]*ciliumebpf.Map{
+		"events": sharedEvents,
+	}
+	if allowedPids != nil {
+		replacements["allowed_pids"] = allowedPids
+	}
 	opts := &ciliumebpf.CollectionOptions{
-		MapReplacements: map[string]*ciliumebpf.Map{
-			"events": sharedEvents,
-		},
+		MapReplacements: replacements,
 	}
 
 	l := &SSLLoader{
-		seenSSL:   make(map[string]bool),
-		seenGoTLS: make(map[string]bool),
+		openssl: newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
+		goTLS:   newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
 	}
 
 	if err := loadSslTraceObjects(&l.objs, opts); err != nil {
@@ -94,11 +98,9 @@ func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.seenSSL[libsslPath] {
+	if s.openssl != nil && s.openssl.isAttached(libsslPath) {
 		return nil
 	}
-	// Mark as seen immediately so failures are not retried on every scan.
-	s.seenSSL[libsslPath] = true
 
 	ex, err := link.OpenExecutable(libsslPath)
 	if err != nil {
@@ -150,10 +152,15 @@ func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 //
 // Write: entry probe only (plaintext buffer is available at entry).
 // Read:  entry probe + one uprobe per RET instruction (instead of uretprobe,
-//        which crashes Go's runtime by patching the goroutine return address).
+//
+//	which crashes Go's runtime by patching the goroutine return address).
 func (s *SSLLoader) AttachGoTLS(exePath string, writeOff, readOff uint64, readRetOffs []uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if s.goTLS != nil && s.goTLS.isAttached(exePath) {
+		return nil
+	}
 
 	ex, err := link.OpenExecutable(exePath)
 	if err != nil {
@@ -201,19 +208,52 @@ func (s *SSLLoader) AttachGoTLS(exePath string, writeOff, readOff uint64, readRe
 	return nil
 }
 
-// isGoTLSSeen reports whether exePath has already been processed without
-// requiring the caller to hold the lock.
-func (s *SSLLoader) isGoTLSSeen(exePath string) bool {
+func (s *SSLLoader) shouldAttemptOpenSSL(path string, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.seenGoTLS[exePath]
+	return s.openssl.shouldAttempt(path, now)
 }
 
-// markGoTLSSeen marks exePath as processed so it is not retried on future scans.
-func (s *SSLLoader) markGoTLSSeen(exePath string) {
+func (s *SSLLoader) markOpenSSLAttached(path string, now time.Time) attachRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.seenGoTLS[exePath] = true
+	return s.openssl.markAttached(path, now)
+}
+
+func (s *SSLLoader) markOpenSSLFailed(path string, reason attachReason, err error, now time.Time) attachRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.openssl.markFailed(path, reason, err, now)
+}
+
+func (s *SSLLoader) openSSLSummary(now time.Time) attachSummary {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.openssl.summary(now)
+}
+
+func (s *SSLLoader) shouldAttemptGoTLS(path string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.goTLS.shouldAttempt(path, now)
+}
+
+func (s *SSLLoader) markGoTLSAttached(path string, now time.Time) attachRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.goTLS.markAttached(path, now)
+}
+
+func (s *SSLLoader) markGoTLSFailed(path string, reason attachReason, err error, now time.Time) attachRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.goTLS.markFailed(path, reason, err, now)
+}
+
+func (s *SSLLoader) goTLSSummary(now time.Time) attachSummary {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.goTLS.summary(now)
 }
 
 // Close releases all uprobe links and BPF objects.
@@ -231,17 +271,23 @@ func (s *SSLLoader) Close() {
 // ProcScanner periodically walks /proc to discover new libssl.so and Go
 // binary instances, then attaches the corresponding uprobes via SSLLoader.
 type ProcScanner struct {
-	loader   *SSLLoader
-	interval time.Duration
-	stopCh   chan struct{}
+	loader       *SSLLoader
+	interval     time.Duration
+	stopCh       chan struct{}
+	filter       PIDFilter
+	traceOpenSSL bool
+	traceGoTLS   bool
 }
 
 // NewProcScanner creates a scanner that calls loader every interval.
-func NewProcScanner(l *SSLLoader, interval time.Duration) *ProcScanner {
+func NewProcScanner(l *SSLLoader, interval time.Duration, filter PIDFilter, traceOpenSSL, traceGoTLS bool) *ProcScanner {
 	return &ProcScanner{
-		loader:   l,
-		interval: interval,
-		stopCh:   make(chan struct{}),
+		loader:       l,
+		interval:     interval,
+		stopCh:       make(chan struct{}),
+		filter:       filter,
+		traceOpenSSL: traceOpenSSL,
+		traceGoTLS:   traceGoTLS,
 	}
 }
 
@@ -260,10 +306,14 @@ func (p *ProcScanner) run() {
 	p.scan()
 	ticker := time.NewTicker(p.interval)
 	defer ticker.Stop()
+	statusTicker := time.NewTicker(attachStatusLogInterval)
+	defer statusTicker.Stop()
 	for {
 		select {
 		case <-ticker.C:
 			p.scan()
+		case <-statusTicker.C:
+			p.logStatus()
 		case <-p.stopCh:
 			return
 		}
@@ -287,9 +337,38 @@ func (p *ProcScanner) scan() {
 			continue
 		}
 		pid := e.Name()
-		p.scanMapsForSSL(pid)
-		p.scanExeForGoTLS(pid)
+		exePath, err := os.Readlink("/proc/" + pid + "/exe")
+		if err != nil {
+			continue
+		}
+		pidNum, ok := parseProcPID(pid)
+		if !ok {
+			continue
+		}
+		comm := readProcComm(pid)
+		if p.filter != nil && !p.filter(pidNum, exePath, comm) {
+			continue
+		}
+		if p.traceOpenSSL {
+			p.scanMapsForSSL(pid)
+		}
+		if p.traceGoTLS {
+			p.scanExeForGoTLS(pid, exePath)
+		}
 	}
+}
+
+func (p *ProcScanner) logStatus() {
+	now := time.Now()
+	opensslSummary := p.loader.openSSLSummary(now)
+	goTLSSummary := p.loader.goTLSSummary(now)
+	if opensslSummary.Attached == 0 && opensslSummary.Failed == 0 &&
+		goTLSSummary.Attached == 0 && goTLSSummary.Failed == 0 {
+		return
+	}
+	log.Printf("[SSL] attach status: openssl_attached=%d openssl_failed=%d openssl_retry_pending=%d gotls_attached=%d gotls_failed=%d gotls_retry_pending=%d",
+		opensslSummary.Attached, opensslSummary.Failed, opensslSummary.RetryPending,
+		goTLSSummary.Attached, goTLSSummary.Failed, goTLSSummary.RetryPending)
 }
 
 // scanMapsForSSL reads /proc/<pid>/maps and attaches to any libssl.so path
@@ -316,44 +395,59 @@ func (p *ProcScanner) scanMapsForSSL(pid string) {
 		if !strings.HasPrefix(path, "/") {
 			continue
 		}
-		if _, err := os.Stat(path); err != nil {
-			// File doesn't exist on this node — mark seen and skip silently.
-			p.loader.mu.Lock()
-			p.loader.seenSSL[path] = true
-			p.loader.mu.Unlock()
+		attachPath := resolveProcRootPath(pid, path)
+
+		now := time.Now()
+		if !p.loader.shouldAttemptOpenSSL(attachPath, now) {
 			continue
 		}
-		if err := p.loader.AttachOpenSSL(path); err != nil {
-			log.Printf("[SSL] AttachOpenSSL %s: %v", path, err)
+
+		if _, err := os.Stat(attachPath); err != nil {
+			rec := p.loader.markOpenSSLFailed(attachPath, classifySymbolError(err), err, now)
+			if shouldLogAttachFailure(rec) {
+				log.Printf("[SSL] OpenSSL attach skipped path=%s reason=%s attempts=%d next_retry=%s err=%v",
+					attachPath, rec.Reason, rec.Attempts, rec.NextRetry.Format(time.RFC3339), err)
+			}
+			continue
 		}
+
+		if err := p.loader.AttachOpenSSL(attachPath); err != nil {
+			rec := p.loader.markOpenSSLFailed(attachPath, classifyAttachError(err), err, now)
+			log.Printf("[SSL] OpenSSL attach failed path=%s reason=%s attempts=%d next_retry=%s err=%v",
+				attachPath, rec.Reason, rec.Attempts, rec.NextRetry.Format(time.RFC3339), err)
+			continue
+		}
+		p.loader.markOpenSSLAttached(attachPath, time.Now())
 	}
 }
 
 // scanExeForGoTLS reads /proc/<pid>/exe, attempts ELF symbol lookup for
 // crypto/tls symbols, and attaches uprobes if found.
-func (p *ProcScanner) scanExeForGoTLS(pid string) {
-	exePath, err := os.Readlink("/proc/" + pid + "/exe")
+func (p *ProcScanner) scanExeForGoTLS(pid, exePath string) {
+	attachPath := resolveProcRootPath(pid, exePath)
+
+	now := time.Now()
+	if !p.loader.shouldAttemptGoTLS(attachPath, now) {
+		return
+	}
+
+	writeOff, readOff, readRetOffs, err := findGoTLSOffsets(attachPath)
 	if err != nil {
+		rec := p.loader.markGoTLSFailed(attachPath, classifySymbolError(err), err, now)
+		if shouldLogAttachFailure(rec) {
+			log.Printf("[SSL] GoTLS attach skipped path=%s reason=%s attempts=%d next_retry=%s err=%v",
+				attachPath, rec.Reason, rec.Attempts, rec.NextRetry.Format(time.RFC3339), err)
+		}
 		return
 	}
 
-	// Fast path: already processed this binary (success or failure).
-	if p.loader.isGoTLSSeen(exePath) {
+	if err := p.loader.AttachGoTLS(attachPath, writeOff, readOff, readRetOffs); err != nil {
+		rec := p.loader.markGoTLSFailed(attachPath, classifyAttachError(err), err, now)
+		log.Printf("[SSL] GoTLS attach failed path=%s reason=%s attempts=%d next_retry=%s err=%v",
+			attachPath, rec.Reason, rec.Attempts, rec.NextRetry.Format(time.RFC3339), err)
 		return
 	}
-
-	// Mark as seen immediately so failed binaries are not retried on every scan.
-	p.loader.markGoTLSSeen(exePath)
-
-	writeOff, readOff, readRetOffs, err := findGoTLSOffsets(exePath)
-	if err != nil {
-		// Not a Go binary, stripped, or doesn't use crypto/tls — skip silently.
-		return
-	}
-
-	if err := p.loader.AttachGoTLS(exePath, writeOff, readOff, readRetOffs); err != nil {
-		log.Printf("[SSL] AttachGoTLS %s: %v", exePath, err)
-	}
+	p.loader.markGoTLSAttached(attachPath, time.Now())
 }
 
 func isNumericDir(s string) bool {
@@ -375,7 +469,7 @@ func isNumericDir(s string) bool {
 //   - readOff:  file offset of crypto/tls.(*Conn).Read entry
 //   - readRetOffs: file offsets of every RET instruction inside Read
 //     (used to attach uprobe at each return point instead of uretprobe,
-//      avoiding the Go copystack crash caused by uretprobe's stack patching)
+//     avoiding the Go copystack crash caused by uretprobe's stack patching)
 func findGoTLSOffsets(path string) (writeOff, readOff uint64, readRetOffs []uint64, err error) {
 	f, err := elf.Open(path)
 	if err != nil {

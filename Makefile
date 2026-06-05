@@ -1,39 +1,60 @@
-.PHONY: agent agent-deploy agent-logs agent-clean \
+.PHONY: agent agent-image generate-ebpf agent-deploy agent-deploy-image agent-logs agent-clean \
         agent-enable-node agent-disable-node \
         ui ui-dev \
         server server-deploy server-logs server-clean \
         proto \
-        demo demo-dev demo-preview \
+        demo demo-dev demo-preview demo-up demo-test demo-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
 REGISTRY ?= ghcr.io/gihongjo
+EBPF_GENERATE_IMAGE ?= nefi-ebpf-generate:local
+AGENT_IMAGE ?= $(REGISTRY)/nefi-agent:latest
+TARGETARCH ?= amd64
+KUBECTL ?= kubectl
+KUBE_NAMESPACE ?= nefi
+DEMO_NAMESPACE ?= nefi-demo
 
 ## Agent (libbpf/CO-RE)
 
+generate-ebpf:
+	docker build --target agent-build-base -f Dockerfile.agent -t $(EBPF_GENERATE_IMAGE) .
+	docker run --rm \
+	  -e HOST_UID=$$(id -u) \
+	  -e HOST_GID=$$(id -g) \
+	  -v "$$(pwd):/app" \
+	  -w /app/internal/agent/ebpf \
+	  $(EBPF_GENERATE_IMAGE) \
+	  sh -c 'go generate && chown "$$HOST_UID:$$HOST_GID" *trace_*_bpfel.go *trace_*_bpfel.o'
+
+agent-image:
+	docker buildx build --platform linux/$(TARGETARCH) -f Dockerfile.agent -t $(AGENT_IMAGE) --push .
+
 agent:
-	docker build -f Dockerfile.agent -t $(REGISTRY)/nefi-agent:latest .
-	docker push $(REGISTRY)/nefi-agent:latest
+	$(MAKE) agent-image AGENT_IMAGE=$(AGENT_IMAGE) TARGETARCH=$(TARGETARCH)
 
 agent-deploy: agent
-	docker push $(REGISTRY)/nefi-agent:latest
-	kubectl create namespace nefi --dry-run=client -o yaml | kubectl apply -f -
-	kubectl delete daemonset nefi-agent -n nefi --ignore-not-found
-	kubectl apply -f deploy/agent-daemonset.yaml
+	$(MAKE) agent-deploy-image AGENT_IMAGE=$(AGENT_IMAGE) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
+
+agent-deploy-image:
+	$(KUBECTL) create namespace $(KUBE_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
+	$(KUBECTL) apply -f deploy/agent-daemonset.yaml
+	$(KUBECTL) -n $(KUBE_NAMESPACE) set image daemonset/nefi-agent nefi-agent=$(AGENT_IMAGE)
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout status daemonset/nefi-agent --timeout=180s
 
 agent-logs:
-	kubectl logs -n nefi -l app=nefi-agent -f --max-log-requests=20
+	$(KUBECTL) logs -n $(KUBE_NAMESPACE) -l app=nefi-agent -f --max-log-requests=20
 
 agent-clean:
-	kubectl delete daemonset nefi-agent -n nefi --ignore-not-found
+	$(KUBECTL) delete daemonset nefi-agent -n $(KUBE_NAMESPACE) --ignore-not-found
 
 ## Node targeting — label a node to enable/disable the agent on it
 ## Usage: make agent-enable-node NODE=worker1
 
 agent-enable-node:
-	kubectl label node $(NODE) nefi-agent=enabled --overwrite
+	$(KUBECTL) label node $(NODE) nefi-agent=enabled --overwrite
 
 agent-disable-node:
-	kubectl label node $(NODE) nefi-agent-
+	$(KUBECTL) label node $(NODE) nefi-agent-
 
 ## UI (Svelte + Vite)
 
@@ -101,14 +122,36 @@ demo-dev:
 demo-preview:
 	cd ../nefi-demo && npm run preview
 
+## Demo workloads (Kubernetes)
+
+demo-up:
+	$(KUBECTL) apply -f deploy/demo-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/catalog --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/payments --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/redis --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/http-trafficgen --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/redis-trafficgen --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/grpcbin --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/grpc-trafficgen --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/redis-monitor --timeout=180s
+
+demo-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-smoke-test.sh
+
+demo-down:
+	$(KUBECTL) delete -f deploy/demo-workloads.yaml --ignore-not-found
+
 ## Help
 
 help:
 	@echo "nefi - eBPF Network Tracing"
 	@echo ""
 	@echo "Agent (libbpf/CO-RE):"
+	@echo "  make generate-ebpf               Regenerate bpf2go files in a Linux Docker toolchain"
+	@echo "  make agent-image                 Build and push agent image (AGENT_IMAGE=..., TARGETARCH=amd64)"
 	@echo "  make agent                       Build agent image"
 	@echo "  make agent-deploy                Build, push, and deploy DaemonSet"
+	@echo "  make agent-deploy-image          Deploy existing AGENT_IMAGE to the DaemonSet"
 	@echo "  make agent-logs                  Follow logs from all agent pods"
 	@echo "  make agent-clean                 Delete DaemonSet"
 	@echo "  make agent-enable-node NODE=X    Deploy agent to node X"
@@ -131,6 +174,11 @@ help:
 	@echo "  make demo                        Build demo (demo-dist/)"
 	@echo "  make demo-dev                    Start demo dev server (localhost:5174)"
 	@echo "  make demo-preview                Preview demo build"
+	@echo ""
+	@echo "Demo workloads (Kubernetes):"
+	@echo "  make demo-up                     Apply demo workloads and wait for rollout"
+	@echo "  make demo-test                   Smoke-test events/topology through the server API"
+	@echo "  make demo-down                   Delete demo workloads"
 	@echo ""
 	@echo "BCC Test:"
 	@echo "  make bcc-test         Build BCC test image"

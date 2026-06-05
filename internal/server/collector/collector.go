@@ -68,6 +68,7 @@ func (s *Service) SendEvents(stream nefiv1.NefiCollector_SendEventsServer) error
 		s.enrichHTTP(event)
 		s.enrichGRPC(event)
 		s.enrichGRPCHeader(event)
+		event.Payload = nil
 		s.store.Add(event)
 		received++
 	}

@@ -54,8 +54,26 @@ spec:
           image: ghcr.io/gihongjo/nefi-agent:latest
           args:
             - --server-addr=nefi-server.nefi.svc.cluster.local:9090
+            - --trace-scope=all-app-namespaces
+            - --exclude-namespaces=kube-system,kube-public,kube-node-lease,nefi,calico-system,tigera-operator
+            - --deny-processes=calico*,kubelet,containerd,containerd-shim*,dockerd,etcd,kube-proxy,coredns,kube-apiserver,kube-controller-manager,kube-scheduler
+            - --allowed-pid-refresh-interval=10s
+            - --enable-grpc-uprobe=false
+            - --enable-openssl-uprobe=false
+            - --dangerously-enable-gotls-uprobe=false
+            - --enable-socket-seed=false
+            - --log-events=false
+            - --log-payload=false
+            - --send-payload=true
           securityContext:
             privileged: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
           env:
             - name: NODE_NAME
               valueFrom:

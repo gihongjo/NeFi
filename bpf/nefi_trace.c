@@ -140,6 +140,13 @@ struct {
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 131072);
+	__type(key, u32);  // host PID
+	__type(value, u8);
+} allowed_pids SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
 	__uint(max_entries, 65536);
 	__type(key, u64);  // pid<<32 | fd
 	__type(value, u8);
@@ -182,6 +189,12 @@ struct {
 	__type(key, u64);  // pid_tgid
 	__type(value, struct accept_args_t);
 } active_accept_args SEC(".maps");
+
+static __always_inline int is_allowed_pid(u32 pid)
+{
+	u8 *allowed = bpf_map_lookup_elem(&allowed_pids, &pid);
+	return allowed && *allowed;
+}
 
 // ─── Helpers (ported from Pixie bpf_tools/utils.h) ──────────────
 
@@ -734,6 +747,9 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	u64 conn_key = ((u64)pid << 32) | (u32)a->fd;
 
 	// ── Phase 1: protocol inference on a small stack buffer ──
@@ -783,6 +799,9 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		bpf_map_update_elem(&conn_state, &conn_key, &new_cs, BPF_ANY);
 	}
 
+	if (proto == PROTO_UNKNOWN)
+		return 0;
+
 	// ── Phase 2: ringbuf reserve + payload copy (simple, verifier-friendly) ──
 	struct data_event_t *event = bpf_ringbuf_reserve(&events, sizeof(*event), 0);
 	if (!event)
@@ -808,8 +827,8 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	event->_pad = 0;
 
 	u32 copy = (u32)bytes;
-	if (copy > MAX_MSG_SIZE)
-		copy = MAX_MSG_SIZE;
+	if (copy >= MAX_MSG_SIZE)
+		copy = MAX_MSG_SIZE - 1;
 	copy &= (MAX_MSG_SIZE - 1);
 	bpf_probe_read_user(&event->msg, copy + 1, (void *)a->buf);
 
@@ -824,6 +843,9 @@ int tp_sys_enter_connect(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	int fd  = (int)ctx->args[0];
 
 	u64 key = ((u64)pid << 32) | (u32)fd;
@@ -850,6 +872,10 @@ SEC("tracepoint/syscalls/sys_enter_accept4")
 int tp_sys_enter_accept4(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	struct accept_args_t a = {};
 	a.sockaddr_ptr = ctx->args[1]; // struct sockaddr *addr (output param)
 	bpf_map_update_elem(&active_accept_args, &id, &a, BPF_ANY);
@@ -861,13 +887,18 @@ int tp_sys_exit_accept4(struct trace_event_raw_sys_exit *ctx)
 {
 	long fd = ctx->ret;
 	u64 id  = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+
+	if (!is_allowed_pid(pid)) {
+		bpf_map_delete_elem(&active_accept_args, &id);
+		return 0;
+	}
 
 	if (fd < 0) {
 		bpf_map_delete_elem(&active_accept_args, &id);
 		return 0;
 	}
 
-	u32 pid = id >> 32;
 	u64 key = ((u64)pid << 32) | (u32)fd;
 	u8 val  = 1;
 	bpf_map_update_elem(&socket_fds, &key, &val, BPF_ANY);
@@ -893,6 +924,10 @@ SEC("tracepoint/syscalls/sys_enter_accept")
 int tp_sys_enter_accept(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	struct accept_args_t a = {};
 	a.sockaddr_ptr = ctx->args[1];
 	bpf_map_update_elem(&active_accept_args, &id, &a, BPF_ANY);
@@ -904,13 +939,18 @@ int tp_sys_exit_accept(struct trace_event_raw_sys_exit *ctx)
 {
 	long fd = ctx->ret;
 	u64 id  = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+
+	if (!is_allowed_pid(pid)) {
+		bpf_map_delete_elem(&active_accept_args, &id);
+		return 0;
+	}
 
 	if (fd < 0) {
 		bpf_map_delete_elem(&active_accept_args, &id);
 		return 0;
 	}
 
-	u32 pid = id >> 32;
 	u64 key = ((u64)pid << 32) | (u32)fd;
 	u8 val  = 1;
 	bpf_map_update_elem(&socket_fds, &key, &val, BPF_ANY);
@@ -937,6 +977,9 @@ int tp_sys_enter_write(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	int fd  = (int)ctx->args[0];
 
 	if (fd <= 2)
@@ -957,13 +1000,16 @@ SEC("tracepoint/syscalls/sys_exit_write")
 int tp_sys_exit_write(struct trace_event_raw_sys_exit *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
 	struct args_t *a = bpf_map_lookup_elem(&active_send_args, &id);
 	if (!a)
 		return 0;
 
-	long ret = ctx->ret;
-	if (ret > 0)
-		emit_event(a, ret, 0);
+	if (is_allowed_pid(pid)) {
+		long ret = ctx->ret;
+		if (ret > 0)
+			emit_event(a, ret, 0);
+	}
 
 	bpf_map_delete_elem(&active_send_args, &id);
 	return 0;
@@ -976,6 +1022,9 @@ int tp_sys_enter_read(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	int fd  = (int)ctx->args[0];
 
 	if (fd <= 2)
@@ -996,13 +1045,16 @@ SEC("tracepoint/syscalls/sys_exit_read")
 int tp_sys_exit_read(struct trace_event_raw_sys_exit *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
 	struct args_t *a = bpf_map_lookup_elem(&active_recv_args, &id);
 	if (!a)
 		return 0;
 
-	long ret = ctx->ret;
-	if (ret > 0)
-		emit_event(a, ret, 1);
+	if (is_allowed_pid(pid)) {
+		long ret = ctx->ret;
+		if (ret > 0)
+			emit_event(a, ret, 1);
+	}
 
 	bpf_map_delete_elem(&active_recv_args, &id);
 	return 0;
@@ -1015,6 +1067,9 @@ int tp_sys_enter_sendto(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	int fd  = (int)ctx->args[0];
 
 	u64 sock_key = ((u64)pid << 32) | (u32)fd;
@@ -1032,13 +1087,16 @@ SEC("tracepoint/syscalls/sys_exit_sendto")
 int tp_sys_exit_sendto(struct trace_event_raw_sys_exit *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
 	struct args_t *a = bpf_map_lookup_elem(&active_send_args, &id);
 	if (!a)
 		return 0;
 
-	long ret = ctx->ret;
-	if (ret > 0)
-		emit_event(a, ret, 0);
+	if (is_allowed_pid(pid)) {
+		long ret = ctx->ret;
+		if (ret > 0)
+			emit_event(a, ret, 0);
+	}
 
 	bpf_map_delete_elem(&active_send_args, &id);
 	return 0;
@@ -1051,6 +1109,9 @@ int tp_sys_enter_recvfrom(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	int fd  = (int)ctx->args[0];
 
 	u64 sock_key = ((u64)pid << 32) | (u32)fd;
@@ -1068,13 +1129,16 @@ SEC("tracepoint/syscalls/sys_exit_recvfrom")
 int tp_sys_exit_recvfrom(struct trace_event_raw_sys_exit *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
 	struct args_t *a = bpf_map_lookup_elem(&active_recv_args, &id);
 	if (!a)
 		return 0;
 
-	long ret = ctx->ret;
-	if (ret > 0)
-		emit_event(a, ret, 1);
+	if (is_allowed_pid(pid)) {
+		long ret = ctx->ret;
+		if (ret > 0)
+			emit_event(a, ret, 1);
+	}
 
 	bpf_map_delete_elem(&active_recv_args, &id);
 	return 0;
@@ -1096,6 +1160,9 @@ int tp_sys_enter_recvmsg(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	int fd  = (int)ctx->args[0];
 
 	if (fd <= 2)
@@ -1130,13 +1197,16 @@ SEC("tracepoint/syscalls/sys_exit_recvmsg")
 int tp_sys_exit_recvmsg(struct trace_event_raw_sys_exit *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
 	struct args_t *a = bpf_map_lookup_elem(&active_recv_args, &id);
 	if (!a)
 		return 0;
 
-	long ret = ctx->ret;
-	if (ret > 0)
-		emit_event(a, ret, 1);
+	if (is_allowed_pid(pid)) {
+		long ret = ctx->ret;
+		if (ret > 0)
+			emit_event(a, ret, 1);
+	}
 
 	bpf_map_delete_elem(&active_recv_args, &id);
 	return 0;
@@ -1151,6 +1221,9 @@ int tp_sys_enter_readv(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
 	int fd  = (int)ctx->args[0];
 
 	if (fd <= 2)
@@ -1178,13 +1251,16 @@ SEC("tracepoint/syscalls/sys_exit_readv")
 int tp_sys_exit_readv(struct trace_event_raw_sys_exit *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
 	struct args_t *a = bpf_map_lookup_elem(&active_recv_args, &id);
 	if (!a)
 		return 0;
 
-	long ret = ctx->ret;
-	if (ret > 0)
-		emit_event(a, ret, 1);
+	if (is_allowed_pid(pid)) {
+		long ret = ctx->ret;
+		if (ret > 0)
+			emit_event(a, ret, 1);
+	}
 
 	bpf_map_delete_elem(&active_recv_args, &id);
 	return 0;

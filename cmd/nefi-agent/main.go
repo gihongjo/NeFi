@@ -27,6 +27,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -36,6 +37,7 @@ import (
 	agentebpf "github.com/gihongjo/nefi/internal/agent/ebpf"
 	agentgrpc "github.com/gihongjo/nefi/internal/agent/grpc"
 	agentk8s "github.com/gihongjo/nefi/internal/agent/k8s"
+	agentpolicy "github.com/gihongjo/nefi/internal/agent/policy"
 	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/server/http2parse"
 )
@@ -67,6 +69,66 @@ var (
 	grpcStreamCache = make(map[grpcStreamKey]grpcStreamVal)
 )
 
+type agentConfig struct {
+	serverAddr                   string
+	traceScope                   string
+	traceNamespaces              []string
+	excludeNamespaces            []string
+	denyProcesses                []string
+	enableGRPCUprobe             bool
+	enableOpenSSLUprobe          bool
+	dangerouslyEnableGoTLSUprobe bool
+	enableSocketSeed             bool
+	sendPayload                  bool
+	logEvents                    bool
+	logPayload                   bool
+	allowedPIDRefreshInterval    time.Duration
+	allowUnresolvedProcesses     bool
+}
+
+func parseConfig() agentConfig {
+	var cfg agentConfig
+	var traceNamespaces string
+	var excludeNamespaces string
+	var denyProcesses string
+
+	flag.StringVar(&cfg.serverAddr, "server-addr", "", "nefi-server gRPC address (e.g. nefi-server:9090); empty = stdout only")
+	flag.StringVar(&cfg.traceScope, "trace-scope", agentpolicy.TraceScopeAllAppNamespaces, "trace scope: all-app-namespaces or namespaces")
+	flag.StringVar(&traceNamespaces, "trace-namespaces", "", "comma-separated namespaces to trace when --trace-scope=namespaces")
+	flag.StringVar(&excludeNamespaces, "exclude-namespaces", strings.Join(agentpolicy.DefaultExcludeNamespaces(), ","), "comma-separated namespaces excluded from tracing")
+	flag.StringVar(&denyProcesses, "deny-processes", strings.Join(agentpolicy.DefaultDenyProcesses(), ","), "comma-separated process name/path patterns excluded from tracing")
+	flag.BoolVar(&cfg.enableGRPCUprobe, "enable-grpc-uprobe", false, "enable Go gRPC semantic uprobes for allowed application workloads")
+	flag.BoolVar(&cfg.enableOpenSSLUprobe, "enable-openssl-uprobe", false, "enable OpenSSL uprobes for allowed application workloads")
+	flag.BoolVar(&cfg.dangerouslyEnableGoTLSUprobe, "dangerously-enable-gotls-uprobe", false, "enable Go crypto/tls uprobes; experimental and disabled by default")
+	flag.BoolVar(&cfg.enableSocketSeed, "enable-socket-seed", false, "seed existing sockets for allowed application workloads")
+	flag.BoolVar(&cfg.sendPayload, "send-payload", true, "send captured payload to server for temporary server-side protocol parsing")
+	flag.BoolVar(&cfg.logEvents, "log-events", false, "print captured event summaries to agent stdout")
+	flag.BoolVar(&cfg.logPayload, "log-payload", false, "print captured payload to agent stdout")
+	flag.DurationVar(&cfg.allowedPIDRefreshInterval, "allowed-pid-refresh-interval", 10*time.Second, "interval for reconciling the BPF allowed PID map")
+	flag.BoolVar(&cfg.allowUnresolvedProcesses, "allow-unresolved-processes", false, "allow tracing processes that cannot be resolved to a Kubernetes pod")
+	flag.Parse()
+
+	cfg.traceNamespaces = splitCSV(traceNamespaces)
+	cfg.excludeNamespaces = splitCSV(excludeNamespaces)
+	cfg.denyProcesses = splitCSV(denyProcesses)
+	return cfg
+}
+
+func splitCSV(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
 func setGRPCStream(pid, streamID uint32, remoteIP uint32, remoteNs, remotePod string) {
 	if streamID == 0 {
 		return
@@ -92,12 +154,28 @@ func getGRPCStream(pid, streamID uint32) (remoteIP uint32, remoteNs, remotePod s
 }
 
 func main() {
-	serverAddr := flag.String("server-addr", "", "nefi-server gRPC address (e.g. nefi-server:9090); empty = stdout only")
-	flag.Parse()
+	cfg := parseConfig()
 
 	fmt.Println("============================================================")
 	fmt.Println("  Nefi Agent — eBPF Socket Data Capture (libbpf/CO-RE)")
 	fmt.Println("============================================================")
+
+	targetPolicy := agentpolicy.New(agentpolicy.Config{
+		TraceScope:               cfg.traceScope,
+		TraceNamespaces:          cfg.traceNamespaces,
+		ExcludeNamespaces:        cfg.excludeNamespaces,
+		DenyProcesses:            cfg.denyProcesses,
+		AllowUnresolvedProcesses: cfg.allowUnresolvedProcesses,
+	})
+
+	// K8s pod resolver must be ready before any tracing target is selected.
+	resolver, err := agentk8s.NewResolver()
+	if err != nil {
+		log.Fatalf("K8s resolver required for safe tracing: %v", err)
+	}
+	fmt.Println("[+] K8s pod resolver active")
+
+	pidFilter := newPIDFilter(resolver, targetPolicy)
 
 	loader, err := agentebpf.New()
 	if err != nil {
@@ -106,57 +184,69 @@ func main() {
 	defer loader.Close()
 
 	fmt.Println("[+] BPF loaded and tracepoints attached!")
-	fmt.Printf("[*] PID=%d\n", os.Getpid())
+	selfPID := uint32(os.Getpid())
+	fmt.Printf("[*] PID=%d\n", selfPID)
 
-	// 에이전트 재시작 후에도 기존 long-lived 연결을 즉시 캡처하기 위해
-	// 이미 열려 있는 소켓 fd를 socket_fds BPF 맵에 일괄 등록한다.
-	n := loader.SeedExistingSockets()
-	fmt.Printf("[+] Seeded %d existing socket FDs into BPF map\n", n)
-
-	// SSL/TLS uprobe — graceful degradation
-	sslLoader, err := agentebpf.NewSSLLoader(loader.EventsMap())
-	if err != nil {
-		log.Printf("[WARN] SSL/TLS tracing disabled: %v", err)
+	if n, err := syncAllowedPIDs(loader, pidFilter, selfPID); err != nil {
+		log.Printf("[WARN] initial allowed PID sync failed: %v", err)
 	} else {
-		defer sslLoader.Close()
-		scanner := agentebpf.NewProcScanner(sslLoader, 5*time.Second)
-		scanner.Start()
-		defer scanner.Stop()
-		fmt.Println("[+] SSL/TLS uprobe active (5 s scan interval)")
+		fmt.Printf("[+] BPF allowed PID map initialised: %d process(es)\n", n)
+	}
+	go runAllowedPIDRefresh(loader, pidFilter, selfPID, cfg.allowedPIDRefreshInterval)
+
+	if cfg.enableSocketSeed {
+		n := loader.SeedExistingSockets(pidFilter)
+		fmt.Printf("[+] Seeded %d existing socket FDs into BPF map\n", n)
+	} else {
+		fmt.Println("[+] Existing socket seed disabled")
 	}
 
-	// Go gRPC uprobe — graceful degradation
-	grpcLoader, err := agentebpf.NewGRPCLoader(loader.EventsMap())
-	if err != nil {
-		log.Printf("[WARN] Go gRPC header tracing disabled: %v", err)
+	if cfg.enableOpenSSLUprobe || cfg.dangerouslyEnableGoTLSUprobe {
+		sslLoader, err := agentebpf.NewSSLLoader(loader.EventsMap(), loader.AllowedPidsMap())
+		if err != nil {
+			log.Printf("[WARN] SSL/TLS tracing disabled: %v", err)
+		} else {
+			defer sslLoader.Close()
+			scanner := agentebpf.NewProcScanner(
+				sslLoader,
+				5*time.Second,
+				pidFilter,
+				cfg.enableOpenSSLUprobe,
+				cfg.dangerouslyEnableGoTLSUprobe,
+			)
+			scanner.Start()
+			defer scanner.Stop()
+			fmt.Println("[+] SSL/TLS uprobe scanner active for allowed application workloads")
+		}
 	} else {
-		defer grpcLoader.Close()
-		grpcScanner := agentebpf.NewGRPCScanner(grpcLoader, 5*time.Second)
-		grpcScanner.Start()
-		defer grpcScanner.Stop()
-		fmt.Println("[+] Go gRPC uprobe active (5 s scan interval)")
+		fmt.Println("[+] SSL/TLS uprobes disabled")
 	}
 
-	// K8s pod resolver — graceful degradation
-	resolver, err := agentk8s.NewResolver()
-	if err != nil {
-		log.Printf("[WARN] K8s resolver disabled: %v", err)
-		resolver = nil
+	if cfg.enableGRPCUprobe {
+		grpcLoader, err := agentebpf.NewGRPCLoader(loader.EventsMap(), loader.AllowedPidsMap())
+		if err != nil {
+			log.Printf("[WARN] Go gRPC header tracing disabled: %v", err)
+		} else {
+			defer grpcLoader.Close()
+			grpcScanner := agentebpf.NewGRPCScanner(grpcLoader, 5*time.Second, pidFilter)
+			grpcScanner.Start()
+			defer grpcScanner.Stop()
+			fmt.Println("[+] Go gRPC uprobe scanner active for allowed application workloads")
+		}
 	} else {
-		fmt.Println("[+] K8s pod resolver active")
+		fmt.Println("[+] Go gRPC uprobes disabled")
 	}
 
 	// nefi-server gRPC sender
 	var sender *agentgrpc.Sender
 	nodeName := os.Getenv("NODE_NAME")
-	selfPID := uint32(os.Getpid())
-	if *serverAddr != "" {
-		sender = agentgrpc.New(*serverAddr, nodeName)
+	if cfg.serverAddr != "" {
+		sender = agentgrpc.New(cfg.serverAddr, nodeName, agentgrpc.Options{SendPayload: cfg.sendPayload})
 		defer sender.Close()
-		fmt.Printf("[+] gRPC sender active → %s\n", *serverAddr)
+		fmt.Printf("[+] gRPC sender active → %s\n", cfg.serverAddr)
 	}
-	if sender != nil && resolver != nil {
-		go runConnScanner(sender, resolver, selfPID)
+	if sender != nil {
+		go runConnScanner(sender, resolver, pidFilter, selfPID)
 		fmt.Println("[+] TCP connection hints active (30 s scan interval)")
 	}
 
@@ -217,19 +307,23 @@ func main() {
 			}
 		}
 
-		// local pod 해석
+		// local pod 해석 및 target policy 적용
 		podLabel := event.CommString()
 		namespace, podName := "", ""
-		if resolver != nil {
-			if pod := resolver.Resolve(event.PID); pod != nil {
-				namespace = pod.Namespace
-				podName = pod.PodName
-				podLabel = namespace + "/" + podName + " | " + event.CommString()
-				if namespace == "nefi" {
-					continue
-				}
-			}
+		pod := resolver.Resolve(event.PID)
+		if pod == nil {
+			continue
 		}
+		decision := targetPolicy.Evaluate(
+			&agentpolicy.PodInfo{Namespace: pod.Namespace, PodName: pod.PodName},
+			agentpolicy.ProcessInfo{Comm: event.CommString()},
+		)
+		if !decision.Allowed {
+			continue
+		}
+		namespace = pod.Namespace
+		podName = pod.PodName
+		podLabel = namespace + "/" + podName + " | " + event.CommString()
 
 		// remote pod/service 해석
 		remoteLabel := event.RemoteIPString()
@@ -275,7 +369,7 @@ func main() {
 		}
 
 		// ProtoGRPCHeader는 stdout 출력 생략 (헤더 메타 이벤트)
-		if event.Protocol == model.ProtoGRPCHeader {
+		if event.Protocol == model.ProtoGRPCHeader || (!cfg.logEvents && !cfg.logPayload) {
 			continue
 		}
 
@@ -291,7 +385,7 @@ func main() {
 				dir, event.PID, event.FD, event.MsgSize, proto, msgType, podLabel)
 		}
 		payload := event.Payload()
-		if len(payload) > 0 {
+		if cfg.logPayload && len(payload) > 0 {
 			line := make([]byte, len(payload))
 			for i, b := range payload {
 				if b >= 32 && b < 127 {
@@ -307,14 +401,73 @@ func main() {
 	fmt.Println("[*] Done.")
 }
 
-func runConnScanner(sender *agentgrpc.Sender, resolver *agentk8s.Resolver, selfPID uint32) {
+func newPIDFilter(resolver *agentk8s.Resolver, targetPolicy *agentpolicy.Policy) agentebpf.PIDFilter {
+	return func(pid uint32, exePath, comm string) bool {
+		pod := resolver.Resolve(pid)
+		var policyPod *agentpolicy.PodInfo
+		if pod != nil {
+			policyPod = &agentpolicy.PodInfo{Namespace: pod.Namespace, PodName: pod.PodName}
+		}
+		return targetPolicy.Allow(policyPod, agentpolicy.ProcessInfo{Comm: comm, ExePath: exePath})
+	}
+}
+
+func syncAllowedPIDs(loader *agentebpf.Loader, filter agentebpf.PIDFilter, selfPID uint32) (int, error) {
+	pids := allowedPIDs(filter, selfPID)
+	if err := loader.ReplaceAllowedPIDs(pids); err != nil {
+		return 0, err
+	}
+	return len(pids), nil
+}
+
+func runAllowedPIDRefresh(loader *agentebpf.Loader, filter agentebpf.PIDFilter, selfPID uint32, interval time.Duration) {
+	if interval <= 0 {
+		interval = 10 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for range ticker.C {
+		if _, err := syncAllowedPIDs(loader, filter, selfPID); err != nil {
+			log.Printf("[WARN] allowed PID sync failed: %v", err)
+		}
+	}
+}
+
+func allowedPIDs(filter agentebpf.PIDFilter, selfPID uint32) []uint32 {
+	pids := agentebpf.HostPIDs()
+	out := make([]uint32, 0, len(pids))
+	for _, pid := range pids {
+		if pid == selfPID {
+			continue
+		}
+		exePath, comm, ok := agentebpf.ProcessInfoForPID(pid)
+		if !ok {
+			continue
+		}
+		if filter != nil && !filter(pid, exePath, comm) {
+			continue
+		}
+		out = append(out, pid)
+	}
+	return out
+}
+
+func runConnScanner(sender *agentgrpc.Sender, resolver *agentk8s.Resolver, filter agentebpf.PIDFilter, selfPID uint32) {
 	scan := func() {
 		for _, pid := range agentebpf.HostPIDs() {
 			if pid == selfPID {
 				continue
 			}
+			exePath, comm, ok := agentebpf.ProcessInfoForPID(pid)
+			if !ok {
+				continue
+			}
+			if filter != nil && !filter(pid, exePath, comm) {
+				continue
+			}
+
 			pod := resolver.Resolve(pid)
-			if pod == nil || pod.Namespace == "nefi" {
+			if pod == nil {
 				continue
 			}
 

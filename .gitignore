@@ -3,9 +3,10 @@
 /nefi-server
 /nefi-agent
 
-# BPF 오브젝트 파일 (bpf2go 중간 산출물)
-# .go 생성 파일(nefitrace_*_bpfel.go)은 커밋됨 — .o 파일만 제외
+# 일반 오브젝트 파일은 제외한다.
+# bpf2go generated .go 파일은 .o를 go:embed하므로 agent 산출물만 커밋한다.
 *.o
+!internal/agent/ebpf/*trace_*_bpfel.o
 
 # 일반 Go 빌드 출력
 bin/

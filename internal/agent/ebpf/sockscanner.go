@@ -92,7 +92,7 @@ type ConnSnapshot struct {
 //	이 함수로 기존 소켓 fd를 일괄 등록하면 다음 write/read 시점부터 즉시 캡처된다.
 //
 // 반환값: 등록된 소켓 수
-func (l *Loader) SeedExistingSockets() int {
+func (l *Loader) SeedExistingSockets(filter PIDFilter) int {
 	procs, err := filepath.Glob("/proc/[0-9]*/fd")
 	if err != nil {
 		return 0
@@ -111,6 +111,14 @@ func (l *Loader) SeedExistingSockets() int {
 			continue
 		}
 		pid := uint32(pid64)
+		exePath, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+		if err != nil {
+			continue
+		}
+		comm := readProcComm(parts[2])
+		if filter != nil && !filter(pid, exePath, comm) {
+			continue
+		}
 
 		entries, err := os.ReadDir(fdDir)
 		if err != nil {
