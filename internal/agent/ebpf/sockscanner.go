@@ -28,7 +28,7 @@ var (
 // FDRemoteIP는 (pid, fd) 쌍에 대한 원격 IP를 반환한다.
 // accept4(fd, NULL, ...) 처럼 sockaddr를 생략한 서버 측 연결에서
 // BPF가 remote_ip를 0으로 남기는 문제를 /proc를 통해 보완한다.
-// /proc/<pid>/net/tcp 파싱 결과는 pid별로 2초 캐시한다.
+// /proc/<pid>/net/tcp 및 tcp6 파싱 결과는 pid별로 2초 캐시한다.
 // 연결 정보를 찾지 못하면 0을 반환한다.
 func FDRemoteIP(pid, fd uint32) uint32 {
 	// fd → socket inode
@@ -259,7 +259,7 @@ type tcpConnInfo struct {
 	RemotePort uint16
 }
 
-// buildInodeMap은 /proc/<pid>/net/tcp 를 파싱해 inode → connInfoT 매핑을 반환한다.
+// buildInodeMap은 /proc/<pid>/net/tcp{,6} 를 파싱해 inode → connInfoT 매핑을 반환한다.
 //
 // /proc/net/tcp IP 바이트 오더 주의:
 //
@@ -279,11 +279,15 @@ func buildInodeMap(pid uint32) map[uint64]connInfoT {
 
 func buildTCPConnMap(pid uint32) map[uint64]tcpConnInfo {
 	m := make(map[uint64]tcpConnInfo)
+	readTCPConnFile(m, fmt.Sprintf("/proc/%d/net/tcp", pid), false)
+	readTCPConnFile(m, fmt.Sprintf("/proc/%d/net/tcp6", pid), true)
+	return m
+}
 
-	path := fmt.Sprintf("/proc/%d/net/tcp", pid)
+func readTCPConnFile(m map[uint64]tcpConnInfo, path string, isTCP6 bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return m
+		return
 	}
 	defer f.Close()
 
@@ -302,49 +306,75 @@ func buildTCPConnMap(pid uint32) map[uint64]tcpConnInfo {
 			continue
 		}
 
-		localParts := strings.SplitN(fields[1], ":", 2)
-		if len(localParts) != 2 {
+		inodeVal, ci, ok := parseTCPConnFields(fields, isTCP6)
+		if !ok {
 			continue
 		}
-		localPortVal, err := strconv.ParseUint(localParts[1], 16, 16)
-		if err != nil {
-			continue
-		}
-
-		// rem_address = "XXXXXXXX:PPPP" (IP:Port, 모두 hex)
-		remParts := strings.SplitN(fields[2], ":", 2)
-		if len(remParts) != 2 {
-			continue
-		}
-
-		ipVal, err := strconv.ParseUint(remParts[0], 16, 32)
-		if err != nil {
-			continue
-		}
-		portVal, err := strconv.ParseUint(remParts[1], 16, 16)
-		if err != nil {
-			continue
-		}
-
-		inodeVal, err := strconv.ParseUint(fields[9], 10, 64)
-		if err != nil {
-			continue
-		}
-
-		// IP byteswap: /proc/net/tcp는 __be32를 LE u32로 printf("%08X").
-		// BPF는 bpf_ntohl(__be32) = bswap32(LE_u32)를 host byte order로 저장.
-		// 따라서 파싱한 ipVal을 byte-reverse하면 conn_info와 같은 표현이 된다.
-		ipHost := bits.ReverseBytes32(uint32(ipVal))
-
-		if ipHost == 0 || portVal == 0 {
-			continue
-		}
-
-		m[inodeVal] = tcpConnInfo{
-			LocalPort:  uint16(localPortVal),
-			RemoteIP:   ipHost,
-			RemotePort: uint16(portVal),
-		}
+		m[inodeVal] = ci
 	}
-	return m
+}
+
+func parseTCPConnFields(fields []string, isTCP6 bool) (uint64, tcpConnInfo, bool) {
+	if len(fields) < 10 || fields[3] != "01" {
+		return 0, tcpConnInfo{}, false
+	}
+
+	localParts := strings.SplitN(fields[1], ":", 2)
+	if len(localParts) != 2 {
+		return 0, tcpConnInfo{}, false
+	}
+	localPortVal, err := strconv.ParseUint(localParts[1], 16, 16)
+	if err != nil {
+		return 0, tcpConnInfo{}, false
+	}
+
+	// rem_address = "XXXXXXXX:PPPP" or IPv4-mapped tcp6 "....FFFF0000XXXXXXXX:PPPP".
+	remParts := strings.SplitN(fields[2], ":", 2)
+	if len(remParts) != 2 {
+		return 0, tcpConnInfo{}, false
+	}
+
+	ipHost, ok := parseProcNetIP(remParts[0], isTCP6)
+	if !ok {
+		return 0, tcpConnInfo{}, false
+	}
+	portVal, err := strconv.ParseUint(remParts[1], 16, 16)
+	if err != nil {
+		return 0, tcpConnInfo{}, false
+	}
+
+	inodeVal, err := strconv.ParseUint(fields[9], 10, 64)
+	if err != nil {
+		return 0, tcpConnInfo{}, false
+	}
+
+	if ipHost == 0 || portVal == 0 {
+		return 0, tcpConnInfo{}, false
+	}
+
+	return inodeVal, tcpConnInfo{
+		LocalPort:  uint16(localPortVal),
+		RemoteIP:   ipHost,
+		RemotePort: uint16(portVal),
+	}, true
+}
+
+func parseProcNetIP(hexAddr string, isTCP6 bool) (uint32, bool) {
+	if !isTCP6 {
+		ipVal, err := strconv.ParseUint(hexAddr, 16, 32)
+		if err != nil {
+			return 0, false
+		}
+		return bits.ReverseBytes32(uint32(ipVal)), true
+	}
+
+	const v4MappedPrefix = "0000000000000000FFFF0000"
+	if len(hexAddr) != 32 || !strings.HasPrefix(strings.ToUpper(hexAddr), v4MappedPrefix) {
+		return 0, false
+	}
+	ipVal, err := strconv.ParseUint(hexAddr[len(v4MappedPrefix):], 16, 32)
+	if err != nil {
+		return 0, false
+	}
+	return bits.ReverseBytes32(uint32(ipVal)), true
 }

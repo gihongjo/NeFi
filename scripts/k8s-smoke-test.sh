@@ -77,6 +77,13 @@ def is_grpc_event(event):
     )
 
 
+def is_grpc_edge(edge):
+    src = edge.get("source", "")
+    dst = edge.get("target", "")
+    total = edge.get("total") or 0
+    return total > 0 and "grpc-trafficgen" in src and "grpcbin" in dst
+
+
 def is_redis_hint(edge):
     src = edge.get("source", "")
     dst = edge.get("target", "")
@@ -98,6 +105,7 @@ while time.time() < deadline:
 
     http_edges = [edge for edge in edges if is_http_edge(edge)]
     grpc_events = [event for event in events if is_grpc_event(event)]
+    grpc_edges = [edge for edge in edges if is_grpc_edge(edge)]
     redis_hints = [edge for edge in edges if is_redis_hint(edge)]
 
     last = {
@@ -106,6 +114,7 @@ while time.time() < deadline:
         "edge_count": len(edges),
         "http_edges": http_edges[:5],
         "grpc_events": grpc_events[:5],
+        "grpc_edges": grpc_edges[:5],
         "redis_hints": redis_hints[:5],
         "sample_edges": edges[:10],
         "sample_grpc_paths": [
@@ -113,14 +122,14 @@ while time.time() < deadline:
         ][:10],
     }
 
-    if http_edges and grpc_events and redis_hints:
+    if http_edges and grpc_events and grpc_edges and redis_hints:
         print("[smoke] PASS")
         print(json.dumps(last, indent=2, sort_keys=True))
         sys.exit(0)
 
     time.sleep(5)
 
-print("[smoke] FAIL: expected HTTP edge, gRPC semantic event, and Redis TCP hint")
+print("[smoke] FAIL: expected HTTP edge, gRPC semantic event, gRPC counted edge, and Redis TCP hint")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

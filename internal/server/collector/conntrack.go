@@ -38,6 +38,21 @@ type grpcHdrEntry struct {
 	expiresAt      time.Time
 }
 
+// grpcPeerKey는 원격 peer 정보가 없는 server-side gRPC 응답을 보강하기 위한 키다.
+// HTTP/2 stream id는 연결 단위라 전역 유일하지 않으므로 server workload까지 포함한다.
+type grpcPeerKey struct {
+	ServerNs       string
+	ServerWorkload string
+	StreamID       uint32
+}
+
+type grpcPeerEntry struct {
+	ClientNs       string
+	ClientWorkload string
+	ambiguous      bool
+	expiresAt      time.Time
+}
+
 type hpackDecoderEntry struct {
 	decoder   *hpack.Decoder
 	expiresAt time.Time
@@ -49,6 +64,7 @@ type connTracker struct {
 	mu            sync.Mutex
 	cache         map[connKey]connEntry       // HTTP/1.x
 	grpcHdrCache  map[grpcHdrKey]grpcHdrEntry // Protocol=14 gRPC uprobe
+	grpcPeerCache map[grpcPeerKey]grpcPeerEntry
 	hpackDecoders map[connKey]hpackDecoderEntry
 }
 
@@ -56,6 +72,7 @@ func newConnTracker() *connTracker {
 	t := &connTracker{
 		cache:         make(map[connKey]connEntry),
 		grpcHdrCache:  make(map[grpcHdrKey]grpcHdrEntry),
+		grpcPeerCache: make(map[grpcPeerKey]grpcPeerEntry),
 		hpackDecoders: make(map[connKey]hpackDecoderEntry),
 	}
 	go t.cleanup()
@@ -110,6 +127,57 @@ func (t *connTracker) popGRPCHdr(key grpcHdrKey) (path string, reqTimestampNs ui
 	return e.path, e.reqTimestampNs, true
 }
 
+func (t *connTracker) setGRPCPeer(key grpcPeerKey, clientNs, clientWorkload string) {
+	if key.ServerNs == "" || key.ServerWorkload == "" || key.StreamID == 0 ||
+		clientNs == "" || clientWorkload == "" {
+		return
+	}
+
+	now := time.Now()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	existing, ok := t.grpcPeerCache[key]
+	if ok && now.Before(existing.expiresAt) {
+		if existing.ambiguous ||
+			existing.ClientNs != clientNs ||
+			existing.ClientWorkload != clientWorkload {
+			existing.ambiguous = true
+			existing.expiresAt = now.Add(connTTL)
+			t.grpcPeerCache[key] = existing
+			return
+		}
+	}
+
+	t.grpcPeerCache[key] = grpcPeerEntry{
+		ClientNs:       clientNs,
+		ClientWorkload: clientWorkload,
+		expiresAt:      now.Add(connTTL),
+	}
+}
+
+func (t *connTracker) getGRPCPeer(key grpcPeerKey) (clientNs, clientWorkload string, ok bool) {
+	if key.ServerNs == "" || key.ServerWorkload == "" || key.StreamID == 0 {
+		return "", "", false
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	entry, exists := t.grpcPeerCache[key]
+	if !exists {
+		return "", "", false
+	}
+	if time.Now().After(entry.expiresAt) {
+		delete(t.grpcPeerCache, key)
+		return "", "", false
+	}
+	if entry.ambiguous || entry.ClientNs == "" || entry.ClientWorkload == "" {
+		return "", "", false
+	}
+	return entry.ClientNs, entry.ClientWorkload, true
+}
+
 // hpackDecoder returns a connection-scoped HTTP/2 HPACK decoder. Real gRPC
 // traffic commonly uses HPACK dynamic table references across frames, so a
 // decoder per captured event is not sufficient.
@@ -151,6 +219,11 @@ func (t *connTracker) cleanup() {
 		for k, e := range t.grpcHdrCache {
 			if now.After(e.expiresAt) {
 				delete(t.grpcHdrCache, k)
+			}
+		}
+		for k, e := range t.grpcPeerCache {
+			if now.After(e.expiresAt) {
+				delete(t.grpcPeerCache, k)
 			}
 		}
 		for k, e := range t.hpackDecoders {

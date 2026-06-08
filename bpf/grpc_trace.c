@@ -98,8 +98,9 @@ struct user_pt_regs {
 #define FLAG_END_STREAM   0x1
 
 // 헤더 이름 최대 길이
-#define NAME_MAX  64
-#define VALUE_MAX (MAX_MSG_SIZE - NAME_MAX - 2)  // name\0value\0
+#define NAME_MAX         64
+#define HEADER_VALUE_MAX 512
+#define VALUE_MAX        (MAX_MSG_SIZE - NAME_MAX - 2)  // name\0value\0
 
 // ─── data_event_t ─────────────────────────────────────────────────
 // ssl_trace.c / nefi_trace.c와 동일한 packed 레이아웃
@@ -202,8 +203,8 @@ static __always_inline int emit_header_event(u32 pid, u32 stream_id,
 		n_len = NAME_MAX - 1;
 
 	u32 v_len = (u32)value_len;
-	if (v_len >= (u32)VALUE_MAX)
-		v_len = (u32)VALUE_MAX - 1;
+	if (v_len > HEADER_VALUE_MAX)
+		v_len = HEADER_VALUE_MAX;
 
 	// name 복사 (최대 NAME_MAX-1)
 	n_len &= (NAME_MAX - 1);
@@ -213,7 +214,9 @@ static __always_inline int emit_header_event(u32 pid, u32 stream_id,
 	// value 복사 (name\0 다음 위치에)
 	u32 v_off = n_len + 1;
 	if (v_off < MAX_MSG_SIZE) {
-		v_len &= (VALUE_MAX - 1);
+		u32 max_v_len = MAX_MSG_SIZE - v_off - 1;
+		if (v_len > max_v_len)
+			v_len = max_v_len;
 		bpf_probe_read_user(ev->msg + v_off, v_len, value);
 		ev->msg[v_off + v_len] = '\0';
 	}

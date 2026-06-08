@@ -50,6 +50,12 @@ type grpcStreamKey struct {
 	StreamID uint32
 }
 
+type grpcRemoteKey struct {
+	remoteIP  uint32
+	remoteNs  string
+	remotePod string
+}
+
 type grpcStreamVal struct {
 	remoteIP  uint32
 	remoteNs  string
@@ -62,11 +68,13 @@ const (
 	connDirLocalToRemote = 1
 	connDirRemoteToLocal = 2
 	ephemeralPortStart   = 32768
+	grpcRemoteCacheTTL   = 30 * time.Second
 )
 
 var (
-	grpcStreamMu    sync.Mutex
-	grpcStreamCache = make(map[grpcStreamKey]grpcStreamVal)
+	grpcStreamMu       sync.Mutex
+	grpcStreamCache    = make(map[grpcStreamKey]grpcStreamVal)
+	grpcPIDRemoteCache = make(map[uint32]map[grpcRemoteKey]grpcStreamVal)
 )
 
 type agentConfig struct {
@@ -138,7 +146,7 @@ func setGRPCStream(pid, streamID uint32, remoteIP uint32, remoteNs, remotePod st
 		remoteIP:  remoteIP,
 		remoteNs:  remoteNs,
 		remotePod: remotePod,
-		expiresAt: time.Now().Add(30 * time.Second),
+		expiresAt: time.Now().Add(grpcRemoteCacheTTL),
 	}
 	grpcStreamMu.Unlock()
 }
@@ -151,6 +159,76 @@ func getGRPCStream(pid, streamID uint32) (remoteIP uint32, remoteNs, remotePod s
 		return 0, "", "", false
 	}
 	return v.remoteIP, v.remoteNs, v.remotePod, true
+}
+
+func setGRPCPIDRemote(pid uint32, remoteIP uint32, remoteNs, remotePod string) {
+	if pid == 0 || (remoteIP == 0 && remoteNs == "" && remotePod == "") {
+		return
+	}
+	key := grpcRemoteKey{remoteIP: remoteIP, remoteNs: remoteNs, remotePod: remotePod}
+	grpcStreamMu.Lock()
+	peers := grpcPIDRemoteCache[pid]
+	if peers == nil {
+		peers = make(map[grpcRemoteKey]grpcStreamVal)
+		grpcPIDRemoteCache[pid] = peers
+	}
+	peers[key] = grpcStreamVal{
+		remoteIP:  remoteIP,
+		remoteNs:  remoteNs,
+		remotePod: remotePod,
+		expiresAt: time.Now().Add(grpcRemoteCacheTTL),
+	}
+	grpcStreamMu.Unlock()
+}
+
+func getGRPCPIDRemote(pid uint32) (remoteIP uint32, remoteNs, remotePod string, ok bool) {
+	now := time.Now()
+	grpcStreamMu.Lock()
+	defer grpcStreamMu.Unlock()
+
+	peers := grpcPIDRemoteCache[pid]
+	if len(peers) == 0 {
+		return 0, "", "", false
+	}
+
+	var selected grpcStreamVal
+	active := 0
+	for key, val := range peers {
+		if now.After(val.expiresAt) {
+			delete(peers, key)
+			continue
+		}
+		selected = val
+		active++
+	}
+	if len(peers) == 0 {
+		delete(grpcPIDRemoteCache, pid)
+	}
+	if active != 1 {
+		return 0, "", "", false
+	}
+	return selected.remoteIP, selected.remoteNs, selected.remotePod, true
+}
+
+func pruneGRPCCaches(now time.Time) {
+	grpcStreamMu.Lock()
+	defer grpcStreamMu.Unlock()
+
+	for k, v := range grpcStreamCache {
+		if now.After(v.expiresAt) {
+			delete(grpcStreamCache, k)
+		}
+	}
+	for pid, peers := range grpcPIDRemoteCache {
+		for key, val := range peers {
+			if now.After(val.expiresAt) {
+				delete(peers, key)
+			}
+		}
+		if len(peers) == 0 {
+			delete(grpcPIDRemoteCache, pid)
+		}
+	}
 }
 
 func main() {
@@ -258,14 +336,7 @@ func main() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
-			now := time.Now()
-			grpcStreamMu.Lock()
-			for k, v := range grpcStreamCache {
-				if now.After(v.expiresAt) {
-					delete(grpcStreamCache, k)
-				}
-			}
-			grpcStreamMu.Unlock()
+			pruneGRPCCaches(time.Now())
 		}
 	}()
 
@@ -346,6 +417,7 @@ func main() {
 		// ProtoHTTP2: stream_id 목록을 추출해 (pid, stream_id) → remote 캐시 저장.
 		// 이후 ProtoGRPCHeader 이벤트에서 remote IP를 조회하는 데 사용한다.
 		if event.Protocol == model.ProtoHTTP2 && (remoteNs != "" || event.RemoteIP != 0) {
+			setGRPCPIDRemote(event.PID, event.RemoteIP, remoteNs, remotePodName)
 			for _, sid := range http2parse.ExtractStreamIDs(event.Payload()) {
 				setGRPCStream(event.PID, sid, event.RemoteIP, remoteNs, remotePodName)
 			}
@@ -353,13 +425,20 @@ func main() {
 
 		// ProtoGRPCHeader(14): fd 필드 = stream_id. 캐시에서 remote 정보 보완.
 		if event.Protocol == model.ProtoGRPCHeader {
-			if rIP, rNs, rPod, ok := getGRPCStream(event.PID, event.FD); ok {
+			applyGRPCRemote := func(rIP uint32, rNs, rPod string) {
 				event.RemoteIP = rIP
 				remoteNs = rNs
 				remotePodName = rPod
 				if rNs != "" || rPod != "" {
 					remoteLabel = rNs + "/" + rPod
+				} else {
+					remoteLabel = event.RemoteIPString()
 				}
+			}
+			if rIP, rNs, rPod, ok := getGRPCStream(event.PID, event.FD); ok {
+				applyGRPCRemote(rIP, rNs, rPod)
+			} else if rIP, rNs, rPod, ok := getGRPCPIDRemote(event.PID); ok {
+				applyGRPCRemote(rIP, rNs, rPod)
 			}
 		}
 
@@ -487,6 +566,7 @@ func runConnScanner(sender *agentgrpc.Sender, resolver *agentk8s.Resolver, filte
 					continue
 				}
 
+				setGRPCPIDRemote(c.PID, c.RemoteIP, remoteNs, remotePod)
 				sender.SendConnHint(
 					c.PID,
 					c.FD,

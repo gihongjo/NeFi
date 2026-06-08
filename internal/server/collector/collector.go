@@ -18,6 +18,7 @@ import (
 	"log"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
 	"github.com/gihongjo/nefi/internal/server/http2parse"
 	"github.com/gihongjo/nefi/internal/server/httpparse"
@@ -68,6 +69,7 @@ func (s *Service) SendEvents(stream nefiv1.NefiCollector_SendEventsServer) error
 		s.enrichHTTP(event)
 		s.enrichGRPC(event)
 		s.enrichGRPCHeader(event)
+		s.enrichGRPCPeer(event)
 		event.Payload = nil
 		s.store.Add(event)
 		received++
@@ -189,6 +191,62 @@ func (s *Service) enrichGRPC(event *nefiv1.TraceEvent) {
 			event.GrpcStatus = -1
 		}
 	}
+}
+
+// enrichGRPCPeer는 client-side gRPC 요청에서 확인한 remote server 정보를 이용해
+// server-side gRPC 응답의 missing remote peer를 보강한다.
+//
+// 매핑은 server workload + stream id 기준으로만 쓰며, 같은 키에 여러 client가
+// 관측되면 ambiguity로 보고 remote를 채우지 않는다.
+func (s *Service) enrichGRPCPeer(event *nefiv1.TraceEvent) {
+	if event.GrpcPath == "" || event.GrpcStreamId == 0 {
+		return
+	}
+
+	if event.GrpcStatus == -1 && event.RemotePod != "" {
+		s.rememberGRPCPeer(event)
+		return
+	}
+
+	if event.GrpcStatus < 0 || event.RemotePod != "" || event.Direction != 0 {
+		return
+	}
+
+	serverWorkload := aggregator.WorkloadName(event.PodName)
+	key := grpcPeerKey{
+		ServerNs:       event.Namespace,
+		ServerWorkload: serverWorkload,
+		StreamID:       event.GrpcStreamId,
+	}
+	if clientNs, clientWorkload, ok := s.tracker.getGRPCPeer(key); ok {
+		event.RemoteNs = clientNs
+		event.RemotePod = clientWorkload
+	}
+}
+
+func (s *Service) rememberGRPCPeer(event *nefiv1.TraceEvent) {
+	var serverNs, serverWorkload, clientNs, clientWorkload string
+
+	switch event.Direction {
+	case 0: // local client SEND request -> remote server
+		serverNs = event.RemoteNs
+		serverWorkload = aggregator.WorkloadName(event.RemotePod)
+		clientNs = event.Namespace
+		clientWorkload = aggregator.WorkloadName(event.PodName)
+	case 1: // local server RECV request <- remote client
+		serverNs = event.Namespace
+		serverWorkload = aggregator.WorkloadName(event.PodName)
+		clientNs = event.RemoteNs
+		clientWorkload = aggregator.WorkloadName(event.RemotePod)
+	default:
+		return
+	}
+
+	s.tracker.setGRPCPeer(grpcPeerKey{
+		ServerNs:       serverNs,
+		ServerWorkload: serverWorkload,
+		StreamID:       event.GrpcStreamId,
+	}, clientNs, clientWorkload)
 }
 
 // enrichHTTP는 HTTP 이벤트의 payload를 파싱해 메타데이터 필드를 채운다.

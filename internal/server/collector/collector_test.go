@@ -213,3 +213,125 @@ func TestEnrichGRPC_MultiStream(t *testing.T) {
 		t.Errorf("stream3 status: got %d, want 2", evResp3.GrpcStatus)
 	}
 }
+
+func TestEnrichGRPCPeer_ServerHeaderResponseUsesClientPeer(t *testing.T) {
+	svc := newService()
+
+	clientReqPayload := buildHeadersFrame(7, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":path", Value: "/grpcbin.GRPCBin/Empty"},
+		{Name: "content-type", Value: "application/grpc"},
+	})
+	clientReq := &nefiv1.TraceEvent{
+		Protocol:    2,
+		Namespace:   "nefi-demo",
+		PodName:     "grpc-trafficgen-abc123def-uvw12",
+		RemoteNs:    "nefi-demo",
+		RemotePod:   "grpcbin",
+		Direction:   0,
+		Pid:         101,
+		Fd:          9,
+		TimestampNs: 1_000,
+		Payload:     clientReqPayload,
+	}
+	svc.enrichGRPC(clientReq)
+	svc.enrichGRPCPeer(clientReq)
+
+	serverReq := &nefiv1.TraceEvent{
+		Protocol:    14,
+		Namespace:   "nefi-demo",
+		PodName:     "grpcbin-fb6747c95-lzwmd",
+		Direction:   1,
+		Pid:         202,
+		Fd:          7,
+		TimestampNs: 2_000,
+		Payload:     []byte(":path\x00/grpcbin.GRPCBin/Empty\x00"),
+	}
+	svc.enrichGRPCHeader(serverReq)
+	svc.enrichGRPCPeer(serverReq)
+
+	serverResp := &nefiv1.TraceEvent{
+		Protocol:    14,
+		Namespace:   "nefi-demo",
+		PodName:     "grpcbin-fb6747c95-lzwmd",
+		Direction:   0,
+		Pid:         202,
+		Fd:          7,
+		TimestampNs: 2_500,
+		Payload:     []byte("grpc-status\x000\x00"),
+	}
+	svc.enrichGRPCHeader(serverResp)
+	svc.enrichGRPCPeer(serverResp)
+
+	if serverResp.GrpcPath != "/grpcbin.GRPCBin/Empty" {
+		t.Fatalf("GrpcPath: got %q, want /grpcbin.GRPCBin/Empty", serverResp.GrpcPath)
+	}
+	if serverResp.GrpcStatus != 0 {
+		t.Fatalf("GrpcStatus: got %d, want 0", serverResp.GrpcStatus)
+	}
+	if serverResp.RemoteNs != "nefi-demo" || serverResp.RemotePod != "grpc-trafficgen" {
+		t.Fatalf("remote peer: got %s/%s, want nefi-demo/grpc-trafficgen",
+			serverResp.RemoteNs, serverResp.RemotePod)
+	}
+	if serverResp.LatencyNs != 500 {
+		t.Fatalf("LatencyNs: got %d, want 500", serverResp.LatencyNs)
+	}
+}
+
+func TestEnrichGRPCPeer_AmbiguousClientPeerSkipped(t *testing.T) {
+	svc := newService()
+
+	for _, podName := range []string{
+		"grpc-trafficgen-abc123def-uvw12",
+		"other-client-abc123def-uvw12",
+	} {
+		payload := buildHeadersFrame(11, flagEndHeaders, []hpack.HeaderField{
+			{Name: ":path", Value: "/grpcbin.GRPCBin/Empty"},
+			{Name: "content-type", Value: "application/grpc"},
+		})
+		ev := &nefiv1.TraceEvent{
+			Protocol:    2,
+			Namespace:   "nefi-demo",
+			PodName:     podName,
+			RemoteNs:    "nefi-demo",
+			RemotePod:   "grpcbin",
+			Direction:   0,
+			Pid:         101,
+			Fd:          9,
+			TimestampNs: 1_000,
+			Payload:     payload,
+		}
+		svc.enrichGRPC(ev)
+		svc.enrichGRPCPeer(ev)
+	}
+
+	serverReq := &nefiv1.TraceEvent{
+		Protocol:    14,
+		Namespace:   "nefi-demo",
+		PodName:     "grpcbin-fb6747c95-lzwmd",
+		Direction:   1,
+		Pid:         202,
+		Fd:          11,
+		TimestampNs: 2_000,
+		Payload:     []byte(":path\x00/grpcbin.GRPCBin/Empty\x00"),
+	}
+	svc.enrichGRPCHeader(serverReq)
+	svc.enrichGRPCPeer(serverReq)
+
+	serverResp := &nefiv1.TraceEvent{
+		Protocol:    14,
+		Namespace:   "nefi-demo",
+		PodName:     "grpcbin-fb6747c95-lzwmd",
+		Direction:   0,
+		Pid:         202,
+		Fd:          11,
+		TimestampNs: 2_500,
+		Payload:     []byte("grpc-status\x000\x00"),
+	}
+	svc.enrichGRPCHeader(serverResp)
+	svc.enrichGRPCPeer(serverResp)
+
+	if serverResp.RemotePod != "" || serverResp.RemoteNs != "" {
+		t.Fatalf("ambiguous peer should not be filled, got %s/%s",
+			serverResp.RemoteNs, serverResp.RemotePod)
+	}
+}
