@@ -35,3 +35,27 @@ func TestGRPCPIDRemoteFallbackRejectsMultiplePeers(t *testing.T) {
 		t.Fatalf("multiple active peers should not be used as fallback")
 	}
 }
+
+func TestInferConnDirectionServiceRemoteIsClientSide(t *testing.T) {
+	if got := inferConnDirection(9000, 9000, true); got != connDirLocalToRemote {
+		t.Fatalf("direction = %d, want local-to-remote", got)
+	}
+}
+
+func TestInferConnDirectionEphemeralToServicePort(t *testing.T) {
+	if got := inferConnDirection(40778, 9000, false); got != connDirLocalToRemote {
+		t.Fatalf("direction = %d, want local-to-remote", got)
+	}
+}
+
+func TestInferConnDirectionServicePortToEphemeral(t *testing.T) {
+	if got := inferConnDirection(9000, 40778, false); got != connDirRemoteToLocal {
+		t.Fatalf("direction = %d, want remote-to-local", got)
+	}
+}
+
+func TestInferConnDirectionAmbiguousPorts(t *testing.T) {
+	if got := inferConnDirection(40778, 40779, false); got != connDirUnknown {
+		t.Fatalf("direction = %d, want unknown", got)
+	}
+}

@@ -61,7 +61,7 @@ spec:
             - --enable-grpc-uprobe=false
             - --enable-openssl-uprobe=false
             - --dangerously-enable-gotls-uprobe=false
-            - --enable-socket-seed=false
+            - --enable-socket-seed=true
             - --log-events=false
             - --log-payload=false
             - --send-payload=true
