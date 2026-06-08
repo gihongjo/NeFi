@@ -3,6 +3,7 @@
         ui ui-dev \
         server server-deploy server-logs server-clean \
         proto \
+        ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -94,6 +95,25 @@ proto:
 	  --go-grpc_opt=paths=source_relative \
 	  nefi/v1/events.proto nefi/v1/collector.proto
 
+## CI / Reproducibility
+
+ci-test:
+	scripts/ci/test-go.sh
+
+ci-linux-agent:
+	scripts/ci/test-linux-agent.sh
+
+ci-arm64-compile:
+	scripts/ci/test-arm64-compile.sh
+
+ci-generated:
+	scripts/ci/verify-generated-ebpf.sh
+
+ci-build:
+	scripts/ci/build-images.sh
+
+ci: ci-test ci-linux-agent ci-arm64-compile ci-generated ci-build
+
 ## BCC Test
 
 bcc-test:
@@ -169,6 +189,14 @@ help:
 	@echo ""
 	@echo "Proto:"
 	@echo "  make proto                       Regenerate Go code from .proto files"
+	@echo ""
+	@echo "CI / Reproducibility:"
+	@echo "  make ci-test                     Run go test ./..."
+	@echo "  make ci-linux-agent              Run Linux agent/package tests in Docker"
+	@echo "  make ci-arm64-compile            Compile Linux arm64 agent/package tests"
+	@echo "  make ci-generated                Regenerate eBPF artifacts and check diff"
+	@echo "  make ci-build                    Build agent/server images locally without pushing"
+	@echo "  make ci                          Run all non-Kubernetes CI checks"
 	@echo ""
 	@echo "Demo (정적 랜딩):"
 	@echo "  make demo                        Build demo (demo-dist/)"
