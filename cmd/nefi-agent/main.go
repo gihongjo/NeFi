@@ -83,6 +83,7 @@ type agentConfig struct {
 	traceNamespaces              []string
 	excludeNamespaces            []string
 	denyProcesses                []string
+	grpcUprobeTargets            []string
 	enableGRPCUprobe             bool
 	enableOpenSSLUprobe          bool
 	dangerouslyEnableGoTLSUprobe bool
@@ -99,6 +100,7 @@ func parseConfig() agentConfig {
 	var traceNamespaces string
 	var excludeNamespaces string
 	var denyProcesses string
+	var grpcUprobeTargets string
 
 	flag.StringVar(&cfg.serverAddr, "server-addr", "", "nefi-server gRPC address (e.g. nefi-server:9090); empty = stdout only")
 	flag.StringVar(&cfg.traceScope, "trace-scope", agentpolicy.TraceScopeAllAppNamespaces, "trace scope: all-app-namespaces or namespaces")
@@ -106,6 +108,7 @@ func parseConfig() agentConfig {
 	flag.StringVar(&excludeNamespaces, "exclude-namespaces", strings.Join(agentpolicy.DefaultExcludeNamespaces(), ","), "comma-separated namespaces excluded from tracing")
 	flag.StringVar(&denyProcesses, "deny-processes", strings.Join(agentpolicy.DefaultDenyProcesses(), ","), "comma-separated process name/path patterns excluded from tracing")
 	flag.BoolVar(&cfg.enableGRPCUprobe, "enable-grpc-uprobe", false, "enable Go gRPC semantic uprobes for allowed application workloads")
+	flag.StringVar(&grpcUprobeTargets, "grpc-uprobe-targets", "", "comma-separated namespace/workload targets for Go gRPC semantic uprobes")
 	flag.BoolVar(&cfg.enableOpenSSLUprobe, "enable-openssl-uprobe", false, "enable OpenSSL uprobes for allowed application workloads")
 	flag.BoolVar(&cfg.dangerouslyEnableGoTLSUprobe, "dangerously-enable-gotls-uprobe", false, "enable Go crypto/tls uprobes; experimental and disabled by default")
 	flag.BoolVar(&cfg.enableSocketSeed, "enable-socket-seed", false, "seed existing sockets for allowed application workloads")
@@ -119,6 +122,7 @@ func parseConfig() agentConfig {
 	cfg.traceNamespaces = splitCSV(traceNamespaces)
 	cfg.excludeNamespaces = splitCSV(excludeNamespaces)
 	cfg.denyProcesses = splitCSV(denyProcesses)
+	cfg.grpcUprobeTargets = splitCSV(grpcUprobeTargets)
 	return cfg
 }
 
@@ -245,6 +249,10 @@ func main() {
 		DenyProcesses:            cfg.denyProcesses,
 		AllowUnresolvedProcesses: cfg.allowUnresolvedProcesses,
 	})
+	grpcUprobeTargets, err := newWorkloadTargetSet(cfg.grpcUprobeTargets)
+	if err != nil {
+		log.Fatalf("Invalid --grpc-uprobe-targets: %v", err)
+	}
 
 	// K8s pod resolver must be ready before any tracing target is selected.
 	resolver, err := agentk8s.NewResolver()
@@ -301,15 +309,27 @@ func main() {
 	}
 
 	if cfg.enableGRPCUprobe {
-		grpcLoader, err := agentebpf.NewGRPCLoader(loader.EventsMap(), loader.AllowedPidsMap())
-		if err != nil {
-			log.Printf("[WARN] Go gRPC header tracing disabled: %v", err)
+		if grpcUprobeTargets.empty() {
+			log.Printf("[WARN] Go gRPC uprobes requested but --grpc-uprobe-targets is empty; scanner disabled")
+			fmt.Println("[+] Go gRPC uprobes disabled")
 		} else {
-			defer grpcLoader.Close()
-			grpcScanner := agentebpf.NewGRPCScanner(grpcLoader, 5*time.Second, pidFilter)
-			grpcScanner.Start()
-			defer grpcScanner.Stop()
-			fmt.Println("[+] Go gRPC uprobe scanner active for allowed application workloads")
+			grpcPIDFilter := newGRPCUprobePIDFilter(resolver, targetPolicy, grpcUprobeTargets)
+			grpcLoader, err := agentebpf.NewGRPCLoader(loader.EventsMap(), nil)
+			if err != nil {
+				log.Printf("[WARN] Go gRPC header tracing disabled: %v", err)
+			} else {
+				defer grpcLoader.Close()
+				if n, err := syncAllowedPIDs(grpcLoader, grpcPIDFilter, selfPID); err != nil {
+					log.Printf("[WARN] initial gRPC uprobe allowed PID sync failed: %v", err)
+				} else {
+					fmt.Printf("[+] gRPC uprobe allowed PID map initialised: %d process(es)\n", n)
+				}
+				go runAllowedPIDRefresh(grpcLoader, grpcPIDFilter, selfPID, cfg.allowedPIDRefreshInterval)
+				grpcScanner := agentebpf.NewGRPCScanner(grpcLoader, 5*time.Second, grpcPIDFilter)
+				grpcScanner.Start()
+				defer grpcScanner.Stop()
+				fmt.Printf("[+] Go gRPC uprobe scanner active for targets: %s\n", grpcUprobeTargets.String())
+			}
 		}
 	} else {
 		fmt.Println("[+] Go gRPC uprobes disabled")
@@ -484,6 +504,10 @@ func main() {
 	fmt.Println("[*] Done.")
 }
 
+type allowedPIDReplacer interface {
+	ReplaceAllowedPIDs(pids []uint32) error
+}
+
 func newPIDFilter(resolver *agentk8s.Resolver, targetPolicy *agentpolicy.Policy) agentebpf.PIDFilter {
 	return func(pid uint32, exePath, comm string) bool {
 		pod := resolver.Resolve(pid)
@@ -495,7 +519,7 @@ func newPIDFilter(resolver *agentk8s.Resolver, targetPolicy *agentpolicy.Policy)
 	}
 }
 
-func syncAllowedPIDs(loader *agentebpf.Loader, filter agentebpf.PIDFilter, selfPID uint32) (int, error) {
+func syncAllowedPIDs(loader allowedPIDReplacer, filter agentebpf.PIDFilter, selfPID uint32) (int, error) {
 	pids := allowedPIDs(filter, selfPID)
 	if err := loader.ReplaceAllowedPIDs(pids); err != nil {
 		return 0, err
@@ -503,7 +527,7 @@ func syncAllowedPIDs(loader *agentebpf.Loader, filter agentebpf.PIDFilter, selfP
 	return len(pids), nil
 }
 
-func runAllowedPIDRefresh(loader *agentebpf.Loader, filter agentebpf.PIDFilter, selfPID uint32, interval time.Duration) {
+func runAllowedPIDRefresh(loader allowedPIDReplacer, filter agentebpf.PIDFilter, selfPID uint32, interval time.Duration) {
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}

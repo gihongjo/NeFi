@@ -61,7 +61,9 @@ type GRPCLoader struct {
 	attachments *attachTracker
 }
 
-// NewGRPCLoader는 grpc_trace.c BPF 프로그램을 로드하고, shared maps를 공유한다.
+// NewGRPCLoader는 grpc_trace.c BPF 프로그램을 로드한다.
+// sharedEvents는 main tracepoint loader의 ring buffer로 교체한다.
+// allowedPids가 nil이면 gRPC loader 전용 PID allowlist map을 사용한다.
 func NewGRPCLoader(sharedEvents, allowedPids *ciliumebpf.Map) (*GRPCLoader, error) {
 	replacements := map[string]*ciliumebpf.Map{
 		"events": sharedEvents,
@@ -82,6 +84,11 @@ func NewGRPCLoader(sharedEvents, allowedPids *ciliumebpf.Map) (*GRPCLoader, erro
 	}
 
 	return l, nil
+}
+
+// ReplaceAllowedPIDs atomically reconciles the gRPC uprobe PID allowlist.
+func (g *GRPCLoader) ReplaceAllowedPIDs(pids []uint32) error {
+	return replaceAllowedPIDs(g.objs.AllowedPids, pids)
 }
 
 // AttachGRPC는 세 gRPC 함수에 uprobe를 부착한다.

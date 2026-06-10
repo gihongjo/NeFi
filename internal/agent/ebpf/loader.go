@@ -148,26 +148,26 @@ func (l *Loader) EventsMap() *ciliumebpf.Map {
 	return l.objs.Events
 }
 
-// AllowedPidsMap returns the PID allowlist map shared by all BPF programs.
+// AllowedPidsMap returns the main tracepoint PID allowlist map.
+// Uprobe loaders may either share it or keep their own narrower map.
 func (l *Loader) AllowedPidsMap() *ciliumebpf.Map {
 	return l.objs.AllowedPids
 }
 
-// ReplaceAllowedPIDs atomically reconciles the BPF PID allowlist with pids.
-func (l *Loader) ReplaceAllowedPIDs(pids []uint32) error {
+func replaceAllowedPIDs(m *ciliumebpf.Map, pids []uint32) error {
 	allowed := make(map[uint32]struct{}, len(pids))
 	for _, pid := range pids {
 		allowed[pid] = struct{}{}
 	}
 
-	iter := l.objs.AllowedPids.Iterate()
+	iter := m.Iterate()
 	var key uint32
 	var value uint8
 	for iter.Next(&key, &value) {
 		if _, ok := allowed[key]; ok {
 			continue
 		}
-		if err := l.objs.AllowedPids.Delete(key); err != nil {
+		if err := m.Delete(key); err != nil {
 			return fmt.Errorf("deleting stale allowed pid %d: %w", key, err)
 		}
 	}
@@ -177,11 +177,16 @@ func (l *Loader) ReplaceAllowedPIDs(pids []uint32) error {
 
 	value = 1
 	for pid := range allowed {
-		if err := l.objs.AllowedPids.Put(pid, value); err != nil {
+		if err := m.Put(pid, value); err != nil {
 			return fmt.Errorf("allowing pid %d: %w", pid, err)
 		}
 	}
 	return nil
+}
+
+// ReplaceAllowedPIDs atomically reconciles the BPF PID allowlist with pids.
+func (l *Loader) ReplaceAllowedPIDs(pids []uint32) error {
+	return replaceAllowedPIDs(l.objs.AllowedPids, pids)
 }
 
 // Close releases all BPF resources.
