@@ -1,12 +1,13 @@
 // Package k8s resolves host PIDs to Kubernetes namespace/pod names.
 //
 // 동작 원리:
-//   /proc/<pid>/cgroup 에서 pod UID를 파싱하고,
-//   k8s API로 해당 pod의 namespace와 이름을 조회한다.
 //
-//   API 호출 비용을 줄이기 위해 두 단계 캐시를 사용한다:
-//     1. podsByUID: 30초마다 갱신되는 노드 내 pod 목록 (UID → PodInfo)
-//     2. pidCache:  PID → PodInfo (pod가 재시작되면 무효화됨)
+//	/proc/<pid>/cgroup 에서 pod UID를 파싱하고,
+//	k8s API로 해당 pod의 namespace와 이름을 조회한다.
+//
+//	API 호출 비용을 줄이기 위해 두 단계 캐시를 사용한다:
+//	  1. podsByUID: 30초마다 갱신되는 노드 내 pod 목록 (UID → PodInfo)
+//	  2. pidCache:  PID → PodInfo (pod가 재시작되면 무효화됨)
 package k8s
 
 import (
@@ -39,10 +40,10 @@ type ServiceInfo struct {
 type Resolver struct {
 	client       kubernetes.Interface
 	nodeName     string
-	podsByUID    map[string]*PodInfo    // pod UID → PodInfo  (this node only)
-	podsByIP     map[string]*PodInfo    // pod IP  → PodInfo  (cluster-wide)
+	podsByUID    map[string]*PodInfo     // pod UID → PodInfo  (this node only)
+	podsByIP     map[string]*PodInfo     // pod IP  → PodInfo  (cluster-wide)
 	servicesByIP map[string]*ServiceInfo // ClusterIP → ServiceInfo (cluster-wide)
-	pidCache     map[uint32]*PodInfo    // pid     → PodInfo  (nil = not a pod)
+	pidCache     map[uint32]*PodInfo     // pid     → PodInfo  (nil = not a pod)
 	mu           sync.RWMutex
 }
 
@@ -143,6 +144,11 @@ func (r *Resolver) refreshPods() error {
 	newByIP := make(map[string]*PodInfo, len(allPods.Items))
 	for i := range allPods.Items {
 		pod := &allPods.Items[i]
+		// hostNetwork pods share the node IP, so using their PodIP for remote
+		// endpoint lookup can turn node traffic into an arbitrary infra pod edge.
+		if pod.Spec.HostNetwork {
+			continue
+		}
 		if pod.Status.PodIP == "" {
 			continue
 		}

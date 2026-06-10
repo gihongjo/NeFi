@@ -1,0 +1,72 @@
+package k8s
+
+import (
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+func TestRefreshPodsSkipsHostNetworkPodsForRemoteIPResolution(t *testing.T) {
+	r := &Resolver{
+		client:       fake.NewSimpleClientset(normalPod(), hostNetworkPod("kube-system", "calico-node"), hostNetworkPod("nefi", "nefi-agent")),
+		nodeName:     "node-a",
+		podsByUID:    make(map[string]*PodInfo),
+		podsByIP:     make(map[string]*PodInfo),
+		servicesByIP: make(map[string]*ServiceInfo),
+		pidCache:     make(map[uint32]*PodInfo),
+	}
+
+	if err := r.refreshPods(); err != nil {
+		t.Fatalf("refreshPods: %v", err)
+	}
+
+	if got := r.ResolveIP(ipv4HostOrder(10, 100, 193, 17)); got == nil || got.Namespace != "default" || got.PodName != "grpcbin" {
+		t.Fatalf("normal pod lookup = %#v, want default/grpcbin", got)
+	}
+	if got := r.ResolveIP(ipv4HostOrder(192, 168, 0, 6)); got != nil {
+		t.Fatalf("hostNetwork node IP resolved to %#v, want nil", got)
+	}
+	if got := r.podsByUID[string(types.UID("host-nefi-agent"))]; got == nil || got.Namespace != "nefi" || got.PodName != "nefi-agent" {
+		t.Fatalf("hostNetwork pod should remain available for PID UID resolution, got %#v", got)
+	}
+}
+
+func normalPod() *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "default",
+			Name:      "grpcbin",
+			UID:       types.UID("normal-grpcbin"),
+		},
+		Spec: corev1.PodSpec{
+			NodeName: "node-a",
+		},
+		Status: corev1.PodStatus{
+			PodIP: "10.100.193.17",
+		},
+	}
+}
+
+func hostNetworkPod(namespace, name string) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: namespace,
+			Name:      name,
+			UID:       types.UID("host-" + name),
+		},
+		Spec: corev1.PodSpec{
+			HostNetwork: true,
+			NodeName:    "node-a",
+		},
+		Status: corev1.PodStatus{
+			PodIP: "192.168.0.6",
+		},
+	}
+}
+
+func ipv4HostOrder(a, b, c, d uint32) uint32 {
+	return a<<24 | b<<16 | c<<8 | d
+}
