@@ -37,7 +37,7 @@ spec:
     spec:
       containers:
         - name: nefi-server
-          image: ghcr.io/gihongjo/nefi-server:hardening-20260610114224-0a57051
+          image: ghcr.io/gihongjo/nefi-server:topology-types-20260610155751-7444cfd
           args:
             - --grpc-addr=:9090
             - --http-addr=:8080
