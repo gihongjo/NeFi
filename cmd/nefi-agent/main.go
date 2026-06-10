@@ -107,8 +107,8 @@ func parseConfig() agentConfig {
 	flag.StringVar(&traceNamespaces, "trace-namespaces", "", "comma-separated namespaces to trace when --trace-scope=namespaces")
 	flag.StringVar(&excludeNamespaces, "exclude-namespaces", strings.Join(agentpolicy.DefaultExcludeNamespaces(), ","), "comma-separated namespaces excluded from tracing")
 	flag.StringVar(&denyProcesses, "deny-processes", strings.Join(agentpolicy.DefaultDenyProcesses(), ","), "comma-separated process name/path patterns excluded from tracing")
-	flag.BoolVar(&cfg.enableGRPCUprobe, "enable-grpc-uprobe", false, "enable Go gRPC semantic uprobes for allowed application workloads")
-	flag.StringVar(&grpcUprobeTargets, "grpc-uprobe-targets", "", "comma-separated namespace/workload targets for Go gRPC semantic uprobes")
+	flag.BoolVar(&cfg.enableGRPCUprobe, "enable-grpc-uprobe", false, "enable Go gRPC semantic uprobes for opt-in application workloads")
+	flag.StringVar(&grpcUprobeTargets, "grpc-uprobe-targets", "", "comma-separated namespace/workload targets for Go gRPC semantic uprobes; metadata opt-in key nefi.io/grpc-uprobe=true is also supported")
 	flag.BoolVar(&cfg.enableOpenSSLUprobe, "enable-openssl-uprobe", false, "enable OpenSSL uprobes for allowed application workloads")
 	flag.BoolVar(&cfg.dangerouslyEnableGoTLSUprobe, "dangerously-enable-gotls-uprobe", false, "enable Go crypto/tls uprobes; experimental and disabled by default")
 	flag.BoolVar(&cfg.enableSocketSeed, "enable-socket-seed", false, "seed existing sockets for allowed application workloads")
@@ -309,27 +309,26 @@ func main() {
 	}
 
 	if cfg.enableGRPCUprobe {
-		if grpcUprobeTargets.empty() {
-			log.Printf("[WARN] Go gRPC uprobes requested but --grpc-uprobe-targets is empty; scanner disabled")
-			fmt.Println("[+] Go gRPC uprobes disabled")
+		grpcPIDFilter := newGRPCUprobePIDFilter(resolver, targetPolicy, grpcUprobeTargets)
+		grpcLoader, err := agentebpf.NewGRPCLoader(loader.EventsMap(), nil)
+		if err != nil {
+			log.Printf("[WARN] Go gRPC header tracing disabled: %v", err)
 		} else {
-			grpcPIDFilter := newGRPCUprobePIDFilter(resolver, targetPolicy, grpcUprobeTargets)
-			grpcLoader, err := agentebpf.NewGRPCLoader(loader.EventsMap(), nil)
-			if err != nil {
-				log.Printf("[WARN] Go gRPC header tracing disabled: %v", err)
+			defer grpcLoader.Close()
+			if n, err := syncAllowedPIDs(grpcLoader, grpcPIDFilter, selfPID); err != nil {
+				log.Printf("[WARN] initial gRPC uprobe allowed PID sync failed: %v", err)
 			} else {
-				defer grpcLoader.Close()
-				if n, err := syncAllowedPIDs(grpcLoader, grpcPIDFilter, selfPID); err != nil {
-					log.Printf("[WARN] initial gRPC uprobe allowed PID sync failed: %v", err)
-				} else {
-					fmt.Printf("[+] gRPC uprobe allowed PID map initialised: %d process(es)\n", n)
-				}
-				go runAllowedPIDRefresh(grpcLoader, grpcPIDFilter, selfPID, cfg.allowedPIDRefreshInterval)
-				grpcScanner := agentebpf.NewGRPCScanner(grpcLoader, 5*time.Second, grpcPIDFilter)
-				grpcScanner.Start()
-				defer grpcScanner.Stop()
-				fmt.Printf("[+] Go gRPC uprobe scanner active for targets: %s\n", grpcUprobeTargets.String())
+				fmt.Printf("[+] gRPC uprobe allowed PID map initialised: %d process(es)\n", n)
 			}
+			go runAllowedPIDRefresh(grpcLoader, grpcPIDFilter, selfPID, cfg.allowedPIDRefreshInterval)
+			grpcScanner := agentebpf.NewGRPCScanner(grpcLoader, 5*time.Second, grpcPIDFilter)
+			grpcScanner.Start()
+			defer grpcScanner.Stop()
+			fmt.Printf("[+] Go gRPC uprobe scanner active for opt-in key %s=true|enabled", grpcUprobeOptInKey)
+			if !grpcUprobeTargets.empty() {
+				fmt.Printf(" and targets: %s", grpcUprobeTargets.String())
+			}
+			fmt.Println()
 		}
 	} else {
 		fmt.Println("[+] Go gRPC uprobes disabled")

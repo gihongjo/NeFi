@@ -59,7 +59,6 @@ spec:
             - --deny-processes=calico*,kubelet,containerd,containerd-shim*,dockerd,etcd,kube-proxy,coredns,kube-apiserver,kube-controller-manager,kube-scheduler
             - --allowed-pid-refresh-interval=10s
             - --enable-grpc-uprobe=true
-            - --grpc-uprobe-targets=nefi-demo/grpcbin
             - --enable-openssl-uprobe=false
             - --dangerously-enable-gotls-uprobe=false
             - --enable-socket-seed=true

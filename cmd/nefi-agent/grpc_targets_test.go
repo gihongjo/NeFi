@@ -53,6 +53,45 @@ func TestGRPCUprobePIDFilterAllowsOnlyTargetWorkload(t *testing.T) {
 	}
 }
 
+func TestGRPCUprobePIDFilterAllowsAnnotationOptIn(t *testing.T) {
+	filter := newGRPCUprobePIDFilter(stubPodResolver{
+		101: &agentk8s.PodInfo{
+			Namespace: "nefi-demo",
+			PodName:   "grpcbin-fb6747c95-lzwmd",
+			Annotations: map[string]string{
+				grpcUprobeOptInKey: "enabled",
+			},
+		},
+		102: &agentk8s.PodInfo{
+			Namespace: "nefi-demo",
+			PodName:   "catalog-656958cd59-9vd82",
+		},
+	}, agentpolicy.New(agentpolicy.Config{}), nil)
+
+	if !filter(101, "/usr/local/bin/grpcbin", "grpcbin") {
+		t.Fatalf("annotation opt-in pod should be allowed")
+	}
+	if filter(102, "/app/catalog", "catalog") {
+		t.Fatalf("pod without opt-in should be denied")
+	}
+}
+
+func TestGRPCUprobePIDFilterAllowsLabelOptIn(t *testing.T) {
+	filter := newGRPCUprobePIDFilter(stubPodResolver{
+		101: &agentk8s.PodInfo{
+			Namespace: "nefi-demo",
+			PodName:   "grpcbin-fb6747c95-lzwmd",
+			Labels: map[string]string{
+				grpcUprobeOptInKey: "true",
+			},
+		},
+	}, agentpolicy.New(agentpolicy.Config{}), nil)
+
+	if !filter(101, "/usr/local/bin/grpcbin", "grpcbin") {
+		t.Fatalf("label opt-in pod should be allowed")
+	}
+}
+
 func TestGRPCUprobePIDFilterKeepsBasePolicyDeny(t *testing.T) {
 	targets, err := newWorkloadTargetSet([]string{"kube-system/grpcbin", "nefi-demo/grpcbin"})
 	if err != nil {
@@ -77,6 +116,22 @@ func TestGRPCUprobePIDFilterEmptyTargetsFailClosed(t *testing.T) {
 	}, agentpolicy.New(agentpolicy.Config{}), nil)
 
 	if filter(101, "/usr/local/bin/grpcbin", "grpcbin") {
-		t.Fatalf("empty target set should fail closed")
+		t.Fatalf("empty target set without metadata opt-in should fail closed")
+	}
+}
+
+func TestGRPCUprobeOptInValues(t *testing.T) {
+	enabled := []string{"1", "true", "yes", "enabled", " TRUE "}
+	for _, value := range enabled {
+		if !optInValueEnabled(value) {
+			t.Fatalf("value %q should enable opt-in", value)
+		}
+	}
+
+	disabled := []string{"", "0", "false", "disabled", "no"}
+	for _, value := range disabled {
+		if optInValueEnabled(value) {
+			t.Fatalf("value %q should not enable opt-in", value)
+		}
 	}
 }

@@ -244,6 +244,8 @@ spec:
       app: grpcbin
   template:
     metadata:
+      annotations:
+        nefi.io/grpc-uprobe: "enabled"
       labels:
         app: grpcbin
     spec:

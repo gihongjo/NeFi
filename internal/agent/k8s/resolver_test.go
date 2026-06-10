@@ -38,6 +38,46 @@ func TestRefreshPodsSkipsHostNetworkPodsForRemoteIPResolution(t *testing.T) {
 	}
 }
 
+func TestRefreshPodsPreservesPodMetadata(t *testing.T) {
+	pod := normalPod()
+	pod.Labels = map[string]string{"app": "grpcbin"}
+	pod.Annotations = map[string]string{"nefi.io/grpc-uprobe": "enabled"}
+
+	r := &Resolver{
+		client:       fake.NewSimpleClientset(pod, node()),
+		nodeName:     "node-a",
+		podsByUID:    make(map[string]*PodInfo),
+		podsByIP:     make(map[string]*PodInfo),
+		servicesByIP: make(map[string]*ServiceInfo),
+		nodesByIP:    make(map[string]*NodeInfo),
+		pidCache:     make(map[uint32]*PodInfo),
+	}
+
+	if err := r.refreshPods(); err != nil {
+		t.Fatalf("refreshPods: %v", err)
+	}
+
+	info := r.podsByUID[string(types.UID("normal-grpcbin"))]
+	if info == nil {
+		t.Fatalf("pod UID lookup returned nil")
+	}
+	if got := info.Labels["app"]; got != "grpcbin" {
+		t.Fatalf("label app = %q, want grpcbin", got)
+	}
+	if got := info.Annotations["nefi.io/grpc-uprobe"]; got != "enabled" {
+		t.Fatalf("annotation nefi.io/grpc-uprobe = %q, want enabled", got)
+	}
+
+	pod.Labels["app"] = "mutated"
+	pod.Annotations["nefi.io/grpc-uprobe"] = "disabled"
+	if got := info.Labels["app"]; got != "grpcbin" {
+		t.Fatalf("stored label was mutated through source pod map: %q", got)
+	}
+	if got := info.Annotations["nefi.io/grpc-uprobe"]; got != "enabled" {
+		t.Fatalf("stored annotation was mutated through source pod map: %q", got)
+	}
+}
+
 func normalPod() *corev1.Pod {
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{

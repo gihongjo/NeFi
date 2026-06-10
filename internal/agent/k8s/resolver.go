@@ -28,8 +28,10 @@ import (
 
 // PodInfo holds the Kubernetes identity of a container process.
 type PodInfo struct {
-	Namespace string
-	PodName   string
+	Namespace   string
+	PodName     string
+	Labels      map[string]string
+	Annotations map[string]string
 }
 
 // ServiceInfo holds the Kubernetes identity of a Service.
@@ -151,10 +153,7 @@ func (r *Resolver) refreshPods() error {
 	newByUID := make(map[string]*PodInfo, len(nodePods.Items))
 	for i := range nodePods.Items {
 		pod := &nodePods.Items[i]
-		newByUID[string(pod.UID)] = &PodInfo{
-			Namespace: pod.Namespace,
-			PodName:   pod.Name,
-		}
+		newByUID[string(pod.UID)] = podInfoFromPod(pod)
 	}
 
 	newByIP := make(map[string]*PodInfo, len(allPods.Items))
@@ -168,10 +167,7 @@ func (r *Resolver) refreshPods() error {
 		if pod.Status.PodIP == "" {
 			continue
 		}
-		newByIP[pod.Status.PodIP] = &PodInfo{
-			Namespace: pod.Namespace,
-			PodName:   pod.Name,
-		}
+		newByIP[pod.Status.PodIP] = podInfoFromPod(pod)
 	}
 
 	newByServiceIP := make(map[string]*ServiceInfo, len(allSvcs.Items))
@@ -210,6 +206,26 @@ func (r *Resolver) refreshPods() error {
 	r.mu.Unlock()
 
 	return nil
+}
+
+func podInfoFromPod(pod *corev1.Pod) *PodInfo {
+	return &PodInfo{
+		Namespace:   pod.Namespace,
+		PodName:     pod.Name,
+		Labels:      cloneStringMap(pod.Labels),
+		Annotations: cloneStringMap(pod.Annotations),
+	}
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 // ResolveIP returns the PodInfo for the given remote IP (host byte order),

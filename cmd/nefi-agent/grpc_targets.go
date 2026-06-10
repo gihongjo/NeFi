@@ -18,6 +18,8 @@ var (
 	statefulSetPodPattern = regexp.MustCompile(`^(.+)-\d+$`)
 )
 
+const grpcUprobeOptInKey = "nefi.io/grpc-uprobe"
+
 type podResolver interface {
 	Resolve(pid uint32) *agentk8s.PodInfo
 }
@@ -81,13 +83,32 @@ func workloadNameForPod(podName string) string {
 	return podName
 }
 
+func grpcUprobeOptedIn(pod *agentk8s.PodInfo) bool {
+	if pod == nil {
+		return false
+	}
+	if optInValueEnabled(pod.Annotations[grpcUprobeOptInKey]) {
+		return true
+	}
+	return optInValueEnabled(pod.Labels[grpcUprobeOptInKey])
+}
+
+func optInValueEnabled(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes", "enabled":
+		return true
+	default:
+		return false
+	}
+}
+
 func newGRPCUprobePIDFilter(resolver podResolver, targetPolicy *agentpolicy.Policy, targets workloadTargetSet) agentebpf.PIDFilter {
 	return func(pid uint32, exePath, comm string) bool {
-		if resolver == nil || targets.empty() {
+		if resolver == nil {
 			return false
 		}
 		pod := resolver.Resolve(pid)
-		if !targets.allowsPod(pod) {
+		if !targets.allowsPod(pod) && !grpcUprobeOptedIn(pod) {
 			return false
 		}
 		return targetPolicy.Allow(
