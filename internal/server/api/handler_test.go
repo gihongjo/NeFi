@@ -446,6 +446,9 @@ func TestEndpointTypeFromID(t *testing.T) {
 		"default/frontend":                  "workload",
 		"default/kubernetes":                "service",
 		"node/main-cluster01-worker-node-1": "node",
+		"127.0.0.1":                         "loopback",
+		"127.10.20.30":                      "loopback",
+		"::1":                               "loopback",
 		"10.0.0.15":                         "external_ip",
 		"unknown-endpoint":                  "external",
 	}

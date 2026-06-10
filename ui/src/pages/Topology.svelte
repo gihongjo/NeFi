@@ -169,6 +169,14 @@
         },
       },
       {
+        selector: 'node[type = "loopback"]',
+        style: {
+          'shape':            'tag',
+          'background-color': '#2dd4bf',
+          'border-color':     '#0f766e',
+        },
+      },
+      {
         selector: 'node[type = "external_ip"]',
         style: {
           'shape':            'diamond',
@@ -247,14 +255,20 @@
   function endpointTypeLabel(value) {
     if (value === 'node') return 'node';
     if (value === 'service') return 'service';
+    if (value === 'loopback') return 'loopback';
     if (value === 'external_ip') return 'external IP';
     if (value === 'external') return 'external';
     return 'workload';
   }
 
+  function isLoopbackEndpoint(id) {
+    return id === '::1' || id === '127.0.0.1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(id || '');
+  }
+
   function inferEndpointType(id) {
     if (id === 'default/kubernetes') return 'service';
     if (id?.startsWith('node/')) return 'node';
+    if (isLoopbackEndpoint(id)) return 'loopback';
     if (/^\d{1,3}(\.\d{1,3}){3}$/.test(id)) return 'external_ip';
     return 'external';
   }
@@ -586,6 +600,7 @@
     <span><span class="node-key workload"></span>workload</span>
     <span><span class="node-key node"></span>node</span>
     <span><span class="node-key service"></span>service</span>
+    <span><span class="node-key loopback"></span>loopback</span>
     <span><span class="node-key external-ip"></span>external IP</span>
   </div>
 </div>
@@ -865,6 +880,12 @@
     border-radius: 2px;
     background: #f59e0b;
     border-color: #b45309;
+  }
+  .node-key.loopback {
+    width: 12px;
+    border-radius: 1px 50% 50% 1px;
+    background: #2dd4bf;
+    border-color: #0f766e;
   }
   .node-key.external-ip {
     background: #a78bfa;

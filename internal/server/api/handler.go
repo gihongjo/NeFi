@@ -371,7 +371,10 @@ func endpointTypeFromID(id string) string {
 	if namespace != "" {
 		return "workload"
 	}
-	if net.ParseIP(id) != nil {
+	if ip := net.ParseIP(id); ip != nil {
+		if ip.IsLoopback() {
+			return "loopback"
+		}
 		return "external_ip"
 	}
 	return "external"
