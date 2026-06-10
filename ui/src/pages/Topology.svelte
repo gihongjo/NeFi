@@ -161,6 +161,30 @@
         },
       },
       {
+        selector: 'node[type = "service"]',
+        style: {
+          'shape':            'round-rectangle',
+          'background-color': '#f59e0b',
+          'border-color':     '#b45309',
+        },
+      },
+      {
+        selector: 'node[type = "external_ip"]',
+        style: {
+          'shape':            'diamond',
+          'background-color': '#a78bfa',
+          'border-color':     '#7c3aed',
+        },
+      },
+      {
+        selector: 'node[type = "external"]',
+        style: {
+          'shape':            'vee',
+          'background-color': '#94a3b8',
+          'border-color':     '#475569',
+        },
+      },
+      {
         selector: 'edge',
         style: {
           'width':                g.edgeWidth,
@@ -220,7 +244,17 @@
     return 'metrics';
   }
 
+  function endpointTypeLabel(value) {
+    if (value === 'node') return 'node';
+    if (value === 'service') return 'service';
+    if (value === 'external_ip') return 'external IP';
+    if (value === 'external') return 'external';
+    return 'workload';
+  }
+
   function inferEndpointType(id) {
+    if (id === 'default/kubernetes') return 'service';
+    if (id?.startsWith('node/')) return 'node';
     if (/^\d{1,3}(\.\d{1,3}){3}$/.test(id)) return 'external_ip';
     return 'external';
   }
@@ -243,8 +277,8 @@
         const srcOk = !!nodeMap[e.source];
         const dstOk = !!nodeMap[e.target];
         if (!srcOk && !dstOk) return;
-        if (!nodeMap[e.source]) nodeMap[e.source] = allNodeMap[e.source] || { id: e.source, namespace: '', workload: e.source, display_name: e.source, type: inferEndpointType(e.source) };
-        if (!nodeMap[e.target]) nodeMap[e.target] = allNodeMap[e.target] || { id: e.target, namespace: '', workload: e.target, display_name: e.target, type: inferEndpointType(e.target) };
+        if (!nodeMap[e.source]) nodeMap[e.source] = allNodeMap[e.source] || { id: e.source, namespace: '', workload: e.source, display_name: e.source, type: e.source_type || inferEndpointType(e.source) };
+        if (!nodeMap[e.target]) nodeMap[e.target] = allNodeMap[e.target] || { id: e.target, namespace: '', workload: e.target, display_name: e.target, type: e.target_type || inferEndpointType(e.target) };
       }
       edgeList.push(e);
     });
@@ -295,7 +329,7 @@
       const pos = e.originalEvent;
       tooltip = {
         visible: true,
-        html: `<div><span class="lbl">Type</span> ${d.type || 'workload'}</div><div><span class="lbl">Name</span> ${d.label}</div><div><span class="lbl">Namespace</span> ${d.namespace || '—'}</div>`,
+        html: `<div><span class="lbl">Type</span> ${endpointTypeLabel(d.type)}</div><div><span class="lbl">Name</span> ${d.label}</div><div><span class="lbl">Namespace</span> ${d.namespace || '—'}</div>`,
         x: pos.clientX + 14,
         y: pos.clientY + 14,
       };
@@ -549,7 +583,10 @@
     <span><span class="dot" style="background:#facc15"></span>성공률 80~95%</span>
     <span><span class="dot" style="background:#f87171"></span>성공률 &lt; 80%</span>
     <span><span class="dash"></span>TCP hint only</span>
-    <span style="color:#6366f1">● 노드 = workload / node · 엣지 = 트래픽 방향</span>
+    <span><span class="node-key workload"></span>workload</span>
+    <span><span class="node-key node"></span>node</span>
+    <span><span class="node-key service"></span>service</span>
+    <span><span class="node-key external-ip"></span>external IP</span>
   </div>
 </div>
 
@@ -804,6 +841,35 @@
     border-top: 2px dashed #94a3b8;
     margin-right: 4px;
     vertical-align: middle;
+  }
+  .node-key {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 4px;
+    vertical-align: -1px;
+    border: 1px solid transparent;
+  }
+  .node-key.workload {
+    border-radius: 50%;
+    background: var(--c-node, #6366f1);
+    border-color: var(--c-node-border, #4f46e5);
+  }
+  .node-key.node {
+    background: #38bdf8;
+    border-color: #0e7490;
+    clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+  }
+  .node-key.service {
+    width: 12px;
+    border-radius: 2px;
+    background: #f59e0b;
+    border-color: #b45309;
+  }
+  .node-key.external-ip {
+    background: #a78bfa;
+    border-color: #7c3aed;
+    transform: rotate(45deg);
   }
 
   .tooltip {

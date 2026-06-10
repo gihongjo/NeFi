@@ -444,6 +444,7 @@ func TestGetTopology_NodeEndpointEdgeType(t *testing.T) {
 func TestEndpointTypeFromID(t *testing.T) {
 	tests := map[string]string{
 		"default/frontend":                  "workload",
+		"default/kubernetes":                "service",
 		"node/main-cluster01-worker-node-1": "node",
 		"10.0.0.15":                         "external_ip",
 		"unknown-endpoint":                  "external",

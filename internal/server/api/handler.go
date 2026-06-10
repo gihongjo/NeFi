@@ -365,6 +365,9 @@ func endpointTypeFromID(id string) string {
 	if namespace == model.NodeEndpointNamespace {
 		return "node"
 	}
+	if isKnownServiceEndpoint(id) {
+		return "service"
+	}
 	if namespace != "" {
 		return "workload"
 	}
@@ -372,6 +375,15 @@ func endpointTypeFromID(id string) string {
 		return "external_ip"
 	}
 	return "external"
+}
+
+func isKnownServiceEndpoint(id string) bool {
+	switch id {
+	case "default/kubernetes":
+		return true
+	default:
+		return false
+	}
 }
 
 func topologyEdgeID(src, dst string) string {
