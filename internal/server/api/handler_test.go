@@ -111,8 +111,44 @@ func TestGetEvents_GRPCFields(t *testing.T) {
 	if ev.GrpcStreamId != 1 {
 		t.Errorf("grpc_stream_id: got %d, want 1", ev.GrpcStreamId)
 	}
+	if ev.GrpcStatus == nil || *ev.GrpcStatus != 0 {
+		t.Errorf("grpc_status: got %v, want 0", ev.GrpcStatus)
+	}
 	if ev.LatencyMs < 4.9 || ev.LatencyMs > 5.1 {
 		t.Errorf("latency_ms: got %.2f, want ~5.0", ev.LatencyMs)
+	}
+}
+
+func TestGetEvents_PendingGRPCStatusOmitted(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:     2,
+			Namespace:    "default",
+			PodName:      "greeter-abc12-xyz01",
+			GrpcStreamId: 1,
+			GrpcPath:     "/helloworld.Greeter/SayHello",
+			GrpcStatus:   -1,
+		},
+	}}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/events?limit=10", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp eventsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Events) != 1 {
+		t.Fatalf("events: got %d, want 1", len(resp.Events))
+	}
+	if resp.Events[0].GrpcStatus != nil {
+		t.Fatalf("pending grpc_status should be omitted, got %v", *resp.Events[0].GrpcStatus)
 	}
 }
 

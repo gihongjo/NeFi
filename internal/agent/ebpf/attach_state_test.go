@@ -58,6 +58,27 @@ func TestAttachTrackerMarkAttachedClearsFailure(t *testing.T) {
 	}
 }
 
+func TestAttachTrackerRemoveAttachedWhere(t *testing.T) {
+	now := time.Unix(100, 0)
+	tracker := newAttachTracker(10*time.Second, time.Minute)
+	tracker.markAttached("/proc/100/root/bin/app", now)
+	tracker.markAttached("/bin/host-app", now)
+
+	removed := tracker.removeAttachedWhere(func(path string) bool {
+		return path == "/proc/100/root/bin/app"
+	})
+
+	if len(removed) != 1 || removed[0] != "/proc/100/root/bin/app" {
+		t.Fatalf("removed = %v, want proc-root path only", removed)
+	}
+	if tracker.isAttached("/proc/100/root/bin/app") {
+		t.Fatalf("proc-root path should be removed")
+	}
+	if !tracker.isAttached("/bin/host-app") {
+		t.Fatalf("host path should remain attached")
+	}
+}
+
 func TestAttachTrackerSummary(t *testing.T) {
 	now := time.Unix(100, 0)
 	tracker := newAttachTracker(10*time.Second, time.Minute)

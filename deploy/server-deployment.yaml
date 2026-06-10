@@ -37,7 +37,7 @@ spec:
     spec:
       containers:
         - name: nefi-server
-          image: ghcr.io/gihongjo/nefi-server:latest
+          image: ghcr.io/gihongjo/nefi-server:endpoint-metadata-20260610095648-6898411
           args:
             - --grpc-addr=:9090
             - --http-addr=:8080

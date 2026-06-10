@@ -64,7 +64,7 @@ type eventResponse struct {
 	RemoteNs        string  `json:"remote_ns,omitempty"`
 	RemoteIp        uint32  `json:"remote_ip,omitempty"`
 	GrpcPath        string  `json:"grpc_path,omitempty"`
-	GrpcStatus      int32   `json:"grpc_status,omitempty"`
+	GrpcStatus      *int32  `json:"grpc_status,omitempty"`
 	GrpcStreamId    uint32  `json:"grpc_stream_id,omitempty"`
 }
 
@@ -154,6 +154,11 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 		if ev.LatencyNs > 0 {
 			latencyMs = float64(ev.LatencyNs) / 1e6
 		}
+		var grpcStatus *int32
+		if ev.GrpcPath != "" && ev.GrpcStatus >= 0 {
+			status := ev.GrpcStatus
+			grpcStatus = &status
+		}
 		result = append(result, eventResponse{
 			TimestampNs:     ev.TimestampNs,
 			PID:             ev.Pid,
@@ -171,7 +176,7 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 			HttpContentType: ev.HttpContentType,
 			LatencyMs:       latencyMs,
 			GrpcPath:        ev.GrpcPath,
-			GrpcStatus:      ev.GrpcStatus,
+			GrpcStatus:      grpcStatus,
 			GrpcStreamId:    ev.GrpcStreamId,
 			RemotePod:       ev.RemotePod,
 			RemoteNs:        ev.RemoteNs,

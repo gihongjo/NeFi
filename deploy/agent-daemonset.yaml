@@ -51,7 +51,7 @@ spec:
         nefi-agent: enabled
       containers:
         - name: nefi-agent
-          image: ghcr.io/gihongjo/nefi-agent:latest
+          image: ghcr.io/gihongjo/nefi-agent:grpc-target-20260610102225-0850630
           args:
             - --server-addr=nefi-server.nefi.svc.cluster.local:9090
             - --trace-scope=all-app-namespaces

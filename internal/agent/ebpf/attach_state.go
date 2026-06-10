@@ -3,6 +3,7 @@ package ebpf
 import (
 	"errors"
 	"os"
+	"sort"
 	"strings"
 	"time"
 )
@@ -96,6 +97,22 @@ func (t *attachTracker) markAttached(path string, now time.Time) attachRecord {
 	t.attached[path] = rec
 	delete(t.failed, path)
 	return rec
+}
+
+func (t *attachTracker) removeAttachedWhere(shouldRemove func(path string) bool) []string {
+	if t == nil || shouldRemove == nil {
+		return nil
+	}
+	removed := make([]string, 0)
+	for path := range t.attached {
+		if !shouldRemove(path) {
+			continue
+		}
+		delete(t.attached, path)
+		removed = append(removed, path)
+	}
+	sort.Strings(removed)
+	return removed
 }
 
 func (t *attachTracker) markFailed(path string, reason attachReason, err error, now time.Time) attachRecord {

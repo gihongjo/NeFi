@@ -32,9 +32,11 @@ package ebpf
 import (
 	"debug/buildinfo"
 	"debug/elf"
+	"errors"
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -57,6 +59,7 @@ const (
 type GRPCLoader struct {
 	objs        grpcTraceObjects
 	links       []link.Link
+	linksByPath map[string][]link.Link
 	mu          sync.Mutex
 	attachments *attachTracker
 }
@@ -76,6 +79,7 @@ func NewGRPCLoader(sharedEvents, allowedPids *ciliumebpf.Map) (*GRPCLoader, erro
 	}
 
 	l := &GRPCLoader{
+		linksByPath: make(map[string][]link.Link),
 		attachments: newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
 	}
 
@@ -137,6 +141,7 @@ func (g *GRPCLoader) AttachGRPC(exePath string, writeHeaderOff, clientOperateOff
 	newLinks = append(newLinks, so)
 
 	g.links = append(g.links, newLinks...)
+	g.linksByPath[exePath] = append(g.linksByPath[exePath], newLinks...)
 	log.Printf("[GRPC] attached gRPC uprobe: %s (writeHeader=0x%x clientOp=0x%x serverOp=0x%x)",
 		exePath, writeHeaderOff, clientOperateOff, serverOperateOff)
 	return nil
@@ -164,6 +169,42 @@ func (g *GRPCLoader) attachSummary(now time.Time) attachSummary {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.attachments.summary(now)
+}
+
+func (g *GRPCLoader) cleanupMissingAttachments() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.attachments == nil {
+		return 0
+	}
+
+	removed := g.attachments.removeAttachedWhere(isMissingProcRootPath)
+	for _, path := range removed {
+		for _, lnk := range g.linksByPath[path] {
+			lnk.Close()
+		}
+		delete(g.linksByPath, path)
+	}
+	if len(removed) > 0 {
+		g.rebuildLinksLocked()
+	}
+	return len(removed)
+}
+
+func (g *GRPCLoader) rebuildLinksLocked() {
+	g.links = g.links[:0]
+	for _, links := range g.linksByPath {
+		g.links = append(g.links, links...)
+	}
+}
+
+func isMissingProcRootPath(path string) bool {
+	if !strings.HasPrefix(path, "/proc/") {
+		return false
+	}
+	_, err := os.Stat(path)
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // Close releases all uprobe links and BPF objects.
@@ -225,6 +266,10 @@ func (s *GRPCScanner) run() {
 }
 
 func (s *GRPCScanner) scan() {
+	if removed := s.loader.cleanupMissingAttachments(); removed > 0 {
+		log.Printf("[GRPC] cleaned up %d stale gRPC uprobe attachment(s)", removed)
+	}
+
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return
