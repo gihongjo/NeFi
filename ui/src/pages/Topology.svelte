@@ -172,6 +172,13 @@
         },
       },
       {
+        selector: 'edge[observed_by = "conn_hint"]',
+        style: {
+          'line-style':           'dashed',
+          'opacity':              0.62,
+        },
+      },
+      {
         selector: 'node:selected',
         style: { 'border-color': tv['--c-accent-text'], 'border-width': 3 },
       },
@@ -198,6 +205,26 @@
     return '#f87171';
   }
 
+  function edgeObservedBy(edge) {
+    return edge.observed_by || ((edge.total || 0) === 0 ? 'conn_hint' : 'metrics');
+  }
+
+  function edgeObservedOnly(edge) {
+    if (typeof edge.observed_only === 'boolean') return edge.observed_only;
+    return edgeObservedBy(edge) === 'conn_hint' && (edge.total || 0) === 0;
+  }
+
+  function observedLabel(value) {
+    if (value === 'both') return 'metrics + TCP hint';
+    if (value === 'conn_hint') return 'TCP hint';
+    return 'metrics';
+  }
+
+  function inferEndpointType(id) {
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(id)) return 'external_ip';
+    return 'external';
+  }
+
   // ── elements 빌드 ──────────────────────────────────────────────
   function buildElements(data, nsFilter) {
     const filter = nsFilter.trim().toLowerCase();
@@ -216,17 +243,19 @@
         const srcOk = !!nodeMap[e.source];
         const dstOk = !!nodeMap[e.target];
         if (!srcOk && !dstOk) return;
-        if (!nodeMap[e.source]) nodeMap[e.source] = allNodeMap[e.source] || { id: e.source, namespace: '', workload: e.source, type: 'external' };
-        if (!nodeMap[e.target]) nodeMap[e.target] = allNodeMap[e.target] || { id: e.target, namespace: '', workload: e.target, type: 'external' };
+        if (!nodeMap[e.source]) nodeMap[e.source] = allNodeMap[e.source] || { id: e.source, namespace: '', workload: e.source, display_name: e.source, type: inferEndpointType(e.source) };
+        if (!nodeMap[e.target]) nodeMap[e.target] = allNodeMap[e.target] || { id: e.target, namespace: '', workload: e.target, display_name: e.target, type: inferEndpointType(e.target) };
       }
       edgeList.push(e);
     });
 
     const elements = [];
     Object.values(nodeMap).forEach(n => {
-      elements.push({ data: { id: n.id, label: n.workload || n.id, namespace: n.namespace || '', type: n.type || 'workload' } });
+      elements.push({ data: { id: n.id, label: n.display_name || n.name || n.workload || n.id, namespace: n.namespace || '', type: n.type || 'workload' } });
     });
     edgeList.forEach(e => {
+      const observed_by = edgeObservedBy(e);
+      const observed_only = edgeObservedOnly(e);
       elements.push({
         data: {
           id: e.id,
@@ -237,8 +266,12 @@
           error: e.error,
           success_rate: e.success_rate,
           avg_latency_ms: e.avg_latency_ms || 0,
-          observed_only: (e.total || 0) === 0,
-          color: (e.total || 0) === 0 ? '#94a3b8' : rateColor(e.success_rate),
+          source_type: e.source_type || 'workload',
+          target_type: e.target_type || 'workload',
+          observed_by,
+          observed_only,
+          last_seen: e.last_seen || 0,
+          color: observed_only ? '#94a3b8' : rateColor(e.success_rate),
         },
       });
     });
@@ -271,12 +304,18 @@
     cy.on('mouseover', 'edge', (e) => {
       const d = e.target.data();
       const pos = e.originalEvent;
+      const observed = `<div><span class="lbl">관측</span> ${observedLabel(d.observed_by)}</div>`;
+      const lastSeen = d.last_seen
+        ? `<div><span class="lbl">최근</span> ${fmtTime(d.last_seen)}</div>`
+        : '';
       if (d.observed_only) {
         tooltip = {
           visible: true,
           html: `
             <div><span class="lbl">경로</span> ${d.source} → ${d.target}</div>
-            <div><span class="lbl">상태</span> TCP 연결 관측</div>
+            ${observed}
+            <div><span class="lbl">상태</span> TCP 연결만 관측</div>
+            ${lastSeen}
           `,
           x: pos.clientX + 14,
           y: pos.clientY + 14,
@@ -291,11 +330,13 @@
         visible: true,
         html: `
           <div><span class="lbl">경로</span> ${d.source} → ${d.target}</div>
+          ${observed}
           <div><span class="lbl">요청</span> ${(d.total || 0).toLocaleString()}</div>
           <div><span class="lbl">성공</span> <span class="green">${(d.success || 0).toLocaleString()}</span></div>
           <div><span class="lbl">에러</span> <span class="red">${(d.error || 0).toLocaleString()}</span></div>
           <div><span class="lbl">성공률</span> <span class="${cls}">${(d.success_rate || 0).toFixed(1)}%</span></div>
           ${latency}
+          ${lastSeen}
         `,
         x: pos.clientX + 14,
         y: pos.clientY + 14,
@@ -507,6 +548,7 @@
     <span><span class="dot" style="background:#4ade80"></span>성공률 ≥ 95%</span>
     <span><span class="dot" style="background:#facc15"></span>성공률 80~95%</span>
     <span><span class="dot" style="background:#f87171"></span>성공률 &lt; 80%</span>
+    <span><span class="dash"></span>TCP hint only</span>
     <span style="color:#6366f1">● 노드 = workload / node · 엣지 = 트래픽 방향</span>
   </div>
 </div>
@@ -755,6 +797,14 @@
   }
   .legend span { margin-right: 16px; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  .dash {
+    display: inline-block;
+    width: 18px;
+    height: 0;
+    border-top: 2px dashed #94a3b8;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
 
   .tooltip {
     position: fixed;

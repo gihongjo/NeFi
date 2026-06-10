@@ -161,6 +161,12 @@ func TestGetTopology_GRPCEdge(t *testing.T) {
 	if edge.SuccessRate != 100.0 {
 		t.Errorf("edge.success_rate: got %.1f, want 100.0", edge.SuccessRate)
 	}
+	if edge.ObservedBy != edgeObservedByMetrics || edge.ObservedOnly {
+		t.Errorf("edge observation metadata: got observed_by=%q observed_only=%v", edge.ObservedBy, edge.ObservedOnly)
+	}
+	if edge.SourceType != "workload" || edge.TargetType != "workload" {
+		t.Errorf("edge endpoint types: got %s -> %s", edge.SourceType, edge.TargetType)
+	}
 }
 
 // TestGetTopology_GRPCErrorEdge는 gRPC 에러가 topology 엣지의 error count에 반영되는지 검증한다.
@@ -257,6 +263,69 @@ func TestGetTopology_ConnectionHintEdge(t *testing.T) {
 	if edge.Total != 0 || edge.Success != 0 || edge.Error != 0 {
 		t.Fatalf("connection hint edge should not have metrics: %+v", edge)
 	}
+	if edge.ObservedBy != edgeObservedByConnHint || !edge.ObservedOnly {
+		t.Fatalf("connection hint metadata = observed_by:%q observed_only:%v", edge.ObservedBy, edge.ObservedOnly)
+	}
+	if edge.LastSeen == 0 {
+		t.Fatalf("connection hint edge should expose last_seen")
+	}
+	if edge.SourceType != "workload" || edge.TargetType != "workload" {
+		t.Fatalf("connection hint endpoint types = %s -> %s", edge.SourceType, edge.TargetType)
+	}
+}
+
+func TestGetTopology_MetricAndConnectionHintEdge(t *testing.T) {
+	server := "productcatalogservice-abcdef123-ddd44"
+	client := "frontend-abcdef123-bbb22"
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "default",
+			PodName:    server,
+			RemoteNs:   "default",
+			RemotePod:  client,
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/products",
+			HttpStatus: 200,
+		},
+	}}
+	conns := connstore.New(time.Minute)
+	conns.AddHint(&nefiv1.TraceEvent{
+		IsConnHint:    true,
+		Namespace:     "default",
+		PodName:       client,
+		RemoteNs:      "default",
+		RemotePod:     server,
+		ConnDirection: connstore.DirectionLocalToRemote,
+	})
+
+	r := newRouterWithConns(s, conns)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Edges) != 1 {
+		t.Fatalf("edges: got %d, want 1: %+v", len(resp.Edges), resp.Edges)
+	}
+	edge := resp.Edges[0]
+	if edge.Source != "default/frontend" || edge.Target != "default/productcatalogservice" {
+		t.Fatalf("edge = %s -> %s", edge.Source, edge.Target)
+	}
+	if edge.Total != 1 || edge.Success != 1 {
+		t.Fatalf("metric counts not preserved on merged edge: %+v", edge)
+	}
+	if edge.ObservedBy != edgeObservedByBoth || edge.ObservedOnly {
+		t.Fatalf("merged edge metadata = observed_by:%q observed_only:%v", edge.ObservedBy, edge.ObservedOnly)
+	}
+	if edge.LastSeen == 0 {
+		t.Fatalf("merged edge should carry connection hint last_seen")
+	}
 }
 
 func TestGetTopology_NodeEndpointType(t *testing.T) {
@@ -290,8 +359,63 @@ func TestGetTopology_NodeEndpointType(t *testing.T) {
 			if n.Type != "node" || n.Namespace != "node" || n.Workload != "main-cluster01-default-worker-node-1" {
 				t.Fatalf("node endpoint = %+v", n)
 			}
+			if n.Name != "main-cluster01-default-worker-node-1" || n.DisplayName != "main-cluster01-default-worker-node-1" {
+				t.Fatalf("node endpoint display fields = %+v", n)
+			}
 			return
 		}
 	}
 	t.Fatalf("node endpoint not found in %+v", resp.Nodes)
+}
+
+func TestGetTopology_NodeEndpointEdgeType(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "cloudflare",
+			PodName:    "cloudflare-tunnel-cloudflare-tunnel-remote-6d5d6b9df8-fm76v",
+			RemoteNs:   model.NodeEndpointNamespace,
+			RemotePod:  "main-cluster01-default-worker-node-1",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/ready",
+			HttpStatus: 200,
+		},
+	}}
+
+	r := newRouter(s)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Edges) != 1 {
+		t.Fatalf("edges: got %d, want 1", len(resp.Edges))
+	}
+	edge := resp.Edges[0]
+	if edge.Source != "node/main-cluster01-default-worker-node-1" {
+		t.Fatalf("source = %q, want node endpoint", edge.Source)
+	}
+	if edge.SourceType != "node" || edge.TargetType != "workload" {
+		t.Fatalf("edge endpoint types = %s -> %s", edge.SourceType, edge.TargetType)
+	}
+}
+
+func TestEndpointTypeFromID(t *testing.T) {
+	tests := map[string]string{
+		"default/frontend":                  "workload",
+		"node/main-cluster01-worker-node-1": "node",
+		"10.0.0.15":                         "external_ip",
+		"unknown-endpoint":                  "external",
+	}
+
+	for id, want := range tests {
+		if got := endpointTypeFromID(id); got != want {
+			t.Fatalf("endpointTypeFromID(%q) = %q, want %q", id, got, want)
+		}
+	}
 }

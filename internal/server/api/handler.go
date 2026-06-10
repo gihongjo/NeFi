@@ -10,6 +10,7 @@
 package api
 
 import (
+	"net"
 	"net/http"
 	"sort"
 
@@ -189,16 +190,23 @@ type topoQuery struct {
 }
 
 type topoNode struct {
-	ID        string `json:"id"`
-	Namespace string `json:"namespace"`
-	Workload  string `json:"workload"`
-	Type      string `json:"type"`
+	ID          string `json:"id"`
+	Namespace   string `json:"namespace"`
+	Workload    string `json:"workload"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name"`
+	Type        string `json:"type"`
 }
 
 type topoEdge struct {
 	ID           string  `json:"id"`
 	Source       string  `json:"source"`
 	Target       string  `json:"target"`
+	SourceType   string  `json:"source_type"`
+	TargetType   string  `json:"target_type"`
+	ObservedBy   string  `json:"observed_by"`
+	ObservedOnly bool    `json:"observed_only"`
+	LastSeen     int64   `json:"last_seen,omitempty"`
 	Total        int64   `json:"total"`
 	Success      int64   `json:"success"`
 	Error        int64   `json:"error"`
@@ -210,6 +218,12 @@ type topoResponse struct {
 	Nodes []topoNode `json:"nodes"`
 	Edges []topoEdge `json:"edges"`
 }
+
+const (
+	edgeObservedByMetrics  = "metrics"
+	edgeObservedByConnHint = "conn_hint"
+	edgeObservedByBoth     = "both"
+)
 
 // GET /api/v1/topology?limit=5000&namespace=default&window=300
 // 노드: store 최근 이벤트에서 pod 노드 수집 (즉시 표시)
@@ -234,22 +248,22 @@ func (h *Handler) getTopology(c *gin.Context) {
 		if ev.PodName == "" {
 			continue
 		}
-		localWorkload := aggregator.EndpointName(ev.Namespace, ev.PodName)
 		localID := aggregator.EndpointID(ev.Namespace, ev.PodName)
 		if _, ok := nodeSet[localID]; !ok {
-			nodeSet[localID] = topoNode{
-				ID:        localID,
-				Namespace: ev.Namespace,
-				Workload:  localWorkload,
-				Type:      endpointType(ev.Namespace),
-			}
+			nodeSet[localID] = topoNodeFromID(localID)
+		}
+	}
+
+	connEdges := make(map[string]connstore.Edge)
+	if h.conns != nil {
+		for _, edge := range h.conns.Snapshot(q.Namespace) {
+			connEdges[topologyEdgeID(edge.Key.Src, edge.Key.Dst)] = edge
 		}
 	}
 
 	// 엣지 수집: aggregator 슬라이딩 윈도우 (5분 기본) — 링 버퍼 turnover와 무관하게 안정적
 	edgesRaw := h.agg.SnapshotEdges(q.Window)
-	edges := make([]topoEdge, 0, len(edgesRaw))
-	edgeSet := make(map[string]struct{}, len(edgesRaw))
+	edges := make([]topoEdge, 0, len(edgesRaw)+len(connEdges))
 	for ek, ec := range edgesRaw {
 		// namespace 필터 적용
 		if q.Namespace != "" {
@@ -274,12 +288,23 @@ func (h *Handler) getTopology(c *gin.Context) {
 		if ec.LatencyCount > 0 {
 			avgLatencyMs = float64(ec.LatencySum) / float64(ec.LatencyCount) / 1e6
 		}
-		id := ek.Src + "->" + ek.Dst
-		edgeSet[id] = struct{}{}
+		id := topologyEdgeID(ek.Src, ek.Dst)
+		observedBy := edgeObservedByMetrics
+		lastSeen := int64(0)
+		if connEdge, ok := connEdges[id]; ok {
+			observedBy = edgeObservedByBoth
+			lastSeen = connEdge.LastSeen.Unix()
+			delete(connEdges, id)
+		}
 		edges = append(edges, topoEdge{
 			ID:           id,
 			Source:       ek.Src,
 			Target:       ek.Dst,
+			SourceType:   endpointTypeFromID(ek.Src),
+			TargetType:   endpointTypeFromID(ek.Dst),
+			ObservedBy:   observedBy,
+			ObservedOnly: false,
+			LastSeen:     lastSeen,
 			Total:        ec.Total,
 			Success:      ec.Success,
 			Error:        ec.Error,
@@ -288,23 +313,22 @@ func (h *Handler) getTopology(c *gin.Context) {
 		})
 	}
 
-	if h.conns != nil {
-		for _, edge := range h.conns.Snapshot(q.Namespace) {
-			id := edge.Key.Src + "->" + edge.Key.Dst
-			if _, ok := edgeSet[id]; ok {
-				continue
+	for id, edge := range connEdges {
+		for _, nodeID := range []string{edge.Key.Src, edge.Key.Dst} {
+			if _, ok := nodeSet[nodeID]; !ok {
+				nodeSet[nodeID] = topoNodeFromID(nodeID)
 			}
-			for _, nodeID := range []string{edge.Key.Src, edge.Key.Dst} {
-				if _, ok := nodeSet[nodeID]; !ok {
-					nodeSet[nodeID] = topoNodeFromID(nodeID)
-				}
-			}
-			edges = append(edges, topoEdge{
-				ID:     id,
-				Source: edge.Key.Src,
-				Target: edge.Key.Dst,
-			})
 		}
+		edges = append(edges, topoEdge{
+			ID:           id,
+			Source:       edge.Key.Src,
+			Target:       edge.Key.Dst,
+			SourceType:   endpointTypeFromID(edge.Key.Src),
+			TargetType:   endpointTypeFromID(edge.Key.Dst),
+			ObservedBy:   edgeObservedByConnHint,
+			ObservedOnly: true,
+			LastSeen:     edge.LastSeen.Unix(),
+		})
 	}
 
 	nodes := make([]topoNode, 0, len(nodeSet))
@@ -316,15 +340,37 @@ func (h *Handler) getTopology(c *gin.Context) {
 }
 
 func topoNodeFromID(id string) topoNode {
-	ns, workload := splitNodeID(id)
-	return topoNode{ID: id, Namespace: ns, Workload: workload, Type: endpointType(ns)}
+	ns, name := splitNodeID(id)
+	displayName := name
+	if ns == "" {
+		displayName = id
+	}
+	return topoNode{
+		ID:          id,
+		Namespace:   ns,
+		Workload:    name,
+		Name:        name,
+		DisplayName: displayName,
+		Type:        endpointTypeFromID(id),
+	}
 }
 
-func endpointType(namespace string) string {
+func endpointTypeFromID(id string) string {
+	namespace := namespaceFromID(id)
 	if namespace == model.NodeEndpointNamespace {
 		return "node"
 	}
-	return "workload"
+	if namespace != "" {
+		return "workload"
+	}
+	if net.ParseIP(id) != nil {
+		return "external_ip"
+	}
+	return "external"
+}
+
+func topologyEdgeID(src, dst string) string {
+	return src + "->" + dst
 }
 
 // namespaceFromID는 "ns/workload" 형태에서 ns를 반환한다. "/" 없으면 "".
