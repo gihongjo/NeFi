@@ -8,6 +8,7 @@ import (
 	"time"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
 	"github.com/gihongjo/nefi/internal/server/store"
@@ -256,4 +257,41 @@ func TestGetTopology_ConnectionHintEdge(t *testing.T) {
 	if edge.Total != 0 || edge.Success != 0 || edge.Error != 0 {
 		t.Fatalf("connection hint edge should not have metrics: %+v", edge)
 	}
+}
+
+func TestGetTopology_NodeEndpointType(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "cloudflare",
+			PodName:    "cloudflare-tunnel-cloudflare-tunnel-remote-6d5d6b9df8-fm76v",
+			RemoteNs:   model.NodeEndpointNamespace,
+			RemotePod:  "main-cluster01-default-worker-node-1",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/ready",
+			HttpStatus: 200,
+		},
+	}}
+
+	r := newRouter(s)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	for _, n := range resp.Nodes {
+		if n.ID == "node/main-cluster01-default-worker-node-1" {
+			if n.Type != "node" || n.Namespace != "node" || n.Workload != "main-cluster01-default-worker-node-1" {
+				t.Fatalf("node endpoint = %+v", n)
+			}
+			return
+		}
+	}
+	t.Fatalf("node endpoint not found in %+v", resp.Nodes)
 }

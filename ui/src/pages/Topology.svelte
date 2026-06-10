@@ -153,6 +153,14 @@
         },
       },
       {
+        selector: 'node[type = "node"]',
+        style: {
+          'shape':            'hexagon',
+          'background-color': '#38bdf8',
+          'border-color':     '#0e7490',
+        },
+      },
+      {
         selector: 'edge',
         style: {
           'width':                g.edgeWidth,
@@ -193,9 +201,11 @@
   // ── elements 빌드 ──────────────────────────────────────────────
   function buildElements(data, nsFilter) {
     const filter = nsFilter.trim().toLowerCase();
+    const allNodeMap = {};
     const nodeMap = {};
 
     (data.nodes || []).forEach(n => {
+      allNodeMap[n.id] = n;
       if (filter && !n.namespace?.toLowerCase().includes(filter)) return;
       nodeMap[n.id] = n;
     });
@@ -206,15 +216,15 @@
         const srcOk = !!nodeMap[e.source];
         const dstOk = !!nodeMap[e.target];
         if (!srcOk && !dstOk) return;
-        if (!nodeMap[e.source]) nodeMap[e.source] = { id: e.source, namespace: '', workload: e.source };
-        if (!nodeMap[e.target]) nodeMap[e.target] = { id: e.target, namespace: '', workload: e.target };
+        if (!nodeMap[e.source]) nodeMap[e.source] = allNodeMap[e.source] || { id: e.source, namespace: '', workload: e.source, type: 'external' };
+        if (!nodeMap[e.target]) nodeMap[e.target] = allNodeMap[e.target] || { id: e.target, namespace: '', workload: e.target, type: 'external' };
       }
       edgeList.push(e);
     });
 
     const elements = [];
     Object.values(nodeMap).forEach(n => {
-      elements.push({ data: { id: n.id, label: n.workload || n.id, namespace: n.namespace || '' } });
+      elements.push({ data: { id: n.id, label: n.workload || n.id, namespace: n.namespace || '', type: n.type || 'workload' } });
     });
     edgeList.forEach(e => {
       elements.push({
@@ -252,7 +262,7 @@
       const pos = e.originalEvent;
       tooltip = {
         visible: true,
-        html: `<div><span class="lbl">Workload</span> ${d.label}</div><div><span class="lbl">Namespace</span> ${d.namespace || '—'}</div>`,
+        html: `<div><span class="lbl">Type</span> ${d.type || 'workload'}</div><div><span class="lbl">Name</span> ${d.label}</div><div><span class="lbl">Namespace</span> ${d.namespace || '—'}</div>`,
         x: pos.clientX + 14,
         y: pos.clientY + 14,
       };
@@ -497,7 +507,7 @@
     <span><span class="dot" style="background:#4ade80"></span>성공률 ≥ 95%</span>
     <span><span class="dot" style="background:#facc15"></span>성공률 80~95%</span>
     <span><span class="dot" style="background:#f87171"></span>성공률 &lt; 80%</span>
-    <span style="color:#6366f1">● 노드 = workload · 엣지 = 트래픽 방향</span>
+    <span style="color:#6366f1">● 노드 = workload / node · 엣지 = 트래픽 방향</span>
   </div>
 </div>
 

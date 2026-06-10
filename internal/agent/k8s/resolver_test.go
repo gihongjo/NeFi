@@ -11,11 +11,12 @@ import (
 
 func TestRefreshPodsSkipsHostNetworkPodsForRemoteIPResolution(t *testing.T) {
 	r := &Resolver{
-		client:       fake.NewSimpleClientset(normalPod(), hostNetworkPod("kube-system", "calico-node"), hostNetworkPod("nefi", "nefi-agent")),
+		client:       fake.NewSimpleClientset(normalPod(), hostNetworkPod("kube-system", "calico-node"), hostNetworkPod("nefi", "nefi-agent"), node()),
 		nodeName:     "node-a",
 		podsByUID:    make(map[string]*PodInfo),
 		podsByIP:     make(map[string]*PodInfo),
 		servicesByIP: make(map[string]*ServiceInfo),
+		nodesByIP:    make(map[string]*NodeInfo),
 		pidCache:     make(map[uint32]*PodInfo),
 	}
 
@@ -31,6 +32,9 @@ func TestRefreshPodsSkipsHostNetworkPodsForRemoteIPResolution(t *testing.T) {
 	}
 	if got := r.podsByUID[string(types.UID("host-nefi-agent"))]; got == nil || got.Namespace != "nefi" || got.PodName != "nefi-agent" {
 		t.Fatalf("hostNetwork pod should remain available for PID UID resolution, got %#v", got)
+	}
+	if got := r.ResolveNodeIP(ipv4HostOrder(192, 168, 0, 6)); got == nil || got.Name != "node-a" {
+		t.Fatalf("node IP lookup = %#v, want node-a", got)
 	}
 }
 
@@ -63,6 +67,19 @@ func hostNetworkPod(namespace, name string) *corev1.Pod {
 		},
 		Status: corev1.PodStatus{
 			PodIP: "192.168.0.6",
+		},
+	}
+}
+
+func node() *corev1.Node {
+	return &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "node-a",
+		},
+		Status: corev1.NodeStatus{
+			Addresses: []corev1.NodeAddress{
+				{Type: corev1.NodeInternalIP, Address: "192.168.0.6"},
+			},
 		},
 	}
 }

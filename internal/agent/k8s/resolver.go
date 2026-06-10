@@ -14,11 +14,13 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -36,6 +38,11 @@ type ServiceInfo struct {
 	Name      string
 }
 
+// NodeInfo holds the Kubernetes identity of a node endpoint.
+type NodeInfo struct {
+	Name string
+}
+
 // Resolver maps host PIDs and pod IPs to Kubernetes pod metadata.
 type Resolver struct {
 	client       kubernetes.Interface
@@ -43,6 +50,7 @@ type Resolver struct {
 	podsByUID    map[string]*PodInfo     // pod UID → PodInfo  (this node only)
 	podsByIP     map[string]*PodInfo     // pod IP  → PodInfo  (cluster-wide)
 	servicesByIP map[string]*ServiceInfo // ClusterIP → ServiceInfo (cluster-wide)
+	nodesByIP    map[string]*NodeInfo    // node IP → NodeInfo (cluster-wide)
 	pidCache     map[uint32]*PodInfo     // pid     → PodInfo  (nil = not a pod)
 	mu           sync.RWMutex
 }
@@ -65,6 +73,7 @@ func NewResolver() (*Resolver, error) {
 		podsByUID:    make(map[string]*PodInfo),
 		podsByIP:     make(map[string]*PodInfo),
 		servicesByIP: make(map[string]*ServiceInfo),
+		nodesByIP:    make(map[string]*NodeInfo),
 		pidCache:     make(map[uint32]*PodInfo),
 	}
 
@@ -106,6 +115,7 @@ func (r *Resolver) Resolve(pid uint32) *PodInfo {
 //   - podsByUID:    this node's pods only (UID → PodInfo), used for PID resolution
 //   - podsByIP:     all cluster pods (IP → PodInfo), used for remote IP resolution
 //   - servicesByIP: all cluster services (ClusterIP → ServiceInfo), fallback for DNAT'd traffic
+//   - nodesByIP:    all cluster nodes (IP → NodeInfo), used for hostNetwork/node traffic
 //
 // pidCache is cleared so stale entries are re-resolved on next access.
 func (r *Resolver) refreshPods() error {
@@ -128,6 +138,12 @@ func (r *Resolver) refreshPods() error {
 	// Fetch all services for ClusterIP → service name resolution.
 	// connect() syscall에서 캡처한 remote IP가 DNAT 전 ClusterIP일 때 사용된다.
 	allSvcs, err := r.client.CoreV1().Services("").List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		return err
+	}
+
+	// Fetch all nodes for node IP → node endpoint resolution.
+	allNodes, err := r.client.CoreV1().Nodes().List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		return err
 	}
@@ -171,10 +187,25 @@ func (r *Resolver) refreshPods() error {
 		}
 	}
 
+	newByNodeIP := make(map[string]*NodeInfo, len(allNodes.Items))
+	for i := range allNodes.Items {
+		node := &allNodes.Items[i]
+		for _, addr := range node.Status.Addresses {
+			if addr.Type != corev1.NodeInternalIP && addr.Type != corev1.NodeExternalIP {
+				continue
+			}
+			if net.ParseIP(addr.Address) == nil {
+				continue
+			}
+			newByNodeIP[addr.Address] = &NodeInfo{Name: node.Name}
+		}
+	}
+
 	r.mu.Lock()
 	r.podsByUID = newByUID
 	r.podsByIP = newByIP
 	r.servicesByIP = newByServiceIP
+	r.nodesByIP = newByNodeIP
 	r.pidCache = make(map[uint32]*PodInfo)
 	r.mu.Unlock()
 
@@ -207,6 +238,19 @@ func (r *Resolver) ResolveServiceIP(ip uint32) *ServiceInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.servicesByIP[ipStr]
+}
+
+// ResolveNodeIP returns the NodeInfo for the given node IP (host byte order),
+// or nil if the IP is not a known node InternalIP/ExternalIP.
+func (r *Resolver) ResolveNodeIP(ip uint32) *NodeInfo {
+	if ip == 0 {
+		return nil
+	}
+	ipStr := fmt.Sprintf("%d.%d.%d.%d",
+		(ip>>24)&0xff, (ip>>16)&0xff, (ip>>8)&0xff, ip&0xff)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.nodesByIP[ipStr]
 }
 
 func (r *Resolver) runRefresh(interval time.Duration) {

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/model"
 )
 
 // fakeStore는 테스트용 Store 스텁이다.
@@ -20,10 +21,10 @@ func (f *fakeStore) Add(ev *nefiv1.TraceEvent) { f.ch <- ev }
 func (f *fakeStore) Subscribe() <-chan *nefiv1.TraceEvent {
 	return f.ch
 }
-func (f *fakeStore) Unsubscribe(_ <-chan *nefiv1.TraceEvent) {}
+func (f *fakeStore) Unsubscribe(_ <-chan *nefiv1.TraceEvent)             {}
 func (f *fakeStore) Recent(_ int) []*nefiv1.TraceEvent                   { return nil }
 func (f *fakeStore) RecentFiltered(_ int, _ string) []*nefiv1.TraceEvent { return nil }
-func (f *fakeStore) Close()                                               {}
+func (f *fakeStore) Close()                                              {}
 
 // feedAndWait는 이벤트를 store에 넣고 aggregator가 소비할 때까지 잠깐 기다린다.
 func feedAndWait(s *fakeStore, events []*nefiv1.TraceEvent) {
@@ -193,5 +194,42 @@ func TestWorkloadName(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("WorkloadName(%q) = %q, want %q", tc.pod, got, tc.want)
 		}
+	}
+}
+
+func TestEndpointIDKeepsNodeName(t *testing.T) {
+	got := EndpointID(model.NodeEndpointNamespace, "main-cluster01-default-worker-node-1")
+	want := "node/main-cluster01-default-worker-node-1"
+	if got != want {
+		t.Fatalf("EndpointID = %q, want %q", got, want)
+	}
+}
+
+func TestAggregator_NodeRemoteEdge(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "cloudflare",
+			PodName:    "cloudflare-tunnel-cloudflare-tunnel-remote-6d5d6b9df8-fm76v",
+			RemoteNs:   model.NodeEndpointNamespace,
+			RemotePod:  "main-cluster01-default-worker-node-1",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/ready",
+			HttpStatus: 200,
+		},
+	})
+
+	edges := a.SnapshotEdges(DefaultWindowSec)
+	key := EdgeKey{
+		Src: "node/main-cluster01-default-worker-node-1",
+		Dst: "cloudflare/cloudflare-tunnel-cloudflare-tunnel-remote",
+	}
+	if got := edges[key].Total; got != 1 {
+		t.Fatalf("node edge total = %d, want 1; edges=%v", got, edges)
 	}
 }

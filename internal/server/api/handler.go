@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
 	"github.com/gihongjo/nefi/internal/server/store"
@@ -191,6 +192,7 @@ type topoNode struct {
 	ID        string `json:"id"`
 	Namespace string `json:"namespace"`
 	Workload  string `json:"workload"`
+	Type      string `json:"type"`
 }
 
 type topoEdge struct {
@@ -232,16 +234,14 @@ func (h *Handler) getTopology(c *gin.Context) {
 		if ev.PodName == "" {
 			continue
 		}
-		localWorkload := aggregator.WorkloadName(ev.PodName)
-		localID := localWorkload
-		if ev.Namespace != "" {
-			localID = ev.Namespace + "/" + localWorkload
-		}
+		localWorkload := aggregator.EndpointName(ev.Namespace, ev.PodName)
+		localID := aggregator.EndpointID(ev.Namespace, ev.PodName)
 		if _, ok := nodeSet[localID]; !ok {
 			nodeSet[localID] = topoNode{
 				ID:        localID,
 				Namespace: ev.Namespace,
 				Workload:  localWorkload,
+				Type:      endpointType(ev.Namespace),
 			}
 		}
 	}
@@ -262,8 +262,7 @@ func (h *Handler) getTopology(c *gin.Context) {
 		// 엣지 양 끝 노드가 nodeSet에 없으면 추가 (리모트 노드 포함)
 		for _, id := range []string{ek.Src, ek.Dst} {
 			if _, ok := nodeSet[id]; !ok {
-				ns, workload := splitNodeID(id)
-				nodeSet[id] = topoNode{ID: id, Namespace: ns, Workload: workload}
+				nodeSet[id] = topoNodeFromID(id)
 			}
 		}
 
@@ -297,8 +296,7 @@ func (h *Handler) getTopology(c *gin.Context) {
 			}
 			for _, nodeID := range []string{edge.Key.Src, edge.Key.Dst} {
 				if _, ok := nodeSet[nodeID]; !ok {
-					ns, workload := splitNodeID(nodeID)
-					nodeSet[nodeID] = topoNode{ID: nodeID, Namespace: ns, Workload: workload}
+					nodeSet[nodeID] = topoNodeFromID(nodeID)
 				}
 			}
 			edges = append(edges, topoEdge{
@@ -315,6 +313,18 @@ func (h *Handler) getTopology(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, topoResponse{Nodes: nodes, Edges: edges})
+}
+
+func topoNodeFromID(id string) topoNode {
+	ns, workload := splitNodeID(id)
+	return topoNode{ID: id, Namespace: ns, Workload: workload, Type: endpointType(ns)}
+}
+
+func endpointType(namespace string) string {
+	if namespace == model.NodeEndpointNamespace {
+		return "node"
+	}
+	return "workload"
 }
 
 // namespaceFromID는 "ns/workload" 형태에서 ns를 반환한다. "/" 없으면 "".
@@ -396,8 +406,8 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	matchedEvents := 0
 	for i := len(events) - 1; i >= 0 && len(latencies) < maxEdgeSamples; i-- {
 		ev := events[i]
-		localWl := aggregator.WorkloadName(ev.PodName)
-		remoteWl := aggregator.WorkloadName(ev.RemotePod)
+		localWl := aggregator.EndpointName(ev.Namespace, ev.PodName)
+		remoteWl := aggregator.EndpointName(ev.RemoteNs, ev.RemotePod)
 
 		matched := false
 		if ev.Direction == 1 {

@@ -408,6 +408,10 @@ func main() {
 				remoteNs = svc.Namespace
 				remotePodName = svc.Name
 				remoteLabel = remoteNs + "/" + remotePodName
+			} else if node := resolver.ResolveNodeIP(event.RemoteIP); node != nil {
+				remoteNs = model.NodeEndpointNamespace
+				remotePodName = node.Name
+				remoteLabel = model.NodeEndpointNamespace + "/" + node.Name
 			}
 		}
 		if event.RemotePort != 0 && remoteLabel != "" {
@@ -560,6 +564,9 @@ func runConnScanner(sender *agentgrpc.Sender, resolver *agentk8s.Resolver, filte
 					remoteNs = svc.Namespace
 					remotePod = svc.Name
 					remoteIsService = true
+				} else if node := resolver.ResolveNodeIP(c.RemoteIP); node != nil {
+					remoteNs = model.NodeEndpointNamespace
+					remotePod = node.Name
 				}
 				direction := inferConnDirection(c.LocalPort, c.RemotePort, remoteIsService)
 				if direction == connDirUnknown {

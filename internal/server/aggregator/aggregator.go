@@ -15,16 +15,20 @@ import (
 	"time"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/server/store"
 )
 
 // deploymentPattern은 Kubernetes Deployment pod 이름 패턴이다.
-//   <deployment>-<replicaset-hash(9-10)>-<pod-hash(5)>
+//
+//	<deployment>-<replicaset-hash(9-10)>-<pod-hash(5)>
+//
 // ReplicaSet 해시와 pod 해시는 소문자 alphanumeric.
 var deploymentPattern = regexp.MustCompile(`^(.+)-[a-z0-9]{9,10}-[a-z0-9]{5}$`)
 
 // statefulSetPattern은 StatefulSet pod 이름 패턴이다.
-//   <statefulset>-<ordinal>
+//
+//	<statefulset>-<ordinal>
 var statefulSetPattern = regexp.MustCompile(`^(.+)-\d+$`)
 
 // WorkloadName은 pod 이름에서 workload(Deployment/StatefulSet) 이름을 추출한다.
@@ -36,6 +40,27 @@ func WorkloadName(podName string) string {
 		return m[1]
 	}
 	return podName
+}
+
+// EndpointName returns the display/aggregation name for an endpoint.
+// Kubernetes workload pods are folded to workload names, while node endpoints
+// keep the full node name because node names often end in "-0", "-1", etc.
+func EndpointName(namespace, podName string) string {
+	if namespace == model.NodeEndpointNamespace {
+		return podName
+	}
+	return WorkloadName(podName)
+}
+
+func EndpointID(namespace, podName string) string {
+	if podName == "" {
+		return ""
+	}
+	name := EndpointName(namespace, podName)
+	if namespace == "" {
+		return name
+	}
+	return namespace + "/" + name
 }
 
 const (
@@ -87,7 +112,7 @@ type EndpointStat struct {
 	Total        int32   `json:"total"`
 	Success      int32   `json:"success"`
 	Error        int32   `json:"error"`
-	SuccessRate  float64 `json:"success_rate"`  // 0.0~100.0
+	SuccessRate  float64 `json:"success_rate"`   // 0.0~100.0
 	AvgLatencyMs float64 `json:"avg_latency_ms"` // 평균 레이턴시 (ms), 측정값 없으면 0
 }
 
@@ -292,12 +317,7 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, isSuccess, isE
 	// 리모트 ID 결정
 	var remoteID string
 	if ev.RemotePod != "" {
-		remoteWorkload := WorkloadName(ev.RemotePod)
-		if ev.RemoteNs != "" {
-			remoteID = ev.RemoteNs + "/" + remoteWorkload
-		} else {
-			remoteID = remoteWorkload
-		}
+		remoteID = EndpointID(ev.RemoteNs, ev.RemotePod)
 	} else if ev.RemoteIp != 0 {
 		remoteID = fmt.Sprintf("%d.%d.%d.%d",
 			(ev.RemoteIp>>24)&0xff, (ev.RemoteIp>>16)&0xff,
@@ -306,12 +326,9 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, isSuccess, isE
 		return
 	}
 
-	localWorkload := WorkloadName(ev.PodName)
-	var localID string
-	if ev.Namespace != "" {
-		localID = ev.Namespace + "/" + localWorkload
-	} else {
-		localID = localWorkload
+	localID := EndpointID(ev.Namespace, ev.PodName)
+	if localID == "" {
+		return
 	}
 
 	// 요청 방향: Direction 0(SEND=응답 송신) → 로컬이 서버 → 리모트→로컬
@@ -403,7 +420,7 @@ func (a *Aggregator) prune() {
 
 // TimeseriesPoint는 특정 엣지의 1초 단위 레이턴시 데이터 포인트다.
 type TimeseriesPoint struct {
-	TimeSec      int64   `json:"t"`       // Unix epoch seconds
+	TimeSec      int64   `json:"t"` // Unix epoch seconds
 	AvgLatencyMs float64 `json:"avg_ms"`
 	Total        int64   `json:"total"`
 	Success      int64   `json:"success"`

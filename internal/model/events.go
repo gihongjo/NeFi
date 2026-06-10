@@ -24,6 +24,8 @@ import "fmt"
 
 const MaxMsgSize = 4096
 
+const NodeEndpointNamespace = "node"
+
 // Protocol matches the BPF enum protocol_t (Pixie-compatible numbering).
 type Protocol uint8
 

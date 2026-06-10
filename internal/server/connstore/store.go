@@ -89,14 +89,7 @@ func (s *Store) Snapshot(namespace string) []Edge {
 }
 
 func workloadID(ns, podName string) string {
-	if podName == "" {
-		return ""
-	}
-	workload := aggregator.WorkloadName(podName)
-	if ns == "" {
-		return workload
-	}
-	return ns + "/" + workload
+	return aggregator.EndpointID(ns, podName)
 }
 
 func remoteID(ev *nefiv1.TraceEvent) string {

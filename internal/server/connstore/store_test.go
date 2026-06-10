@@ -5,6 +5,7 @@ import (
 	"time"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/model"
 )
 
 func TestAddHintUsesDirection(t *testing.T) {
@@ -40,5 +41,26 @@ func TestSnapshotExpiresOldHints(t *testing.T) {
 	time.Sleep(time.Millisecond)
 	if edges := s.Snapshot(""); len(edges) != 0 {
 		t.Fatalf("edges = %d, want 0 after expiry", len(edges))
+	}
+}
+
+func TestAddHintKeepsNodeEndpointName(t *testing.T) {
+	s := New(time.Minute)
+	s.AddHint(&nefiv1.TraceEvent{
+		IsConnHint:    true,
+		Namespace:     "cloudflare",
+		PodName:       "cloudflare-tunnel-cloudflare-tunnel-remote-6d5d6b9df8-fm76v",
+		RemoteNs:      model.NodeEndpointNamespace,
+		RemotePod:     "main-cluster01-default-worker-node-1",
+		ConnDirection: DirectionRemoteToLocal,
+	})
+
+	edges := s.Snapshot("")
+	if len(edges) != 1 {
+		t.Fatalf("edges = %d, want 1", len(edges))
+	}
+	if edges[0].Key.Src != "node/main-cluster01-default-worker-node-1" ||
+		edges[0].Key.Dst != "cloudflare/cloudflare-tunnel-cloudflare-tunnel-remote" {
+		t.Fatalf("edge = %s -> %s", edges[0].Key.Src, edges[0].Key.Dst)
 	}
 }
