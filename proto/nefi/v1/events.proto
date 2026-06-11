@@ -51,4 +51,25 @@ message TraceEvent {
   reserved 31, 32;
   bool   is_conn_hint  = 30;
   uint32 conn_direction = 33;
+
+  // Agent telemetry (populated by agent periodic status updates).
+  // Telemetry-only messages must not be stored as topology trace events.
+  AgentTelemetry agent_telemetry = 34;
+}
+
+message AgentTelemetry {
+  uint64 events_read          = 1;
+  uint64 events_filtered      = 2;
+  uint64 events_enqueued      = 3;
+  uint64 events_dropped       = 4;
+  uint64 events_sent          = 5;
+  uint64 conn_hints_enqueued  = 6;
+  uint64 conn_hints_dropped   = 7;
+  uint64 conn_hints_sent      = 8;
+  uint64 telemetry_enqueued   = 9;
+  uint64 telemetry_dropped    = 10;
+  uint64 telemetry_sent       = 11;
+  int64  resolver_last_success_unix = 12;
+  string resolver_last_error        = 13;
+  int64  created_at_unix            = 14;
 }

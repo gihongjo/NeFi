@@ -3,6 +3,7 @@ package store
 
 import (
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 	"github.com/gihongjo/nefi/internal/server/store/memory"
 )
 
@@ -19,6 +20,6 @@ type Store interface {
 }
 
 // New는 인메모리 Store를 반환한다.
-func New(capacity int) Store {
-	return memory.New(capacity)
+func New(capacity int, metrics ...*servermetrics.Counters) Store {
+	return memory.New(capacity, metrics...)
 }

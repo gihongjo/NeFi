@@ -58,8 +58,11 @@ type TraceEvent struct {
 	RemoteKind    string `protobuf:"bytes,25,opt,name=remote_kind,json=remoteKind,proto3" json:"remote_kind,omitempty"`
 	IsConnHint    bool   `protobuf:"varint,30,opt,name=is_conn_hint,json=isConnHint,proto3" json:"is_conn_hint,omitempty"`
 	ConnDirection uint32 `protobuf:"varint,33,opt,name=conn_direction,json=connDirection,proto3" json:"conn_direction,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Agent telemetry (populated by agent periodic status updates).
+	// Telemetry-only messages must not be stored as topology trace events.
+	AgentTelemetry *AgentTelemetry `protobuf:"bytes,34,opt,name=agent_telemetry,json=agentTelemetry,proto3" json:"agent_telemetry,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *TraceEvent) Reset() {
@@ -281,11 +284,166 @@ func (x *TraceEvent) GetConnDirection() uint32 {
 	return 0
 }
 
+func (x *TraceEvent) GetAgentTelemetry() *AgentTelemetry {
+	if x != nil {
+		return x.AgentTelemetry
+	}
+	return nil
+}
+
+type AgentTelemetry struct {
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	EventsRead              uint64                 `protobuf:"varint,1,opt,name=events_read,json=eventsRead,proto3" json:"events_read,omitempty"`
+	EventsFiltered          uint64                 `protobuf:"varint,2,opt,name=events_filtered,json=eventsFiltered,proto3" json:"events_filtered,omitempty"`
+	EventsEnqueued          uint64                 `protobuf:"varint,3,opt,name=events_enqueued,json=eventsEnqueued,proto3" json:"events_enqueued,omitempty"`
+	EventsDropped           uint64                 `protobuf:"varint,4,opt,name=events_dropped,json=eventsDropped,proto3" json:"events_dropped,omitempty"`
+	EventsSent              uint64                 `protobuf:"varint,5,opt,name=events_sent,json=eventsSent,proto3" json:"events_sent,omitempty"`
+	ConnHintsEnqueued       uint64                 `protobuf:"varint,6,opt,name=conn_hints_enqueued,json=connHintsEnqueued,proto3" json:"conn_hints_enqueued,omitempty"`
+	ConnHintsDropped        uint64                 `protobuf:"varint,7,opt,name=conn_hints_dropped,json=connHintsDropped,proto3" json:"conn_hints_dropped,omitempty"`
+	ConnHintsSent           uint64                 `protobuf:"varint,8,opt,name=conn_hints_sent,json=connHintsSent,proto3" json:"conn_hints_sent,omitempty"`
+	TelemetryEnqueued       uint64                 `protobuf:"varint,9,opt,name=telemetry_enqueued,json=telemetryEnqueued,proto3" json:"telemetry_enqueued,omitempty"`
+	TelemetryDropped        uint64                 `protobuf:"varint,10,opt,name=telemetry_dropped,json=telemetryDropped,proto3" json:"telemetry_dropped,omitempty"`
+	TelemetrySent           uint64                 `protobuf:"varint,11,opt,name=telemetry_sent,json=telemetrySent,proto3" json:"telemetry_sent,omitempty"`
+	ResolverLastSuccessUnix int64                  `protobuf:"varint,12,opt,name=resolver_last_success_unix,json=resolverLastSuccessUnix,proto3" json:"resolver_last_success_unix,omitempty"`
+	ResolverLastError       string                 `protobuf:"bytes,13,opt,name=resolver_last_error,json=resolverLastError,proto3" json:"resolver_last_error,omitempty"`
+	CreatedAtUnix           int64                  `protobuf:"varint,14,opt,name=created_at_unix,json=createdAtUnix,proto3" json:"created_at_unix,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *AgentTelemetry) Reset() {
+	*x = AgentTelemetry{}
+	mi := &file_nefi_v1_events_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentTelemetry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentTelemetry) ProtoMessage() {}
+
+func (x *AgentTelemetry) ProtoReflect() protoreflect.Message {
+	mi := &file_nefi_v1_events_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentTelemetry.ProtoReflect.Descriptor instead.
+func (*AgentTelemetry) Descriptor() ([]byte, []int) {
+	return file_nefi_v1_events_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *AgentTelemetry) GetEventsRead() uint64 {
+	if x != nil {
+		return x.EventsRead
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetEventsFiltered() uint64 {
+	if x != nil {
+		return x.EventsFiltered
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetEventsEnqueued() uint64 {
+	if x != nil {
+		return x.EventsEnqueued
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetEventsDropped() uint64 {
+	if x != nil {
+		return x.EventsDropped
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetEventsSent() uint64 {
+	if x != nil {
+		return x.EventsSent
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetConnHintsEnqueued() uint64 {
+	if x != nil {
+		return x.ConnHintsEnqueued
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetConnHintsDropped() uint64 {
+	if x != nil {
+		return x.ConnHintsDropped
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetConnHintsSent() uint64 {
+	if x != nil {
+		return x.ConnHintsSent
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetTelemetryEnqueued() uint64 {
+	if x != nil {
+		return x.TelemetryEnqueued
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetTelemetryDropped() uint64 {
+	if x != nil {
+		return x.TelemetryDropped
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetTelemetrySent() uint64 {
+	if x != nil {
+		return x.TelemetrySent
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetResolverLastSuccessUnix() int64 {
+	if x != nil {
+		return x.ResolverLastSuccessUnix
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetResolverLastError() string {
+	if x != nil {
+		return x.ResolverLastError
+	}
+	return ""
+}
+
+func (x *AgentTelemetry) GetCreatedAtUnix() int64 {
+	if x != nil {
+		return x.CreatedAtUnix
+	}
+	return 0
+}
+
 var File_nefi_v1_events_proto protoreflect.FileDescriptor
 
 const file_nefi_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x14nefi/v1/events.proto\x12\anefi.v1\"\xc3\x06\n" +
+	"\x14nefi/v1/events.proto\x12\anefi.v1\"\x85\a\n" +
 	"\n" +
 	"TraceEvent\x12!\n" +
 	"\ftimestamp_ns\x18\x01 \x01(\x04R\vtimestampNs\x12\x10\n" +
@@ -323,7 +481,26 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"remoteKind\x12 \n" +
 	"\fis_conn_hint\x18\x1e \x01(\bR\n" +
 	"isConnHint\x12%\n" +
-	"\x0econn_direction\x18! \x01(\rR\rconnDirectionJ\x04\b\x1f\x10 J\x04\b \x10!B/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
+	"\x0econn_direction\x18! \x01(\rR\rconnDirection\x12@\n" +
+	"\x0fagent_telemetry\x18\" \x01(\v2\x17.nefi.v1.AgentTelemetryR\x0eagentTelemetryJ\x04\b\x1f\x10 J\x04\b \x10!\"\xe9\x04\n" +
+	"\x0eAgentTelemetry\x12\x1f\n" +
+	"\vevents_read\x18\x01 \x01(\x04R\n" +
+	"eventsRead\x12'\n" +
+	"\x0fevents_filtered\x18\x02 \x01(\x04R\x0eeventsFiltered\x12'\n" +
+	"\x0fevents_enqueued\x18\x03 \x01(\x04R\x0eeventsEnqueued\x12%\n" +
+	"\x0eevents_dropped\x18\x04 \x01(\x04R\reventsDropped\x12\x1f\n" +
+	"\vevents_sent\x18\x05 \x01(\x04R\n" +
+	"eventsSent\x12.\n" +
+	"\x13conn_hints_enqueued\x18\x06 \x01(\x04R\x11connHintsEnqueued\x12,\n" +
+	"\x12conn_hints_dropped\x18\a \x01(\x04R\x10connHintsDropped\x12&\n" +
+	"\x0fconn_hints_sent\x18\b \x01(\x04R\rconnHintsSent\x12-\n" +
+	"\x12telemetry_enqueued\x18\t \x01(\x04R\x11telemetryEnqueued\x12+\n" +
+	"\x11telemetry_dropped\x18\n" +
+	" \x01(\x04R\x10telemetryDropped\x12%\n" +
+	"\x0etelemetry_sent\x18\v \x01(\x04R\rtelemetrySent\x12;\n" +
+	"\x1aresolver_last_success_unix\x18\f \x01(\x03R\x17resolverLastSuccessUnix\x12.\n" +
+	"\x13resolver_last_error\x18\r \x01(\tR\x11resolverLastError\x12&\n" +
+	"\x0fcreated_at_unix\x18\x0e \x01(\x03R\rcreatedAtUnixB/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
 
 var (
 	file_nefi_v1_events_proto_rawDescOnce sync.Once
@@ -337,16 +514,18 @@ func file_nefi_v1_events_proto_rawDescGZIP() []byte {
 	return file_nefi_v1_events_proto_rawDescData
 }
 
-var file_nefi_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_nefi_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_nefi_v1_events_proto_goTypes = []any{
-	(*TraceEvent)(nil), // 0: nefi.v1.TraceEvent
+	(*TraceEvent)(nil),     // 0: nefi.v1.TraceEvent
+	(*AgentTelemetry)(nil), // 1: nefi.v1.AgentTelemetry
 }
 var file_nefi_v1_events_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	1, // 0: nefi.v1.TraceEvent.agent_telemetry:type_name -> nefi.v1.AgentTelemetry
+	1, // [1:1] is the sub-list for method output_type
+	1, // [1:1] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_nefi_v1_events_proto_init() }
@@ -360,7 +539,7 @@ func file_nefi_v1_events_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nefi_v1_events_proto_rawDesc), len(file_nefi_v1_events_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

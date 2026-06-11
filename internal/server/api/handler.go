@@ -24,6 +24,7 @@ import (
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
 	serverk8s "github.com/gihongjo/nefi/internal/server/k8s"
+	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 	"github.com/gihongjo/nefi/internal/server/store"
 )
 
@@ -52,17 +53,43 @@ type agentsResponse struct {
 	Connected int             `json:"connected"`
 	Total     int             `json:"total"`
 	Agents    []agentResponse `json:"agents"`
+	Server    *serverResponse `json:"server,omitempty"`
+}
+
+type serverResponse struct {
+	StoreSubscriberDrops uint64 `json:"store_subscriber_drops"`
+	HubClientDrops       uint64 `json:"hub_client_drops"`
 }
 
 type agentResponse struct {
-	ID             string `json:"id"`
-	NodeName       string `json:"node_name,omitempty"`
-	PeerAddr       string `json:"peer_addr,omitempty"`
-	Connected      bool   `json:"connected"`
-	ConnectedAt    int64  `json:"connected_at,omitempty"`
-	LastSeen       int64  `json:"last_seen,omitempty"`
-	DisconnectedAt int64  `json:"disconnected_at,omitempty"`
-	Received       uint64 `json:"received"`
+	ID             string                  `json:"id"`
+	NodeName       string                  `json:"node_name,omitempty"`
+	PeerAddr       string                  `json:"peer_addr,omitempty"`
+	Connected      bool                    `json:"connected"`
+	ConnectedAt    int64                   `json:"connected_at,omitempty"`
+	LastSeen       int64                   `json:"last_seen,omitempty"`
+	DisconnectedAt int64                   `json:"disconnected_at,omitempty"`
+	Received       uint64                  `json:"received"`
+	ConnHints      uint64                  `json:"conn_hints_received,omitempty"`
+	TelemetryCount uint64                  `json:"telemetry_received,omitempty"`
+	Telemetry      *agentTelemetryResponse `json:"telemetry,omitempty"`
+}
+
+type agentTelemetryResponse struct {
+	EventsRead              uint64 `json:"events_read"`
+	EventsFiltered          uint64 `json:"events_filtered"`
+	EventsEnqueued          uint64 `json:"events_enqueued"`
+	EventsDropped           uint64 `json:"events_dropped"`
+	EventsSent              uint64 `json:"events_sent"`
+	ConnHintsEnqueued       uint64 `json:"conn_hints_enqueued"`
+	ConnHintsDropped        uint64 `json:"conn_hints_dropped"`
+	ConnHintsSent           uint64 `json:"conn_hints_sent"`
+	TelemetryEnqueued       uint64 `json:"telemetry_enqueued"`
+	TelemetryDropped        uint64 `json:"telemetry_dropped"`
+	TelemetrySent           uint64 `json:"telemetry_sent"`
+	ResolverLastSuccessUnix int64  `json:"resolver_last_success_unix,omitempty"`
+	ResolverLastError       string `json:"resolver_last_error,omitempty"`
+	CreatedAtUnix           int64  `json:"created_at_unix,omitempty"`
 }
 
 type eventResponse struct {
@@ -105,20 +132,29 @@ type AgentLister interface {
 
 // Handler는 REST API 핸들러 의존성을 보유한다.
 type Handler struct {
-	store  store.Store
-	agg    *aggregator.Aggregator
-	conns  *connstore.Store
-	pods   PodLister // nil if no K8s pod source
-	agents AgentLister
+	store   store.Store
+	agg     *aggregator.Aggregator
+	conns   *connstore.Store
+	pods    PodLister // nil if no K8s pod source
+	agents  AgentLister
+	metrics *servermetrics.Counters
 }
 
 // New는 Handler를 생성한다. pods는 nil이어도 된다.
 func New(s store.Store, agg *aggregator.Aggregator, conns *connstore.Store, pods PodLister, agents ...AgentLister) *Handler {
+	return newHandler(s, agg, conns, pods, nil, agents...)
+}
+
+func NewWithMetrics(s store.Store, agg *aggregator.Aggregator, conns *connstore.Store, pods PodLister, metrics *servermetrics.Counters, agents ...AgentLister) *Handler {
+	return newHandler(s, agg, conns, pods, metrics, agents...)
+}
+
+func newHandler(s store.Store, agg *aggregator.Aggregator, conns *connstore.Store, pods PodLister, metrics *servermetrics.Counters, agents ...AgentLister) *Handler {
 	var agentLister AgentLister
 	if len(agents) > 0 {
 		agentLister = agents[0]
 	}
-	return &Handler{store: s, agg: agg, conns: conns, pods: pods, agents: agentLister}
+	return &Handler{store: s, agg: agg, conns: conns, pods: pods, agents: agentLister, metrics: metrics}
 }
 
 // Register는 라우터에 엔드포인트를 등록한다.
@@ -163,7 +199,7 @@ func (h *Handler) getStats(c *gin.Context) {
 // GET /api/v1/agents
 func (h *Handler) getAgents(c *gin.Context) {
 	if h.agents == nil {
-		c.JSON(http.StatusOK, agentsResponse{})
+		c.JSON(http.StatusOK, agentsResponse{Server: h.serverSnapshot()})
 		return
 	}
 
@@ -183,6 +219,9 @@ func (h *Handler) getAgents(c *gin.Context) {
 			LastSeen:       unixOrZero(status.LastSeen),
 			DisconnectedAt: unixOrZero(status.DisconnectedAt),
 			Received:       status.Received,
+			ConnHints:      status.ConnHints,
+			TelemetryCount: status.TelemetryCount,
+			Telemetry:      telemetryResponse(status.Telemetry),
 		})
 	}
 
@@ -190,7 +229,43 @@ func (h *Handler) getAgents(c *gin.Context) {
 		Connected: connected,
 		Total:     len(agents),
 		Agents:    agents,
+		Server:    h.serverSnapshot(),
 	})
+}
+
+func (h *Handler) serverSnapshot() *serverResponse {
+	if h.metrics == nil {
+		return nil
+	}
+	s := h.metrics.Snapshot()
+	return &serverResponse{
+		StoreSubscriberDrops: s.StoreSubscriberDrops,
+		HubClientDrops:       s.HubClientDrops,
+	}
+}
+
+func telemetryResponse(t agentstate.Telemetry) *agentTelemetryResponse {
+	if t.CreatedAtUnix == 0 && t.EventsRead == 0 && t.EventsSent == 0 &&
+		t.EventsDropped == 0 && t.ConnHintsSent == 0 && t.ConnHintsDropped == 0 &&
+		t.TelemetrySent == 0 && t.TelemetryDropped == 0 && t.ResolverLastError == "" {
+		return nil
+	}
+	return &agentTelemetryResponse{
+		EventsRead:              t.EventsRead,
+		EventsFiltered:          t.EventsFiltered,
+		EventsEnqueued:          t.EventsEnqueued,
+		EventsDropped:           t.EventsDropped,
+		EventsSent:              t.EventsSent,
+		ConnHintsEnqueued:       t.ConnHintsEnqueued,
+		ConnHintsDropped:        t.ConnHintsDropped,
+		ConnHintsSent:           t.ConnHintsSent,
+		TelemetryEnqueued:       t.TelemetryEnqueued,
+		TelemetryDropped:        t.TelemetryDropped,
+		TelemetrySent:           t.TelemetrySent,
+		ResolverLastSuccessUnix: t.ResolverLastSuccessUnix,
+		ResolverLastError:       t.ResolverLastError,
+		CreatedAtUnix:           t.CreatedAtUnix,
+	}
 }
 
 func unixOrZero(t time.Time) int64 {

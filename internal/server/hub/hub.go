@@ -23,6 +23,7 @@ import (
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
+	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 	"github.com/gihongjo/nefi/internal/server/store"
 )
 
@@ -76,6 +77,7 @@ type Hub struct {
 	done            chan struct{}
 	origins         map[string]struct{}
 	allowAllOrigins bool
+	metrics         *servermetrics.Counters
 }
 
 type client struct {
@@ -84,7 +86,11 @@ type client struct {
 }
 
 // New는 Hub를 생성하고 Store/Aggregator 구독을 시작한다.
-func New(s store.Store, agg *aggregator.Aggregator, allowedOrigins []string) *Hub {
+func New(s store.Store, agg *aggregator.Aggregator, allowedOrigins []string, metrics ...*servermetrics.Counters) *Hub {
+	var m *servermetrics.Counters
+	if len(metrics) > 0 {
+		m = metrics[0]
+	}
 	h := &Hub{
 		store:   s,
 		agg:     agg,
@@ -93,6 +99,7 @@ func New(s store.Store, agg *aggregator.Aggregator, allowedOrigins []string) *Hu
 		clients: make(map[*client]struct{}),
 		done:    make(chan struct{}),
 		origins: make(map[string]struct{}),
+		metrics: m,
 	}
 	for _, origin := range allowedOrigins {
 		origin = strings.TrimRight(strings.TrimSpace(origin), "/")
@@ -202,6 +209,7 @@ func (h *Hub) broadcast(data []byte) {
 		case c.send <- data:
 		default:
 			// 클라이언트가 느리면 drop
+			h.metrics.IncHubClientDrops()
 		}
 	}
 	h.mu.Unlock()

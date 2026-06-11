@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 )
 
 const subscriberChanSize = 256
@@ -23,17 +24,23 @@ type Store struct {
 	count       int // 저장된 이벤트 수 (최대 capacity)
 	closed      bool
 	subscribers map[chan *nefiv1.TraceEvent]struct{}
+	metrics     *servermetrics.Counters
 }
 
 // New는 주어진 capacity의 인메모리 Store를 반환한다.
-func New(capacity int) *Store {
+func New(capacity int, metrics ...*servermetrics.Counters) *Store {
 	if capacity <= 0 {
 		capacity = 1000
+	}
+	var m *servermetrics.Counters
+	if len(metrics) > 0 {
+		m = metrics[0]
 	}
 	return &Store{
 		ring:        make([]*nefiv1.TraceEvent, capacity),
 		capacity:    capacity,
 		subscribers: make(map[chan *nefiv1.TraceEvent]struct{}),
+		metrics:     m,
 	}
 }
 
@@ -61,6 +68,7 @@ func (s *Store) Add(event *nefiv1.TraceEvent) {
 		case ch <- event:
 		default:
 			// 구독자가 느리면 drop (실시간 모니터링 특성상 허용)
+			s.metrics.IncStoreSubscriberDrops()
 		}
 	}
 }

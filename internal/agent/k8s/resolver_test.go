@@ -1,12 +1,15 @@
 package k8s
 
 import (
+	"errors"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestRefreshPodsSkipsHostNetworkPodsForRemoteIPResolution(t *testing.T) {
@@ -75,6 +78,46 @@ func TestRefreshPodsPreservesPodMetadata(t *testing.T) {
 	}
 	if got := info.Annotations["nefi.io/grpc-uprobe"]; got != "enabled" {
 		t.Fatalf("stored annotation was mutated through source pod map: %q", got)
+	}
+}
+
+func TestRefreshPodsWithStatusRecordsSuccessAndError(t *testing.T) {
+	r := &Resolver{
+		client:       fake.NewSimpleClientset(normalPod(), node()),
+		nodeName:     "node-a",
+		podsByUID:    make(map[string]*PodInfo),
+		podsByIP:     make(map[string]*PodInfo),
+		servicesByIP: make(map[string]*ServiceInfo),
+		nodesByIP:    make(map[string]*NodeInfo),
+		pidCache:     make(map[uint32]*PodInfo),
+	}
+
+	if err := r.refreshPodsWithStatus(); err != nil {
+		t.Fatalf("refreshPodsWithStatus: %v", err)
+	}
+	status := r.RefreshStatus()
+	if status.LastSuccess.IsZero() {
+		t.Fatalf("last success should be recorded")
+	}
+	if status.LastError != "" {
+		t.Fatalf("last error after success = %q, want empty", status.LastError)
+	}
+
+	client := fake.NewSimpleClientset()
+	client.Fake.PrependReactor("list", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("temporary pod list failure")
+	})
+	r.client = client
+
+	if err := r.refreshPodsWithStatus(); err == nil {
+		t.Fatalf("refreshPodsWithStatus should fail")
+	}
+	status = r.RefreshStatus()
+	if status.LastError != "temporary pod list failure" {
+		t.Fatalf("last error = %q, want temporary pod list failure", status.LastError)
+	}
+	if status.LastSuccess.IsZero() {
+		t.Fatalf("last success should be preserved after a later error")
 	}
 }
 

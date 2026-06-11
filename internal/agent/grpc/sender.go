@@ -17,6 +17,7 @@ import (
 	"time"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	agentmetrics "github.com/gihongjo/nefi/internal/agent/metrics"
 	"github.com/gihongjo/nefi/internal/model"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -35,10 +36,12 @@ type Sender struct {
 	ch          chan *nefiv1.TraceEvent
 	done        chan struct{}
 	sendPayload bool
+	metrics     *agentmetrics.Counters
 }
 
 type Options struct {
 	SendPayload bool
+	Metrics     *agentmetrics.Counters
 }
 
 // New는 Sender를 생성하고 백그라운드 전송 고루틴을 시작한다.
@@ -51,6 +54,7 @@ func New(serverAddr, nodeName string, opts Options) *Sender {
 		ch:          make(chan *nefiv1.TraceEvent, sendChanSize),
 		done:        make(chan struct{}),
 		sendPayload: opts.SendPayload,
+		metrics:     opts.Metrics,
 	}
 	go s.run()
 	return s
@@ -83,8 +87,9 @@ func (s *Sender) Send(ev *model.DataEvent, namespace, podName, remoteNs, remoteP
 
 	select {
 	case s.ch <- proto:
+		s.metrics.IncEventsEnqueued()
 	default:
-		// 큐 가득 참 → drop
+		s.metrics.IncEventsDropped()
 	}
 }
 
@@ -110,8 +115,27 @@ func (s *Sender) SendConnHint(pid, fd uint32, namespace, podName string, remoteI
 
 	select {
 	case s.ch <- proto:
+		s.metrics.IncConnHintsEnqueued()
 	default:
-		// 큐 가득 참 → drop
+		s.metrics.IncConnHintsDropped()
+	}
+}
+
+func (s *Sender) SendTelemetry(telemetry *nefiv1.AgentTelemetry) {
+	if telemetry == nil {
+		return
+	}
+	proto := &nefiv1.TraceEvent{
+		TimestampNs:    uint64(time.Now().UnixNano()),
+		NodeName:       s.nodeName,
+		AgentTelemetry: telemetry,
+	}
+
+	select {
+	case s.ch <- proto:
+		s.metrics.IncTelemetryEnqueued()
+	default:
+		s.metrics.IncTelemetryDropped()
 	}
 }
 
@@ -187,8 +211,38 @@ func (s *Sender) stream() (connected bool, err error) {
 				return connected, nil
 			}
 			if err := st.Send(ev); err != nil {
+				s.recordDropped(ev)
 				return connected, err
 			}
+			s.recordSent(ev)
 		}
+	}
+}
+
+func (s *Sender) recordDropped(ev *nefiv1.TraceEvent) {
+	if ev == nil {
+		return
+	}
+	switch {
+	case ev.AgentTelemetry != nil:
+		s.metrics.IncTelemetryDropped()
+	case ev.IsConnHint:
+		s.metrics.IncConnHintsDropped()
+	default:
+		s.metrics.IncEventsDropped()
+	}
+}
+
+func (s *Sender) recordSent(ev *nefiv1.TraceEvent) {
+	if ev == nil {
+		return
+	}
+	switch {
+	case ev.AgentTelemetry != nil:
+		s.metrics.IncTelemetrySent()
+	case ev.IsConnHint:
+		s.metrics.IncConnHintsSent()
+	default:
+		s.metrics.IncEventsSent()
 	}
 }

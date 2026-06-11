@@ -73,6 +73,13 @@ func (s *Service) SendEvents(stream nefiv1.NefiCollector_SendEventsServer) error
 			log.Printf("[collector] stream error from %s: %v", addr, err)
 			return err
 		}
+		if event.AgentTelemetry != nil {
+			if s.agents != nil {
+				s.agents.RecordTelemetry(agentID, event.NodeName, event.AgentTelemetry)
+			}
+			received++
+			continue
+		}
 		if s.agents != nil {
 			s.agents.RecordEvent(agentID, event)
 		}

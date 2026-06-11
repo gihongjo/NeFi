@@ -34,9 +34,11 @@ import (
 
 	"github.com/cilium/ebpf/ringbuf"
 
+	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	agentebpf "github.com/gihongjo/nefi/internal/agent/ebpf"
 	agentgrpc "github.com/gihongjo/nefi/internal/agent/grpc"
 	agentk8s "github.com/gihongjo/nefi/internal/agent/k8s"
+	agentmetrics "github.com/gihongjo/nefi/internal/agent/metrics"
 	agentpolicy "github.com/gihongjo/nefi/internal/agent/policy"
 	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/server/http2parse"
@@ -71,6 +73,7 @@ const (
 	connDirRemoteToLocal = 2
 	ephemeralPortStart   = 32768
 	grpcRemoteCacheTTL   = 30 * time.Second
+	telemetryInterval    = 10 * time.Second
 )
 
 var (
@@ -241,6 +244,7 @@ func pruneGRPCCaches(now time.Time) {
 
 func main() {
 	cfg := parseConfig()
+	metrics := &agentmetrics.Counters{}
 
 	fmt.Println("============================================================")
 	fmt.Println("  Nefi Agent — eBPF Socket Data Capture (libbpf/CO-RE)")
@@ -342,13 +346,18 @@ func main() {
 	var sender *agentgrpc.Sender
 	nodeName := os.Getenv("NODE_NAME")
 	if cfg.serverAddr != "" {
-		sender = agentgrpc.New(cfg.serverAddr, nodeName, agentgrpc.Options{SendPayload: cfg.sendPayload})
+		sender = agentgrpc.New(cfg.serverAddr, nodeName, agentgrpc.Options{
+			SendPayload: cfg.sendPayload,
+			Metrics:     metrics,
+		})
 		defer sender.Close()
 		fmt.Printf("[+] gRPC sender active → %s\n", cfg.serverAddr)
 	}
 	if sender != nil {
+		go runTelemetry(sender, metrics, resolver, telemetryInterval)
 		go runConnScanner(sender, resolver, pidFilter, selfPID)
 		fmt.Println("[+] TCP connection hints active (30 s scan interval)")
+		fmt.Printf("[+] Agent telemetry active (%s interval)\n", telemetryInterval)
 	}
 
 	fmt.Println("[*] Tracing socket I/O... Press Ctrl+C to stop.")
@@ -380,8 +389,10 @@ func main() {
 			log.Printf("Error reading event: %v", err)
 			continue
 		}
+		metrics.IncEventsRead()
 
 		if event.PID == selfPID {
+			metrics.IncEventsFiltered()
 			continue
 		}
 
@@ -390,6 +401,7 @@ func main() {
 		case model.ProtoHTTP, model.ProtoHTTP2, model.ProtoTLS, model.ProtoGRPCHeader:
 			// 통과
 		default:
+			metrics.IncEventsFiltered()
 			continue
 		}
 
@@ -406,6 +418,7 @@ func main() {
 		namespace, podName := "", ""
 		pod := resolver.Resolve(event.PID)
 		if pod == nil {
+			metrics.IncEventsFiltered()
 			continue
 		}
 		decision := targetPolicy.Evaluate(
@@ -413,6 +426,7 @@ func main() {
 			agentpolicy.ProcessInfo{Comm: event.CommString()},
 		)
 		if !decision.Allowed {
+			metrics.IncEventsFiltered()
 			continue
 		}
 		namespace = pod.Namespace
@@ -544,6 +558,55 @@ func runAllowedPIDRefresh(loader allowedPIDReplacer, filter agentebpf.PIDFilter,
 		if _, err := syncAllowedPIDs(loader, filter, selfPID); err != nil {
 			log.Printf("[WARN] allowed PID sync failed: %v", err)
 		}
+	}
+}
+
+func runTelemetry(sender *agentgrpc.Sender, counters *agentmetrics.Counters, resolver *agentk8s.Resolver, interval time.Duration) {
+	if sender == nil {
+		return
+	}
+	if interval <= 0 {
+		interval = telemetryInterval
+	}
+
+	send := func() {
+		sender.SendTelemetry(buildAgentTelemetry(counters, resolver))
+	}
+	send()
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for range ticker.C {
+		send()
+	}
+}
+
+func buildAgentTelemetry(counters *agentmetrics.Counters, resolver *agentk8s.Resolver) *nefiv1.AgentTelemetry {
+	s := counters.Snapshot()
+	var lastSuccess int64
+	var lastError string
+	if resolver != nil {
+		status := resolver.RefreshStatus()
+		if !status.LastSuccess.IsZero() {
+			lastSuccess = status.LastSuccess.Unix()
+		}
+		lastError = status.LastError
+	}
+	return &nefiv1.AgentTelemetry{
+		EventsRead:              s.EventsRead,
+		EventsFiltered:          s.EventsFiltered,
+		EventsEnqueued:          s.EventsEnqueued,
+		EventsDropped:           s.EventsDropped,
+		EventsSent:              s.EventsSent,
+		ConnHintsEnqueued:       s.ConnHintsEnqueued,
+		ConnHintsDropped:        s.ConnHintsDropped,
+		ConnHintsSent:           s.ConnHintsSent,
+		TelemetryEnqueued:       s.TelemetryEnqueued,
+		TelemetryDropped:        s.TelemetryDropped,
+		TelemetrySent:           s.TelemetrySent,
+		ResolverLastSuccessUnix: lastSuccess,
+		ResolverLastError:       lastError,
+		CreatedAtUnix:           time.Now().Unix(),
 	}
 }
 

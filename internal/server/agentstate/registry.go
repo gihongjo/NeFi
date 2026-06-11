@@ -22,6 +22,26 @@ type Status struct {
 	LastSeen       time.Time
 	DisconnectedAt time.Time
 	Received       uint64
+	ConnHints      uint64
+	TelemetryCount uint64
+	Telemetry      Telemetry
+}
+
+type Telemetry struct {
+	EventsRead              uint64
+	EventsFiltered          uint64
+	EventsEnqueued          uint64
+	EventsDropped           uint64
+	EventsSent              uint64
+	ConnHintsEnqueued       uint64
+	ConnHintsDropped        uint64
+	ConnHintsSent           uint64
+	TelemetryEnqueued       uint64
+	TelemetryDropped        uint64
+	TelemetrySent           uint64
+	ResolverLastSuccessUnix int64
+	ResolverLastError       string
+	CreatedAtUnix           int64
 }
 
 // Registry stores active agent streams and a bounded recent disconnect history.
@@ -84,15 +104,50 @@ func (r *Registry) RecordEvent(id string, ev *nefiv1.TraceEvent) {
 		return
 	}
 	if ev.NodeName != "" {
-		agent.NodeName = ev.NodeName
-		for otherID, other := range r.agents {
-			if otherID != id && other.NodeName == ev.NodeName {
-				delete(r.agents, otherID)
-			}
-		}
+		r.recordNodeLocked(id, agent, ev.NodeName)
 	}
 	agent.LastSeen = now
 	agent.Received++
+	if ev.IsConnHint {
+		agent.ConnHints++
+	}
+}
+
+func (r *Registry) RecordTelemetry(id, nodeName string, telemetry *nefiv1.AgentTelemetry) {
+	if id == "" || telemetry == nil {
+		return
+	}
+
+	now := time.Now()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	agent, ok := r.agents[id]
+	if !ok {
+		return
+	}
+	if nodeName != "" {
+		r.recordNodeLocked(id, agent, nodeName)
+	}
+	agent.LastSeen = now
+	agent.TelemetryCount++
+	agent.Telemetry = Telemetry{
+		EventsRead:              telemetry.EventsRead,
+		EventsFiltered:          telemetry.EventsFiltered,
+		EventsEnqueued:          telemetry.EventsEnqueued,
+		EventsDropped:           telemetry.EventsDropped,
+		EventsSent:              telemetry.EventsSent,
+		ConnHintsEnqueued:       telemetry.ConnHintsEnqueued,
+		ConnHintsDropped:        telemetry.ConnHintsDropped,
+		ConnHintsSent:           telemetry.ConnHintsSent,
+		TelemetryEnqueued:       telemetry.TelemetryEnqueued,
+		TelemetryDropped:        telemetry.TelemetryDropped,
+		TelemetrySent:           telemetry.TelemetrySent,
+		ResolverLastSuccessUnix: telemetry.ResolverLastSuccessUnix,
+		ResolverLastError:       telemetry.ResolverLastError,
+		CreatedAtUnix:           telemetry.CreatedAtUnix,
+	}
 }
 
 // Disconnect marks a stream as closed.
@@ -149,6 +204,15 @@ func (r *Registry) pruneLocked() {
 	for len(r.agents) > r.maxEntries && len(disconnected) > 0 {
 		delete(r.agents, disconnected[0].ID)
 		disconnected = disconnected[1:]
+	}
+}
+
+func (r *Registry) recordNodeLocked(id string, agent *Status, nodeName string) {
+	agent.NodeName = nodeName
+	for otherID, other := range r.agents {
+		if otherID != id && other.NodeName == nodeName {
+			delete(r.agents, otherID)
+		}
 	}
 }
 

@@ -45,6 +45,11 @@ type NodeInfo struct {
 	Name string
 }
 
+type RefreshStatus struct {
+	LastSuccess time.Time
+	LastError   string
+}
+
 // Resolver maps host PIDs and pod IPs to Kubernetes pod metadata.
 type Resolver struct {
 	client       kubernetes.Interface
@@ -54,6 +59,8 @@ type Resolver struct {
 	servicesByIP map[string]*ServiceInfo // ClusterIP → ServiceInfo (cluster-wide)
 	nodesByIP    map[string]*NodeInfo    // node IP → NodeInfo (cluster-wide)
 	pidCache     map[uint32]*PodInfo     // pid     → PodInfo  (nil = not a pod)
+	lastSuccess  time.Time
+	lastError    string
 	mu           sync.RWMutex
 }
 
@@ -79,7 +86,7 @@ func NewResolver() (*Resolver, error) {
 		pidCache:     make(map[uint32]*PodInfo),
 	}
 
-	if err := r.refreshPods(); err != nil {
+	if err := r.refreshPodsWithStatus(); err != nil {
 		return nil, fmt.Errorf("initial pod list: %w", err)
 	}
 
@@ -273,8 +280,32 @@ func (r *Resolver) runRefresh(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for range ticker.C {
-		r.refreshPods() //nolint:errcheck
+		_ = r.refreshPodsWithStatus()
 	}
+}
+
+func (r *Resolver) RefreshStatus() RefreshStatus {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return RefreshStatus{
+		LastSuccess: r.lastSuccess,
+		LastError:   r.lastError,
+	}
+}
+
+func (r *Resolver) refreshPodsWithStatus() error {
+	now := time.Now()
+	err := r.refreshPods()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err != nil {
+		r.lastError = err.Error()
+		return err
+	}
+	r.lastSuccess = now
+	r.lastError = ""
+	return nil
 }
 
 // podUIDFromCgroup reads /proc/<pid>/cgroup and extracts the Kubernetes

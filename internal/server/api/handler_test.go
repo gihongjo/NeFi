@@ -13,6 +13,7 @@ import (
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
 	serverk8s "github.com/gihongjo/nefi/internal/server/k8s"
+	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 	"github.com/gihongjo/nefi/internal/server/store"
 	"github.com/gin-gonic/gin"
 )
@@ -122,6 +123,14 @@ func newRouterWithAgents(s store.Store, agents AgentLister) *gin.Engine {
 	return r
 }
 
+func newRouterWithAgentsAndMetrics(s store.Store, agents AgentLister, metrics *servermetrics.Counters) *gin.Engine {
+	agg := aggregator.New(s)
+	h := NewWithMetrics(s, agg, nil, nil, metrics, agents)
+	r := gin.New()
+	h.Register(r)
+	return r
+}
+
 func TestGetAgents(t *testing.T) {
 	now := time.Unix(1234, 0)
 	r := newRouterWithAgents(&fakeStore{}, fakeAgentLister{agents: []agentstate.Status{
@@ -166,6 +175,68 @@ func TestGetAgents(t *testing.T) {
 	}
 	if resp.Agents[1].DisconnectedAt != now.Add(3*time.Second).Unix() {
 		t.Fatalf("disconnected_at: got %d", resp.Agents[1].DisconnectedAt)
+	}
+}
+
+func TestGetAgentsIncludesTelemetryAndServerMetrics(t *testing.T) {
+	metrics := servermetrics.New()
+	metrics.IncStoreSubscriberDrops()
+	metrics.IncHubClientDrops()
+
+	r := newRouterWithAgentsAndMetrics(&fakeStore{}, fakeAgentLister{agents: []agentstate.Status{
+		{
+			ID:             "stream-1",
+			NodeName:       "node-a",
+			Connected:      true,
+			Received:       10,
+			ConnHints:      3,
+			TelemetryCount: 1,
+			Telemetry: agentstate.Telemetry{
+				EventsRead:              20,
+				EventsFiltered:          2,
+				EventsEnqueued:          9,
+				EventsDropped:           1,
+				EventsSent:              8,
+				ConnHintsSent:           3,
+				ConnHintsDropped:        1,
+				TelemetrySent:           4,
+				ResolverLastSuccessUnix: 123,
+				ResolverLastError:       "temporary error",
+				CreatedAtUnix:           456,
+			},
+		},
+	}}, metrics)
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/agents", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp agentsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Server == nil || resp.Server.StoreSubscriberDrops != 1 || resp.Server.HubClientDrops != 1 {
+		t.Fatalf("server metrics: %#v", resp.Server)
+	}
+	if len(resp.Agents) != 1 {
+		t.Fatalf("agents: got %d, want 1", len(resp.Agents))
+	}
+	agent := resp.Agents[0]
+	if agent.ConnHints != 3 || agent.TelemetryCount != 1 {
+		t.Fatalf("agent counters: %#v", agent)
+	}
+	if agent.Telemetry == nil {
+		t.Fatalf("telemetry should be present")
+	}
+	if agent.Telemetry.EventsRead != 20 || agent.Telemetry.EventsDropped != 1 {
+		t.Fatalf("telemetry counters: %#v", agent.Telemetry)
+	}
+	if agent.Telemetry.ResolverLastError != "temporary error" {
+		t.Fatalf("resolver error: got %q", agent.Telemetry.ResolverLastError)
 	}
 }
 
@@ -615,6 +686,7 @@ func TestGetTopology_ServiceBackendEdge(t *testing.T) {
 	}}
 
 	r := newRouterWithMetadata(s, pods)
+	time.Sleep(50 * time.Millisecond)
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
 	r.ServeHTTP(w, req)

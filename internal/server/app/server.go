@@ -23,6 +23,7 @@ import (
 	"github.com/gihongjo/nefi/internal/server/connstore"
 	"github.com/gihongjo/nefi/internal/server/hub"
 	serverk8s "github.com/gihongjo/nefi/internal/server/k8s"
+	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 	"github.com/gihongjo/nefi/internal/server/store"
 	"github.com/gihongjo/nefi/web"
 )
@@ -50,11 +51,12 @@ type Server struct {
 // 실제 요청 처리는 Run() 호출 이후 시작된다.
 func New(cfg Config) (*Server, error) {
 
-	s := store.New(cfg.Capacity)
+	metrics := servermetrics.New()
+	s := store.New(cfg.Capacity, metrics)
 	cs := connstore.New(connstore.DefaultTTL)
 	agents := agentstate.New()
 	agg := aggregator.New(s)
-	h := hub.New(s, agg, cfg.AllowedOrigins)
+	h := hub.New(s, agg, cfg.AllowedOrigins, metrics)
 	var k8sLister api.PodLister
 	if pl, err := serverk8s.New(); err != nil {
 		log.Printf("[k8s] metadata lister disabled: %v", err)
@@ -91,7 +93,7 @@ func New(cfg Config) (*Server, error) {
 		}
 		r.Use(cors.New(corsCfg))
 	}
-	api.New(s, agg, cs, k8sLister, agents).Register(r)
+	api.NewWithMetrics(s, agg, cs, k8sLister, metrics, agents).Register(r)
 	r.GET("/ws", gin.WrapH(h))
 
 	// Svelte 빌드 결과물 (web/dist/) 서빙

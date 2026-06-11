@@ -67,6 +67,42 @@ func TestRegistryReplacesPreviousStreamForSameNode(t *testing.T) {
 	}
 }
 
+func TestRegistryRecordsTelemetry(t *testing.T) {
+	r := New()
+
+	id := r.Connect("10.0.0.1:12345")
+	r.RecordTelemetry(id, "node-a", &nefiv1.AgentTelemetry{
+		EventsRead:              10,
+		EventsFiltered:          2,
+		EventsEnqueued:          7,
+		EventsDropped:           1,
+		EventsSent:              6,
+		ConnHintsSent:           3,
+		ConnHintsDropped:        1,
+		TelemetrySent:           4,
+		ResolverLastSuccessUnix: 123,
+		ResolverLastError:       "temporary error",
+		CreatedAtUnix:           456,
+	})
+
+	agents := r.Snapshot()
+	if len(agents) != 1 {
+		t.Fatalf("agents: got %d, want 1", len(agents))
+	}
+	if agents[0].NodeName != "node-a" {
+		t.Fatalf("node_name: got %q, want node-a", agents[0].NodeName)
+	}
+	if agents[0].TelemetryCount != 1 {
+		t.Fatalf("telemetry_count: got %d, want 1", agents[0].TelemetryCount)
+	}
+	if agents[0].Telemetry.EventsRead != 10 || agents[0].Telemetry.EventsDropped != 1 {
+		t.Fatalf("telemetry counters: %#v", agents[0].Telemetry)
+	}
+	if agents[0].Telemetry.ResolverLastError != "temporary error" {
+		t.Fatalf("resolver error: got %q", agents[0].Telemetry.ResolverLastError)
+	}
+}
+
 func TestRegistryPrunesDisconnectedHistory(t *testing.T) {
 	r := NewWithMaxEntries(2)
 

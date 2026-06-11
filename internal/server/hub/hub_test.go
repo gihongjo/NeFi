@@ -3,6 +3,8 @@ package hub
 import (
 	"net/http/httptest"
 	"testing"
+
+	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 )
 
 func TestCheckOriginAllowsSameHost(t *testing.T) {
@@ -32,5 +34,21 @@ func TestCheckOriginAllowsConfiguredOrigin(t *testing.T) {
 
 	if !h.checkOrigin(r) {
 		t.Fatal("configured cross-origin request was rejected")
+	}
+}
+
+func TestBroadcastCountsClientDrops(t *testing.T) {
+	metrics := servermetrics.New()
+	c := &client{send: make(chan []byte, 1)}
+	c.send <- []byte("already full")
+	h := &Hub{
+		clients: map[*client]struct{}{c: {}},
+		metrics: metrics,
+	}
+
+	h.broadcast([]byte("drop me"))
+
+	if got := metrics.Snapshot().HubClientDrops; got != 1 {
+		t.Fatalf("hub client drops = %d, want 1", got)
 	}
 }
