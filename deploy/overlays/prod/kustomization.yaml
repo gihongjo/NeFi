@@ -11,6 +11,9 @@ images:
     newTag: topology-summary-20260611231800-309efee
 
 patches:
+  - path: agent-config-patch.yaml
+  - path: agent-resources-patch.yaml
+  - path: server-resources-patch.yaml
   - target:
       group: apps
       version: v1

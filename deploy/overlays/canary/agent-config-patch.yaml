@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nefi-agent-config
+  namespace: nefi
+data:
+  trace_scope: all-app-namespaces
+  exclude_namespaces: kube-system,kube-public,kube-node-lease,nefi,calico-system,tigera-operator
+  deny_processes: calico*,kubelet,containerd,containerd-shim*,dockerd,etcd,kube-proxy,coredns,kube-apiserver,kube-controller-manager,kube-scheduler
+  allowed_pid_refresh_interval: 10s
+  enable_grpc_uprobe: "true"
+  # Empty means only workloads with nefi.io/grpc-uprobe=true|enabled opt in.
+  # Set comma-separated namespace/workload entries such as nefi-demo/grpcbin.
+  grpc_uprobe_targets: ""

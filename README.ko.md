@@ -154,6 +154,7 @@ kubectl port-forward -n nefi svc/nefi-server 8080:8080
 자세한 canary -> prod 전환 기준은 [docs/deployment.ko.md](docs/deployment.ko.md)를 따릅니다.
 image tag와 app version 매핑 규칙은 [docs/release-versioning.ko.md](docs/release-versioning.ko.md)를 따릅니다.
 rollback 절차는 [docs/rollback.ko.md](docs/rollback.ko.md)를 따릅니다.
+resource limit, namespace exclude, gRPC allowlist 설정은 [docs/configuration.ko.md](docs/configuration.ko.md)를 따릅니다.
 
 flat YAML은 호환성을 위해 남아 있지만, fresh checkout 재현성 검증은 overlay 기준으로 수행합니다.
 

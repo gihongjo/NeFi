@@ -1,4 +1,4 @@
-.PHONY: agent agent-image generate-ebpf agent-deploy agent-deploy-image agent-logs agent-clean \
+.PHONY: agent agent-image generate-ebpf agent-deploy agent-deploy-image agent-restart agent-logs agent-clean \
         agent-enable-node agent-disable-node \
         ui ui-dev \
         server server-image server-deploy server-deploy-image server-logs server-clean \
@@ -44,6 +44,10 @@ agent-deploy-image:
 	$(KUBECTL) create namespace $(KUBE_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
 	$(KUBECTL) apply -f deploy/agent-daemonset.yaml
 	$(KUBECTL) -n $(KUBE_NAMESPACE) set image daemonset/nefi-agent nefi-agent=$(AGENT_IMAGE)
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout status daemonset/nefi-agent --timeout=180s
+
+agent-restart:
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout restart daemonset/nefi-agent
 	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout status daemonset/nefi-agent --timeout=180s
 
 agent-logs:
@@ -221,6 +225,7 @@ help:
 	@echo "  make agent                       Build agent image"
 	@echo "  make agent-deploy                Build, push, and deploy DaemonSet"
 	@echo "  make agent-deploy-image          Deploy existing AGENT_IMAGE to the DaemonSet"
+	@echo "  make agent-restart               Restart the agent DaemonSet after ConfigMap-only setting changes"
 	@echo "  make agent-logs                  Follow logs from all agent pods"
 	@echo "  make agent-clean                 Delete DaemonSet"
 	@echo "  make agent-enable-node NODE=X    Deploy agent to node X"

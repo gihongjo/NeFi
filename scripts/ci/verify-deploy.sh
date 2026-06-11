@@ -30,7 +30,7 @@ require_text() {
   local file="$1"
   local text="$2"
   local reason="$3"
-  if ! grep -Fq "$text" "$file"; then
+  if ! grep -Fq -- "$text" "$file"; then
     echo "[ci] missing ${reason}: ${text}" >&2
     return 1
   fi
@@ -40,7 +40,7 @@ reject_text() {
   local file="$1"
   local text="$2"
   local reason="$3"
-  if grep -Fq "$text" "$file"; then
+  if grep -Fq -- "$text" "$file"; then
     echo "[ci] unexpected ${reason}: ${text}" >&2
     return 1
   fi
@@ -94,6 +94,23 @@ reject_latest_image() {
   fi
 }
 
+require_agent_settings() {
+  local file="$1"
+  require_text "$file" "name: nefi-agent-config" "agent settings ConfigMap"
+  require_text "$file" "trace_scope:" "agent trace scope setting"
+  require_text "$file" "exclude_namespaces:" "agent namespace exclude setting"
+  require_text "$file" "deny_processes:" "agent process deny setting"
+  require_text "$file" "allowed_pid_refresh_interval:" "agent PID refresh setting"
+  require_text "$file" "enable_grpc_uprobe:" "agent gRPC uprobe enable setting"
+  require_text "$file" "grpc_uprobe_targets:" "agent gRPC uprobe target setting"
+  require_text "$file" '--trace-scope=$(NEFI_TRACE_SCOPE)' "agent trace scope arg"
+  require_text "$file" '--exclude-namespaces=$(NEFI_EXCLUDE_NAMESPACES)' "agent namespace exclude arg"
+  require_text "$file" '--deny-processes=$(NEFI_DENY_PROCESSES)' "agent process deny arg"
+  require_text "$file" '--allowed-pid-refresh-interval=$(NEFI_ALLOWED_PID_REFRESH_INTERVAL)' "agent PID refresh arg"
+  require_text "$file" '--enable-grpc-uprobe=$(NEFI_ENABLE_GRPC_UPROBE)' "agent gRPC uprobe enable arg"
+  require_text "$file" '--grpc-uprobe-targets=$(NEFI_GRPC_UPROBE_TARGETS)' "agent gRPC uprobe target arg"
+}
+
 base_render="$tmp_dir/base.yaml"
 canary_render="$tmp_dir/canary.yaml"
 prod_render="$tmp_dir/prod.yaml"
@@ -118,6 +135,7 @@ reject_latest_image "$SERVER_IMAGE" "server image pin"
 for file in "$base_render" "$canary_render" "$prod_render"; do
   require_text "$file" "image: ${AGENT_IMAGE}" "agent image pin"
   require_text "$file" "image: ${SERVER_IMAGE}" "server image pin"
+  require_agent_settings "$file"
   client_dry_run "$file"
   server_dry_run "$file"
 done
