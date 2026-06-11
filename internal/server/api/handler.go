@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -54,6 +55,16 @@ type agentsResponse struct {
 	Total     int             `json:"total"`
 	Agents    []agentResponse `json:"agents"`
 	Server    *serverResponse `json:"server,omitempty"`
+}
+
+type namespacesResponse struct {
+	Namespaces []string                `json:"namespaces"`
+	Items      []namespaceItemResponse `json:"items,omitempty"`
+}
+
+type namespaceItemResponse struct {
+	Namespace string   `json:"namespace"`
+	Sources   []string `json:"sources"`
 }
 
 type serverResponse struct {
@@ -97,6 +108,9 @@ type agentTelemetryResponse struct {
 	BPFSSLEventsSubmitted       uint64 `json:"bpf_ssl_events_submitted"`
 	BPFSSLRingbufReserveFailed  uint64 `json:"bpf_ssl_ringbuf_reserve_failed"`
 	BPFStatsLastError           string `json:"bpf_stats_last_error,omitempty"`
+	GRPCUprobeAttached          uint64 `json:"grpc_uprobe_attached"`
+	GRPCUprobeFailed            uint64 `json:"grpc_uprobe_failed"`
+	GRPCUprobeRetryPending      uint64 `json:"grpc_uprobe_retry_pending"`
 }
 
 type eventResponse struct {
@@ -258,7 +272,8 @@ func telemetryResponse(t agentstate.Telemetry) *agentTelemetryResponse {
 		t.BPFMainEventsSubmitted == 0 && t.BPFMainRingbufReserveFailed == 0 &&
 		t.BPFGRPCEventsSubmitted == 0 && t.BPFGRPCRingbufReserveFailed == 0 &&
 		t.BPFSSLEventsSubmitted == 0 && t.BPFSSLRingbufReserveFailed == 0 &&
-		t.BPFStatsLastError == "" {
+		t.BPFStatsLastError == "" && t.GRPCUprobeAttached == 0 &&
+		t.GRPCUprobeFailed == 0 && t.GRPCUprobeRetryPending == 0 {
 		return nil
 	}
 	return &agentTelemetryResponse{
@@ -283,6 +298,9 @@ func telemetryResponse(t agentstate.Telemetry) *agentTelemetryResponse {
 		BPFSSLEventsSubmitted:       t.BPFSSLEventsSubmitted,
 		BPFSSLRingbufReserveFailed:  t.BPFSSLRingbufReserveFailed,
 		BPFStatsLastError:           t.BPFStatsLastError,
+		GRPCUprobeAttached:          t.GRPCUprobeAttached,
+		GRPCUprobeFailed:            t.GRPCUprobeFailed,
+		GRPCUprobeRetryPending:      t.GRPCUprobeRetryPending,
 	}
 }
 
@@ -401,6 +419,13 @@ const (
 	edgeKindTrafficMetric  = "traffic_metric"
 	edgeKindTCPHint        = "tcp_hint"
 	edgeKindServiceBackend = "service_backend"
+)
+
+const (
+	namespaceSourceMetrics        = "metrics"
+	namespaceSourceTCPHint        = "tcp_hint"
+	namespaceSourceServiceBackend = "service_backend"
+	namespaceSourceK8s            = "k8s"
 )
 
 // GET /api/v1/topology?limit=5000&namespace=default&window=300
@@ -659,7 +684,40 @@ type edgeLatencyResponse struct {
 	AvgLatencyMs  float64                      `json:"avg_latency_ms"`
 	P95Ms         float64                      `json:"p95_ms"`
 	P99Ms         float64                      `json:"p99_ms"`
+	Methods       []edgeMethodResponse         `json:"methods,omitempty"`
 	Timeseries    []aggregator.TimeseriesPoint `json:"timeseries"`
+}
+
+type edgeMethodResponse struct {
+	Protocol     string                    `json:"protocol"`
+	Method       string                    `json:"method"`
+	Path         string                    `json:"path"`
+	Total        int                       `json:"total"`
+	Success      int                       `json:"success"`
+	Error        int                       `json:"error"`
+	SuccessRate  float64                   `json:"success_rate"`
+	AvgLatencyMs float64                   `json:"avg_latency_ms"`
+	StatusCounts []edgeStatusCountResponse `json:"status_counts,omitempty"`
+}
+
+type edgeStatusCountResponse struct {
+	Status int32 `json:"status"`
+	Count  int   `json:"count"`
+}
+
+type edgeMethodKey struct {
+	protocol string
+	method   string
+	path     string
+}
+
+type edgeMethodAccumulator struct {
+	total        int
+	success      int
+	err          int
+	latencySum   uint64
+	latencyCount int
+	statusCounts map[int32]int
 }
 
 // GET /api/v1/topology/edge/latency?src=ns/wl-a&dst=ns/wl-b&window=300
@@ -669,6 +727,7 @@ type edgeLatencyResponse struct {
 func (h *Handler) getEdgeLatency(c *gin.Context) {
 	const maxEdgeSamples = 1000
 	const scanLimit = 10000
+	const maxMethodSummaries = 8
 
 	var q edgeLatencyQuery
 	if err := c.ShouldBindQuery(&q); err != nil {
@@ -699,6 +758,7 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	// 최신 순으로 스캔 — 조기 종료
 	latencies := make([]float64, 0, maxEdgeSamples)
 	matchedEvents := 0
+	methods := make(map[edgeMethodKey]edgeMethodAccumulator)
 	for i := len(events) - 1; i >= 0 && len(latencies) < maxEdgeSamples; i-- {
 		ev := events[i]
 		localID, _ := aggregator.LocalEndpointID(ev)
@@ -716,6 +776,7 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 			continue
 		}
 		matchedEvents++
+		recordEdgeMethod(methods, ev)
 		// LatencyNs == 0이면 connTracker miss → 카운트만 하고 latency 샘플은 제외
 		if ev.LatencyNs > 0 {
 			latencies = append(latencies, float64(ev.LatencyNs)/1e6)
@@ -744,8 +805,111 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 		AvgLatencyMs:  avg,
 		P95Ms:         p95,
 		P99Ms:         p99,
+		Methods:       edgeMethodResponses(methods, maxMethodSummaries),
 		Timeseries:    ts,
 	})
+}
+
+func recordEdgeMethod(methods map[edgeMethodKey]edgeMethodAccumulator, ev *nefiv1.TraceEvent) {
+	if ev == nil {
+		return
+	}
+	protocol, method, path, status, success, failed, ok := edgeSemanticFields(ev)
+	if !ok {
+		return
+	}
+	key := edgeMethodKey{protocol: protocol, method: method, path: path}
+	acc := methods[key]
+	acc.total++
+	if success {
+		acc.success++
+	} else if failed {
+		acc.err++
+	}
+	if ev.LatencyNs > 0 {
+		acc.latencySum += ev.LatencyNs
+		acc.latencyCount++
+	}
+	if acc.statusCounts == nil {
+		acc.statusCounts = make(map[int32]int)
+	}
+	acc.statusCounts[status]++
+	methods[key] = acc
+}
+
+func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, status int32, success, failed, ok bool) {
+	switch {
+	case ev.HttpStatus != 0:
+		return "http", ev.HttpMethod, ev.HttpPath, ev.HttpStatus, ev.HttpStatus >= 200 && ev.HttpStatus < 400, ev.HttpStatus >= 400, true
+	case ev.GrpcStatus >= 0 && ev.GrpcPath != "":
+		return "grpc", "gRPC", ev.GrpcPath, ev.GrpcStatus, ev.GrpcStatus == 0, ev.GrpcStatus > 0, true
+	default:
+		return "", "", "", 0, false, false, false
+	}
+}
+
+func edgeMethodResponses(methods map[edgeMethodKey]edgeMethodAccumulator, limit int) []edgeMethodResponse {
+	if len(methods) == 0 || limit == 0 {
+		return nil
+	}
+	out := make([]edgeMethodResponse, 0, len(methods))
+	for key, acc := range methods {
+		successRate := 0.0
+		if acc.total > 0 {
+			successRate = float64(acc.success) / float64(acc.total) * 100
+		}
+		avgLatencyMs := 0.0
+		if acc.latencyCount > 0 {
+			avgLatencyMs = float64(acc.latencySum) / float64(acc.latencyCount) / 1e6
+		}
+		out = append(out, edgeMethodResponse{
+			Protocol:     key.protocol,
+			Method:       key.method,
+			Path:         key.path,
+			Total:        acc.total,
+			Success:      acc.success,
+			Error:        acc.err,
+			SuccessRate:  successRate,
+			AvgLatencyMs: avgLatencyMs,
+			StatusCounts: edgeStatusCounts(acc.statusCounts),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Total != out[j].Total {
+			return out[i].Total > out[j].Total
+		}
+		if out[i].Protocol != out[j].Protocol {
+			return out[i].Protocol < out[j].Protocol
+		}
+		if out[i].Path != out[j].Path {
+			return out[i].Path < out[j].Path
+		}
+		return out[i].Method < out[j].Method
+	})
+	if limit > 0 && len(out) > limit {
+		return out[:limit]
+	}
+	return out
+}
+
+func edgeStatusCounts(counts map[int32]int) []edgeStatusCountResponse {
+	if len(counts) == 0 {
+		return nil
+	}
+	statuses := make([]int, 0, len(counts))
+	for status := range counts {
+		statuses = append(statuses, int(status))
+	}
+	sort.Ints(statuses)
+	out := make([]edgeStatusCountResponse, 0, len(statuses))
+	for _, status := range statuses {
+		status32 := int32(status)
+		out = append(out, edgeStatusCountResponse{
+			Status: status32,
+			Count:  counts[status32],
+		})
+	}
+	return out
 }
 
 func percentile(sorted []float64, p float64) float64 {
@@ -757,19 +921,83 @@ func percentile(sorted []float64, p float64) float64 {
 }
 
 // GET /api/v1/namespaces
-// 최근 5분 이내 트래픽이 관측된 namespace 목록을 반환한다.
+// metrics, TCP connection hints, service backend metadata, K8s pod metadata에서
+// namespace 목록을 병합한다. 기존 UI 호환을 위해 namespaces 배열은 유지하고,
+// items에는 각 namespace가 어떤 source에서 발견됐는지 함께 반환한다.
 func (h *Handler) getNamespaces(c *gin.Context) {
+	sources := make(map[string]map[string]struct{})
+
 	stats := h.agg.Snapshot(300)
-	nsSet := make(map[string]struct{})
 	for _, s := range stats {
-		if s.Namespace != "" {
-			nsSet[s.Namespace] = struct{}{}
+		addNamespaceSource(sources, s.Namespace, namespaceSourceMetrics, true)
+	}
+
+	if h.conns != nil {
+		for _, edge := range h.conns.Snapshot("") {
+			addNamespaceSource(sources, namespaceFromID(edge.Key.Src), namespaceSourceTCPHint, true)
+			addNamespaceSource(sources, namespaceFromID(edge.Key.Dst), namespaceSourceTCPHint, true)
 		}
 	}
-	namespaces := make([]string, 0, len(nsSet))
-	for ns := range nsSet {
-		namespaces = append(namespaces, ns)
+
+	if h.pods != nil {
+		for _, ns := range h.pods.ListNamespaces() {
+			addNamespaceSource(sources, ns, namespaceSourceK8s, false)
+		}
+		for _, backend := range h.pods.ListServiceBackends("") {
+			addNamespaceSource(sources, backend.ServiceNamespace, namespaceSourceServiceBackend, false)
+			addNamespaceSource(sources, backend.BackendNamespace, namespaceSourceServiceBackend, false)
+		}
 	}
-	sort.Strings(namespaces)
-	c.JSON(http.StatusOK, gin.H{"namespaces": namespaces})
+
+	items := namespaceItemsFromSources(sources)
+	namespaces := make([]string, 0, len(items))
+	for _, item := range items {
+		namespaces = append(namespaces, item.Namespace)
+	}
+	c.JSON(http.StatusOK, namespacesResponse{Namespaces: namespaces, Items: items})
+}
+
+func addNamespaceSource(sources map[string]map[string]struct{}, namespace, source string, allowDefaultExcluded bool) {
+	namespace = strings.TrimSpace(namespace)
+	source = strings.TrimSpace(source)
+	if namespace == "" || source == "" || namespace == model.NodeEndpointNamespace {
+		return
+	}
+	if !allowDefaultExcluded && isDefaultExcludedNamespace(namespace) {
+		return
+	}
+	sourceSet := sources[namespace]
+	if sourceSet == nil {
+		sourceSet = make(map[string]struct{})
+		sources[namespace] = sourceSet
+	}
+	sourceSet[source] = struct{}{}
+}
+
+func namespaceItemsFromSources(sources map[string]map[string]struct{}) []namespaceItemResponse {
+	items := make([]namespaceItemResponse, 0, len(sources))
+	for namespace, sourceSet := range sources {
+		sourceList := make([]string, 0, len(sourceSet))
+		for source := range sourceSet {
+			sourceList = append(sourceList, source)
+		}
+		sort.Strings(sourceList)
+		items = append(items, namespaceItemResponse{
+			Namespace: namespace,
+			Sources:   sourceList,
+		})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].Namespace < items[j].Namespace
+	})
+	return items
+}
+
+func isDefaultExcludedNamespace(namespace string) bool {
+	switch namespace {
+	case "kube-system", "kube-public", "kube-node-lease", "nefi", "calico-system", "tigera-operator":
+		return true
+	default:
+		return false
+	}
 }

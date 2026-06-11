@@ -3,7 +3,8 @@
         ui ui-dev \
         server server-deploy server-logs server-clean \
         proto \
-        ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-build \
+        deploy-verify deploy-canary deploy-prod \
+        ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -14,6 +15,7 @@ TARGETARCH ?= amd64
 KUBECTL ?= kubectl
 KUBE_NAMESPACE ?= nefi
 DEMO_NAMESPACE ?= nefi-demo
+DEPLOY_OVERLAY ?= canary
 
 ## Agent (libbpf/CO-RE)
 
@@ -97,6 +99,15 @@ proto:
 
 ## CI / Reproducibility
 
+deploy-verify:
+	KUBECTL=$(KUBECTL) scripts/ci/verify-deploy.sh
+
+deploy-canary:
+	$(KUBECTL) apply -k deploy/overlays/canary
+
+deploy-prod:
+	$(KUBECTL) apply -k deploy/overlays/prod
+
 ci-test:
 	scripts/ci/test-go.sh
 
@@ -109,10 +120,13 @@ ci-arm64-compile:
 ci-generated:
 	scripts/ci/verify-generated-ebpf.sh
 
+ci-deploy:
+	KUBECTL=$(KUBECTL) scripts/ci/verify-deploy.sh
+
 ci-build:
 	scripts/ci/build-images.sh
 
-ci: ci-test ci-linux-agent ci-arm64-compile ci-generated ci-build
+ci: ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build
 
 ## BCC Test
 
@@ -191,10 +205,14 @@ help:
 	@echo "  make proto                       Regenerate Go code from .proto files"
 	@echo ""
 	@echo "CI / Reproducibility:"
+	@echo "  make deploy-verify               Render and dry-run Kubernetes manifests"
+	@echo "  make deploy-canary               Apply canary overlay (nodes labelled nefi-agent=enabled)"
+	@echo "  make deploy-prod                 Apply prod overlay (all schedulable Linux worker nodes)"
 	@echo "  make ci-test                     Run go test ./..."
 	@echo "  make ci-linux-agent              Run Linux agent/package tests in Docker"
 	@echo "  make ci-arm64-compile            Compile Linux arm64 agent/package tests"
 	@echo "  make ci-generated                Regenerate eBPF artifacts and check diff"
+	@echo "  make ci-deploy                   Verify Kubernetes manifest reproducibility"
 	@echo "  make ci-build                    Build agent/server images locally without pushing"
 	@echo "  make ci                          Run all non-Kubernetes CI checks"
 	@echo ""

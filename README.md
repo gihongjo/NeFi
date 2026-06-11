@@ -118,22 +118,34 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
 
 ### Deploy
 
-```bash
-# 1. Deploy the server
-kubectl apply -f deploy/server-deployment.yaml
+The default observation scope is all application namespaces. System/CNI namespaces such as `kube-system`, `nefi`, `calico-system`, and `tigera-operator`, plus core processes such as `calico*`, `kubelet`, and `containerd*`, are excluded by default. gRPC method/status/latency collection is not attached globally; it requires `nefi.io/grpc-uprobe=enabled` on the workload or an explicit target allowlist.
 
-# 2. Deploy the agent on all nodes
-kubectl apply -f deploy/agent-daemonset.yaml
+The recommended deployment path is the kustomize overlays:
+
+```bash
+# 1. Canary: deploy the agent only on nodes labelled nefi-agent=enabled
+kubectl label node <node-name> nefi-agent=enabled --overwrite
+kubectl apply -k deploy/overlays/canary
+
+# 2. After validation, expand to all schedulable worker nodes
+kubectl apply -k deploy/overlays/prod
 
 # 3. Open the dashboard
 kubectl port-forward -n nefi svc/nefi-server 8080:8080
 # → http://localhost:8080
 ```
 
-To deploy the agent on specific nodes only:
+The flat YAML files are kept for compatibility, but fresh-checkout reproducibility is verified through the overlays.
+
+```bash
+make deploy-verify
+```
+
+To change canary node targeting:
 
 ```bash
 make agent-enable-node NODE=<node-name>
+make agent-disable-node NODE=<node-name>
 ```
 
 ### Build from source

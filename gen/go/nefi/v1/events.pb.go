@@ -314,6 +314,9 @@ type AgentTelemetry struct {
 	BpfSslEventsSubmitted       uint64                 `protobuf:"varint,19,opt,name=bpf_ssl_events_submitted,json=bpfSslEventsSubmitted,proto3" json:"bpf_ssl_events_submitted,omitempty"`
 	BpfSslRingbufReserveFailed  uint64                 `protobuf:"varint,20,opt,name=bpf_ssl_ringbuf_reserve_failed,json=bpfSslRingbufReserveFailed,proto3" json:"bpf_ssl_ringbuf_reserve_failed,omitempty"`
 	BpfStatsLastError           string                 `protobuf:"bytes,21,opt,name=bpf_stats_last_error,json=bpfStatsLastError,proto3" json:"bpf_stats_last_error,omitempty"`
+	GrpcUprobeAttached          uint64                 `protobuf:"varint,22,opt,name=grpc_uprobe_attached,json=grpcUprobeAttached,proto3" json:"grpc_uprobe_attached,omitempty"`
+	GrpcUprobeFailed            uint64                 `protobuf:"varint,23,opt,name=grpc_uprobe_failed,json=grpcUprobeFailed,proto3" json:"grpc_uprobe_failed,omitempty"`
+	GrpcUprobeRetryPending      uint64                 `protobuf:"varint,24,opt,name=grpc_uprobe_retry_pending,json=grpcUprobeRetryPending,proto3" json:"grpc_uprobe_retry_pending,omitempty"`
 	unknownFields               protoimpl.UnknownFields
 	sizeCache                   protoimpl.SizeCache
 }
@@ -495,6 +498,27 @@ func (x *AgentTelemetry) GetBpfStatsLastError() string {
 	return ""
 }
 
+func (x *AgentTelemetry) GetGrpcUprobeAttached() uint64 {
+	if x != nil {
+		return x.GrpcUprobeAttached
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetGrpcUprobeFailed() uint64 {
+	if x != nil {
+		return x.GrpcUprobeFailed
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetGrpcUprobeRetryPending() uint64 {
+	if x != nil {
+		return x.GrpcUprobeRetryPending
+	}
+	return 0
+}
+
 var File_nefi_v1_events_proto protoreflect.FileDescriptor
 
 const file_nefi_v1_events_proto_rawDesc = "" +
@@ -538,7 +562,7 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"\fis_conn_hint\x18\x1e \x01(\bR\n" +
 	"isConnHint\x12%\n" +
 	"\x0econn_direction\x18! \x01(\rR\rconnDirection\x12@\n" +
-	"\x0fagent_telemetry\x18\" \x01(\v2\x17.nefi.v1.AgentTelemetryR\x0eagentTelemetryJ\x04\b\x1f\x10 J\x04\b \x10!\"\x99\b\n" +
+	"\x0fagent_telemetry\x18\" \x01(\v2\x17.nefi.v1.AgentTelemetryR\x0eagentTelemetryJ\x04\b\x1f\x10 J\x04\b \x10!\"\xb4\t\n" +
 	"\x0eAgentTelemetry\x12\x1f\n" +
 	"\vevents_read\x18\x01 \x01(\x04R\n" +
 	"eventsRead\x12'\n" +
@@ -563,7 +587,10 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"\x1fbpf_grpc_ringbuf_reserve_failed\x18\x12 \x01(\x04R\x1bbpfGrpcRingbufReserveFailed\x127\n" +
 	"\x18bpf_ssl_events_submitted\x18\x13 \x01(\x04R\x15bpfSslEventsSubmitted\x12B\n" +
 	"\x1ebpf_ssl_ringbuf_reserve_failed\x18\x14 \x01(\x04R\x1abpfSslRingbufReserveFailed\x12/\n" +
-	"\x14bpf_stats_last_error\x18\x15 \x01(\tR\x11bpfStatsLastErrorB/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
+	"\x14bpf_stats_last_error\x18\x15 \x01(\tR\x11bpfStatsLastError\x120\n" +
+	"\x14grpc_uprobe_attached\x18\x16 \x01(\x04R\x12grpcUprobeAttached\x12,\n" +
+	"\x12grpc_uprobe_failed\x18\x17 \x01(\x04R\x10grpcUprobeFailed\x129\n" +
+	"\x19grpc_uprobe_retry_pending\x18\x18 \x01(\x04R\x16grpcUprobeRetryPendingB/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
 
 var (
 	file_nefi_v1_events_proto_rawDescOnce sync.Once

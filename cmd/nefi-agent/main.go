@@ -316,9 +316,10 @@ func main() {
 		fmt.Println("[+] SSL/TLS uprobes disabled")
 	}
 
+	var grpcLoader *agentebpf.GRPCLoader
 	if cfg.enableGRPCUprobe {
 		grpcPIDFilter := newGRPCUprobePIDFilter(resolver, targetPolicy, grpcUprobeTargets)
-		grpcLoader, err := agentebpf.NewGRPCLoader(loader.EventsMap(), loader.EventStatsMap(), nil)
+		grpcLoader, err = agentebpf.NewGRPCLoader(loader.EventsMap(), loader.EventStatsMap(), nil)
 		if err != nil {
 			log.Printf("[WARN] Go gRPC header tracing disabled: %v", err)
 		} else {
@@ -354,7 +355,7 @@ func main() {
 		fmt.Printf("[+] gRPC sender active → %s\n", cfg.serverAddr)
 	}
 	if sender != nil {
-		go runTelemetry(sender, metrics, resolver, loader, telemetryInterval)
+		go runTelemetry(sender, metrics, resolver, loader, grpcLoader, telemetryInterval)
 		go runConnScanner(sender, resolver, pidFilter, selfPID)
 		fmt.Println("[+] TCP connection hints active (30 s scan interval)")
 		fmt.Printf("[+] Agent telemetry active (%s interval)\n", telemetryInterval)
@@ -561,7 +562,7 @@ func runAllowedPIDRefresh(loader allowedPIDReplacer, filter agentebpf.PIDFilter,
 	}
 }
 
-func runTelemetry(sender *agentgrpc.Sender, counters *agentmetrics.Counters, resolver *agentk8s.Resolver, loader *agentebpf.Loader, interval time.Duration) {
+func runTelemetry(sender *agentgrpc.Sender, counters *agentmetrics.Counters, resolver *agentk8s.Resolver, loader *agentebpf.Loader, grpcLoader *agentebpf.GRPCLoader, interval time.Duration) {
 	if sender == nil {
 		return
 	}
@@ -570,7 +571,7 @@ func runTelemetry(sender *agentgrpc.Sender, counters *agentmetrics.Counters, res
 	}
 
 	send := func() {
-		sender.SendTelemetry(buildAgentTelemetry(counters, resolver, loader))
+		sender.SendTelemetry(buildAgentTelemetry(counters, resolver, loader, grpcLoader))
 	}
 	send()
 
@@ -581,7 +582,7 @@ func runTelemetry(sender *agentgrpc.Sender, counters *agentmetrics.Counters, res
 	}
 }
 
-func buildAgentTelemetry(counters *agentmetrics.Counters, resolver *agentk8s.Resolver, loader *agentebpf.Loader) *nefiv1.AgentTelemetry {
+func buildAgentTelemetry(counters *agentmetrics.Counters, resolver *agentk8s.Resolver, loader *agentebpf.Loader, grpcLoader *agentebpf.GRPCLoader) *nefiv1.AgentTelemetry {
 	s := counters.Snapshot()
 	var lastSuccess int64
 	var lastError string
@@ -601,6 +602,7 @@ func buildAgentTelemetry(counters *agentmetrics.Counters, resolver *agentk8s.Res
 			bpfStatsLastError = err.Error()
 		}
 	}
+	grpcAttachStats := grpcLoader.AttachStats()
 	return &nefiv1.AgentTelemetry{
 		EventsRead:                  s.EventsRead,
 		EventsFiltered:              s.EventsFiltered,
@@ -623,6 +625,9 @@ func buildAgentTelemetry(counters *agentmetrics.Counters, resolver *agentk8s.Res
 		BpfSslEventsSubmitted:       bpfStats.SSLEventsSubmitted,
 		BpfSslRingbufReserveFailed:  bpfStats.SSLRingbufReserveFailed,
 		BpfStatsLastError:           bpfStatsLastError,
+		GrpcUprobeAttached:          grpcAttachStats.Attached,
+		GrpcUprobeFailed:            grpcAttachStats.Failed,
+		GrpcUprobeRetryPending:      grpcAttachStats.RetryPending,
 	}
 }
 

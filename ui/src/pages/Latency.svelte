@@ -75,6 +75,11 @@
   function fmtMs(v) {
     return v >= 100 ? `${Math.round(v)}` : v.toFixed(1);
   }
+  function statusText(method) {
+    const counts = method?.status_counts ?? [];
+    if (!counts.length) return '—';
+    return counts.map(s => `${s.status}:${s.count}`).join(' ');
+  }
   function fmtTime(sec) {
     return new Date(sec * 1000).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   }
@@ -217,6 +222,29 @@
               <span class="val muted">{d.sample_count}</span>
             </div>
           </div>
+
+          {#if d.methods && d.methods.length > 0}
+            <div class="method-section">
+              <div class="chart-label">Method / Path</div>
+              <div class="method-list">
+                {#each d.methods as m}
+                  <div class="method-row">
+                    <div class="method-main">
+                      <span class="method-proto">{m.protocol}</span>
+                      <span class="method-name">{m.method}</span>
+                      <span class="method-path" title={m.path}>{m.path || '—'}</span>
+                    </div>
+                    <div class="method-meta">
+                      <span>{m.total} req</span>
+                      <span class={m.error > 0 ? 'red' : 'green'}>{Math.round(m.success_rate)}%</span>
+                      <span>{m.avg_latency_ms > 0 ? fmtMs(m.avg_latency_ms) + ' ms' : '—'}</span>
+                      <span class="status-counts">{statusText(m)}</span>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            </div>
+          {/if}
 
           {#if d.timeseries && d.timeseries.length >= 2}
             <div class="chart-label">평균 레이턴시 (5분)</div>
@@ -421,6 +449,60 @@
   .detail-loading { color: #475569; font-size: 12px; text-align: center; padding: 20px 0; }
 
   .chart-label { font-size: 10px; color: #475569; margin-bottom: 4px; margin-top: 2px; }
+  .method-section { margin-bottom: 14px; }
+  .method-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .method-row {
+    background: #0f1117;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    padding: 7px 8px;
+  }
+  .method-main {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+    margin-bottom: 5px;
+  }
+  .method-proto {
+    font-size: 9px;
+    text-transform: uppercase;
+    color: #38bdf8;
+    border: 1px solid #164e63;
+    border-radius: 4px;
+    padding: 1px 4px;
+    line-height: 1.4;
+  }
+  .method-name {
+    font-size: 11px;
+    color: #e2e8f0;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .method-path {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #94a3b8;
+    font-family: monospace;
+    font-size: 10px;
+  }
+  .method-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    color: #64748b;
+    font-size: 10px;
+  }
+  .status-counts {
+    font-family: monospace;
+  }
   .chart { display: block; margin-bottom: 14px; }
   .chart-line { fill: none; stroke: #6366f1; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
   .grid-line  { stroke: #1e293b; stroke-width: 1; }

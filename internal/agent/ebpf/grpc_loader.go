@@ -175,6 +175,19 @@ func (g *GRPCLoader) attachSummary(now time.Time) attachSummary {
 	return g.attachments.summary(now)
 }
 
+// AttachStats returns a point-in-time gRPC uprobe attachment summary.
+func (g *GRPCLoader) AttachStats() GRPCAttachStats {
+	if g == nil {
+		return GRPCAttachStats{}
+	}
+	summary := g.attachSummary(time.Now())
+	return GRPCAttachStats{
+		Attached:     uint64(summary.Attached),
+		Failed:       uint64(summary.Failed),
+		RetryPending: uint64(summary.RetryPending),
+	}
+}
+
 func (g *GRPCLoader) cleanupMissingAttachments() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()

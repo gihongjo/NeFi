@@ -20,6 +20,9 @@ func NewGRPCLoader(_, _, _ *ciliumebpf.Map) (*GRPCLoader, error) {
 // Close is a no-op.
 func (g *GRPCLoader) Close() {}
 
+// AttachStats returns zero stats on non-Linux platforms.
+func (g *GRPCLoader) AttachStats() GRPCAttachStats { return GRPCAttachStats{} }
+
 // GRPCScanner is a no-op stub on non-Linux platforms.
 type GRPCScanner struct{}
 

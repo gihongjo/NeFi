@@ -49,6 +49,9 @@ type Telemetry struct {
 	BPFSSLEventsSubmitted       uint64
 	BPFSSLRingbufReserveFailed  uint64
 	BPFStatsLastError           string
+	GRPCUprobeAttached          uint64
+	GRPCUprobeFailed            uint64
+	GRPCUprobeRetryPending      uint64
 }
 
 // Registry stores active agent streams and a bounded recent disconnect history.
@@ -161,6 +164,9 @@ func (r *Registry) RecordTelemetry(id, nodeName string, telemetry *nefiv1.AgentT
 		BPFSSLEventsSubmitted:       telemetry.BpfSslEventsSubmitted,
 		BPFSSLRingbufReserveFailed:  telemetry.BpfSslRingbufReserveFailed,
 		BPFStatsLastError:           telemetry.BpfStatsLastError,
+		GRPCUprobeAttached:          telemetry.GrpcUprobeAttached,
+		GRPCUprobeFailed:            telemetry.GrpcUprobeFailed,
+		GRPCUprobeRetryPending:      telemetry.GrpcUprobeRetryPending,
 	}
 }
 

@@ -115,6 +115,14 @@ func newRouterWithConns(s store.Store, conns *connstore.Store) *gin.Engine {
 	return r
 }
 
+func newRouterWithConnsAndMetadata(s store.Store, conns *connstore.Store, pods PodLister) *gin.Engine {
+	agg := aggregator.New(s)
+	h := New(s, agg, conns, pods)
+	r := gin.New()
+	h.Register(r)
+	return r
+}
+
 func newRouterWithAgents(s store.Store, agents AgentLister) *gin.Engine {
 	agg := aggregator.New(s)
 	h := New(s, agg, nil, nil, agents)
@@ -208,6 +216,9 @@ func TestGetAgentsIncludesTelemetryAndServerMetrics(t *testing.T) {
 				BPFGRPCEventsSubmitted:      5,
 				BPFGRPCRingbufReserveFailed: 2,
 				BPFStatsLastError:           "stats read failed",
+				GRPCUprobeAttached:          3,
+				GRPCUprobeFailed:            1,
+				GRPCUprobeRetryPending:      1,
 			},
 		},
 	}}, metrics)
@@ -248,6 +259,9 @@ func TestGetAgentsIncludesTelemetryAndServerMetrics(t *testing.T) {
 	}
 	if agent.Telemetry.BPFStatsLastError != "stats read failed" {
 		t.Fatalf("bpf stats error: got %q", agent.Telemetry.BPFStatsLastError)
+	}
+	if agent.Telemetry.GRPCUprobeAttached != 3 || agent.Telemetry.GRPCUprobeFailed != 1 || agent.Telemetry.GRPCUprobeRetryPending != 1 {
+		t.Fatalf("grpc attach telemetry: %#v", agent.Telemetry)
 	}
 }
 
@@ -755,6 +769,104 @@ func TestGetTopology_ServiceBackendEdgeRequiresObservedService(t *testing.T) {
 	}
 }
 
+func TestGetEdgeLatencyIncludesMethodSummaries(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "ns",
+			PodName:    "server-abcdef123-abcde",
+			RemoteNs:   "ns",
+			RemotePod:  "client-abcdef123-abcde",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/ready",
+			HttpStatus: 200,
+			LatencyNs:  10_000_000,
+		},
+		{
+			Protocol:   1,
+			Namespace:  "ns",
+			PodName:    "server-abcdef123-abcde",
+			RemoteNs:   "ns",
+			RemotePod:  "client-abcdef123-abcde",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/ready",
+			HttpStatus: 500,
+			LatencyNs:  30_000_000,
+		},
+		{
+			Protocol:   2,
+			Namespace:  "ns",
+			PodName:    "server-abcdef123-abcde",
+			RemoteNs:   "ns",
+			RemotePod:  "client-abcdef123-abcde",
+			Direction:  0,
+			GrpcPath:   "/pkg.Service/Call",
+			GrpcStatus: 0,
+			LatencyNs:  5_000_000,
+		},
+		{
+			Protocol:   2,
+			Namespace:  "ns",
+			PodName:    "server-abcdef123-abcde",
+			RemoteNs:   "ns",
+			RemotePod:  "client-abcdef123-abcde",
+			Direction:  0,
+			GrpcPath:   "/pkg.Service/Pending",
+			GrpcStatus: -1,
+		},
+	}}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology/edge/latency?src=ns/client&dst=ns/server", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp edgeLatencyResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.MatchedEvents != 4 {
+		t.Fatalf("matched_events = %d, want 4", resp.MatchedEvents)
+	}
+	if resp.SampleCount != 3 {
+		t.Fatalf("sample_count = %d, want 3", resp.SampleCount)
+	}
+	if len(resp.Methods) != 2 {
+		t.Fatalf("methods = %+v, want 2 completed semantic summaries", resp.Methods)
+	}
+
+	httpSummary := resp.Methods[0]
+	if httpSummary.Protocol != "http" || httpSummary.Method != "GET" || httpSummary.Path != "/ready" {
+		t.Fatalf("http summary identity = %+v", httpSummary)
+	}
+	if httpSummary.Total != 2 || httpSummary.Success != 1 || httpSummary.Error != 1 {
+		t.Fatalf("http counts = %+v", httpSummary)
+	}
+	if httpSummary.AvgLatencyMs != 20 {
+		t.Fatalf("http avg latency = %.1f, want 20", httpSummary.AvgLatencyMs)
+	}
+	if len(httpSummary.StatusCounts) != 2 || httpSummary.StatusCounts[0].Status != 200 || httpSummary.StatusCounts[1].Status != 500 {
+		t.Fatalf("http status counts = %+v", httpSummary.StatusCounts)
+	}
+
+	grpcSummary := resp.Methods[1]
+	if grpcSummary.Protocol != "grpc" || grpcSummary.Method != "gRPC" || grpcSummary.Path != "/pkg.Service/Call" {
+		t.Fatalf("grpc summary identity = %+v", grpcSummary)
+	}
+	if grpcSummary.Total != 1 || grpcSummary.Success != 1 || grpcSummary.Error != 0 {
+		t.Fatalf("grpc counts = %+v", grpcSummary)
+	}
+	if len(grpcSummary.StatusCounts) != 1 || grpcSummary.StatusCounts[0].Status != 0 {
+		t.Fatalf("grpc status counts = %+v", grpcSummary.StatusCounts)
+	}
+}
+
 func TestEndpointTypeFromID(t *testing.T) {
 	tests := map[string]string{
 		"default/frontend":                  "workload",
@@ -772,5 +884,94 @@ func TestEndpointTypeFromID(t *testing.T) {
 		if got := endpointTypeFromID(id, ""); got != want {
 			t.Fatalf("endpointTypeFromID(%q) = %q, want %q", id, got, want)
 		}
+	}
+}
+
+func TestGetNamespacesIncludesObservedAndMetadataSources(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "http-ns",
+			PodName:    "api-abcdef123-abcde",
+			HttpMethod: "GET",
+			HttpPath:   "/ready",
+			HttpStatus: 200,
+		},
+	}}
+	conns := connstore.New(time.Minute)
+	conns.AddHint(&nefiv1.TraceEvent{
+		IsConnHint:    true,
+		Namespace:     "tcp-ns",
+		PodName:       "redis-monitor-abcdef123-abcde",
+		RemoteNs:      "tcp-ns",
+		RemotePod:     "redis-abcdef123-abcde",
+		ConnDirection: connstore.DirectionLocalToRemote,
+	})
+	pods := &fakePodLister{
+		namespaces: []string{"pod-ns", "kube-system"},
+		backends: []serverk8s.ServiceBackend{
+			{
+				ServiceNamespace: "svc-ns",
+				ServiceName:      "api",
+				BackendNamespace: "svc-ns",
+				BackendPod:       "api-abcdef123-abcde",
+			},
+			{
+				ServiceNamespace: "kube-system",
+				ServiceName:      "kube-dns",
+				BackendNamespace: "kube-system",
+				BackendPod:       "coredns-abcdef123-abcde",
+			},
+		},
+	}
+
+	r := newRouterWithConnsAndMetadata(s, conns, pods)
+	time.Sleep(50 * time.Millisecond)
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/namespaces", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp namespacesResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	wantNamespaces := []string{"http-ns", "pod-ns", "svc-ns", "tcp-ns"}
+	if len(resp.Namespaces) != len(wantNamespaces) {
+		t.Fatalf("namespaces = %v, want %v", resp.Namespaces, wantNamespaces)
+	}
+	for i, want := range wantNamespaces {
+		if resp.Namespaces[i] != want {
+			t.Fatalf("namespaces = %v, want %v", resp.Namespaces, wantNamespaces)
+		}
+	}
+
+	sources := make(map[string][]string)
+	for _, item := range resp.Items {
+		sources[item.Namespace] = item.Sources
+	}
+	assertSources := func(namespace string, want []string) {
+		t.Helper()
+		got := sources[namespace]
+		if len(got) != len(want) {
+			t.Fatalf("%s sources = %v, want %v", namespace, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s sources = %v, want %v", namespace, got, want)
+			}
+		}
+	}
+	assertSources("http-ns", []string{namespaceSourceMetrics})
+	assertSources("tcp-ns", []string{namespaceSourceTCPHint})
+	assertSources("pod-ns", []string{namespaceSourceK8s})
+	assertSources("svc-ns", []string{namespaceSourceServiceBackend})
+	if _, ok := sources["kube-system"]; ok {
+		t.Fatalf("default excluded namespace should not be listed from metadata")
 	}
 }

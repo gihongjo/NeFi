@@ -88,6 +88,9 @@ func TestRegistryRecordsTelemetry(t *testing.T) {
 		BpfGrpcEventsSubmitted:      5,
 		BpfGrpcRingbufReserveFailed: 2,
 		BpfStatsLastError:           "stats read failed",
+		GrpcUprobeAttached:          3,
+		GrpcUprobeFailed:            1,
+		GrpcUprobeRetryPending:      1,
 	})
 
 	agents := r.Snapshot()
@@ -111,6 +114,9 @@ func TestRegistryRecordsTelemetry(t *testing.T) {
 	}
 	if agents[0].Telemetry.BPFStatsLastError != "stats read failed" {
 		t.Fatalf("bpf stats error: got %q", agents[0].Telemetry.BPFStatsLastError)
+	}
+	if agents[0].Telemetry.GRPCUprobeAttached != 3 || agents[0].Telemetry.GRPCUprobeFailed != 1 || agents[0].Telemetry.GRPCUprobeRetryPending != 1 {
+		t.Fatalf("grpc attach telemetry: %#v", agents[0].Telemetry)
 	}
 }
 

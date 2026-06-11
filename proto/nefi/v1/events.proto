@@ -79,4 +79,7 @@ message AgentTelemetry {
   uint64 bpf_ssl_events_submitted        = 19;
   uint64 bpf_ssl_ringbuf_reserve_failed  = 20;
   string bpf_stats_last_error            = 21;
+  uint64 grpc_uprobe_attached            = 22;
+  uint64 grpc_uprobe_failed              = 23;
+  uint64 grpc_uprobe_retry_pending       = 24;
 }

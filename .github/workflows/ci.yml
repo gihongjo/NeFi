@@ -67,6 +67,19 @@ jobs:
       - name: Verify generated eBPF artifacts
         run: scripts/ci/verify-generated-ebpf.sh
 
+  deploy-manifest-check:
+    name: Kubernetes manifests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Verify deploy manifests
+        run: scripts/ci/verify-deploy.sh
+
   docker-build:
     name: Docker image builds
     runs-on: ubuntu-latest

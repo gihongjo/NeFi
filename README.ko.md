@@ -118,22 +118,34 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
 
 ### 배포
 
-```bash
-# 1. 서버 배포
-kubectl apply -f deploy/server-deployment.yaml
+기본 관측 범위는 모든 application namespace입니다. `kube-system`, `nefi`, `calico-system`, `tigera-operator` 등 시스템/CNI namespace와 `calico*`, `kubelet`, `containerd*` 같은 핵심 프로세스는 기본 제외됩니다. gRPC method/status/latency 수집은 전역 attach가 아니라 `nefi.io/grpc-uprobe=enabled` annotation/label 또는 명시 target 기반 opt-in입니다.
 
-# 2. 전체 노드에 에이전트 배포
-kubectl apply -f deploy/agent-daemonset.yaml
+권장 배포 방식은 kustomize overlay입니다.
+
+```bash
+# 1. canary: nefi-agent=enabled label이 붙은 노드에만 agent 배포
+kubectl label node <노드-이름> nefi-agent=enabled --overwrite
+kubectl apply -k deploy/overlays/canary
+
+# 2. 검증 후 전체 schedulable worker 노드로 확장
+kubectl apply -k deploy/overlays/prod
 
 # 3. 대시보드 열기
 kubectl port-forward -n nefi svc/nefi-server 8080:8080
 # → http://localhost:8080
 ```
 
-특정 노드에만 에이전트를 배포하려면:
+flat YAML은 호환성을 위해 남아 있지만, fresh checkout 재현성 검증은 overlay 기준으로 수행합니다.
+
+```bash
+make deploy-verify
+```
+
+특정 노드 canary 대상을 바꾸려면:
 
 ```bash
 make agent-enable-node NODE=<노드-이름>
+make agent-disable-node NODE=<노드-이름>
 ```
 
 ### 소스에서 빌드
