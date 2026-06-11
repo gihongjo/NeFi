@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -391,8 +392,67 @@ func TestGetTopology_GRPCEdge(t *testing.T) {
 	if edge.ObservedBy != edgeObservedByMetrics || edge.ObservedOnly {
 		t.Errorf("edge observation metadata: got observed_by=%q observed_only=%v", edge.ObservedBy, edge.ObservedOnly)
 	}
+	if !edge.HasSemanticMetrics || edge.SemanticCount != 1 || edge.TCPHintCount != 0 {
+		t.Errorf("edge semantic summary: semantic=%v semantic_count=%d tcp_hint_count=%d", edge.HasSemanticMetrics, edge.SemanticCount, edge.TCPHintCount)
+	}
+	if edge.MethodCount != 1 {
+		t.Errorf("edge method_count: got %d, want 1", edge.MethodCount)
+	}
+	if !reflect.DeepEqual(edge.Protocols, []string{edgeProtocolGRPC}) {
+		t.Errorf("edge protocols: got %+v, want [grpc]", edge.Protocols)
+	}
+	if !reflect.DeepEqual(edge.ObservationSources, []string{edgeObservedByMetrics}) {
+		t.Errorf("edge observation_sources: got %+v, want [metrics]", edge.ObservationSources)
+	}
 	if edge.SourceType != "workload" || edge.TargetType != "workload" {
 		t.Errorf("edge endpoint types: got %s -> %s", edge.SourceType, edge.TargetType)
+	}
+}
+
+func TestGetTopology_EdgeJSONIncludesObservationSummary(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   2,
+			Namespace:  "default",
+			PodName:    "greeter-abc12-xyz01",
+			RemotePod:  "client-def34-uvw56",
+			RemoteNs:   "default",
+			Direction:  0,
+			GrpcPath:   "/helloworld.Greeter/SayHello",
+			GrpcStatus: 0,
+		},
+	}}
+
+	r := newRouter(s)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var raw struct {
+		Edges []map[string]any `json:"edges"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(raw.Edges) != 1 {
+		t.Fatalf("edges: got %d, want 1", len(raw.Edges))
+	}
+	edge := raw.Edges[0]
+	for _, field := range []string{
+		"observation_sources",
+		"protocols",
+		"has_semantic_metrics",
+		"semantic_count",
+		"tcp_hint_count",
+		"method_count",
+	} {
+		if _, ok := edge[field]; !ok {
+			t.Fatalf("edge JSON missing %q: %+v", field, edge)
+		}
+	}
+	if protocols, ok := edge["protocols"].([]any); !ok || len(protocols) != 1 || protocols[0] != edgeProtocolGRPC {
+		t.Fatalf("edge protocols JSON = %#v", edge["protocols"])
 	}
 }
 
@@ -493,6 +553,18 @@ func TestGetTopology_ConnectionHintEdge(t *testing.T) {
 	if edge.ObservedBy != edgeObservedByConnHint || !edge.ObservedOnly {
 		t.Fatalf("connection hint metadata = observed_by:%q observed_only:%v", edge.ObservedBy, edge.ObservedOnly)
 	}
+	if edge.HasSemanticMetrics || edge.SemanticCount != 0 || edge.TCPHintCount != 1 {
+		t.Fatalf("connection hint summary = semantic:%v semantic_count:%d tcp_hint_count:%d", edge.HasSemanticMetrics, edge.SemanticCount, edge.TCPHintCount)
+	}
+	if edge.MethodCount != 0 {
+		t.Fatalf("connection hint method_count = %d, want 0", edge.MethodCount)
+	}
+	if !reflect.DeepEqual(edge.Protocols, []string{edgeProtocolTCP}) {
+		t.Fatalf("connection hint protocols = %+v, want [tcp]", edge.Protocols)
+	}
+	if !reflect.DeepEqual(edge.ObservationSources, []string{edgeObservedByConnHint}) {
+		t.Fatalf("connection hint observation_sources = %+v, want [conn_hint]", edge.ObservationSources)
+	}
 	if edge.LastSeen == 0 {
 		t.Fatalf("connection hint edge should expose last_seen")
 	}
@@ -549,6 +621,18 @@ func TestGetTopology_MetricAndConnectionHintEdge(t *testing.T) {
 	}
 	if edge.ObservedBy != edgeObservedByBoth || edge.ObservedOnly {
 		t.Fatalf("merged edge metadata = observed_by:%q observed_only:%v", edge.ObservedBy, edge.ObservedOnly)
+	}
+	if !edge.HasSemanticMetrics || edge.SemanticCount != 1 || edge.TCPHintCount != 1 {
+		t.Fatalf("merged edge summary = semantic:%v semantic_count:%d tcp_hint_count:%d", edge.HasSemanticMetrics, edge.SemanticCount, edge.TCPHintCount)
+	}
+	if edge.MethodCount != 1 {
+		t.Fatalf("merged edge method_count = %d, want 1", edge.MethodCount)
+	}
+	if !reflect.DeepEqual(edge.Protocols, []string{edgeProtocolHTTP, edgeProtocolTCP}) {
+		t.Fatalf("merged edge protocols = %+v, want [http tcp]", edge.Protocols)
+	}
+	if !reflect.DeepEqual(edge.ObservationSources, []string{edgeObservedByMetrics, edgeObservedByConnHint}) {
+		t.Fatalf("merged edge observation_sources = %+v, want [metrics conn_hint]", edge.ObservationSources)
 	}
 	if edge.LastSeen == 0 {
 		t.Fatalf("merged edge should carry connection hint last_seen")
@@ -739,6 +823,15 @@ func TestGetTopology_ServiceBackendEdge(t *testing.T) {
 	if edge.Kind != edgeKindServiceBackend || edge.ObservedBy != edgeObservedByBackend || !edge.ObservedOnly {
 		t.Fatalf("backend edge metadata = kind:%q observed_by:%q observed_only:%v", edge.Kind, edge.ObservedBy, edge.ObservedOnly)
 	}
+	if edge.HasSemanticMetrics || edge.SemanticCount != 0 || edge.TCPHintCount != 0 {
+		t.Fatalf("backend edge summary = semantic:%v semantic_count:%d tcp_hint_count:%d", edge.HasSemanticMetrics, edge.SemanticCount, edge.TCPHintCount)
+	}
+	if edge.MethodCount != 0 {
+		t.Fatalf("backend edge method_count = %d, want 0", edge.MethodCount)
+	}
+	if !reflect.DeepEqual(edge.ObservationSources, []string{edgeObservedByBackend}) {
+		t.Fatalf("backend edge observation_sources = %+v, want [service_backend]", edge.ObservationSources)
+	}
 	if edge.SourceType != "service" || edge.TargetType != "workload" {
 		t.Fatalf("backend edge types = %s -> %s", edge.SourceType, edge.TargetType)
 	}
@@ -766,6 +859,37 @@ func TestGetTopology_ServiceBackendEdgeRequiresObservedService(t *testing.T) {
 	}
 	if len(resp.Edges) != 0 || len(resp.Nodes) != 0 {
 		t.Fatalf("metadata-only service should not appear: nodes=%+v edges=%+v", resp.Nodes, resp.Edges)
+	}
+}
+
+func TestSortTopologyResponse(t *testing.T) {
+	nodes := []topoNode{
+		{ID: "z/ns", Type: "workload"},
+		{ID: "a/ns", Type: "service"},
+		{ID: "a/ns", Type: "node"},
+	}
+	sortTopoNodes(nodes)
+	gotNodes := []string{
+		nodes[0].ID + "/" + nodes[0].Type,
+		nodes[1].ID + "/" + nodes[1].Type,
+		nodes[2].ID + "/" + nodes[2].Type,
+	}
+	wantNodes := []string{"a/ns/node", "a/ns/service", "z/ns/workload"}
+	if !reflect.DeepEqual(gotNodes, wantNodes) {
+		t.Fatalf("sorted nodes = %+v, want %+v", gotNodes, wantNodes)
+	}
+
+	edges := []topoEdge{
+		{ID: "z->b", Source: "z", Target: "b", Kind: edgeKindTrafficMetric},
+		{ID: "a->c", Source: "a", Target: "c", Kind: edgeKindTrafficMetric},
+		{ID: "a->b/backend", Source: "a", Target: "b", Kind: edgeKindServiceBackend},
+		{ID: "a->b/metric", Source: "a", Target: "b", Kind: edgeKindTrafficMetric},
+	}
+	sortTopoEdges(edges)
+	gotEdges := []string{edges[0].ID, edges[1].ID, edges[2].ID, edges[3].ID}
+	wantEdges := []string{"a->b/backend", "a->b/metric", "a->c", "z->b"}
+	if !reflect.DeepEqual(gotEdges, wantEdges) {
+		t.Fatalf("sorted edges = %+v, want %+v", gotEdges, wantEdges)
 	}
 }
 

@@ -223,7 +223,7 @@
     gap: 4px;
   }
 
-  input, select {
+  select {
     background: #1e293b;
     border: 1px solid #334155;
     color: #e2e8f0;
@@ -232,7 +232,7 @@
     font-size: 13px;
     outline: none;
   }
-  input:focus, select:focus { border-color: #6366f1; }
+  select:focus { border-color: #6366f1; }
 
   .summary {
     display: flex;

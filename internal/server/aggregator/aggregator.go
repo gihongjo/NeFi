@@ -188,9 +188,10 @@ func endpointID(namespace, name string) string {
 }
 
 const (
-	maxWindowSec     = 300 // 최대 윈도우: 5분
-	DefaultWindowSec = 60  // Subscribe() 기본 윈도우: 60초
-	subChanSize      = 4
+	maxWindowSec      = 300 // 최대 윈도우: 5분
+	DefaultWindowSec  = 60  // Subscribe() 기본 윈도우: 60초
+	subChanSize       = 4
+	maxEdgeMethodKeys = 64
 )
 
 // EndpointKey는 집계 단위 키다.
@@ -226,6 +227,9 @@ type EdgeCounts struct {
 	LatencyCount int64
 	SrcType      string
 	DstType      string
+	HTTPCount    int64
+	GRPCCount    int64
+	MethodKeys   map[string]struct{}
 }
 
 // EndpointStat는 윈도우 집계 결과 하나다.
@@ -376,12 +380,13 @@ func (a *Aggregator) consume() {
 // record는 HTTP 또는 gRPC 응답 이벤트를 현재 초의 bucket에 기록한다.
 // 요청 이벤트(status 미확정)는 집계에서 제외한다.
 func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
-	var method, path string
+	var method, path, protocol string
 	var isSuccess, isError bool
 
 	switch {
 	case ev.HttpStatus != 0:
 		// HTTP/1.x 응답
+		protocol = "http"
 		method = ev.HttpMethod
 		path = ev.HttpPath
 		isSuccess = ev.HttpStatus >= 200 && ev.HttpStatus < 400
@@ -389,6 +394,7 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 
 	case ev.GrpcStatus >= 0 && ev.GrpcPath != "":
 		// gRPC 응답 (GrpcStatus=-1 이면 아직 요청, 0+ 이면 응답)
+		protocol = "grpc"
 		method = "gRPC"
 		path = ev.GrpcPath
 		isSuccess = ev.GrpcStatus == 0 // 0=OK
@@ -430,12 +436,12 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 	b.stats[key] = c
 
 	// 엣지 기록: 리모트 workload가 알려진 경우에만
-	a.recordEdge(sec, ev, isSuccess, isError)
+	a.recordEdge(sec, ev, protocol, method, path, isSuccess, isError)
 }
 
 // recordEdge는 응답 이벤트에서 workload 간 엣지 카운터를 edgeBucket에 기록한다.
 // 이미 a.mu.Lock() 상태에서 호출된다.
-func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, isSuccess, isError bool) {
+func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, protocol, method, path string, isSuccess, isError bool) {
 	if ev.PodName == "" {
 		return
 	}
@@ -486,7 +492,43 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, isSuccess, isE
 		ec.LatencySum += int64(ev.LatencyNs)
 		ec.LatencyCount++
 	}
+	switch protocol {
+	case "http":
+		ec.HTTPCount++
+	case "grpc":
+		ec.GRPCCount++
+	}
+	ec.addMethodKey(method, path)
 	eb.edges[ek] = ec
+}
+
+func (ec *EdgeCounts) addMethodKey(method, path string) {
+	if method == "" && path == "" {
+		return
+	}
+	if ec.MethodKeys == nil {
+		ec.MethodKeys = make(map[string]struct{}, 1)
+	}
+	if len(ec.MethodKeys) >= maxEdgeMethodKeys {
+		return
+	}
+	ec.MethodKeys[method+"\x00"+path] = struct{}{}
+}
+
+func mergeEdgeMethodKeys(dst map[string]struct{}, src map[string]struct{}) map[string]struct{} {
+	if len(src) == 0 {
+		return dst
+	}
+	if dst == nil {
+		dst = make(map[string]struct{}, min(len(src), maxEdgeMethodKeys))
+	}
+	for key := range src {
+		if len(dst) >= maxEdgeMethodKeys {
+			break
+		}
+		dst[key] = struct{}{}
+	}
+	return dst
 }
 
 // tick은 매 1초마다 오래된 bucket을 제거하고 구독자에게 stats를 전파한다.
@@ -623,6 +665,9 @@ func (a *Aggregator) SnapshotEdges(windowSec int) map[EdgeKey]EdgeCounts {
 			m.Error += ec.Error
 			m.LatencySum += ec.LatencySum
 			m.LatencyCount += ec.LatencyCount
+			m.HTTPCount += ec.HTTPCount
+			m.GRPCCount += ec.GRPCCount
+			m.MethodKeys = mergeEdgeMethodKeys(m.MethodKeys, ec.MethodKeys)
 			merged[ek] = m
 		}
 	}

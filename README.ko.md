@@ -88,7 +88,14 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
 - [x] **Web UI**
   - Dashboard: 엔드포인트별 요청 수·성공률·레이턴시 — WebSocket 실시간(1분 윈도우) 또는 REST 폴링(그 외 윈도우)
   - Topology: 성공률에 따라 색상이 변하는 인터랙티브 서비스 그래프 (cytoscape.js + dagre) — REST 10초 폴링
+  - Topology edge는 HTTP/gRPC semantic metric, TCP-only connection hint, 추론된 Service backend edge를 구분
   - Settings: 6가지 테마, 노드/엣지 시각화 커스터마이징
+
+Topology edge 응답은 기존 `observed_by` 필드를 유지하면서
+`observation_sources`, `protocols`, `semantic_count`, `tcp_hint_count`,
+`method_count`, `has_semantic_metrics`를 함께 제공합니다. UI는 이 필드로
+상세 패널을 열기 전에도 edge가 HTTP/gRPC telemetry인지, TCP 연결만
+관측된 것인지, Kubernetes Service metadata 기반인지 구분합니다.
 
 - [x] **Kubernetes 배포 파일** — DaemonSet + Deployment YAML
 - [x] **멀티 아키텍처 Docker 이미지** — `linux/amd64` 및 `linux/arm64`

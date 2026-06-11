@@ -88,7 +88,14 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
 - [x] **Web UI**
   - Dashboard: per-endpoint request count, success rate, latency — live via WebSocket (1-minute window) or REST polling (other windows)
   - Topology: interactive service graph (cytoscape.js + dagre), color-coded by success rate — refreshed every 10s via REST
+  - Topology edges distinguish semantic HTTP/gRPC metrics from TCP-only connection hints and inferred Service backend edges
   - Settings: 6 themes, node/edge visual customization
+
+Topology edge responses keep the legacy `observed_by` field and also expose
+`observation_sources`, `protocols`, `semantic_count`, `tcp_hint_count`,
+`method_count`, and `has_semantic_metrics`. This lets the UI show whether an
+edge is HTTP/gRPC telemetry, TCP connectivity only, or Kubernetes Service
+metadata without requiring a detail-panel lookup.
 
 - [x] **Kubernetes manifests** — DaemonSet + Deployment YAML
 - [x] **Multi-arch Docker images** — `linux/amd64` and `linux/arm64`

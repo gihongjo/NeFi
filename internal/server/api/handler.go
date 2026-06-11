@@ -389,20 +389,26 @@ type topoNode struct {
 }
 
 type topoEdge struct {
-	ID           string  `json:"id"`
-	Source       string  `json:"source"`
-	Target       string  `json:"target"`
-	SourceType   string  `json:"source_type"`
-	TargetType   string  `json:"target_type"`
-	Kind         string  `json:"kind"`
-	ObservedBy   string  `json:"observed_by"`
-	ObservedOnly bool    `json:"observed_only"`
-	LastSeen     int64   `json:"last_seen,omitempty"`
-	Total        int64   `json:"total"`
-	Success      int64   `json:"success"`
-	Error        int64   `json:"error"`
-	SuccessRate  float64 `json:"success_rate"`
-	AvgLatencyMs float64 `json:"avg_latency_ms"` // 평균 레이턴시 (ms), 0이면 미측정
+	ID                 string   `json:"id"`
+	Source             string   `json:"source"`
+	Target             string   `json:"target"`
+	SourceType         string   `json:"source_type"`
+	TargetType         string   `json:"target_type"`
+	Kind               string   `json:"kind"`
+	ObservedBy         string   `json:"observed_by"`
+	ObservationSources []string `json:"observation_sources,omitempty"`
+	Protocols          []string `json:"protocols,omitempty"`
+	ObservedOnly       bool     `json:"observed_only"`
+	HasSemanticMetrics bool     `json:"has_semantic_metrics"`
+	SemanticCount      int64    `json:"semantic_count"`
+	TCPHintCount       int64    `json:"tcp_hint_count"`
+	MethodCount        int      `json:"method_count"`
+	LastSeen           int64    `json:"last_seen,omitempty"`
+	Total              int64    `json:"total"`
+	Success            int64    `json:"success"`
+	Error              int64    `json:"error"`
+	SuccessRate        float64  `json:"success_rate"`
+	AvgLatencyMs       float64  `json:"avg_latency_ms"` // 평균 레이턴시 (ms), 0이면 미측정
 }
 
 type topoResponse struct {
@@ -419,6 +425,12 @@ const (
 	edgeKindTrafficMetric  = "traffic_metric"
 	edgeKindTCPHint        = "tcp_hint"
 	edgeKindServiceBackend = "service_backend"
+)
+
+const (
+	edgeProtocolHTTP = "http"
+	edgeProtocolGRPC = "grpc"
+	edgeProtocolTCP  = "tcp"
 )
 
 const (
@@ -490,27 +502,39 @@ func (h *Handler) getTopology(c *gin.Context) {
 		}
 		id := topologyEdgeID(ek.Src, ek.Dst)
 		observedBy := edgeObservedByMetrics
+		observationSources := []string{edgeObservedByMetrics}
+		protocols := edgeProtocolsFromCounts(ec)
+		tcpHintCount := int64(0)
 		lastSeen := int64(0)
 		if connEdge, ok := connEdges[id]; ok {
 			observedBy = edgeObservedByBoth
+			observationSources = append(observationSources, edgeObservedByConnHint)
+			protocols = appendProtocol(protocols, edgeProtocolTCP)
+			tcpHintCount = 1
 			lastSeen = connEdge.LastSeen.Unix()
 			delete(connEdges, id)
 		}
 		edges = append(edges, topoEdge{
-			ID:           id,
-			Source:       ek.Src,
-			Target:       ek.Dst,
-			SourceType:   endpointTypeFromID(ek.Src, ec.SrcType),
-			TargetType:   endpointTypeFromID(ek.Dst, ec.DstType),
-			Kind:         edgeKindTrafficMetric,
-			ObservedBy:   observedBy,
-			ObservedOnly: false,
-			LastSeen:     lastSeen,
-			Total:        ec.Total,
-			Success:      ec.Success,
-			Error:        ec.Error,
-			SuccessRate:  rate,
-			AvgLatencyMs: avgLatencyMs,
+			ID:                 id,
+			Source:             ek.Src,
+			Target:             ek.Dst,
+			SourceType:         endpointTypeFromID(ek.Src, ec.SrcType),
+			TargetType:         endpointTypeFromID(ek.Dst, ec.DstType),
+			Kind:               edgeKindTrafficMetric,
+			ObservedBy:         observedBy,
+			ObservationSources: observationSources,
+			Protocols:          protocols,
+			ObservedOnly:       false,
+			HasSemanticMetrics: ec.Total > 0,
+			SemanticCount:      ec.Total,
+			TCPHintCount:       tcpHintCount,
+			MethodCount:        len(ec.MethodKeys),
+			LastSeen:           lastSeen,
+			Total:              ec.Total,
+			Success:            ec.Success,
+			Error:              ec.Error,
+			SuccessRate:        rate,
+			AvgLatencyMs:       avgLatencyMs,
 		})
 	}
 
@@ -518,15 +542,18 @@ func (h *Handler) getTopology(c *gin.Context) {
 		upsertTopoNode(nodeSet, edge.Key.Src, edge.SourceType)
 		upsertTopoNode(nodeSet, edge.Key.Dst, edge.TargetType)
 		edges = append(edges, topoEdge{
-			ID:           id,
-			Source:       edge.Key.Src,
-			Target:       edge.Key.Dst,
-			SourceType:   endpointTypeFromID(edge.Key.Src, edge.SourceType),
-			TargetType:   endpointTypeFromID(edge.Key.Dst, edge.TargetType),
-			Kind:         edgeKindTCPHint,
-			ObservedBy:   edgeObservedByConnHint,
-			ObservedOnly: true,
-			LastSeen:     edge.LastSeen.Unix(),
+			ID:                 id,
+			Source:             edge.Key.Src,
+			Target:             edge.Key.Dst,
+			SourceType:         endpointTypeFromID(edge.Key.Src, edge.SourceType),
+			TargetType:         endpointTypeFromID(edge.Key.Dst, edge.TargetType),
+			Kind:               edgeKindTCPHint,
+			ObservedBy:         edgeObservedByConnHint,
+			ObservationSources: []string{edgeObservedByConnHint},
+			Protocols:          []string{edgeProtocolTCP},
+			ObservedOnly:       true,
+			TCPHintCount:       1,
+			LastSeen:           edge.LastSeen.Unix(),
 		})
 	}
 
@@ -538,8 +565,34 @@ func (h *Handler) getTopology(c *gin.Context) {
 	for _, n := range nodeSet {
 		nodes = append(nodes, n)
 	}
+	sortTopoNodes(nodes)
+	sortTopoEdges(edges)
 
 	c.JSON(http.StatusOK, topoResponse{Nodes: nodes, Edges: edges})
+}
+
+func sortTopoNodes(nodes []topoNode) {
+	sort.Slice(nodes, func(i, j int) bool {
+		if nodes[i].ID != nodes[j].ID {
+			return nodes[i].ID < nodes[j].ID
+		}
+		return nodes[i].Type < nodes[j].Type
+	})
+}
+
+func sortTopoEdges(edges []topoEdge) {
+	sort.Slice(edges, func(i, j int) bool {
+		if edges[i].Source != edges[j].Source {
+			return edges[i].Source < edges[j].Source
+		}
+		if edges[i].Target != edges[j].Target {
+			return edges[i].Target < edges[j].Target
+		}
+		if edges[i].Kind != edges[j].Kind {
+			return edges[i].Kind < edges[j].Kind
+		}
+		return edges[i].ID < edges[j].ID
+	})
 }
 
 func (h *Handler) serviceBackendEdges(namespace string, nodeSet map[string]topoNode) []topoEdge {
@@ -572,17 +625,41 @@ func (h *Handler) serviceBackendEdges(namespace string, nodeSet map[string]topoN
 		upsertTopoNode(nodeSet, serviceID, model.EndpointKindService)
 		upsertTopoNode(nodeSet, workloadID, model.EndpointKindWorkload)
 		edges = append(edges, topoEdge{
-			ID:           id,
-			Source:       serviceID,
-			Target:       workloadID,
-			SourceType:   model.EndpointKindService,
-			TargetType:   model.EndpointKindWorkload,
-			Kind:         edgeKindServiceBackend,
-			ObservedBy:   edgeObservedByBackend,
-			ObservedOnly: true,
+			ID:                 id,
+			Source:             serviceID,
+			Target:             workloadID,
+			SourceType:         model.EndpointKindService,
+			TargetType:         model.EndpointKindWorkload,
+			Kind:               edgeKindServiceBackend,
+			ObservedBy:         edgeObservedByBackend,
+			ObservationSources: []string{edgeObservedByBackend},
+			ObservedOnly:       true,
 		})
 	}
 	return edges
+}
+
+func edgeProtocolsFromCounts(ec aggregator.EdgeCounts) []string {
+	protocols := make([]string, 0, 2)
+	if ec.HTTPCount > 0 {
+		protocols = append(protocols, edgeProtocolHTTP)
+	}
+	if ec.GRPCCount > 0 {
+		protocols = append(protocols, edgeProtocolGRPC)
+	}
+	return protocols
+}
+
+func appendProtocol(protocols []string, protocol string) []string {
+	if protocol == "" {
+		return protocols
+	}
+	for _, existing := range protocols {
+		if existing == protocol {
+			return protocols
+		}
+	}
+	return append(protocols, protocol)
 }
 
 func upsertTopoNode(nodeSet map[string]topoNode, id, typ string) {

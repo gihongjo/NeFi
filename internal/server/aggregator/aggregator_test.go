@@ -1,6 +1,7 @@
 package aggregator
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -247,8 +248,45 @@ func TestAggregator_ServiceRemoteEdge(t *testing.T) {
 	if edge.Total != 1 {
 		t.Fatalf("service edge total = %d, want 1; edges=%v", edge.Total, edges)
 	}
+	if edge.HTTPCount != 1 || edge.GRPCCount != 0 {
+		t.Fatalf("service edge protocols = http:%d grpc:%d, want http:1 grpc:0", edge.HTTPCount, edge.GRPCCount)
+	}
+	if len(edge.MethodKeys) != 1 {
+		t.Fatalf("service edge method keys = %d, want 1", len(edge.MethodKeys))
+	}
 	if edge.SrcType != model.EndpointKindWorkload || edge.DstType != model.EndpointKindService {
 		t.Fatalf("service edge types = %s -> %s", edge.SrcType, edge.DstType)
+	}
+}
+
+func TestAggregator_EdgeMethodKeysCapped(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	events := make([]*nefiv1.TraceEvent, 0, maxEdgeMethodKeys+16)
+	for i := 0; i < maxEdgeMethodKeys+16; i++ {
+		events = append(events, &nefiv1.TraceEvent{
+			Protocol:   1,
+			Namespace:  "default",
+			PodName:    "api-abcdef123-abcde",
+			RemoteNs:   "default",
+			RemotePod:  "client-abcdef123-abcde",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   fmt.Sprintf("/item/%d", i),
+			HttpStatus: 200,
+		})
+	}
+	feedAndWait(s, events)
+
+	edges := a.SnapshotEdges(DefaultWindowSec)
+	edge := edges[EdgeKey{Src: "default/client", Dst: "default/api"}]
+	if edge.Total != int64(maxEdgeMethodKeys+16) {
+		t.Fatalf("edge total = %d, want %d", edge.Total, maxEdgeMethodKeys+16)
+	}
+	if len(edge.MethodKeys) != maxEdgeMethodKeys {
+		t.Fatalf("edge method keys = %d, want cap %d", len(edge.MethodKeys), maxEdgeMethodKeys)
 	}
 }
 

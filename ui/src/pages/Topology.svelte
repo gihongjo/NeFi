@@ -56,7 +56,7 @@
   let currentData = null;
 
   // ── 엣지 레이턴시 패널 ────────────────────────────────────────
-  let panel = $state({ visible: false, loading: false, data: null, src: '', dst: '' });
+  let panel = $state({ visible: false, loading: false, data: null, src: '', dst: '', edge: null });
 
   // SVG 라인 차트 계산
   const CHART = { w: 340, h: 120, pt: 14, pr: 8, pb: 28, pl: 44 };
@@ -105,8 +105,8 @@
   }
 
   // ── 엣지 레이턴시 패널 열기 ───────────────────────────────────
-  async function openEdgePanel(src, dst) {
-    panel = { visible: true, loading: true, data: null, src, dst };
+  async function openEdgePanel(src, dst, edge = null) {
+    panel = { visible: true, loading: true, data: null, src, dst, edge };
     try {
       const data = await fetchEdgeLatency(src, dst, 300);
       panel = { ...panel, loading: false, data };
@@ -298,6 +298,29 @@
     return 'metrics';
   }
 
+  function edgeProtocols(edge) {
+    if (Array.isArray(edge?.protocols) && edge.protocols.length > 0) return edge.protocols;
+    const kind = edgeKind(edge || {});
+    if (kind === 'tcp_hint') return ['tcp'];
+    return [];
+  }
+
+  function edgeSources(edge) {
+    if (Array.isArray(edge?.observation_sources) && edge.observation_sources.length > 0) {
+      return edge.observation_sources;
+    }
+    return [edgeObservedBy(edge || {})];
+  }
+
+  function edgeProtocolText(edge) {
+    const protocols = edgeProtocols(edge);
+    return protocols.length ? protocols.map(p => p.toUpperCase()).join(' + ') : '—';
+  }
+
+  function edgeSourceText(edge) {
+    return edgeSources(edge).map(observedLabel).join(' + ');
+  }
+
   function endpointTypeLabel(value) {
     if (value === 'node') return 'node';
     if (value === 'service') return 'service';
@@ -412,6 +435,12 @@
           kind,
           observed_by,
           observed_only,
+          observation_sources: e.observation_sources || [],
+          protocols: edgeProtocols(e),
+          has_semantic_metrics: !!e.has_semantic_metrics,
+          semantic_count: e.semantic_count || 0,
+          tcp_hint_count: e.tcp_hint_count || 0,
+          method_count: e.method_count || 0,
           last_seen: e.last_seen || 0,
           color: edgeColor(e, observed_only, kind),
         },
@@ -450,7 +479,9 @@
     cy.on('mouseover', 'edge', (e) => {
       const d = e.target.data();
       const pos = e.originalEvent;
-      const observed = `<div><span class="lbl">관측</span> ${observedLabel(d.observed_by)}</div>`;
+      const observed = `<div><span class="lbl">관측</span> ${edgeSourceText(d)}</div>`;
+      const protocols = `<div><span class="lbl">프로토콜</span> ${edgeProtocolText(d)}</div>`;
+      const counts = `<div><span class="lbl">카운트</span> semantic ${d.semantic_count || 0} / TCP ${d.tcp_hint_count || 0} / methods ${d.method_count || 0}</div>`;
       const lastSeen = d.last_seen
         ? `<div><span class="lbl">최근</span> ${fmtTime(d.last_seen)}</div>`
         : '';
@@ -461,7 +492,9 @@
           html: `
             <div><span class="lbl">경로</span> ${d.source} → ${d.target}</div>
             ${observed}
+            ${protocols}
             <div><span class="lbl">상태</span> ${state}</div>
+            ${counts}
             ${lastSeen}
           `,
           x: pos.clientX + 14,
@@ -478,10 +511,12 @@
         html: `
           <div><span class="lbl">경로</span> ${d.source} → ${d.target}</div>
           ${observed}
+          ${protocols}
           <div><span class="lbl">요청</span> ${(d.total || 0).toLocaleString()}</div>
           <div><span class="lbl">성공</span> <span class="green">${(d.success || 0).toLocaleString()}</span></div>
           <div><span class="lbl">에러</span> <span class="red">${(d.error || 0).toLocaleString()}</span></div>
           <div><span class="lbl">성공률</span> <span class="${cls}">${(d.success_rate || 0).toFixed(1)}%</span></div>
+          ${counts}
           ${latency}
           ${lastSeen}
         `,
@@ -503,7 +538,7 @@
       const d = e.target.data();
       if (d.observed_only) return;
       e.target.select();
-      openEdgePanel(d.source, d.target);
+      openEdgePanel(d.source, d.target, d);
     });
 
     // 캔버스 빈 곳 클릭 → 패널 닫기
@@ -687,6 +722,21 @@
           <span class="arrow">→</span>
           <span class="node-id">{panel.dst}</span>
         </div>
+        {#if panel.edge}
+          <div class="edge-meta">
+            {#each edgeProtocols(panel.edge) as protocol}
+              <span class="edge-chip proto">{protocol.toUpperCase()}</span>
+            {/each}
+            {#each edgeSources(panel.edge) as source}
+              <span class="edge-chip source">{observedLabel(source)}</span>
+            {/each}
+            <span class="edge-chip count">{panel.edge.semantic_count || 0} semantic</span>
+            <span class="edge-chip count">{panel.edge.method_count || 0} methods</span>
+            {#if (panel.edge.tcp_hint_count || 0) > 0}
+              <span class="edge-chip count">{panel.edge.tcp_hint_count} TCP</span>
+            {/if}
+          </div>
+        {/if}
 
         {#if panel.loading}
           <div class="panel-loading">로딩 중...</div>
@@ -990,6 +1040,39 @@
     white-space: nowrap;
   }
   .arrow { color: #475569; font-size: 14px; }
+
+  .edge-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin: -4px 20px 12px 0;
+  }
+  .edge-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    min-height: 20px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    font-size: 10px;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .edge-chip.proto {
+    color: #67e8f9;
+    border: 1px solid #155e75;
+    background: #083344;
+  }
+  .edge-chip.source {
+    color: #c4b5fd;
+    border: 1px solid #4c1d95;
+    background: #1e1b4b;
+  }
+  .edge-chip.count {
+    color: #94a3b8;
+    border: 1px solid #334155;
+    background: #111827;
+  }
 
   .stat-row {
     display: flex;
