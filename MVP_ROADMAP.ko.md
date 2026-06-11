@@ -200,7 +200,7 @@ npm --prefix ui run test:topology
 - [x] Helm chart 도입 여부를 결정한다. MVP에서는 보류하고 Kustomize 단일 배포 경로를 유지한다.
 - [x] canary -> prod 전환 절차를 README와 roadmap에 맞춘다.
 - [x] image tag, app version, git commit 매핑 규칙을 정한다.
-- [ ] rollback 절차를 작성한다.
+- [x] rollback 절차를 작성한다.
 - [ ] resource limit, namespace exclude, gRPC allowlist를 설정값으로 노출한다.
 
 결정:
@@ -210,6 +210,7 @@ npm --prefix ui run test:topology
 - Helm은 post-MVP에서 `values.yaml` 기반 설정 요구, chart repository 배포, multi-environment release packaging이 필요해질 때 도입한다.
 - canary -> prod 전환 절차는 [docs/deployment.ko.md](docs/deployment.ko.md)를 기준으로 검증한다.
 - image tag, app version, git commit 매핑은 [docs/release-versioning.ko.md](docs/release-versioning.ko.md)를 기준으로 관리한다.
+- rollback 절차는 [docs/rollback.ko.md](docs/rollback.ko.md)를 기준으로 수행한다.
 
 완료 기준:
 

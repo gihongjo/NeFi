@@ -110,4 +110,4 @@ make agent-disable-node NODE=<canary-node>
 kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 ```
 
-정식 rollback 절차와 image tag 고정 규칙은 별도 Milestone 4 작업에서 관리한다.
+정식 rollback 절차는 [rollback.ko.md](rollback.ko.md), image tag 고정 규칙은 [release-versioning.ko.md](release-versioning.ko.md)를 따른다.

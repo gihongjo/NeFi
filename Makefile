@@ -4,6 +4,7 @@
         server server-image server-deploy server-deploy-image server-logs server-clean \
         proto \
         deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
+        deploy-history rollback-server rollback-agent rollback \
         ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
@@ -118,6 +119,22 @@ deploy-canary:
 deploy-prod:
 	$(KUBECTL) apply -k deploy/overlays/prod
 
+deploy-history:
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout history deployment/nefi-server
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout history daemonset/nefi-agent
+
+rollback-server:
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout undo deployment/nefi-server
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout status deployment/nefi-server --timeout=180s
+
+rollback-agent:
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout undo daemonset/nefi-agent
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout status daemonset/nefi-agent --timeout=180s
+
+rollback:
+	$(MAKE) rollback-server KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
+	$(MAKE) rollback-agent KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
+
 ci-test:
 	scripts/ci/test-go.sh
 
@@ -230,6 +247,10 @@ help:
 	@echo "  make deploy-diff-prod            Show live diff for prod overlay without failing on differences"
 	@echo "  make deploy-canary               Apply canary overlay (nodes labelled nefi-agent=enabled)"
 	@echo "  make deploy-prod                 Apply prod overlay (all schedulable Linux worker nodes)"
+	@echo "  make deploy-history              Show server and agent rollout history"
+	@echo "  make rollback-server             Undo nefi-server Deployment to the previous revision"
+	@echo "  make rollback-agent              Undo nefi-agent DaemonSet to the previous revision"
+	@echo "  make rollback                    Undo both server and agent to previous revisions"
 	@echo "  make ci-test                     Run go test ./..."
 	@echo "  make ci-linux-agent              Run Linux agent/package tests in Docker"
 	@echo "  make ci-arm64-compile            Compile Linux arm64 agent/package tests"
