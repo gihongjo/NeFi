@@ -169,7 +169,7 @@ make demo-soak
 
 작업:
 
-- [ ] edge badge 색상과 라벨을 HTTP/gRPC/TCP/service backend 기준으로 정리한다.
+- [x] edge badge 색상과 라벨을 HTTP/gRPC/TCP/service backend 기준으로 정리한다.
 - [ ] node, service, workload, loopback, external IP endpoint의 시각 구분을 점검한다.
 - [x] edge detail panel에서 source, protocol, semantic count, TCP hint count, method count를 명확히 보여준다.
 - [ ] namespace filter, connected-only filter, edge type filter의 조합을 검증한다.

@@ -223,6 +223,16 @@
           'target-arrow-shape':   g.arrowShape,
           'curve-style':          g.edgeCurve,
           'opacity':              0.8,
+          'label':                'data(label)',
+          'font-size':            '9px',
+          'font-weight':          700,
+          'color':                'data(label_color)',
+          'text-background-color': 'data(label_bg)',
+          'text-background-opacity': 0.92,
+          'text-background-padding': '3px',
+          'text-background-shape': 'roundrectangle',
+          'text-rotation':        'autorotate',
+          'min-zoomed-font-size':  5,
         },
       },
       {
@@ -356,6 +366,25 @@
     return edgeSources(edge).map(observedLabel).join(' + ');
   }
 
+  function edgeGraphLabel(edge) {
+    const kind = edgeKind(edge || {});
+    if (kind === 'service_backend') return 'SVC';
+    if (kind === 'tcp_hint') return 'TCP';
+    const protocols = edgeProtocols(edge || {}).filter(p => p !== 'tcp').map(p => p.toUpperCase());
+    if (protocols.length > 0) return protocols.join('+');
+    return 'METRIC';
+  }
+
+  function edgeLabelStyle(edge) {
+    const kind = edgeKind(edge || {});
+    if (kind === 'service_backend') return { color: '#cbd5e1', bg: '#334155' };
+    if (kind === 'tcp_hint') return { color: '#e2e8f0', bg: '#475569' };
+    const protocols = edgeProtocols(edge || {});
+    if (protocols.includes('grpc')) return { color: '#dbeafe', bg: '#1d4ed8' };
+    if (protocols.includes('http')) return { color: '#dcfce7', bg: '#15803d' };
+    return { color: '#e2e8f0', bg: '#334155' };
+  }
+
   function endpointTypeLabel(value) {
     if (value === 'node') return 'node';
     if (value === 'service') return 'service';
@@ -455,6 +484,7 @@
       const kind = edgeKind(e);
       const observed_by = edgeObservedBy(e);
       const observed_only = edgeObservedOnly(e);
+      const labelStyle = edgeLabelStyle(e);
       elements.push({
         data: {
           id: e.id,
@@ -477,6 +507,9 @@
           tcp_hint_count: e.tcp_hint_count || 0,
           method_count: e.method_count || 0,
           last_seen: e.last_seen || 0,
+          label: edgeGraphLabel(e),
+          label_color: labelStyle.color,
+          label_bg: labelStyle.bg,
           color: edgeColor(e, observed_only, kind),
         },
       });
