@@ -203,6 +203,36 @@ def is_service_backend_edge(edge):
     )
 
 
+def endpoint_allowed(endpoint, endpoint_type):
+    if endpoint_type == "service":
+        return endpoint.startswith(f"service/{demo_ns}/")
+    if endpoint_type == "workload":
+        return endpoint.startswith(f"{demo_ns}/")
+    if endpoint_type in ("node", "external_ip", "external", "loopback"):
+        return True
+    return endpoint == "" or endpoint.startswith(f"{demo_ns}/")
+
+
+def is_unexpected_edge(edge):
+    return not (
+        endpoint_allowed(edge.get("source", ""), edge.get("source_type", ""))
+        and endpoint_allowed(edge.get("target", ""), edge.get("target_type", ""))
+    )
+
+
+def is_unexpected_node(node):
+    node_type = node.get("type", "")
+    node_id = node.get("id", "")
+    namespace = node.get("namespace", "")
+    if node_type == "service":
+        return not node_id.startswith(f"service/{demo_ns}/")
+    if node_type == "workload":
+        return namespace != demo_ns or not node_id.startswith(f"{demo_ns}/")
+    if node_type in ("node", "external_ip", "external", "loopback"):
+        return False
+    return namespace not in ("", demo_ns)
+
+
 last = {}
 while time.time() < deadline:
     events_resp = fetch("/api/v1/events", {"limit": 10000, "namespace": demo_ns})
@@ -212,6 +242,7 @@ while time.time() < deadline:
     )
     events = events_resp.get("events") or []
     edges = topo_resp.get("edges") or []
+    nodes = topo_resp.get("nodes") or []
 
     http_edges = [edge for edge in edges if is_http_edge(edge)]
     grpc_events = [event for event in events if is_grpc_event(event)]
@@ -221,6 +252,8 @@ while time.time() < deadline:
     node_edges = [edge for edge in edges if is_node_edge(edge)]
     service_edges = [edge for edge in edges if is_service_edge(edge)]
     service_backend_edges = [edge for edge in edges if is_service_backend_edge(edge)]
+    unexpected_edges = [edge for edge in edges if is_unexpected_edge(edge)]
+    unexpected_nodes = [node for node in nodes if is_unexpected_node(node)]
     grpc_latency = None
     grpc_latency_ok = False
     grpc_latency_error = ""
@@ -233,7 +266,7 @@ while time.time() < deadline:
 
     last = {
         "event_count": len(events),
-        "node_count": len(topo_resp.get("nodes") or []),
+        "node_count": len(nodes),
         "edge_count": len(edges),
         "http_edges": http_edges[:5],
         "grpc_events": grpc_events[:5],
@@ -246,6 +279,8 @@ while time.time() < deadline:
         "node_edges": node_edges[:5],
         "service_edges": service_edges[:5],
         "service_backend_edges": service_backend_edges[:5],
+        "unexpected_edges": unexpected_edges[:10],
+        "unexpected_nodes": unexpected_nodes[:10],
         "sample_edges": edges[:10],
         "sample_grpc_paths": [
             event.get("grpc_path") for event in events if event.get("grpc_path")
@@ -262,6 +297,8 @@ while time.time() < deadline:
         and node_edges
         and service_edges
         and service_backend_edges
+        and not unexpected_edges
+        and not unexpected_nodes
     ):
         print("[smoke] PASS")
         print(json.dumps(last, indent=2, sort_keys=True))
@@ -269,7 +306,7 @@ while time.time() < deadline:
 
     time.sleep(5)
 
-print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, Redis TCP hint, external IP edge, node edge, service edge, and service backend edge")
+print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, Redis TCP hint, external IP edge, node edge, service edge, service backend edge, and no non-demo namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY
