@@ -891,7 +891,7 @@
 
           {#if d.timeseries && d.timeseries.length >= 2}
             <div class="chart-title">평균 레이턴시 (ms)</div>
-            <svg width={CHART.w} height={CHART.h} class="chart">
+            <svg viewBox={`0 0 ${CHART.w} ${CHART.h}`} class="chart">
               <!-- y축 그리드 + 눈금 -->
               {#each chart.yTicks as tick}
                 <line x1={CHART.pl} y1={tick.y} x2={CHART.w - CHART.pr} y2={tick.y} class="grid-line" />
@@ -1140,7 +1140,10 @@
     position: absolute;
     top: 12px;
     right: 12px;
-    width: 364px;
+    box-sizing: border-box;
+    width: min(396px, calc(100% - 24px));
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
     background: #0f1117;
     border: 1px solid #334155;
     border-radius: 10px;
@@ -1367,7 +1370,11 @@
   }
 
   /* SVG 차트 */
-  .chart { display: block; }
+  .chart {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
   .chart-line {
     fill: none;
     stroke: #6366f1;
@@ -1385,8 +1392,11 @@
     color: #475569;
     flex-shrink: 0;
     border-top: 1px solid #1e293b;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
   }
-  .legend span { margin-right: 16px; }
+  .legend span { margin-right: 0; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
   .dash {
     display: inline-block;
@@ -1457,4 +1467,44 @@
   :global(.tooltip .green) { color: #4ade80; }
   :global(.tooltip .red)   { color: #f87171; }
   :global(.tooltip .yellow){ color: #facc15; }
+
+  @media (max-width: 720px) {
+    .controls {
+      padding: 10px 12px;
+      gap: 8px;
+      align-items: center;
+    }
+    .divider {
+      display: none;
+    }
+    .graph-summary {
+      width: 100%;
+      order: 10;
+    }
+    .legend {
+      padding: 8px 12px;
+      gap: 6px 10px;
+    }
+  }
+
+  @media (max-width: 420px) {
+    .edge-panel {
+      left: 8px;
+      right: 8px;
+      top: 8px;
+      width: auto;
+      max-height: calc(100% - 16px);
+      padding: 14px;
+    }
+    .edge-detail-grid {
+      grid-template-columns: 1fr;
+    }
+    .node-id {
+      max-width: 118px;
+    }
+    .stat {
+      min-width: calc(50% - 4px);
+      box-sizing: border-box;
+    }
+  }
 </style>
