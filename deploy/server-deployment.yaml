@@ -66,7 +66,7 @@ spec:
       serviceAccountName: nefi-server
       containers:
         - name: nefi-server
-          image: ghcr.io/gihongjo/nefi-server:service-backends-20260611110351-eef4418
+          image: ghcr.io/gihongjo/nefi-server:observed-service-backends-20260611111508-e2ec282
           args:
             - --grpc-addr=:9090
             - --http-addr=:8080
