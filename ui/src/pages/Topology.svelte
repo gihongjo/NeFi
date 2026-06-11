@@ -53,7 +53,9 @@
   let cy = null;
   let layoutDone = false;
   let pollTimer = null;
-  let currentData = null;
+  let currentData = $state(null);
+  let loading = $state(true);
+  let loadError = $state('');
 
   // ── 엣지 레이턴시 패널 ────────────────────────────────────────
   let panel = $state({ visible: false, loading: false, data: null, src: '', dst: '', edge: null });
@@ -656,6 +658,9 @@
 
   // ── fetch + 렌더 ───────────────────────────────────────────────
   async function load() {
+    const initialLoad = !currentData;
+    if (initialLoad) loading = true;
+    loadError = '';
     try {
       const data = await fetchTopology(limit, nsFilter.active);
       currentData = data;
@@ -668,6 +673,10 @@
       }
     } catch (err) {
       console.error('topology fetch error:', err);
+      loadError = '토폴로지 API를 불러올 수 없습니다.';
+      if (!currentData) visibleSummary = emptySummary();
+    } finally {
+      if (initialLoad) loading = false;
     }
   }
 
@@ -770,6 +779,9 @@
       {#if showConnectedOnly && visibleSummary.hiddenNodes > 0}
         <span><strong>{visibleSummary.hiddenNodes}</strong> hidden</span>
       {/if}
+      {#if loadError && currentData}
+        <span class="summary-error">갱신 실패</span>
+      {/if}
     </div>
 
     <div class="divider"></div>
@@ -780,6 +792,23 @@
 
   <div class="cy-wrap">
     <div bind:this={container} class="cy"></div>
+
+    {#if loading}
+      <div class="graph-state">
+        <div class="graph-state-title">토폴로지 로딩 중</div>
+        <div class="graph-state-desc">agent 이벤트와 Kubernetes metadata를 불러오는 중입니다.</div>
+      </div>
+    {:else if loadError && !currentData}
+      <div class="graph-state error">
+        <div class="graph-state-title">토폴로지를 불러올 수 없습니다</div>
+        <div class="graph-state-desc">{loadError}</div>
+      </div>
+    {:else if currentData && visibleSummary.nodes === 0}
+      <div class="graph-state">
+        <div class="graph-state-title">표시할 토폴로지가 없습니다</div>
+        <div class="graph-state-desc">현재 namespace와 edge filter 조합에 맞는 node 또는 edge가 없습니다.</div>
+      </div>
+    {/if}
 
     {#if panel.visible}
       <div class="edge-panel">
@@ -1035,6 +1064,11 @@
     color: #e2e8f0;
     font-size: 13px;
   }
+  .graph-summary .summary-error {
+    color: #fca5a5;
+    border-color: #7f1d1d;
+    background: #2f1111;
+  }
 
   .toggle-label {
     display: flex;
@@ -1070,6 +1104,36 @@
 
   .cy-wrap { flex: 1; overflow: hidden; position: relative; }
   .cy { width: 100%; height: 100%; }
+
+  .graph-state {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(360px, calc(100% - 40px));
+    border: 1px solid #1e293b;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.94);
+    padding: 18px 20px;
+    text-align: center;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.35);
+    z-index: 8;
+  }
+  .graph-state.error {
+    border-color: #7f1d1d;
+    background: rgba(47, 17, 17, 0.94);
+  }
+  .graph-state-title {
+    color: #e2e8f0;
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .graph-state-desc {
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 1.5;
+  }
 
   /* ── 엣지 레이턴시 패널 ── */
   .edge-panel {
