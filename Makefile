@@ -4,7 +4,7 @@
         server server-image server-deploy server-deploy-image server-logs server-clean \
         proto \
         deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
-        release-pin \
+        release-preflight release-pin \
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-audit \
         ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build \
@@ -20,6 +20,13 @@ KUBECTL ?= kubectl
 KUBE_NAMESPACE ?= nefi
 DEMO_NAMESPACE ?= nefi-demo
 DEPLOY_OVERLAY ?= canary
+RELEASE_VERSION ?=
+RELEASE_ALLOW_DIRTY ?= 0
+RUN_CHECKS ?= 1
+RUN_SLOW_CHECKS ?= 0
+RUN_IMAGE_BUILD ?= 0
+AGENT_SCOPE ?= mvp
+SERVER_SCOPE ?= mvp
 
 ## Agent (libbpf/CO-RE)
 
@@ -124,6 +131,13 @@ deploy-canary:
 
 deploy-prod:
 	$(KUBECTL) apply -k deploy/overlays/prod
+
+release-preflight:
+	KUBECTL=$(KUBECTL) REGISTRY=$(REGISTRY) TARGETARCH=$(TARGETARCH) \
+	  RELEASE_VERSION=$(RELEASE_VERSION) RELEASE_ALLOW_DIRTY=$(RELEASE_ALLOW_DIRTY) \
+	  RUN_CHECKS=$(RUN_CHECKS) RUN_SLOW_CHECKS=$(RUN_SLOW_CHECKS) RUN_IMAGE_BUILD=$(RUN_IMAGE_BUILD) \
+	  AGENT_SCOPE=$(AGENT_SCOPE) SERVER_SCOPE=$(SERVER_SCOPE) \
+	  scripts/release/preflight.sh
 
 release-pin:
 	KUBECTL=$(KUBECTL) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) scripts/release/update-image-pins.sh
@@ -260,6 +274,7 @@ help:
 	@echo "  make deploy-diff-prod            Show live diff for prod overlay without failing on differences"
 	@echo "  make deploy-canary               Apply canary overlay (nodes labelled nefi-agent=enabled)"
 	@echo "  make deploy-prod                 Apply prod overlay (all schedulable Linux worker nodes)"
+	@echo "  make release-preflight           Check local release readiness (RELEASE_VERSION=v0.1.0-mvp.1)"
 	@echo "  make release-pin                 Update manifest image pins (AGENT_IMAGE=..., SERVER_IMAGE=...)"
 	@echo "  make deploy-history              Show server and agent rollout history"
 	@echo "  make rollback-server             Undo nefi-server Deployment to the previous revision"

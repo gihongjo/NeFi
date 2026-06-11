@@ -71,9 +71,10 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 외부 상태를 바꾸는 작업이므로 사용자 확인 후 수행한다.
 
 1. release tag 이름을 확정한다. 예: `v0.1.0-mvp.1`
-2. current commit 기준 server/agent image를 build/push한다.
-3. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 `deploy/base`, `deploy/overlays/canary`, `deploy/overlays/prod`, flat YAML image pin을 release image tag로 갱신한다.
-4. `make deploy-verify`를 다시 수행한다.
-5. canary -> prod 순서로 release image를 배포한다.
-6. `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`를 수행한다.
-7. Git tag를 생성한다.
+2. `make release-preflight RELEASE_VERSION=...`를 수행해 release image tag와 로컬 검증 상태를 확인한다.
+3. current commit 기준 server/agent image를 build/push한다.
+4. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 `deploy/base`, `deploy/overlays/canary`, `deploy/overlays/prod`, flat YAML image pin을 release image tag로 갱신한다.
+5. `make deploy-verify`를 다시 수행한다.
+6. canary -> prod 순서로 release image를 배포한다.
+7. `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`를 수행한다.
+8. Git tag를 생성한다.

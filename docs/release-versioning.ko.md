@@ -66,6 +66,18 @@ Git tag는 다음 조건을 만족한 뒤 생성한다.
 
 ## Build 명령
 
+release cut 직전에는 먼저 local preflight를 수행한다. 이 명령은 image push, cluster 배포, Git tag 생성을 하지 않고 release version 형식, tag 충돌, clean worktree, 로컬 검증, release image tag 산출만 확인한다.
+
+```bash
+make release-preflight RELEASE_VERSION=v0.1.0-mvp.1
+```
+
+느린 Docker/Linux 검증과 local image build까지 포함하려면 다음처럼 실행한다.
+
+```bash
+RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 make release-preflight RELEASE_VERSION=v0.1.0-mvp.1
+```
+
 ```bash
 COMMIT="$(git rev-parse --short=7 HEAD)"
 STAMP="$(date -u +%Y%m%d%H%M%S)"

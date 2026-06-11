@@ -298,8 +298,9 @@ MVP 이후 작업은 다음으로 미룬다.
 현재 우선순위는 다음 순서다.
 
 1. 사용자 확인 후 release tag와 server/agent image tag를 확정한다.
-2. 현재 commit 기준 release image를 build/push한다.
-3. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest pin을 release image로 고정하고 `make deploy-verify`를 수행한다.
-4. canary -> prod 순서로 release image를 배포한다.
-5. release image 기준 `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak` 결과를 기록한다.
-6. 검증된 release manifest commit에 Git tag를 생성한다.
+2. `make release-preflight RELEASE_VERSION=...`로 release tag/image tag와 로컬 검증 상태를 확인한다.
+3. 현재 commit 기준 release image를 build/push한다.
+4. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest pin을 release image로 고정하고 `make deploy-verify`를 수행한다.
+5. canary -> prod 순서로 release image를 배포한다.
+6. release image 기준 `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak` 결과를 기록한다.
+7. 검증된 release manifest commit에 Git tag를 생성한다.
