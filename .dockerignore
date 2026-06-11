@@ -1,0 +1,42 @@
+# VCS and local tooling
+.git/
+.github/
+.idea/
+.vscode/
+.claude/
+
+# Local build artifacts
+/nefi-server
+/nefi-agent
+bin/
+*.exe
+*.out
+*.log
+coverage.*
+*.coverprofile
+tmp/
+
+# eBPF object files are regenerated inside Docker builds.
+*.o
+
+# Frontend dependencies and generated bundles
+ui/node_modules/
+web/dist/
+
+# Local OS/editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.iml
+
+# Local secrets/config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Personal notes
+explain_eBPF2Go
