@@ -151,6 +151,8 @@ kubectl port-forward -n nefi svc/nefi-server 8080:8080
 
 `make deploy-diff-*` shows differences between the live cluster and the selected overlay, and exits successfully even when differences exist so the diff can be reviewed. Inspect the output before running `deploy-canary` or `deploy-prod`.
 
+For the detailed canary-to-prod checklist, follow [docs/deployment.ko.md](docs/deployment.ko.md).
+
 The flat YAML files are kept for compatibility, but fresh-checkout reproducibility is verified through the overlays.
 
 ```bash

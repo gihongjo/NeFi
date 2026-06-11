@@ -151,6 +151,8 @@ kubectl port-forward -n nefi svc/nefi-server 8080:8080
 
 `make deploy-diff-*`는 live cluster와 overlay 차이를 보여주며, 차이가 있는 경우에도 diff 검토를 위해 성공으로 종료합니다. 출력 내용을 확인한 뒤 `deploy-canary` 또는 `deploy-prod`를 실행하세요.
 
+자세한 canary -> prod 전환 기준은 [docs/deployment.ko.md](docs/deployment.ko.md)를 따릅니다.
+
 flat YAML은 호환성을 위해 남아 있지만, fresh checkout 재현성 검증은 overlay 기준으로 수행합니다.
 
 ```bash
