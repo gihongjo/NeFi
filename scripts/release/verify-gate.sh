@@ -6,6 +6,8 @@ cd "$ROOT_DIR"
 
 KUBECTL="${KUBECTL:-kubectl}"
 KUBE_NAMESPACE="${KUBE_NAMESPACE:-nefi}"
+GIT_REMOTE="${GIT_REMOTE:-origin}"
+CHECK_REMOTE_TAGS="${CHECK_REMOTE_TAGS:-1}"
 RELEASE_VERSION="${RELEASE_VERSION:-}"
 AGENT_IMAGE="${AGENT_IMAGE:-}"
 SERVER_IMAGE="${SERVER_IMAGE:-}"
@@ -33,6 +35,36 @@ require_release_version() {
   if git rev-parse -q --verify "refs/tags/${RELEASE_VERSION}" >/dev/null; then
     fail "git tag already exists: ${RELEASE_VERSION}"
   fi
+  require_remote_tag_absent
+}
+
+require_bool() {
+  local name="$1"
+  local value="$2"
+  case "$value" in
+    0|1) ;;
+    *) fail "${name} must be 0 or 1, got: ${value}" ;;
+  esac
+}
+
+require_remote_tag_absent() {
+  if [[ "$CHECK_REMOTE_TAGS" == "0" ]]; then
+    info "skipping remote tag check because CHECK_REMOTE_TAGS=0"
+    return 0
+  fi
+  git remote get-url "$GIT_REMOTE" >/dev/null 2>&1 || fail "git remote not found for tag check: ${GIT_REMOTE}"
+
+  local output rc
+  set +e
+  output="$(git ls-remote --tags --exit-code "$GIT_REMOTE" "refs/tags/${RELEASE_VERSION}" 2>&1)"
+  rc=$?
+  set -e
+
+  case "$rc" in
+    0) fail "remote git tag already exists on ${GIT_REMOTE}: ${RELEASE_VERSION}" ;;
+    2) return 0 ;;
+    *) fail "failed to check remote git tag on ${GIT_REMOTE}: ${output}" ;;
+  esac
 }
 
 require_image() {
@@ -84,8 +116,9 @@ live_daemonset_image() {
     -o "jsonpath={.spec.template.spec.containers[?(@.name==\"${container}\")].image}{\"\\n\"}"
 }
 
-require_release_version
+require_bool "CHECK_REMOTE_TAGS" "$CHECK_REMOTE_TAGS"
 require_clean_worktree
+require_release_version
 require_image "$AGENT_IMAGE" "nefi-agent"
 require_image "$SERVER_IMAGE" "nefi-server"
 

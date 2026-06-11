@@ -7,8 +7,10 @@ cd "$ROOT_DIR"
 REGISTRY="${REGISTRY:-ghcr.io/gihongjo}"
 TARGETARCH="${TARGETARCH:-amd64}"
 KUBECTL="${KUBECTL:-kubectl}"
+GIT_REMOTE="${GIT_REMOTE:-origin}"
 RELEASE_VERSION="${RELEASE_VERSION:-}"
 RELEASE_ALLOW_DIRTY="${RELEASE_ALLOW_DIRTY:-0}"
+CHECK_REMOTE_TAGS="${CHECK_REMOTE_TAGS:-1}"
 RUN_CHECKS="${RUN_CHECKS:-1}"
 RUN_SLOW_CHECKS="${RUN_SLOW_CHECKS:-0}"
 RUN_IMAGE_BUILD="${RUN_IMAGE_BUILD:-0}"
@@ -47,6 +49,27 @@ require_release_version() {
   if git rev-parse -q --verify "refs/tags/${RELEASE_VERSION}" >/dev/null; then
     fail "git tag already exists: ${RELEASE_VERSION}"
   fi
+  require_remote_tag_absent
+}
+
+require_remote_tag_absent() {
+  if [[ "$CHECK_REMOTE_TAGS" == "0" ]]; then
+    echo "[release-preflight] skipping remote tag check because CHECK_REMOTE_TAGS=0"
+    return 0
+  fi
+  git remote get-url "$GIT_REMOTE" >/dev/null 2>&1 || fail "git remote not found for tag check: ${GIT_REMOTE}"
+
+  local output rc
+  set +e
+  output="$(git ls-remote --tags --exit-code "$GIT_REMOTE" "refs/tags/${RELEASE_VERSION}" 2>&1)"
+  rc=$?
+  set -e
+
+  case "$rc" in
+    0) fail "remote git tag already exists on ${GIT_REMOTE}: ${RELEASE_VERSION}" ;;
+    2) return 0 ;;
+    *) fail "failed to check remote git tag on ${GIT_REMOTE}: ${output}" ;;
+  esac
 }
 
 require_clean_worktree() {
@@ -71,11 +94,12 @@ require_image() {
 }
 
 require_bool "RELEASE_ALLOW_DIRTY" "$RELEASE_ALLOW_DIRTY"
+require_bool "CHECK_REMOTE_TAGS" "$CHECK_REMOTE_TAGS"
 require_bool "RUN_CHECKS" "$RUN_CHECKS"
 require_bool "RUN_SLOW_CHECKS" "$RUN_SLOW_CHECKS"
 require_bool "RUN_IMAGE_BUILD" "$RUN_IMAGE_BUILD"
-require_release_version
 require_clean_worktree
+require_release_version
 require_image "$AGENT_IMAGE" "nefi-agent"
 require_image "$SERVER_IMAGE" "nefi-server"
 

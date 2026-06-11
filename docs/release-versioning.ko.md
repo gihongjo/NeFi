@@ -69,7 +69,7 @@ Git tag는 다음 조건을 만족한 뒤 생성한다.
 
 ## Build 명령
 
-release cut 직전에는 먼저 local preflight를 수행한다. 이 명령은 image push, cluster 배포, Git tag 생성을 하지 않고 release version 형식, tag 충돌, clean worktree, 로컬 검증, release image tag 산출만 확인한다.
+release cut 직전에는 먼저 local preflight를 수행한다. 이 명령은 image push, cluster 배포, Git tag 생성을 하지 않고 release version 형식, 로컬/원격 tag 충돌, clean worktree, 로컬 검증, release image tag 산출만 확인한다.
 
 ```bash
 make release-preflight RELEASE_VERSION=v0.1.0-mvp.1
@@ -147,3 +147,5 @@ Git tag 직전에는 manifest pin과 live cluster image가 release image와 일�
 ```bash
 make release-gate RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
 ```
+
+`release-preflight`와 `release-gate`는 기본적으로 `origin`의 동일 release tag 존재 여부도 확인한다. 네트워크가 없는 로컬 리허설에서만 `CHECK_REMOTE_TAGS=0`으로 비활성화한다.

@@ -15,6 +15,7 @@ trap 'rm -rf "$tmp_dir"' EXIT
 
 repo_dir="$tmp_dir/repo"
 fakebin="$tmp_dir/bin"
+origin_dir="$tmp_dir/origin.git"
 mkdir -p "$repo_dir" "$fakebin"
 
 while IFS= read -r -d '' file; do
@@ -29,6 +30,16 @@ done < <(git ls-files -z)
   git config user.name "nefi ci"
   git add .
   git commit -qm baseline
+)
+
+git init -q --bare "$origin_dir"
+(
+  cd "$repo_dir"
+  git remote add origin "$origin_dir"
+  git push -q origin HEAD:refs/heads/main
+  git tag v0.1.0-mvp.1000
+  git push -q origin refs/tags/v0.1.0-mvp.1000
+  git tag -d v0.1.0-mvp.1000 >/dev/null
 )
 
 cat >"$fakebin/kubectl" <<'SH'
@@ -136,6 +147,16 @@ make release-preflight RELEASE_VERSION=v0.1.0-mvp.999 RUN_CHECKS=0 >"$preflight_
 grep -Fq 'make release-image-check AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"' "$preflight_out"
 grep -Fq 'make release-gate RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
 
+echo "[ci] release preflight rejects remote tag collision"
+if make release-preflight \
+  RELEASE_VERSION=v0.1.0-mvp.1000 \
+  RUN_CHECKS=0 \
+  >"$tmp_dir/preflight-remote-tag.out" 2>&1; then
+  echo "[ci] expected release-preflight to reject remote tag collision" >&2
+  exit 1
+fi
+grep -Fq "remote git tag already exists on origin: v0.1.0-mvp.1000" "$tmp_dir/preflight-remote-tag.out"
+
 echo "[ci] release image check pass"
 make release-image-check \
   AGENT_IMAGE="$agent_image" \
@@ -176,6 +197,17 @@ make release-gate \
   AGENT_IMAGE="$agent_image" \
   SERVER_IMAGE="$server_image" \
   >"$tmp_dir/release-gate-pass.out"
+
+echo "[ci] release gate rejects remote tag collision"
+if make release-gate \
+  RELEASE_VERSION=v0.1.0-mvp.1000 \
+  AGENT_IMAGE="$agent_image" \
+  SERVER_IMAGE="$server_image" \
+  >"$tmp_dir/gate-remote-tag.out" 2>&1; then
+  echo "[ci] expected release-gate to reject remote tag collision" >&2
+  exit 1
+fi
+grep -Fq "remote git tag already exists on origin: v0.1.0-mvp.1000" "$tmp_dir/gate-remote-tag.out"
 
 echo "[ci] release gate rejects live image mismatch"
 export FAKE_SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:mismatch"
