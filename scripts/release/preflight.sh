@@ -132,5 +132,6 @@ NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
 make deploy-diff-prod
 make deploy-prod
 NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
+make release-evidence RELEASE_VERSION="\${RELEASE_VERSION}" AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}"
 git tag "\${RELEASE_VERSION}"
 EOF
