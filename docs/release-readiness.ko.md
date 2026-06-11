@@ -7,8 +7,8 @@
 - branch: `fix/observability-hardening`
 - 마지막 전체 사전 검증 시각: 2026-06-11T21:21:34Z
 - 마지막 전체 사전 검증 commit: `278cf0c5c287c15a9f9f24666572c2d38012a24b`
-- 마지막 full local release preflight: 2026-06-11T22:13:22Z, commit `aada68280476699d0e413bf5abc55b18fce746c9`
-- full local preflight images: `nefi-agent:release-preflight-aada682`, `nefi-server:release-preflight-aada682`
+- 마지막 full local release preflight: 2026-06-11T23:09:47Z, commit `98b4f7144feac0da1d7ff24685383b89e5f449c3`
+- full local preflight images: `nefi-agent:release-preflight-98b4f71`, `nefi-server:release-preflight-98b4f71`
 - release cut 직전 최종 기준은 `make release-preflight RELEASE_VERSION=...` 출력의 source commit으로 다시 고정한다.
 
 ## 완료된 Milestone 점검
@@ -47,7 +47,8 @@
 - `cytoscape-dagre` 업데이트로 `dagre/graphlib/lodash` tree가 제거됐고, UI dependency audit은 0건이다.
 - `release-pin`은 현재 manifest pin으로 idempotent 실행이 통과했고, `:latest` tag 입력은 의도대로 거부했다.
 - `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1`는 clean worktree, release version 형식, tag 충돌, image tag 산출, Go/UI/audit/deploy render, Linux/arm64, generated eBPF diff, local agent/server image build를 모두 통과했다.
-- 이전 local image build 중 Docker BuildKit cache 부족으로 한 차례 실패한 이력이 있으나, 현재 full local preflight에서는 agent/server 이미지 모두 성공했다.
+- `.dockerignore` 추가 후 Docker build context가 크게 줄었고, 현재 full local preflight에서는 agent/server 이미지 모두 성공했다.
+- full local preflight 첫 시도는 Docker 내부 `/tmp` 공간 부족으로 실패했으나, 오래된 BuildKit cache만 정리한 뒤 재시도해 통과했다. 재시도 후 Docker BuildKit cache는 약 6.9GB다.
 - 60초 soak는 restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0으로 통과했다.
 - 정식 release 전에는 release image를 배포한 상태에서 30분 soak를 다시 수행한다.
 
