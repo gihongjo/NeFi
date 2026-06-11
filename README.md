@@ -152,6 +152,7 @@ kubectl port-forward -n nefi svc/nefi-server 8080:8080
 `make deploy-diff-*` shows differences between the live cluster and the selected overlay, and exits successfully even when differences exist so the diff can be reviewed. Inspect the output before running `deploy-canary` or `deploy-prod`.
 
 For the detailed canary-to-prod checklist, follow [docs/deployment.ko.md](docs/deployment.ko.md).
+Image tag and app version mapping rules are documented in [docs/release-versioning.ko.md](docs/release-versioning.ko.md).
 
 The flat YAML files are kept for compatibility, but fresh-checkout reproducibility is verified through the overlays.
 
@@ -172,17 +173,17 @@ make agent-disable-node NODE=<node-name>
 
 ```bash
 # Build and push the server image (includes UI build)
-make server-deploy
+make server-image SERVER_IMAGE=<registry>/nefi-server:<tag> TARGETARCH=amd64
 
 # Build and push the agent image
-make agent-deploy
+make agent-image AGENT_IMAGE=<registry>/nefi-agent:<tag> TARGETARCH=amd64
 ```
 
-The default registry is `ghcr.io/gihongjo`. Override it with:
+The default registry is `ghcr.io/gihongjo`. For release builds and rollouts, pass explicit image tags:
 
 ```bash
-make server-deploy REGISTRY=<your-registry>
-make agent-deploy  REGISTRY=<your-registry>
+make server-deploy SERVER_IMAGE=<registry>/nefi-server:<tag>
+make agent-deploy  AGENT_IMAGE=<registry>/nefi-agent:<tag>
 ```
 
 ### Regenerate eBPF bindings
@@ -197,11 +198,13 @@ make generate-ebpf
 
 ### Kubernetes smoke test
 
-For a real cluster, build and push an agent image, roll it out, then verify
-demo traffic through the server API:
+For a real cluster, build and push explicit server/agent images, roll them out,
+then verify demo traffic through the server API:
 
 ```bash
+make server-image SERVER_IMAGE=<registry>/nefi-server:<tag> TARGETARCH=amd64
 make agent-image AGENT_IMAGE=<registry>/nefi-agent:<tag> TARGETARCH=amd64
+make server-deploy-image SERVER_IMAGE=<registry>/nefi-server:<tag>
 make agent-deploy-image AGENT_IMAGE=<registry>/nefi-agent:<tag>
 make demo-up
 make demo-test

@@ -152,6 +152,7 @@ kubectl port-forward -n nefi svc/nefi-server 8080:8080
 `make deploy-diff-*`는 live cluster와 overlay 차이를 보여주며, 차이가 있는 경우에도 diff 검토를 위해 성공으로 종료합니다. 출력 내용을 확인한 뒤 `deploy-canary` 또는 `deploy-prod`를 실행하세요.
 
 자세한 canary -> prod 전환 기준은 [docs/deployment.ko.md](docs/deployment.ko.md)를 따릅니다.
+image tag와 app version 매핑 규칙은 [docs/release-versioning.ko.md](docs/release-versioning.ko.md)를 따릅니다.
 
 flat YAML은 호환성을 위해 남아 있지만, fresh checkout 재현성 검증은 overlay 기준으로 수행합니다.
 
@@ -171,18 +172,31 @@ make agent-disable-node NODE=<노드-이름>
 > Docker `buildx`와 eBPF 프로그램 컴파일을 위한 Linux 환경(`clang`, `libbpf-dev`, `libelf-dev`)이 필요합니다.
 
 ```bash
-# 서버 이미지 빌드 및 배포 (UI 빌드 포함)
-make server-deploy
+# 서버 이미지 빌드 및 push (UI 빌드 포함)
+make server-image SERVER_IMAGE=<registry>/nefi-server:<tag> TARGETARCH=amd64
 
-# 에이전트 이미지 빌드 및 배포
-make agent-deploy
+# 에이전트 이미지 빌드 및 push
+make agent-image AGENT_IMAGE=<registry>/nefi-agent:<tag> TARGETARCH=amd64
 ```
 
-기본 레지스트리는 `ghcr.io/gihongjo`입니다. 변경하려면:
+기본 레지스트리는 `ghcr.io/gihongjo`입니다. release/build 때는 명시 image tag를 넘깁니다:
 
 ```bash
-make server-deploy REGISTRY=<사용할-레지스트리>
-make agent-deploy  REGISTRY=<사용할-레지스트리>
+make server-deploy SERVER_IMAGE=<registry>/nefi-server:<tag>
+make agent-deploy  AGENT_IMAGE=<registry>/nefi-agent:<tag>
+```
+
+### Kubernetes smoke test
+
+실제 클러스터에서는 명시 server/agent image를 빌드하고 rollout한 뒤 demo traffic을 검증합니다.
+
+```bash
+make server-image SERVER_IMAGE=<registry>/nefi-server:<tag> TARGETARCH=amd64
+make agent-image AGENT_IMAGE=<registry>/nefi-agent:<tag> TARGETARCH=amd64
+make server-deploy-image SERVER_IMAGE=<registry>/nefi-server:<tag>
+make agent-deploy-image AGENT_IMAGE=<registry>/nefi-agent:<tag>
+make demo-up
+make demo-test
 ```
 
 전체 타겟 목록은 `make help`로 확인하세요.

@@ -1,7 +1,7 @@
 .PHONY: agent agent-image generate-ebpf agent-deploy agent-deploy-image agent-logs agent-clean \
         agent-enable-node agent-disable-node \
         ui ui-dev \
-        server server-deploy server-logs server-clean \
+        server server-image server-deploy server-deploy-image server-logs server-clean \
         proto \
         deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
         ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build \
@@ -11,6 +11,7 @@
 REGISTRY ?= ghcr.io/gihongjo
 EBPF_GENERATE_IMAGE ?= nefi-ebpf-generate:local
 AGENT_IMAGE ?= $(REGISTRY)/nefi-agent:latest
+SERVER_IMAGE ?= $(REGISTRY)/nefi-server:latest
 TARGETARCH ?= amd64
 KUBECTL ?= kubectl
 KUBE_NAMESPACE ?= nefi
@@ -69,16 +70,19 @@ ui-dev:
 
 ## Server
 
-server: ui
-	docker build -f Dockerfile.server -t $(REGISTRY)/nefi-server:latest .
-	docker push $(REGISTRY)/nefi-server:latest
+server-image: ui
+	docker buildx build --platform linux/$(TARGETARCH) -f Dockerfile.server -t $(SERVER_IMAGE) --push .
+
+server: server-image
 
 server-deploy: server
-	docker build -f Dockerfile.server -t $(REGISTRY)/nefi-server:latest .
-	docker push $(REGISTRY)/nefi-server:latest
-	kubectl create namespace nefi --dry-run=client -o yaml | kubectl apply -f -
-	kubectl delete deployment nefi-server -n nefi --ignore-not-found
-	kubectl apply -f deploy/server-deployment.yaml
+	$(MAKE) server-deploy-image SERVER_IMAGE=$(SERVER_IMAGE) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
+
+server-deploy-image:
+	$(KUBECTL) create namespace $(KUBE_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
+	$(KUBECTL) apply -f deploy/server-deployment.yaml
+	$(KUBECTL) -n $(KUBE_NAMESPACE) set image deployment/nefi-server nefi-server=$(SERVER_IMAGE)
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout status deployment/nefi-server --timeout=180s
 
 server-logs:
 	kubectl logs -n nefi -l app=nefi-server -f
@@ -210,8 +214,10 @@ help:
 	@echo "  make ui-dev                      Start Vite dev server (localhost:5173)"
 	@echo ""
 	@echo "Server:"
+	@echo "  make server-image                Build and push server image (SERVER_IMAGE=..., TARGETARCH=amd64)"
 	@echo "  make server                      Build UI then server Docker image"
 	@echo "  make server-deploy               Build, push, and deploy Deployment"
+	@echo "  make server-deploy-image         Deploy existing SERVER_IMAGE to the Deployment"
 	@echo "  make server-logs                 Follow server logs"
 	@echo "  make server-clean                Delete Deployment"
 	@echo ""

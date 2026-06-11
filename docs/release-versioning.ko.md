@@ -1,0 +1,116 @@
+# Release Versioning
+
+이 문서는 MVP 기준 image tag, app version, git commit 매핑 규칙을 고정한다.
+
+## 용어
+
+- component image: `nefi-agent`, `nefi-server` 각각의 container image.
+- source commit: component image를 빌드한 git commit.
+- release manifest commit: `deploy/base`, `deploy/overlays/*`, compatibility flat YAML이 특정 image tag 쌍을 가리키도록 갱신된 git commit.
+- app version: release manifest commit에 붙는 Git tag.
+
+## Source of Truth
+
+- 배포 가능한 app version의 기준은 image registry의 `latest`가 아니라 release manifest commit이다.
+- `deploy/overlays/prod/kustomization.yaml`의 image tag 쌍이 prod release의 기준이다.
+- `deploy/overlays/canary/kustomization.yaml`, `deploy/base/*.yaml`, `deploy/*.yaml`은 component별로 prod overlay와 같은 image tag를 가리켜야 한다.
+- `scripts/ci/verify-deploy.sh`는 prod overlay render에서 기대 image를 읽고, base/canary/prod render가 같은 image pin을 갖는지 확인한다.
+- `scripts/ci/verify-deploy.sh`는 canary/prod에 `latest` tag가 들어가면 실패한다.
+
+## Image Tag 규칙
+
+component image tag는 다음 형식을 사용한다.
+
+```text
+<scope>-<utc_timestamp>-<source_short_sha>
+```
+
+예:
+
+```text
+grpc-attach-telemetry-20260611220500-0d90bfe
+topology-summary-20260611231800-309efee
+```
+
+규칙:
+
+- `utc_timestamp`는 `date -u +%Y%m%d%H%M%S` 형식이다.
+- `source_short_sha`는 `git rev-parse --short=7 HEAD` 결과다.
+- 같은 commit에서 server와 agent를 함께 자르는 release라면 두 image tag는 같은 `source_short_sha`를 가져야 한다.
+- 이미 검증된 component image를 조합하는 release라면 server/agent source sha가 달라도 된다. 이 경우 release manifest commit이 그 image 쌍의 app version 기준이다.
+- `latest`는 로컬 개발 편의용으로만 쓰고 canary/prod manifest에는 넣지 않는다.
+
+## App Version 규칙
+
+app version은 release manifest commit에 붙는 Git tag다.
+
+권장 형식:
+
+```text
+v0.1.0-mvp.<n>
+```
+
+예:
+
+```bash
+git tag v0.1.0-mvp.1
+git show v0.1.0-mvp.1
+```
+
+Git tag는 다음 조건을 만족한 뒤 생성한다.
+
+- server/agent image가 registry에 push되어 있다.
+- manifest image pin이 해당 image tag를 가리킨다.
+- `make deploy-verify`가 통과한다.
+- canary -> prod 검증이 통과한다.
+
+## Build 명령
+
+```bash
+COMMIT="$(git rev-parse --short=7 HEAD)"
+STAMP="$(date -u +%Y%m%d%H%M%S)"
+
+AGENT_IMAGE="ghcr.io/gihongjo/nefi-agent:<agent-scope>-${STAMP}-${COMMIT}"
+SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:<server-scope>-${STAMP}-${COMMIT}"
+
+make agent-image AGENT_IMAGE="${AGENT_IMAGE}" TARGETARCH=amd64
+make server-image SERVER_IMAGE="${SERVER_IMAGE}" TARGETARCH=amd64
+```
+
+기존 image를 배포할 때는 build 없이 image만 rollout한다.
+
+```bash
+make agent-deploy-image AGENT_IMAGE="${AGENT_IMAGE}"
+make server-deploy-image SERVER_IMAGE="${SERVER_IMAGE}"
+```
+
+## Manifest 갱신
+
+새 release를 만들 때 다음 위치의 image pin을 component별로 같은 값으로 갱신한다.
+
+- `deploy/base/agent-daemonset.yaml`
+- `deploy/base/server-deployment.yaml`
+- `deploy/agent-daemonset.yaml`
+- `deploy/server-deployment.yaml`
+- `deploy/overlays/canary/kustomization.yaml`
+- `deploy/overlays/prod/kustomization.yaml`
+
+갱신 후 반드시 검증한다.
+
+```bash
+make deploy-verify
+```
+
+## Runtime 확인
+
+실제 cluster에 배포된 image tag는 다음 명령으로 확인한다.
+
+```bash
+kubectl -n nefi get deployment/nefi-server \
+  -o jsonpath='{.spec.template.spec.containers[?(@.name=="nefi-server")].image}{"\n"}'
+
+kubectl -n nefi get daemonset/nefi-agent \
+  -o jsonpath='{.spec.template.spec.containers[?(@.name=="nefi-agent")].image}{"\n"}'
+```
+
+두 값은 배포한 release manifest commit의 image pin과 일치해야 한다.

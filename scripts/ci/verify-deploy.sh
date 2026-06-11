@@ -5,8 +5,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
 KUBECTL="${KUBECTL:-kubectl}"
-AGENT_IMAGE="${AGENT_IMAGE:-ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d90bfe}"
-SERVER_IMAGE="${SERVER_IMAGE:-ghcr.io/gihongjo/nefi-server:topology-summary-20260611231800-309efee}"
+AGENT_IMAGE="${AGENT_IMAGE:-}"
+SERVER_IMAGE="${SERVER_IMAGE:-}"
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -61,6 +61,39 @@ server_dry_run() {
   "$KUBECTL" apply --dry-run=server -f "$file" >/dev/null
 }
 
+extract_component_image() {
+  local file="$1"
+  local component="$2"
+  local reason="$3"
+  local image
+  image="$(
+    awk -v component="$component" '
+      $1 == "image:" {
+        name = $2
+        sub(/^.*\//, "", name)
+        if (name ~ ("^" component ":")) {
+          print $2
+          exit
+        }
+      }
+    ' "$file"
+  )"
+  if [[ -z "$image" ]]; then
+    echo "[ci] missing ${reason} in ${file}" >&2
+    return 1
+  fi
+  printf '%s\n' "$image"
+}
+
+reject_latest_image() {
+  local image="$1"
+  local reason="$2"
+  if [[ "$image" == *":latest" ]]; then
+    echo "[ci] ${reason} must not use latest tag: ${image}" >&2
+    return 1
+  fi
+}
+
 base_render="$tmp_dir/base.yaml"
 canary_render="$tmp_dir/canary.yaml"
 prod_render="$tmp_dir/prod.yaml"
@@ -68,6 +101,19 @@ prod_render="$tmp_dir/prod.yaml"
 render deploy "$base_render"
 render deploy/overlays/canary "$canary_render"
 render deploy/overlays/prod "$prod_render"
+
+if [[ -z "$AGENT_IMAGE" ]]; then
+  AGENT_IMAGE="$(extract_component_image "$prod_render" "nefi-agent" "prod agent image")"
+fi
+if [[ -z "$SERVER_IMAGE" ]]; then
+  SERVER_IMAGE="$(extract_component_image "$prod_render" "nefi-server" "prod server image")"
+fi
+
+echo "[ci] expected agent image: ${AGENT_IMAGE}"
+echo "[ci] expected server image: ${SERVER_IMAGE}"
+
+reject_latest_image "$AGENT_IMAGE" "agent image pin"
+reject_latest_image "$SERVER_IMAGE" "server image pin"
 
 for file in "$base_render" "$canary_render" "$prod_render"; do
   require_text "$file" "image: ${AGENT_IMAGE}" "agent image pin"
