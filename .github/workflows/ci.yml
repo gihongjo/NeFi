@@ -80,6 +80,26 @@ jobs:
       - name: Verify deploy manifests
         run: scripts/ci/verify-deploy.sh
 
+  ui-audit:
+    name: UI dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        run: npm --prefix ui ci
+
+      - name: Audit UI dependencies
+        run: npm --prefix ui audit --audit-level=moderate
+
   docker-build:
     name: Docker image builds
     runs-on: ubuntu-latest

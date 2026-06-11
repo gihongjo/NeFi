@@ -98,6 +98,7 @@ make server-deploy-image SERVER_IMAGE="${SERVER_IMAGE}"
 갱신 후 반드시 검증한다.
 
 ```bash
+make release-pin AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
 make deploy-verify
 ```
 

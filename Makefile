@@ -4,7 +4,9 @@
         server server-image server-deploy server-deploy-image server-logs server-clean \
         proto \
         deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
+        release-pin \
         deploy-history rollback-server rollback-agent rollback \
+        ci-ui-audit \
         ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
@@ -123,6 +125,9 @@ deploy-canary:
 deploy-prod:
 	$(KUBECTL) apply -k deploy/overlays/prod
 
+release-pin:
+	KUBECTL=$(KUBECTL) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) scripts/release/update-image-pins.sh
+
 deploy-history:
 	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout history deployment/nefi-server
 	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout history daemonset/nefi-agent
@@ -154,10 +159,13 @@ ci-generated:
 ci-deploy:
 	KUBECTL=$(KUBECTL) scripts/ci/verify-deploy.sh
 
+ci-ui-audit:
+	npm --prefix ui audit --audit-level=moderate
+
 ci-build:
 	scripts/ci/build-images.sh
 
-ci: ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build
+ci: ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-ui-audit ci-build
 
 ## BCC Test
 
@@ -252,6 +260,7 @@ help:
 	@echo "  make deploy-diff-prod            Show live diff for prod overlay without failing on differences"
 	@echo "  make deploy-canary               Apply canary overlay (nodes labelled nefi-agent=enabled)"
 	@echo "  make deploy-prod                 Apply prod overlay (all schedulable Linux worker nodes)"
+	@echo "  make release-pin                 Update manifest image pins (AGENT_IMAGE=..., SERVER_IMAGE=...)"
 	@echo "  make deploy-history              Show server and agent rollout history"
 	@echo "  make rollback-server             Undo nefi-server Deployment to the previous revision"
 	@echo "  make rollback-agent              Undo nefi-agent DaemonSet to the previous revision"
@@ -261,6 +270,7 @@ help:
 	@echo "  make ci-arm64-compile            Compile Linux arm64 agent/package tests"
 	@echo "  make ci-generated                Regenerate eBPF artifacts and check diff"
 	@echo "  make ci-deploy                   Verify Kubernetes manifest reproducibility"
+	@echo "  make ci-ui-audit                 Run npm audit for UI dependencies"
 	@echo "  make ci-build                    Build agent/server images locally without pushing"
 	@echo "  make ci                          Run all non-Kubernetes CI checks"
 	@echo ""
