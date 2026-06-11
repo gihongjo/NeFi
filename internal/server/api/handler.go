@@ -372,6 +372,9 @@ func (h *Handler) serviceBackendEdges(namespace string, nodeSet map[string]topoN
 		if serviceID == "" || workloadID == "" {
 			continue
 		}
+		if _, observed := nodeSet[serviceID]; !observed {
+			continue
+		}
 		id := topologyEdgeID(serviceID, workloadID)
 		if _, ok := seen[id]; ok {
 			continue

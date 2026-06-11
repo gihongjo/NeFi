@@ -521,7 +521,20 @@ func TestGetTopology_ServiceEndpointEdgeType(t *testing.T) {
 }
 
 func TestGetTopology_ServiceBackendEdge(t *testing.T) {
-	s := &fakeStore{}
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "nefi-demo",
+			PodName:    "grpc-trafficgen-75d74bccd4-fq85g",
+			RemoteNs:   "nefi-demo",
+			RemotePod:  "grpcbin",
+			RemoteKind: model.EndpointKindService,
+			Direction:  1,
+			HttpMethod: "GET",
+			HttpPath:   "/api",
+			HttpStatus: 200,
+		},
+	}}
 	pods := &fakePodLister{backends: []serverk8s.ServiceBackend{
 		{
 			ServiceNamespace: "nefi-demo",
@@ -546,10 +559,19 @@ func TestGetTopology_ServiceBackendEdge(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if len(resp.Edges) != 1 {
-		t.Fatalf("edges: got %d, want 1: %+v", len(resp.Edges), resp.Edges)
+	if len(resp.Edges) != 2 {
+		t.Fatalf("edges: got %d, want 2: %+v", len(resp.Edges), resp.Edges)
 	}
-	edge := resp.Edges[0]
+	var edge *topoEdge
+	for i := range resp.Edges {
+		if resp.Edges[i].Kind == edgeKindServiceBackend {
+			edge = &resp.Edges[i]
+			break
+		}
+	}
+	if edge == nil {
+		t.Fatalf("service backend edge not found: %+v", resp.Edges)
+	}
 	if edge.Source != "service/nefi-demo/grpcbin" || edge.Target != "nefi-demo/grpcbin" {
 		t.Fatalf("backend edge = %s -> %s", edge.Source, edge.Target)
 	}
@@ -558,6 +580,31 @@ func TestGetTopology_ServiceBackendEdge(t *testing.T) {
 	}
 	if edge.SourceType != "service" || edge.TargetType != "workload" {
 		t.Fatalf("backend edge types = %s -> %s", edge.SourceType, edge.TargetType)
+	}
+}
+
+func TestGetTopology_ServiceBackendEdgeRequiresObservedService(t *testing.T) {
+	s := &fakeStore{}
+	pods := &fakePodLister{backends: []serverk8s.ServiceBackend{
+		{
+			ServiceNamespace: "nefi-demo",
+			ServiceName:      "grpcbin",
+			BackendNamespace: "nefi-demo",
+			BackendPod:       "grpcbin-66ddd45bbd-sz2bm",
+		},
+	}}
+
+	r := newRouterWithMetadata(s, pods)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Edges) != 0 || len(resp.Nodes) != 0 {
+		t.Fatalf("metadata-only service should not appear: nodes=%+v edges=%+v", resp.Nodes, resp.Edges)
 	}
 }
 
