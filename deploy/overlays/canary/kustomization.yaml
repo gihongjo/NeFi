@@ -8,4 +8,4 @@ images:
   - name: ghcr.io/gihongjo/nefi-agent
     newTag: grpc-attach-telemetry-20260611220500-0d90bfe
   - name: ghcr.io/gihongjo/nefi-server
-    newTag: grpc-attach-telemetry-20260611220500-0d90bfe
+    newTag: topology-summary-20260611231800-309efee

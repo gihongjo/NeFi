@@ -6,7 +6,7 @@ cd "$ROOT_DIR"
 
 KUBECTL="${KUBECTL:-kubectl}"
 AGENT_IMAGE="${AGENT_IMAGE:-ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d90bfe}"
-SERVER_IMAGE="${SERVER_IMAGE:-ghcr.io/gihongjo/nefi-server:grpc-attach-telemetry-20260611220500-0d90bfe}"
+SERVER_IMAGE="${SERVER_IMAGE:-ghcr.io/gihongjo/nefi-server:topology-summary-20260611231800-309efee}"
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT

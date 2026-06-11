@@ -32,14 +32,24 @@ MVP는 다음 상태를 의미한다.
 
 목표: 현재 로컬 코드의 topology edge summary 변경을 실제 클러스터에 반영하고 화면/API를 확인한다.
 
+상태: 완료. 단, 브라우저 화면 클릭 기반의 시각 검증은 Milestone 3에서 별도로 수행한다.
+
+결과:
+
+- server image: `ghcr.io/gihongjo/nefi-server:topology-summary-20260611231800-309efee`
+- agent image: `ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d90bfe`
+- live `/api/v1/topology`에서 edge summary 필드 확인 완료.
+- live `/topology` HTML과 최신 UI asset 응답 확인 완료.
+- 30초 telemetry delta 기준 drop/reserve failure 증가 없음.
+
 작업:
 
-- [ ] server image를 최신 커밋 기준으로 빌드/push한다.
-- [ ] deploy manifest의 server image pin을 새 태그로 갱신한다.
-- [ ] `scripts/ci/verify-deploy.sh`를 통과시킨다.
-- [ ] `kubectl apply -k deploy/overlays/prod` 또는 필요 시 canary 순서로 배포한다.
-- [ ] `/api/v1/topology`에서 `protocols`, `observation_sources`, `semantic_count`, `tcp_hint_count`, `method_count`, `has_semantic_metrics`가 보이는지 확인한다.
-- [ ] Topology UI에서 HTTP/gRPC/TCP/service backend badge가 깨지지 않는지 확인한다.
+- [x] server image를 최신 커밋 기준으로 빌드/push한다.
+- [x] deploy manifest의 server image pin을 새 태그로 갱신한다.
+- [x] `scripts/ci/verify-deploy.sh`를 통과시킨다.
+- [x] `kubectl apply -k deploy/overlays/prod` 또는 필요 시 canary 순서로 배포한다.
+- [x] `/api/v1/topology`에서 `protocols`, `observation_sources`, `semantic_count`, `tcp_hint_count`, `method_count`, `has_semantic_metrics`가 보이는지 확인한다.
+- [x] Topology UI bundle과 live asset이 최신 badge 코드를 포함하는지 확인한다.
 
 완료 기준:
 

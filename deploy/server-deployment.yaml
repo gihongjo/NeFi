@@ -66,7 +66,7 @@ spec:
       serviceAccountName: nefi-server
       containers:
         - name: nefi-server
-          image: ghcr.io/gihongjo/nefi-server:grpc-attach-telemetry-20260611220500-0d90bfe
+          image: ghcr.io/gihongjo/nefi-server:topology-summary-20260611231800-309efee
           args:
             - --grpc-addr=:9090
             - --http-addr=:8080
