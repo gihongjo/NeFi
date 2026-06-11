@@ -129,6 +129,8 @@ Topology edge 응답은 기존 `observed_by` 필드를 유지하면서
 
 기본 관측 범위는 모든 application namespace입니다. `kube-system`, `nefi`, `calico-system`, `tigera-operator` 등 시스템/CNI namespace와 `calico*`, `kubelet`, `containerd*` 같은 핵심 프로세스는 기본 제외됩니다. gRPC method/status/latency 수집은 전역 attach가 아니라 `nefi.io/grpc-uprobe=enabled` annotation/label 또는 명시 target 기반 opt-in입니다.
 
+agent 바이너리의 raw payload forwarding 기본값은 비활성화입니다. Kubernetes manifest에서는 현재 MVP의 HTTP/HTTP2/gRPC semantic parsing이 아직 `nefi-server`에서 수행되므로 `--send-payload=true`를 명시적으로 켭니다. 이 부분은 production hardening 전에 agent-side parsing으로 옮기는 것이 다음 개선 방향입니다.
+
 권장 배포 방식은 kustomize overlay입니다.
 
 ```bash

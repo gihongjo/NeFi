@@ -132,11 +132,17 @@ curl -s 'http://127.0.0.1:18081/api/v1/topology/edge/latency?src=<src>&dst=<dst>
 작업:
 
 - [x] agent/server resource requests/limits를 정한다.
-- [ ] payload capture 기본값을 재검토한다.
+- [x] payload capture 기본값을 재검토한다.
 - [x] event rate, sent rate, drop delta, BPF reserve failure delta를 확인하는 smoke script를 만든다.
 - [ ] gRPC uprobe attach count, failed count, retry pending count의 정상 범위를 문서화한다.
 - [ ] scanner interval, max method key, conn hint TTL 같은 cardinality/주기 설정을 문서화한다.
 - [ ] 최소 30분 soak test 절차를 작성한다.
+
+결정:
+
+- agent 바이너리의 `--send-payload` 기본값은 false로 둔다.
+- 현재 MVP manifest는 HTTP/HTTP2/gRPC semantic parsing이 server-side에 남아 있으므로 `--send-payload=true`를 명시한다.
+- production hardening 단계에서는 raw payload를 server로 보내지 않도록 HTTP/HTTP2/gRPC enrichment를 agent-side metadata 생성으로 옮긴다.
 
 완료 기준:
 

@@ -64,6 +64,8 @@ spec:
             - --enable-socket-seed=true
             - --log-events=false
             - --log-payload=false
+            # Current semantic HTTP/HTTP2/gRPC parsing runs in nefi-server.
+            # Keep payload forwarding explicit until parser enrichment moves agent-side.
             - --send-payload=true
           securityContext:
             privileged: true

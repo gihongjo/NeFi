@@ -117,7 +117,7 @@ func parseConfig() agentConfig {
 	flag.BoolVar(&cfg.enableOpenSSLUprobe, "enable-openssl-uprobe", false, "enable OpenSSL uprobes for allowed application workloads")
 	flag.BoolVar(&cfg.dangerouslyEnableGoTLSUprobe, "dangerously-enable-gotls-uprobe", false, "enable Go crypto/tls uprobes; experimental and disabled by default")
 	flag.BoolVar(&cfg.enableSocketSeed, "enable-socket-seed", false, "seed existing sockets for allowed application workloads")
-	flag.BoolVar(&cfg.sendPayload, "send-payload", true, "send captured payload to server for temporary server-side protocol parsing")
+	flag.BoolVar(&cfg.sendPayload, "send-payload", false, "send captured payload to server for temporary server-side HTTP/HTTP2 parsing; disabled by default")
 	flag.BoolVar(&cfg.logEvents, "log-events", false, "print captured event summaries to agent stdout")
 	flag.BoolVar(&cfg.logPayload, "log-payload", false, "print captured payload to agent stdout")
 	flag.DurationVar(&cfg.allowedPIDRefreshInterval, "allowed-pid-refresh-interval", 10*time.Second, "interval for reconciling the BPF allowed PID map")

@@ -129,6 +129,8 @@ The detailed MVP roadmap is tracked in [MVP_ROADMAP.ko.md](MVP_ROADMAP.ko.md).
 
 The default observation scope is all application namespaces. System/CNI namespaces such as `kube-system`, `nefi`, `calico-system`, and `tigera-operator`, plus core processes such as `calico*`, `kubelet`, and `containerd*`, are excluded by default. gRPC method/status/latency collection is not attached globally; it requires `nefi.io/grpc-uprobe=enabled` on the workload or an explicit target allowlist.
 
+Raw payload forwarding is disabled by default in the agent binary. The Kubernetes manifests enable `--send-payload=true` explicitly because the current MVP still performs HTTP/HTTP2/gRPC semantic parsing in `nefi-server`; this should move agent-side before broader production hardening.
+
 The recommended deployment path is the kustomize overlays:
 
 ```bash
