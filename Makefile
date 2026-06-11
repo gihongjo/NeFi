@@ -165,6 +165,7 @@ demo-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/redis --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/http-trafficgen --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/redis-trafficgen --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/external-trafficgen --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/grpcbin --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/grpc-trafficgen --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/redis-monitor --timeout=180s

@@ -23,10 +23,11 @@ import (
 
 // deploymentPattern은 Kubernetes Deployment pod 이름 패턴이다.
 //
-//	<deployment>-<replicaset-hash(9-10)>-<pod-hash(5)>
+//	<deployment>-<replicaset-hash(8-10)>-<pod-hash(5)>
 //
-// ReplicaSet 해시와 pod 해시는 소문자 alphanumeric.
-var deploymentPattern = regexp.MustCompile(`^(.+)-[a-z0-9]{9,10}-[a-z0-9]{5}$`)
+// ReplicaSet 해시와 pod 해시는 소문자 alphanumeric이다. 순수 단어로 끝나는
+// 일반 Pod 이름 오탐을 줄이기 위해 두 해시 구간 중 하나는 숫자를 포함해야 한다.
+var deploymentPattern = regexp.MustCompile(`^(.+)-([a-z0-9]{8,10})-([a-z0-9]{5})$`)
 
 // statefulSetPattern은 StatefulSet pod 이름 패턴이다.
 //
@@ -38,12 +39,23 @@ const serviceEndpointPrefix = "service"
 // WorkloadName은 pod 이름에서 workload(Deployment/StatefulSet) 이름을 추출한다.
 func WorkloadName(podName string) string {
 	if m := deploymentPattern.FindStringSubmatch(podName); m != nil {
-		return m[1]
+		if containsDigit(m[2]) || containsDigit(m[3]) {
+			return m[1]
+		}
 	}
 	if m := statefulSetPattern.FindStringSubmatch(podName); m != nil {
 		return m[1]
 	}
 	return podName
+}
+
+func containsDigit(s string) bool {
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			return true
+		}
+	}
+	return false
 }
 
 // EndpointName returns the display/aggregation name for an endpoint.

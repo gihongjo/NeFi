@@ -80,11 +80,11 @@ kubectl -n nefi get pods -o wide
 - `make demo-test`가 HTTP semantic edge, gRPC semantic edge, workload -> service edge, service -> backend inferred edge, Redis TCP-only hint를 검증한다.
 - smoke test가 `/topology`의 `protocols`, `observation_sources`, `semantic_count`, `tcp_hint_count`, `method_count`, `has_semantic_metrics`를 확인한다.
 - smoke test가 `/topology/edge/latency`의 gRPC method/path/status detail을 확인한다.
+- `external-trafficgen`이 낮은 대역폭의 장기 HTTP 다운로드를 유지해 workload -> external IP edge를 재현한다.
 
 남은 범위:
 
 - demo namespace 안에서 workload -> node edge를 안정적으로 재현하는 방법 결정.
-- demo namespace 안에서 workload -> external IP edge를 안정적으로 재현하는 방법 결정.
 
 필수 edge 유형:
 
@@ -93,12 +93,12 @@ kubectl -n nefi get pods -o wide
 - [x] workload -> service edge
 - [x] service -> backend workload inferred edge
 - [ ] workload -> node edge
-- [ ] workload -> external IP edge
+- [x] workload -> external IP edge
 - [x] TCP-only connection hint edge
 
 작업:
 
-- [ ] `nefi-demo` 배포 스크립트를 정리한다.
+- [x] `nefi-demo` 배포 스크립트를 정리한다.
 - [x] demo traffic generator가 HTTP/gRPC/TCP-only 흐름을 안정적으로 만든다.
 - [x] `/api/v1/topology` 응답을 검사하는 smoke/golden test를 추가한다.
 - [x] `/api/v1/topology/edge/latency`에서 gRPC method/path/status가 나오는지 검증한다.
@@ -109,6 +109,10 @@ kubectl -n nefi get pods -o wide
 - fresh cluster 또는 기존 cluster에서 demo 재생성이 가능하다.
 - golden test가 edge type, observed source, protocol, count 필드를 확인한다.
 - server 재시작 후에도 TCP hint 기반 topology가 빠르게 복구된다.
+
+발견한 개선 후보:
+
+- `WorkloadName`은 현재 pod 이름 기반 heuristic이다. 8자리 ReplicaSet hash와 일반 이름 오탐은 보정했지만, MVP 이후 ownerReference 기반 workload 식별로 바꾸는 것이 더 정확하다.
 
 검증:
 

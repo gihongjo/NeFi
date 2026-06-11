@@ -186,8 +186,10 @@ func TestWorkloadName(t *testing.T) {
 		want string
 	}{
 		{"greeter-abc123def-xyz01", "greeter"},
+		{"external-trafficgen-6cf8df99-s5mxt", "external-trafficgen"},
 		{"nginx-7d9c4b8f6-xk9pq", "nginx"},
 		{"mysql-0", "mysql"},
+		{"external-trafficgen-probe", "external-trafficgen-probe"},
 		{"standalone", "standalone"},
 	}
 	for _, tc := range cases {

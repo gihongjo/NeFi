@@ -233,6 +233,42 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  name: external-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: external-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: external-trafficgen
+  template:
+    metadata:
+      labels:
+        app: external-trafficgen
+    spec:
+      containers:
+        - name: curl
+          image: curlimages/curl:8.13.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                curl -fsS --connect-timeout 5 --limit-rate 1024 --max-time 70 --http1.1 \
+                  "http://ipv4.download.thinkbroadband.com/5MB.zip" -o /dev/null || true
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
   name: grpcbin
   namespace: nefi-demo
   labels:
