@@ -66,7 +66,7 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
 
 ## Status
 
-> **Alpha** — core functionality works end-to-end. APIs and data formats may change before v1.0.
+> **MVP candidate** — core topology, demo, overhead, UI, deployment, and troubleshooting flows are implemented and verified locally. The remaining release-cut work is to push immutable release images, pin manifests to those images, run release-image smoke/soak tests, and create the Git tag. APIs and data formats may still change before v1.0.
 
 ### Done
 
@@ -97,7 +97,7 @@ Topology edge responses keep the legacy `observed_by` field and also expose
 edge is HTTP/gRPC telemetry, TCP connectivity only, or Kubernetes Service
 metadata without requiring a detail-panel lookup.
 
-- [x] **Kubernetes manifests** — DaemonSet + Deployment YAML
+- [x] **Kubernetes manifests** — Kustomize base/overlays plus compatibility flat YAML
 - [x] **Multi-arch Docker images** — `linux/amd64` and `linux/arm64`
 
 ### Roadmap
@@ -109,6 +109,9 @@ The detailed MVP roadmap is tracked in [MVP_ROADMAP.ko.md](MVP_ROADMAP.ko.md).
 - [ ] Multi-cluster support
 - [ ] Dashboard authentication
 - [ ] Helm chart (post-MVP; Kustomize is the MVP install path)
+
+MVP release readiness, remaining blockers, and the current live/manifest image
+state are tracked in [docs/release-readiness.ko.md](docs/release-readiness.ko.md).
 
 ---
 

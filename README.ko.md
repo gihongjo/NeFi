@@ -66,7 +66,7 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
 
 ## 현재 상태
 
-> **Alpha** — 핵심 기능은 동작합니다. v1.0 이전에 API와 데이터 형식이 변경될 수 있습니다.
+> **MVP candidate** — 핵심 topology, demo, 오버헤드, UI, 배포, troubleshooting 흐름은 구현됐고 로컬 검증을 통과했습니다. 남은 release-cut 작업은 불변 release image push, manifest image pin 고정, release image 기준 smoke/soak test, Git tag 생성입니다. v1.0 전까지 API와 데이터 형식은 변경될 수 있습니다.
 
 ### 구현 완료
 
@@ -97,7 +97,7 @@ Topology edge 응답은 기존 `observed_by` 필드를 유지하면서
 상세 패널을 열기 전에도 edge가 HTTP/gRPC telemetry인지, TCP 연결만
 관측된 것인지, Kubernetes Service metadata 기반인지 구분합니다.
 
-- [x] **Kubernetes 배포 파일** — DaemonSet + Deployment YAML
+- [x] **Kubernetes 배포 파일** — Kustomize base/overlays 및 호환용 flat YAML
 - [x] **멀티 아키텍처 Docker 이미지** — `linux/amd64` 및 `linux/arm64`
 
 ### 로드맵
@@ -109,6 +109,9 @@ Topology edge 응답은 기존 `observed_by` 필드를 유지하면서
 - [ ] 멀티 클러스터 지원
 - [ ] 대시보드 인증
 - [ ] Helm chart (post-MVP, MVP 설치 경로는 Kustomize)
+
+MVP release readiness, 남은 blocker, 현재 live/manifest image 상태는
+[docs/release-readiness.ko.md](docs/release-readiness.ko.md)에서 관리합니다.
 
 ---
 

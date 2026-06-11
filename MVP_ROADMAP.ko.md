@@ -74,7 +74,7 @@ kubectl -n nefi get pods -o wide
 
 목표: MVP 핵심 edge 유형이 회귀 없이 유지되도록 재현 가능한 demo와 golden 검증을 만든다.
 
-상태: 진행 중
+상태: 완료
 
 완료된 범위:
 
@@ -260,7 +260,7 @@ make deploy-diff-prod
 - [ ] release manifest image pin을 고정한다.
 - [ ] smoke test와 soak test 결과를 기록한다.
 - [ ] Git tag를 생성한다.
-- [ ] README의 상태를 MVP 기준으로 갱신한다.
+- [x] README의 상태를 MVP 기준으로 갱신한다.
 
 완료 기준:
 
@@ -297,8 +297,9 @@ MVP 이후 작업은 다음으로 미룬다.
 
 현재 우선순위는 다음 순서다.
 
-1. Milestone 0: 최신 코드 server image 빌드/배포 및 live UI/API 검증
-2. Milestone 1: demo/golden topology 테스트 구축
-3. Milestone 2: 30분 soak test와 오버헤드 기준 수립
-4. Milestone 3: UI edge 의미 구분 강화
-5. Milestone 4: MVP 배포 패키징 정리
+1. 사용자 확인 후 release tag와 server/agent image tag를 확정한다.
+2. 현재 commit 기준 release image를 build/push한다.
+3. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest pin을 release image로 고정하고 `make deploy-verify`를 수행한다.
+4. canary -> prod 순서로 release image를 배포한다.
+5. release image 기준 `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak` 결과를 기록한다.
+6. 검증된 release manifest commit에 Git tag를 생성한다.
