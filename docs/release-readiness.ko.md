@@ -47,7 +47,7 @@
 - `cytoscape-dagre` 업데이트로 `dagre/graphlib/lodash` tree가 제거됐고, UI dependency audit은 0건이다.
 - `release-pin`은 현재 manifest pin으로 idempotent 실행이 통과했고, `:latest` tag 입력은 의도대로 거부했다.
 - `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1`는 clean worktree, release version 형식, tag 충돌, image tag 산출, Go/UI/audit/deploy render, Linux/arm64, generated eBPF diff, local agent/server image build를 모두 통과했다.
-- 현재 release helper는 원격 tag 충돌 확인도 기본 활성화한다. 네트워크가 없는 로컬 리허설에서만 `CHECK_REMOTE_TAGS=0`으로 비활성화한다.
+- 현재 release helper는 원격 tag 충돌 확인도 기본 활성화하며, 기본 조회 timeout은 15초다. 네트워크가 없는 로컬 리허설에서만 `CHECK_REMOTE_TAGS=0`으로 비활성화한다.
 - `.dockerignore` 추가 후 Docker build context가 크게 줄었고, 현재 full local preflight에서는 agent/server 이미지 모두 성공했다.
 - full local preflight 첫 시도는 Docker 내부 `/tmp` 공간 부족으로 실패했으나, 오래된 BuildKit cache만 정리한 뒤 재시도해 통과했다. 재시도 후 Docker BuildKit cache는 약 6.9GB다.
 - 60초 soak는 restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0으로 통과했다.

@@ -148,4 +148,4 @@ Git tag 직전에는 registry image 존재 여부, manifest pin, live cluster im
 make release-gate RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
 ```
 
-`release-preflight`와 `release-gate`는 기본적으로 `origin`의 동일 release tag 존재 여부도 확인한다. 네트워크가 없는 로컬 리허설에서만 `CHECK_REMOTE_TAGS=0`으로 비활성화한다.
+`release-preflight`와 `release-gate`는 기본적으로 `origin`의 동일 release tag 존재 여부도 확인한다. 기본 원격 조회 timeout은 15초이며, 필요하면 `REMOTE_TAG_CHECK_TIMEOUT_SECONDS=30`처럼 조정한다. 네트워크가 없는 로컬 리허설에서만 `CHECK_REMOTE_TAGS=0`으로 비활성화한다.
