@@ -5,10 +5,10 @@
 ## 최근 검증 기록
 
 - branch: `fix/observability-hardening`
-- 마지막 전체 사전 검증 시각: 2026-06-11T21:21:34Z
-- 마지막 전체 사전 검증 commit: `278cf0c5c287c15a9f9f24666572c2d38012a24b`
-- 마지막 full local release preflight: 2026-06-11T23:09:47Z, commit `98b4f7144feac0da1d7ff24685383b89e5f449c3`
-- full local preflight images: `nefi-agent:release-preflight-98b4f71`, `nefi-server:release-preflight-98b4f71`
+- 마지막 전체 사전 검증 시각: 2026-06-11T23:45:57Z
+- 마지막 전체 사전 검증 commit: `99a4ccff7aa6057ee8e3291828148444ca261f31`
+- 마지막 full local release preflight: 2026-06-11T23:45:57Z, commit `99a4ccff7aa6057ee8e3291828148444ca261f31`
+- full local preflight images: `nefi-agent:release-preflight-99a4ccf`, `nefi-server:release-preflight-99a4ccf`
 - release cut 직전 최종 기준은 `make release-preflight RELEASE_VERSION=...` 출력의 source commit으로 다시 고정한다.
 
 ## 완료된 Milestone 점검
@@ -48,8 +48,8 @@
 - `release-pin`은 현재 manifest pin으로 idempotent 실행이 통과했고, `:latest` tag 입력은 의도대로 거부했다.
 - `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1`는 clean worktree, release version 형식, tag 충돌, image tag 산출, Go/UI/audit/deploy render, Linux/arm64, generated eBPF diff, local agent/server image build를 모두 통과했다.
 - 현재 release helper는 빠른 로컬 preflight에서는 원격 tag 확인을 기본 비활성화하고, tag 직전 `release-gate`에서는 원격 tag 충돌 확인을 기본 활성화한다. 기본 조회 timeout은 15초다.
-- `.dockerignore` 추가 후 Docker build context가 크게 줄었고, 현재 full local preflight에서는 agent/server 이미지 모두 성공했다.
-- full local preflight 첫 시도는 Docker 내부 `/tmp` 공간 부족으로 실패했으나, 오래된 BuildKit cache만 정리한 뒤 재시도해 통과했다. 재시도 후 Docker BuildKit cache는 약 6.9GB다.
+- `.dockerignore` 추가 후 Docker build context가 크게 줄었고, 현재 full local preflight에서는 agent context 약 1.43MB, server context 약 11.71kB로 agent/server 이미지 모두 성공했다.
+- 이전 full local preflight 첫 시도는 Docker 내부 `/tmp` 공간 부족으로 실패했으나, 오래된 BuildKit cache만 정리한 뒤 재시도해 통과했다. 현재 Docker BuildKit cache는 약 8.2GB다.
 - 60초 soak는 restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0으로 통과했다.
 - 정식 release 전에는 release image를 배포한 상태에서 30분 soak를 다시 수행한다.
 
