@@ -131,9 +131,9 @@ curl -s 'http://127.0.0.1:18081/api/v1/topology/edge/latency?src=<src>&dst=<dst>
 
 작업:
 
-- [ ] agent/server resource requests/limits를 정한다.
+- [x] agent/server resource requests/limits를 정한다.
 - [ ] payload capture 기본값을 재검토한다.
-- [ ] event rate, sent rate, drop delta, BPF reserve failure delta를 확인하는 smoke script를 만든다.
+- [x] event rate, sent rate, drop delta, BPF reserve failure delta를 확인하는 smoke script를 만든다.
 - [ ] gRPC uprobe attach count, failed count, retry pending count의 정상 범위를 문서화한다.
 - [ ] scanner interval, max method key, conn hint TTL 같은 cardinality/주기 설정을 문서화한다.
 - [ ] 최소 30분 soak test 절차를 작성한다.
@@ -151,6 +151,7 @@ curl -s 'http://127.0.0.1:18081/api/v1/topology/edge/latency?src=<src>&dst=<dst>
 kubectl -n nefi top pods
 kubectl get pods -A | rg 'calico|tigera|nefi'
 curl -s http://127.0.0.1:18081/api/v1/agents | jq .
+make demo-overhead
 ```
 
 ## Milestone 3: UI MVP 완성도

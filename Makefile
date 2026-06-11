@@ -5,7 +5,7 @@
         proto \
         deploy-verify deploy-canary deploy-prod \
         ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build \
-        demo demo-dev demo-preview demo-up demo-test demo-down \
+        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
 REGISTRY ?= ghcr.io/gihongjo
@@ -174,6 +174,9 @@ demo-up:
 demo-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-smoke-test.sh
 
+demo-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) scripts/k8s-overhead-check.sh
+
 demo-down:
 	$(KUBECTL) delete -f deploy/demo-workloads.yaml --ignore-not-found
 
@@ -226,6 +229,7 @@ help:
 	@echo "Demo workloads (Kubernetes):"
 	@echo "  make demo-up                     Apply demo workloads and wait for rollout"
 	@echo "  make demo-test                   Smoke-test events/topology through the server API"
+	@echo "  make demo-overhead               Check agent drop/reserve-failure deltas"
 	@echo "  make demo-down                   Delete demo workloads"
 	@echo ""
 	@echo "BCC Test:"
