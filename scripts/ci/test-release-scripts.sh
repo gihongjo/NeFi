@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
+REAL_KUBECTL="$(command -v "${KUBECTL:-kubectl}" || true)"
+[[ -n "$REAL_KUBECTL" ]] || {
+  echo "[ci] kubectl is required for release script tests" >&2
+  exit 1
+}
+
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir"' EXIT
+
+repo_dir="$tmp_dir/repo"
+fakebin="$tmp_dir/bin"
+mkdir -p "$repo_dir" "$fakebin"
+
+while IFS= read -r -d '' file; do
+  mkdir -p "$repo_dir/$(dirname "$file")"
+  cp -p "$ROOT_DIR/$file" "$repo_dir/$file"
+done < <(git ls-files -z)
+
+(
+  cd "$repo_dir"
+  git init -q
+  git config user.email nefi-ci@example.invalid
+  git config user.name "nefi ci"
+  git add .
+  git commit -qm baseline
+)
+
+cat >"$fakebin/kubectl" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$1" == "kustomize" ]]; then
+  exec "$REAL_KUBECTL" "$@"
+fi
+
+if [[ "$1" == "apply" ]]; then
+  exit 0
+fi
+
+if [[ "$1" == "-n" ]]; then
+  ns="$2"
+  shift 2
+  case "$1" in
+    rollout)
+      kind="$3"
+      name="${kind#*/}"
+      echo "${kind%%/*} \"${name}\" successfully rolled out"
+      exit 0
+      ;;
+    get)
+      resource="$2"
+      if [[ "$resource" == "deployment/nefi-server" && "${3:-}" == "daemonset/nefi-agent" ]]; then
+        printf 'NAME READY UP-TO-DATE AVAILABLE AGE CONTAINERS IMAGES SELECTOR\n'
+        printf 'nefi-server 1/1 1 1 1m nefi-server %s app=nefi-server\n' "${FAKE_SERVER_IMAGE}"
+        printf 'nefi-agent 1 1 1 1 1 1m nefi-agent %s app=nefi-agent\n' "${FAKE_AGENT_IMAGE}"
+        exit 0
+      fi
+      case "$resource" in
+        deployment/nefi-server)
+          if [[ "${*:3}" == *jsonpath* ]]; then
+            printf '%s\n' "${FAKE_SERVER_IMAGE}"
+          else
+            printf 'NAME READY UP-TO-DATE AVAILABLE AGE CONTAINERS IMAGES SELECTOR\n'
+            printf 'nefi-server 1/1 1 1 1m nefi-server %s app=nefi-server\n' "${FAKE_SERVER_IMAGE}"
+          fi
+          exit 0
+          ;;
+        daemonset/nefi-agent)
+          if [[ "${*:3}" == *jsonpath* ]]; then
+            printf '%s\n' "${FAKE_AGENT_IMAGE}"
+          else
+            printf 'NAME DESIRED CURRENT READY UP-TO-DATE AVAILABLE NODE SELECTOR AGE CONTAINERS IMAGES SELECTOR\n'
+            printf 'nefi-agent 1 1 1 1 1 <none> 1m nefi-agent %s app=nefi-agent\n' "${FAKE_AGENT_IMAGE}"
+          fi
+          exit 0
+          ;;
+        pods)
+          printf 'NAME READY STATUS RESTARTS AGE IP NODE\n'
+          if [[ "$ns" == "${FAKE_NEFI_NAMESPACE:-nefi}" ]]; then
+            printf 'nefi-agent-test 1/1 Running 0 1m 10.0.0.10 node-a\n'
+          else
+            printf 'demo-test 1/1 Running 0 1m 10.0.0.20 node-a\n'
+          fi
+          exit 0
+          ;;
+      esac
+      ;;
+  esac
+fi
+
+echo "fake kubectl: unsupported command: $*" >&2
+exit 1
+SH
+chmod +x "$fakebin/kubectl"
+
+export PATH="$fakebin:$PATH"
+export REAL_KUBECTL
+export FAKE_NEFI_NAMESPACE="nefi"
+
+cd "$repo_dir"
+
+agent_image="$(awk '$1 == "image:" && $2 ~ /nefi-agent:/ {print $2; exit}' deploy/base/agent-daemonset.yaml)"
+server_image="$(awk '$1 == "image:" && $2 ~ /nefi-server:/ {print $2; exit}' deploy/base/server-deployment.yaml)"
+export FAKE_AGENT_IMAGE="$agent_image"
+export FAKE_SERVER_IMAGE="$server_image"
+
+echo "[ci] release preflight dry path"
+preflight_out="$tmp_dir/preflight.out"
+make release-preflight RELEASE_VERSION=v0.1.0-mvp.999 RUN_CHECKS=0 >"$preflight_out"
+grep -Fq 'make release-gate RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
+
+echo "[ci] release evidence output"
+evidence_out="$tmp_dir/evidence.out"
+make release-evidence RELEASE_VERSION=v0.1.0-mvp.999 >"$evidence_out"
+grep -Fq "worktree_state: clean" "$evidence_out"
+grep -Fq "live server matches expected: yes" "$evidence_out"
+grep -Fq "make release-gate RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
+
+echo "[ci] release gate pass"
+make release-gate \
+  RELEASE_VERSION=v0.1.0-mvp.999 \
+  AGENT_IMAGE="$agent_image" \
+  SERVER_IMAGE="$server_image" \
+  >"$tmp_dir/release-gate-pass.out"
+
+echo "[ci] release gate rejects live image mismatch"
+export FAKE_SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:mismatch"
+if make release-gate \
+  RELEASE_VERSION=v0.1.0-mvp.999 \
+  AGENT_IMAGE="$agent_image" \
+  SERVER_IMAGE="$server_image" \
+  >"$tmp_dir/gate-mismatch.out" 2>&1; then
+  echo "[ci] expected release-gate to reject live server mismatch" >&2
+  exit 1
+fi
+grep -Fq "live server image mismatch" "$tmp_dir/gate-mismatch.out"
+export FAKE_SERVER_IMAGE="$server_image"
+
+echo "[ci] release helpers reject latest"
+if make release-gate \
+  RELEASE_VERSION=v0.1.0-mvp.999 \
+  AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:latest \
+  SERVER_IMAGE="$server_image" \
+  >"$tmp_dir/gate-latest.out" 2>&1; then
+  echo "[ci] expected release-gate to reject latest agent image" >&2
+  exit 1
+fi
+grep -Fq "must not use latest" "$tmp_dir/gate-latest.out"
+
+if AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:latest \
+  SERVER_IMAGE="$server_image" \
+  scripts/release/update-image-pins.sh >"$tmp_dir/pin-latest.out" 2>&1; then
+  echo "[ci] expected release-pin to reject latest agent image" >&2
+  exit 1
+fi
+grep -Fq "must not use latest" "$tmp_dir/pin-latest.out"
+
+echo "[ci] release pin idempotent path"
+AGENT_IMAGE="$agent_image" SERVER_IMAGE="$server_image" scripts/release/update-image-pins.sh >"$tmp_dir/release-pin.out"
+git diff --quiet -- deploy
+
+echo "[ci] release scripts PASS"

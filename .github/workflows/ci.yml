@@ -80,6 +80,19 @@ jobs:
       - name: Verify deploy manifests
         run: scripts/ci/verify-deploy.sh
 
+  release-scripts:
+    name: Release helper scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Test release scripts
+        run: scripts/ci/test-release-scripts.sh
+
   ui-audit:
     name: UI dependency audit
     runs-on: ubuntu-latest

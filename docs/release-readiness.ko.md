@@ -32,6 +32,7 @@
 - `npm --prefix ui run test:topology`
 - `npm --prefix ui audit --audit-level=moderate`
 - `make ci-ui-audit`
+- `make ci-release-scripts`
 - `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1`
 - `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`
 - `scripts/ci/build-images.sh`
