@@ -142,7 +142,7 @@ make release-evidence RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_
 
 `AGENT_IMAGE`와 `SERVER_IMAGE`를 생략하면 expected image는 prod overlay의 manifest pin으로 채워진다.
 
-Git tag 직전에는 manifest pin과 live cluster image가 release image와 일치하는지 gate를 통과시킨다.
+Git tag 직전에는 registry image 존재 여부, manifest pin, live cluster image가 release image와 일치하는지 gate를 통과시킨다.
 
 ```bash
 make release-gate RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"

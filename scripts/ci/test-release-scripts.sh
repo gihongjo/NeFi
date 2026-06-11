@@ -209,6 +209,17 @@ if make release-gate \
 fi
 grep -Fq "remote git tag already exists on origin: v0.1.0-mvp.1000" "$tmp_dir/gate-remote-tag.out"
 
+echo "[ci] release gate rejects missing registry image"
+if make release-gate \
+  RELEASE_VERSION=v0.1.0-mvp.999 \
+  AGENT_IMAGE="$agent_image" \
+  SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:missing" \
+  >"$tmp_dir/gate-missing-image.out" 2>&1; then
+  echo "[ci] expected release-gate to reject missing server image" >&2
+  exit 1
+fi
+grep -Fq "image not available in registry" "$tmp_dir/gate-missing-image.out"
+
 echo "[ci] release gate rejects live image mismatch"
 export FAKE_SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:mismatch"
 if make release-gate \

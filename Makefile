@@ -157,7 +157,7 @@ release-evidence:
 	  scripts/release/collect-evidence.sh
 
 release-gate:
-	KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE) GIT_REMOTE=$(GIT_REMOTE) \
+	KUBECTL=$(KUBECTL) DOCKER=$(DOCKER) KUBE_NAMESPACE=$(KUBE_NAMESPACE) GIT_REMOTE=$(GIT_REMOTE) \
 	  CHECK_REMOTE_TAGS=$(CHECK_REMOTE_TAGS) RELEASE_VERSION=$(RELEASE_VERSION) \
 	  AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) \
 	  scripts/release/verify-gate.sh
@@ -301,7 +301,7 @@ help:
 	@echo "  make release-image-check         Verify pushed release images exist (AGENT_IMAGE=..., SERVER_IMAGE=...)"
 	@echo "  make release-pin                 Update manifest image pins (AGENT_IMAGE=..., SERVER_IMAGE=...)"
 	@echo "  make release-evidence            Print Markdown release evidence (RELEASE_VERSION=...)"
-	@echo "  make release-gate                Verify manifest/live images before Git tag"
+	@echo "  make release-gate                Verify registry, manifest, and live images before Git tag"
 	@echo "  make deploy-history              Show server and agent rollout history"
 	@echo "  make rollback-server             Undo nefi-server Deployment to the previous revision"
 	@echo "  make rollback-agent              Undo nefi-agent DaemonSet to the previous revision"

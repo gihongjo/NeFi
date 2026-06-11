@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
 KUBECTL="${KUBECTL:-kubectl}"
+DOCKER="${DOCKER:-docker}"
 KUBE_NAMESPACE="${KUBE_NAMESPACE:-nefi}"
 GIT_REMOTE="${GIT_REMOTE:-origin}"
 CHECK_REMOTE_TAGS="${CHECK_REMOTE_TAGS:-1}"
@@ -138,6 +139,10 @@ info "release version: ${RELEASE_VERSION}"
 info "source commit: $(git rev-parse HEAD)"
 info "agent image: ${AGENT_IMAGE}"
 info "server image: ${SERVER_IMAGE}"
+
+info "checking release image availability"
+DOCKER="$DOCKER" AGENT_IMAGE="$AGENT_IMAGE" SERVER_IMAGE="$SERVER_IMAGE" \
+  scripts/release/verify-images.sh
 
 info "verifying manifest reproducibility"
 KUBECTL="$KUBECTL" AGENT_IMAGE="$AGENT_IMAGE" SERVER_IMAGE="$SERVER_IMAGE" scripts/ci/verify-deploy.sh
