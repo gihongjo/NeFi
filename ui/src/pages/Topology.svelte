@@ -929,6 +929,7 @@
     <span><span class="node-key service"></span>service</span>
     <span><span class="node-key loopback"></span>loopback</span>
     <span><span class="node-key external-ip"></span>external IP</span>
+    <span><span class="node-key external"></span>external</span>
   </div>
 </div>
 
@@ -1448,6 +1449,11 @@
     background: #a78bfa;
     border-color: #7c3aed;
     transform: rotate(45deg);
+  }
+  .node-key.external {
+    background: #94a3b8;
+    border-color: #475569;
+    clip-path: polygon(50% 100%, 0 0, 50% 24%, 100% 0);
   }
 
   .tooltip {
