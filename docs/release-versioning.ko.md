@@ -148,4 +148,4 @@ Git tag 직전에는 registry image 존재 여부, manifest pin, live cluster im
 make release-gate RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
 ```
 
-`release-preflight`는 빠른 로컬 리허설을 위해 원격 tag 조회를 기본 비활성화한다. preflight에서도 원격 tag 충돌을 확인하려면 `PREFLIGHT_CHECK_REMOTE_TAGS=1`을 지정한다. `release-gate`는 기본적으로 `origin`의 동일 release tag 존재 여부를 확인하며, 원격 조회 timeout은 15초다. 필요하면 `REMOTE_TAG_CHECK_TIMEOUT_SECONDS=30`처럼 조정한다.
+`release-preflight`는 빠른 로컬 리허설을 위해 원격 tag 조회를 기본 비활성화한다. preflight에서도 원격 tag 충돌을 확인하려면 `PREFLIGHT_CHECK_REMOTE_TAGS=1`을 지정한다. `release-gate`는 기본적으로 `origin`의 동일 release tag 존재 여부를 확인하며, 원격 조회 timeout은 15초다. GitHub SSH remote는 tag 조회 시 읽기 전용 HTTPS URL로 자동 전환한다. 필요하면 `REMOTE_TAG_CHECK_TIMEOUT_SECONDS=30`처럼 조정한다.

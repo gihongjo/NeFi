@@ -202,6 +202,7 @@ case "$1" in
     exit 1
     ;;
   ls-remote)
+    printf '%s\n' "${4:-}" >> "${SLOW_GIT_LOG:?}"
     sleep 10 &
     child="$!"
     trap 'kill "$child" 2>/dev/null || true; exit 143' TERM INT
@@ -216,6 +217,7 @@ SH
 chmod +x "$slowgit/git"
 
 if PATH="$slowgit:$PATH" \
+  SLOW_GIT_LOG="$tmp_dir/slowgit-targets.out" \
   RELEASE_VERSION=v0.1.0-mvp.1001 \
   REMOTE_TAG_CHECK_TIMEOUT_SECONDS=1 \
   scripts/release/check-tag-available.sh \
@@ -224,6 +226,7 @@ if PATH="$slowgit:$PATH" \
   exit 1
 fi
 grep -Fq "remote tag check timed out after 1s" "$tmp_dir/tag-check-timeout.out"
+grep -Fq "https://github.com/example/slow.git" "$tmp_dir/slowgit-targets.out"
 
 echo "[ci] release evidence output"
 evidence_out="$tmp_dir/evidence.out"

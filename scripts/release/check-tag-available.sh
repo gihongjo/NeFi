@@ -36,6 +36,7 @@ require_positive_int() {
 
 run_git_ls_remote_tag() {
   local remote_url="$1"
+  local target="$2"
   local output_file timeout_file pid watcher rc
 
   output_file="$(mktemp)"
@@ -46,10 +47,10 @@ run_git_ls_remote_tag() {
     if [[ -z "${GIT_SSH_COMMAND:-}" && ( "$remote_url" == git@* || "$remote_url" == ssh://* ) ]]; then
       GIT_TERMINAL_PROMPT=0 \
       GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10 -o NumberOfPasswordPrompts=0" \
-        git ls-remote --tags --exit-code "$GIT_REMOTE" "refs/tags/${RELEASE_VERSION}"
+        git ls-remote --tags --exit-code "$target" "refs/tags/${RELEASE_VERSION}"
     else
       GIT_TERMINAL_PROMPT=0 \
-        git ls-remote --tags --exit-code "$GIT_REMOTE" "refs/tags/${RELEASE_VERSION}"
+        git ls-remote --tags --exit-code "$target" "refs/tags/${RELEASE_VERSION}"
     fi
   ) >"$output_file" 2>&1 &
   pid=$!
@@ -94,17 +95,38 @@ run_git_ls_remote_tag() {
   return "$rc"
 }
 
+github_https_url_for_remote() {
+  local remote_url="$1"
+  case "$remote_url" in
+    git@github.com:*)
+      printf 'https://github.com/%s\n' "${remote_url#git@github.com:}"
+      ;;
+    ssh://git@github.com/*)
+      printf 'https://github.com/%s\n' "${remote_url#ssh://git@github.com/}"
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 require_remote_tag_absent() {
   if [[ "$CHECK_REMOTE_TAGS" == "0" ]]; then
     info "skipping remote tag check because CHECK_REMOTE_TAGS=0"
     return 0
   fi
 
-  local remote_url output rc
+  local remote_url tag_target output rc
   remote_url="$(git remote get-url "$GIT_REMOTE" 2>/dev/null)" || fail "git remote not found for tag check: ${GIT_REMOTE}"
+  tag_target="$GIT_REMOTE"
+  if tag_target="$(github_https_url_for_remote "$remote_url")"; then
+    remote_url="$tag_target"
+  else
+    tag_target="$GIT_REMOTE"
+  fi
 
   set +e
-  output="$(run_git_ls_remote_tag "$remote_url" 2>&1)"
+  output="$(run_git_ls_remote_tag "$remote_url" "$tag_target" 2>&1)"
   rc=$?
   set -e
 
