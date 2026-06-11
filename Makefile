@@ -4,7 +4,7 @@
         server server-image server-deploy server-deploy-image server-logs server-clean \
         proto \
         deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
-        release-preflight release-pin \
+        release-preflight release-pin release-evidence \
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-audit \
         ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build \
@@ -142,6 +142,13 @@ release-preflight:
 release-pin:
 	KUBECTL=$(KUBECTL) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) scripts/release/update-image-pins.sh
 
+release-evidence:
+	@KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) \
+	  RELEASE_VERSION=$(RELEASE_VERSION) \
+	  $(if $(filter command line environment,$(origin AGENT_IMAGE)),AGENT_IMAGE=$(AGENT_IMAGE),) \
+	  $(if $(filter command line environment,$(origin SERVER_IMAGE)),SERVER_IMAGE=$(SERVER_IMAGE),) \
+	  scripts/release/collect-evidence.sh
+
 deploy-history:
 	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout history deployment/nefi-server
 	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout history daemonset/nefi-agent
@@ -276,6 +283,7 @@ help:
 	@echo "  make deploy-prod                 Apply prod overlay (all schedulable Linux worker nodes)"
 	@echo "  make release-preflight           Check local release readiness (RELEASE_VERSION=v0.1.0-mvp.1)"
 	@echo "  make release-pin                 Update manifest image pins (AGENT_IMAGE=..., SERVER_IMAGE=...)"
+	@echo "  make release-evidence            Print Markdown release evidence (RELEASE_VERSION=...)"
 	@echo "  make deploy-history              Show server and agent rollout history"
 	@echo "  make rollback-server             Undo nefi-server Deployment to the previous revision"
 	@echo "  make rollback-agent              Undo nefi-agent DaemonSet to the previous revision"

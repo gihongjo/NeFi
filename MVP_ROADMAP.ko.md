@@ -258,7 +258,7 @@ make deploy-diff-prod
 - [x] 모든 milestone 완료 여부를 점검한다.
 - [ ] release image를 빌드/push한다.
 - [ ] release manifest image pin을 고정한다.
-- [ ] smoke test와 soak test 결과를 기록한다.
+- [ ] smoke test와 soak test 결과를 release evidence로 기록한다.
 - [ ] Git tag를 생성한다.
 - [x] README의 상태를 MVP 기준으로 갱신한다.
 
@@ -302,5 +302,5 @@ MVP 이후 작업은 다음으로 미룬다.
 3. 현재 commit 기준 release image를 build/push한다.
 4. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest pin을 release image로 고정하고 `make deploy-verify`를 수행한다.
 5. canary -> prod 순서로 release image를 배포한다.
-6. release image 기준 `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak` 결과를 기록한다.
+6. release image 기준 `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak` 결과를 `make release-evidence` 출력에 기록한다.
 7. 검증된 release manifest commit에 Git tag를 생성한다.

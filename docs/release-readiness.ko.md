@@ -81,4 +81,5 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 5. `make deploy-verify`를 다시 수행한다.
 6. canary -> prod 순서로 release image를 배포한다.
 7. `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`를 수행한다.
-8. Git tag를 생성한다.
+8. `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 release image, live image, smoke/soak 결과를 기록한다.
+9. Git tag를 생성한다.

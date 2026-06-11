@@ -63,6 +63,7 @@ Git tag는 다음 조건을 만족한 뒤 생성한다.
 - manifest image pin이 해당 image tag를 가리킨다.
 - `make deploy-verify`가 통과한다.
 - canary -> prod 검증이 통과한다.
+- `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 live image와 smoke/soak 결과가 기록되어 있다.
 
 ## Build 명령
 
@@ -127,3 +128,11 @@ kubectl -n nefi get daemonset/nefi-agent \
 ```
 
 두 값은 배포한 release manifest commit의 image pin과 일치해야 한다.
+
+release tag 생성 전에는 같은 정보를 Markdown evidence로 남긴다.
+
+```bash
+make release-evidence RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
+```
+
+`AGENT_IMAGE`와 `SERVER_IMAGE`를 생략하면 expected image는 prod overlay의 manifest pin으로 채워진다.
