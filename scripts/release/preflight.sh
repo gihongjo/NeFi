@@ -57,11 +57,23 @@ require_remote_tag_absent() {
     echo "[release-preflight] skipping remote tag check because CHECK_REMOTE_TAGS=0"
     return 0
   fi
-  git remote get-url "$GIT_REMOTE" >/dev/null 2>&1 || fail "git remote not found for tag check: ${GIT_REMOTE}"
+  local remote_url
+  remote_url="$(git remote get-url "$GIT_REMOTE" 2>/dev/null)" || fail "git remote not found for tag check: ${GIT_REMOTE}"
 
   local output rc
   set +e
-  output="$(git ls-remote --tags --exit-code "$GIT_REMOTE" "refs/tags/${RELEASE_VERSION}" 2>&1)"
+  if [[ -z "${GIT_SSH_COMMAND:-}" && ( "$remote_url" == git@* || "$remote_url" == ssh://* ) ]]; then
+    output="$(
+      GIT_TERMINAL_PROMPT=0 \
+      GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10 -o NumberOfPasswordPrompts=0" \
+      git ls-remote --tags --exit-code "$GIT_REMOTE" "refs/tags/${RELEASE_VERSION}" 2>&1
+    )"
+  else
+    output="$(
+      GIT_TERMINAL_PROMPT=0 \
+      git ls-remote --tags --exit-code "$GIT_REMOTE" "refs/tags/${RELEASE_VERSION}" 2>&1
+    )"
+  fi
   rc=$?
   set -e
 
