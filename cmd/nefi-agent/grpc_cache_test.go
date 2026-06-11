@@ -2,7 +2,11 @@
 
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/gihongjo/nefi/internal/model"
+)
 
 func resetGRPCTestCaches() {
 	grpcStreamMu.Lock()
@@ -14,24 +18,24 @@ func resetGRPCTestCaches() {
 func TestGRPCPIDRemoteFallbackReturnsSinglePeer(t *testing.T) {
 	resetGRPCTestCaches()
 
-	setGRPCPIDRemote(100, 0x0a000001, "default", "grpcbin-abc")
+	setGRPCPIDRemote(100, 0x0a000001, "default", "grpcbin-abc", model.EndpointKindService)
 
-	ip, ns, pod, ok := getGRPCPIDRemote(100)
+	ip, ns, pod, kind, ok := getGRPCPIDRemote(100)
 	if !ok {
 		t.Fatalf("expected single peer fallback")
 	}
-	if ip != 0x0a000001 || ns != "default" || pod != "grpcbin-abc" {
-		t.Fatalf("fallback = ip=%x ns=%q pod=%q", ip, ns, pod)
+	if ip != 0x0a000001 || ns != "default" || pod != "grpcbin-abc" || kind != model.EndpointKindService {
+		t.Fatalf("fallback = ip=%x ns=%q pod=%q kind=%q", ip, ns, pod, kind)
 	}
 }
 
 func TestGRPCPIDRemoteFallbackRejectsMultiplePeers(t *testing.T) {
 	resetGRPCTestCaches()
 
-	setGRPCPIDRemote(100, 0x0a000001, "default", "grpcbin-a")
-	setGRPCPIDRemote(100, 0x0a000002, "default", "grpcbin-b")
+	setGRPCPIDRemote(100, 0x0a000001, "default", "grpcbin-a", model.EndpointKindWorkload)
+	setGRPCPIDRemote(100, 0x0a000002, "default", "grpcbin-b", model.EndpointKindWorkload)
 
-	if _, _, _, ok := getGRPCPIDRemote(100); ok {
+	if _, _, _, _, ok := getGRPCPIDRemote(100); ok {
 		t.Fatalf("multiple active peers should not be used as fallback")
 	}
 }

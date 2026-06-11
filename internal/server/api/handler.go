@@ -62,6 +62,7 @@ type eventResponse struct {
 	LatencyMs       float64 `json:"latency_ms,omitempty"`
 	RemotePod       string  `json:"remote_pod,omitempty"`
 	RemoteNs        string  `json:"remote_ns,omitempty"`
+	RemoteKind      string  `json:"remote_kind,omitempty"`
 	RemoteIp        uint32  `json:"remote_ip,omitempty"`
 	GrpcPath        string  `json:"grpc_path,omitempty"`
 	GrpcStatus      *int32  `json:"grpc_status,omitempty"`
@@ -180,6 +181,7 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 			GrpcStreamId:    ev.GrpcStreamId,
 			RemotePod:       ev.RemotePod,
 			RemoteNs:        ev.RemoteNs,
+			RemoteKind:      ev.RemoteKind,
 			RemoteIp:        ev.RemoteIp,
 		})
 	}
@@ -253,9 +255,9 @@ func (h *Handler) getTopology(c *gin.Context) {
 		if ev.PodName == "" {
 			continue
 		}
-		localID := aggregator.EndpointID(ev.Namespace, ev.PodName)
+		localID := aggregator.EndpointIDForKind(model.EndpointKindWorkload, ev.Namespace, ev.PodName)
 		if _, ok := nodeSet[localID]; !ok {
-			nodeSet[localID] = topoNodeFromID(localID)
+			nodeSet[localID] = topoNodeFromID(localID, model.EndpointKindWorkload)
 		}
 	}
 
@@ -279,11 +281,8 @@ func (h *Handler) getTopology(c *gin.Context) {
 		}
 
 		// 엣지 양 끝 노드가 nodeSet에 없으면 추가 (리모트 노드 포함)
-		for _, id := range []string{ek.Src, ek.Dst} {
-			if _, ok := nodeSet[id]; !ok {
-				nodeSet[id] = topoNodeFromID(id)
-			}
-		}
+		upsertTopoNode(nodeSet, ek.Src, ec.SrcType)
+		upsertTopoNode(nodeSet, ek.Dst, ec.DstType)
 
 		rate := 0.0
 		if ec.Total > 0 {
@@ -305,8 +304,8 @@ func (h *Handler) getTopology(c *gin.Context) {
 			ID:           id,
 			Source:       ek.Src,
 			Target:       ek.Dst,
-			SourceType:   endpointTypeFromID(ek.Src),
-			TargetType:   endpointTypeFromID(ek.Dst),
+			SourceType:   endpointTypeFromID(ek.Src, ec.SrcType),
+			TargetType:   endpointTypeFromID(ek.Dst, ec.DstType),
 			ObservedBy:   observedBy,
 			ObservedOnly: false,
 			LastSeen:     lastSeen,
@@ -319,17 +318,14 @@ func (h *Handler) getTopology(c *gin.Context) {
 	}
 
 	for id, edge := range connEdges {
-		for _, nodeID := range []string{edge.Key.Src, edge.Key.Dst} {
-			if _, ok := nodeSet[nodeID]; !ok {
-				nodeSet[nodeID] = topoNodeFromID(nodeID)
-			}
-		}
+		upsertTopoNode(nodeSet, edge.Key.Src, edge.SourceType)
+		upsertTopoNode(nodeSet, edge.Key.Dst, edge.TargetType)
 		edges = append(edges, topoEdge{
 			ID:           id,
 			Source:       edge.Key.Src,
 			Target:       edge.Key.Dst,
-			SourceType:   endpointTypeFromID(edge.Key.Src),
-			TargetType:   endpointTypeFromID(edge.Key.Dst),
+			SourceType:   endpointTypeFromID(edge.Key.Src, edge.SourceType),
+			TargetType:   endpointTypeFromID(edge.Key.Dst, edge.TargetType),
 			ObservedBy:   edgeObservedByConnHint,
 			ObservedOnly: true,
 			LastSeen:     edge.LastSeen.Unix(),
@@ -344,11 +340,29 @@ func (h *Handler) getTopology(c *gin.Context) {
 	c.JSON(http.StatusOK, topoResponse{Nodes: nodes, Edges: edges})
 }
 
-func topoNodeFromID(id string) topoNode {
+func upsertTopoNode(nodeSet map[string]topoNode, id, typ string) {
+	if id == "" {
+		return
+	}
+	n, ok := nodeSet[id]
+	if !ok {
+		nodeSet[id] = topoNodeFromID(id, typ)
+		return
+	}
+	if typ != "" && n.Type != typ {
+		n.Type = typ
+		nodeSet[id] = n
+	}
+}
+
+func topoNodeFromID(id, typ string) topoNode {
 	ns, name := splitNodeID(id)
 	displayName := name
 	if ns == "" {
 		displayName = id
+	}
+	if typ == "" {
+		typ = endpointTypeFromID(id, "")
 	}
 	return topoNode{
 		ID:          id,
@@ -356,28 +370,31 @@ func topoNodeFromID(id string) topoNode {
 		Workload:    name,
 		Name:        name,
 		DisplayName: displayName,
-		Type:        endpointTypeFromID(id),
+		Type:        typ,
 	}
 }
 
-func endpointTypeFromID(id string) string {
-	namespace := namespaceFromID(id)
-	if namespace == model.NodeEndpointNamespace {
-		return "node"
+func endpointTypeFromID(id, hint string) string {
+	if hint != "" {
+		return hint
 	}
 	if isKnownServiceEndpoint(id) {
-		return "service"
+		return model.EndpointKindService
+	}
+	namespace, _, kind := aggregator.SplitEndpointID(id)
+	if kind != "" && kind != model.EndpointKindExternal {
+		return kind
 	}
 	if namespace != "" {
-		return "workload"
+		return model.EndpointKindWorkload
 	}
 	if ip := net.ParseIP(id); ip != nil {
 		if ip.IsLoopback() {
-			return "loopback"
+			return model.EndpointKindLoopback
 		}
-		return "external_ip"
+		return model.EndpointKindExternalIP
 	}
-	return "external"
+	return model.EndpointKindExternal
 }
 
 func isKnownServiceEndpoint(id string) bool {
@@ -393,24 +410,16 @@ func topologyEdgeID(src, dst string) string {
 	return src + "->" + dst
 }
 
-// namespaceFromID는 "ns/workload" 형태에서 ns를 반환한다. "/" 없으면 "".
+// namespaceFromID는 endpoint ID에서 실제 Kubernetes namespace를 반환한다.
 func namespaceFromID(id string) string {
-	for i, c := range id {
-		if c == '/' {
-			return id[:i]
-		}
-	}
-	return ""
+	ns, _, _ := aggregator.SplitEndpointID(id)
+	return ns
 }
 
-// splitNodeID는 "ns/workload" → (ns, workload), "workload" → ("", workload).
+// splitNodeID는 topology endpoint ID를 UI 표시용 namespace/name으로 분해한다.
 func splitNodeID(id string) (ns, workload string) {
-	for i, c := range id {
-		if c == '/' {
-			return id[:i], id[i+1:]
-		}
-	}
-	return "", id
+	ns, name, _ := aggregator.SplitEndpointID(id)
+	return ns, name
 }
 
 // ---- Edge Latency ----
@@ -450,8 +459,8 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 		q.Window = 300
 	}
 
-	srcNs, srcWl := splitNodeID(q.Src)
-	dstNs, dstWl := splitNodeID(q.Dst)
+	srcNs := namespaceFromID(q.Src)
+	dstNs := namespaceFromID(q.Dst)
 
 	// 이벤트 수집 전략:
 	// 이 엣지의 이벤트는 src ns(클라이언트)와 dst ns(서버) 양쪽에 존재한다.
@@ -472,18 +481,16 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	matchedEvents := 0
 	for i := len(events) - 1; i >= 0 && len(latencies) < maxEdgeSamples; i-- {
 		ev := events[i]
-		localWl := aggregator.EndpointName(ev.Namespace, ev.PodName)
-		remoteWl := aggregator.EndpointName(ev.RemoteNs, ev.RemotePod)
+		localID, _ := aggregator.LocalEndpointID(ev)
+		remoteID, _ := aggregator.RemoteEndpointID(ev)
 
 		matched := false
 		if ev.Direction == 1 {
 			// RECV: 로컬=src → 리모트=dst
-			matched = localWl == srcWl && ev.Namespace == srcNs &&
-				remoteWl == dstWl && ev.RemoteNs == dstNs
+			matched = localID == q.Src && remoteID == q.Dst
 		} else {
 			// SEND: 로컬=dst, 리모트=src
-			matched = localWl == dstWl && ev.Namespace == dstNs &&
-				remoteWl == srcWl && ev.RemoteNs == srcNs
+			matched = localID == q.Dst && remoteID == q.Src
 		}
 		if !matched {
 			continue

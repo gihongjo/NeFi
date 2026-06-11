@@ -41,6 +41,11 @@ message TraceEvent {
   int32  grpc_status    = 23; // 0=OK, 2=UNKNOWN, ... (-1 = request, not yet responded)
   uint32 grpc_stream_id = 24; // HTTP/2 stream ID
 
+  // Remote endpoint kind resolved by the agent.
+  // Values currently used: workload, service, node. Empty means the server
+  // should infer the kind from remote_ns/remote_pod/remote_ip for compatibility.
+  string remote_kind    = 25;
+
   // TCP connection hint (populated by agent ConnScanner; no payload).
   // conn_direction: 0=unknown, 1=local->remote, 2=remote->local.
   reserved 31, 32;

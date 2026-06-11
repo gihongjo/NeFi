@@ -1,7 +1,6 @@
 package connstore
 
 import (
-	"fmt"
 	"sync"
 	"time"
 
@@ -21,8 +20,10 @@ type EdgeKey struct {
 }
 
 type Edge struct {
-	Key      EdgeKey
-	LastSeen time.Time
+	Key        EdgeKey
+	SourceType string
+	TargetType string
+	LastSeen   time.Time
 }
 
 type Store struct {
@@ -46,25 +47,28 @@ func (s *Store) AddHint(ev *nefiv1.TraceEvent) {
 		return
 	}
 
-	localID := workloadID(ev.Namespace, ev.PodName)
-	remoteID := remoteID(ev)
+	localID, localKind := aggregator.LocalEndpointID(ev)
+	remoteID, remoteKind := aggregator.RemoteEndpointID(ev)
 	if localID == "" || remoteID == "" {
 		return
 	}
 
 	var key EdgeKey
+	sourceType, targetType := "", ""
 	switch ev.ConnDirection {
 	case DirectionLocalToRemote:
 		key = EdgeKey{Src: localID, Dst: remoteID}
+		sourceType, targetType = localKind, remoteKind
 	case DirectionRemoteToLocal:
 		key = EdgeKey{Src: remoteID, Dst: localID}
+		sourceType, targetType = remoteKind, localKind
 	default:
 		return
 	}
 
 	now := time.Now()
 	s.mu.Lock()
-	s.edges[key] = Edge{Key: key, LastSeen: now}
+	s.edges[key] = Edge{Key: key, SourceType: sourceType, TargetType: targetType, LastSeen: now}
 	s.mu.Unlock()
 }
 
@@ -88,27 +92,9 @@ func (s *Store) Snapshot(namespace string) []Edge {
 	return result
 }
 
-func workloadID(ns, podName string) string {
-	return aggregator.EndpointID(ns, podName)
-}
-
-func remoteID(ev *nefiv1.TraceEvent) string {
-	if ev.RemotePod != "" {
-		return workloadID(ev.RemoteNs, ev.RemotePod)
-	}
-	if ev.RemoteIp == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%d.%d.%d.%d",
-		(ev.RemoteIp>>24)&0xff, (ev.RemoteIp>>16)&0xff,
-		(ev.RemoteIp>>8)&0xff, ev.RemoteIp&0xff)
-}
-
 func namespaceFromID(id string) string {
-	for i, c := range id {
-		if c == '/' {
-			return id[:i]
-		}
+	if ns, ok := aggregator.NamespaceFromEndpointID(id); ok {
+		return ns
 	}
 	return ""
 }

@@ -266,6 +266,7 @@
   }
 
   function inferEndpointType(id) {
+    if (id?.startsWith('service/')) return 'service';
     if (id === 'default/kubernetes') return 'service';
     if (id?.startsWith('node/')) return 'node';
     if (isLoopbackEndpoint(id)) return 'loopback';

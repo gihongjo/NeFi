@@ -205,6 +205,53 @@ func TestEndpointIDKeepsNodeName(t *testing.T) {
 	}
 }
 
+func TestEndpointIDForKindSeparatesService(t *testing.T) {
+	got := EndpointIDForKind(model.EndpointKindService, "default", "kubernetes")
+	want := "service/default/kubernetes"
+	if got != want {
+		t.Fatalf("EndpointIDForKind(service) = %q, want %q", got, want)
+	}
+
+	ns, name, kind := SplitEndpointID(got)
+	if ns != "default" || name != "kubernetes" || kind != model.EndpointKindService {
+		t.Fatalf("SplitEndpointID(%q) = ns:%q name:%q kind:%q", got, ns, name, kind)
+	}
+}
+
+func TestAggregator_ServiceRemoteEdge(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "default",
+			PodName:    "frontend-abcdef123-bbb22",
+			RemoteNs:   "default",
+			RemotePod:  "kubernetes",
+			RemoteKind: model.EndpointKindService,
+			Direction:  1,
+			HttpMethod: "GET",
+			HttpPath:   "/api",
+			HttpStatus: 200,
+		},
+	})
+
+	edges := a.SnapshotEdges(DefaultWindowSec)
+	key := EdgeKey{
+		Src: "default/frontend",
+		Dst: "service/default/kubernetes",
+	}
+	edge := edges[key]
+	if edge.Total != 1 {
+		t.Fatalf("service edge total = %d, want 1; edges=%v", edge.Total, edges)
+	}
+	if edge.SrcType != model.EndpointKindWorkload || edge.DstType != model.EndpointKindService {
+		t.Fatalf("service edge types = %s -> %s", edge.SrcType, edge.DstType)
+	}
+}
+
 func TestAggregator_NodeRemoteEdge(t *testing.T) {
 	s := newFakeStore()
 	a := New(s)

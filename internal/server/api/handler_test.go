@@ -441,10 +441,59 @@ func TestGetTopology_NodeEndpointEdgeType(t *testing.T) {
 	}
 }
 
+func TestGetTopology_ServiceEndpointEdgeType(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "default",
+			PodName:    "frontend-abcdef123-bbb22",
+			RemoteNs:   "default",
+			RemotePod:  "kubernetes",
+			RemoteKind: model.EndpointKindService,
+			Direction:  1,
+			HttpMethod: "GET",
+			HttpPath:   "/api",
+			HttpStatus: 200,
+		},
+	}}
+
+	r := newRouter(s)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Edges) != 1 {
+		t.Fatalf("edges: got %d, want 1", len(resp.Edges))
+	}
+	edge := resp.Edges[0]
+	if edge.Source != "default/frontend" || edge.Target != "service/default/kubernetes" {
+		t.Fatalf("edge = %s -> %s", edge.Source, edge.Target)
+	}
+	if edge.SourceType != "workload" || edge.TargetType != "service" {
+		t.Fatalf("edge endpoint types = %s -> %s", edge.SourceType, edge.TargetType)
+	}
+
+	for _, n := range resp.Nodes {
+		if n.ID == "service/default/kubernetes" {
+			if n.Type != "service" || n.Namespace != "default" || n.Workload != "kubernetes" {
+				t.Fatalf("service endpoint = %+v", n)
+			}
+			return
+		}
+	}
+	t.Fatalf("service endpoint not found in %+v", resp.Nodes)
+}
+
 func TestEndpointTypeFromID(t *testing.T) {
 	tests := map[string]string{
 		"default/frontend":                  "workload",
 		"default/kubernetes":                "service",
+		"service/default/kubernetes":        "service",
 		"node/main-cluster01-worker-node-1": "node",
 		"127.0.0.1":                         "loopback",
 		"127.10.20.30":                      "loopback",
@@ -454,7 +503,7 @@ func TestEndpointTypeFromID(t *testing.T) {
 	}
 
 	for id, want := range tests {
-		if got := endpointTypeFromID(id); got != want {
+		if got := endpointTypeFromID(id, ""); got != want {
 			t.Fatalf("endpointTypeFromID(%q) = %q, want %q", id, got, want)
 		}
 	}

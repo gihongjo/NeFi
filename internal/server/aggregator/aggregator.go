@@ -10,7 +10,9 @@ package aggregator
 
 import (
 	"fmt"
+	"net"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +32,8 @@ var deploymentPattern = regexp.MustCompile(`^(.+)-[a-z0-9]{9,10}-[a-z0-9]{5}$`)
 //
 //	<statefulset>-<ordinal>
 var statefulSetPattern = regexp.MustCompile(`^(.+)-\d+$`)
+
+const serviceEndpointPrefix = "service"
 
 // WorkloadName은 pod 이름에서 workload(Deployment/StatefulSet) 이름을 추출한다.
 func WorkloadName(podName string) string {
@@ -53,10 +57,130 @@ func EndpointName(namespace, podName string) string {
 }
 
 func EndpointID(namespace, podName string) string {
-	if podName == "" {
+	return EndpointIDForKind(model.EndpointKindWorkload, namespace, podName)
+}
+
+func EndpointIDForKind(kind, namespace, name string) string {
+	if name == "" {
 		return ""
 	}
-	name := EndpointName(namespace, podName)
+	switch canonicalEndpointKind(kind) {
+	case model.EndpointKindService:
+		if namespace == "" {
+			return serviceEndpointPrefix + "/" + name
+		}
+		return serviceEndpointPrefix + "/" + namespace + "/" + name
+	case model.EndpointKindNode:
+		namespace = model.NodeEndpointNamespace
+	}
+	return endpointID(namespace, endpointNameForKind(kind, namespace, name))
+}
+
+func SplitEndpointID(id string) (namespace, name, kind string) {
+	if rest, ok := strings.CutPrefix(id, serviceEndpointPrefix+"/"); ok {
+		if ns, svcName, ok := strings.Cut(rest, "/"); ok {
+			return ns, svcName, model.EndpointKindService
+		}
+		return "", rest, model.EndpointKindService
+	}
+	if namespace, name, ok := strings.Cut(id, "/"); ok {
+		if namespace == model.NodeEndpointNamespace {
+			return namespace, name, model.EndpointKindNode
+		}
+		return namespace, name, model.EndpointKindWorkload
+	}
+	return "", id, endpointKindFromIP(id)
+}
+
+func NamespaceFromEndpointID(id string) (string, bool) {
+	namespace, _, _ := SplitEndpointID(id)
+	return namespace, namespace != ""
+}
+
+func LocalEndpointID(ev *nefiv1.TraceEvent) (id, kind string) {
+	if ev == nil {
+		return "", ""
+	}
+	kind = model.EndpointKindWorkload
+	return EndpointIDForKind(kind, ev.Namespace, ev.PodName), kind
+}
+
+func RemoteEndpointID(ev *nefiv1.TraceEvent) (id, kind string) {
+	if ev == nil {
+		return "", ""
+	}
+	kind = RemoteEndpointKind(ev)
+	if ev.RemotePod != "" {
+		return EndpointIDForKind(kind, ev.RemoteNs, ev.RemotePod), kind
+	}
+	if ev.RemoteIp == 0 {
+		return "", ""
+	}
+	ip := fmt.Sprintf("%d.%d.%d.%d",
+		(ev.RemoteIp>>24)&0xff, (ev.RemoteIp>>16)&0xff,
+		(ev.RemoteIp>>8)&0xff, ev.RemoteIp&0xff)
+	if kind == "" {
+		kind = endpointKindFromIP(ip)
+	}
+	return ip, kind
+}
+
+func RemoteEndpointKind(ev *nefiv1.TraceEvent) string {
+	if ev == nil {
+		return ""
+	}
+	if kind := canonicalEndpointKind(ev.RemoteKind); kind != "" {
+		return kind
+	}
+	if ev.RemotePod != "" {
+		if ev.RemoteNs == model.NodeEndpointNamespace {
+			return model.EndpointKindNode
+		}
+		return model.EndpointKindWorkload
+	}
+	if ev.RemoteIp != 0 {
+		ip := fmt.Sprintf("%d.%d.%d.%d",
+			(ev.RemoteIp>>24)&0xff, (ev.RemoteIp>>16)&0xff,
+			(ev.RemoteIp>>8)&0xff, ev.RemoteIp&0xff)
+		return endpointKindFromIP(ip)
+	}
+	return ""
+}
+
+func canonicalEndpointKind(kind string) string {
+	switch kind {
+	case model.EndpointKindWorkload, model.EndpointKindService, model.EndpointKindNode,
+		model.EndpointKindLoopback, model.EndpointKindExternalIP, model.EndpointKindExternal:
+		return kind
+	default:
+		return ""
+	}
+}
+
+func endpointKindFromIP(ip string) string {
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		return model.EndpointKindExternal
+	}
+	if parsed.IsLoopback() {
+		return model.EndpointKindLoopback
+	}
+	return model.EndpointKindExternalIP
+}
+
+func endpointNameForKind(kind, namespace, name string) string {
+	switch canonicalEndpointKind(kind) {
+	case model.EndpointKindService, model.EndpointKindNode:
+		return name
+	default:
+		return EndpointName(namespace, name)
+	}
+}
+
+func endpointID(namespace, name string) string {
+	if name == "" {
+		return ""
+	}
 	if namespace == "" {
 		return name
 	}
@@ -100,6 +224,8 @@ type EdgeCounts struct {
 	Error        int64
 	LatencySum   int64 // ns 누적
 	LatencyCount int64
+	SrcType      string
+	DstType      string
 }
 
 // EndpointStat는 윈도우 집계 결과 하나다.
@@ -314,30 +440,25 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, isSuccess, isE
 		return
 	}
 
-	// 리모트 ID 결정
-	var remoteID string
-	if ev.RemotePod != "" {
-		remoteID = EndpointID(ev.RemoteNs, ev.RemotePod)
-	} else if ev.RemoteIp != 0 {
-		remoteID = fmt.Sprintf("%d.%d.%d.%d",
-			(ev.RemoteIp>>24)&0xff, (ev.RemoteIp>>16)&0xff,
-			(ev.RemoteIp>>8)&0xff, ev.RemoteIp&0xff)
-	} else {
+	remoteID, remoteKind := RemoteEndpointID(ev)
+	if remoteID == "" {
 		return
 	}
 
-	localID := EndpointID(ev.Namespace, ev.PodName)
+	localID, localKind := LocalEndpointID(ev)
 	if localID == "" {
 		return
 	}
 
 	// 요청 방향: Direction 0(SEND=응답 송신) → 로컬이 서버 → 리모트→로컬
 	//            Direction 1(RECV=응답 수신) → 로컬이 클라이언트 → 로컬→리모트
-	var src, dst string
+	var src, dst, srcType, dstType string
 	if ev.Direction == 0 {
 		src, dst = remoteID, localID
+		srcType, dstType = remoteKind, localKind
 	} else {
 		src, dst = localID, remoteID
+		srcType, dstType = localKind, remoteKind
 	}
 
 	if len(a.edgeBuckets) == 0 || a.edgeBuckets[len(a.edgeBuckets)-1].sec != sec {
@@ -349,6 +470,12 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, isSuccess, isE
 	eb := &a.edgeBuckets[len(a.edgeBuckets)-1]
 	ek := EdgeKey{Src: src, Dst: dst}
 	ec := eb.edges[ek]
+	if ec.SrcType == "" {
+		ec.SrcType = srcType
+	}
+	if ec.DstType == "" {
+		ec.DstType = dstType
+	}
 	ec.Total++
 	if isSuccess {
 		ec.Success++
@@ -485,6 +612,12 @@ func (a *Aggregator) SnapshotEdges(windowSec int) map[EdgeKey]EdgeCounts {
 		}
 		for ek, ec := range eb.edges {
 			m := merged[ek]
+			if m.SrcType == "" {
+				m.SrcType = ec.SrcType
+			}
+			if m.DstType == "" {
+				m.DstType = ec.DstType
+			}
 			m.Total += ec.Total
 			m.Success += ec.Success
 			m.Error += ec.Error

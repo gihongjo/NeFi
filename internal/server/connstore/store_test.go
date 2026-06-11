@@ -64,3 +64,29 @@ func TestAddHintKeepsNodeEndpointName(t *testing.T) {
 		t.Fatalf("edge = %s -> %s", edges[0].Key.Src, edges[0].Key.Dst)
 	}
 }
+
+func TestAddHintKeepsServiceEndpointType(t *testing.T) {
+	s := New(time.Minute)
+	s.AddHint(&nefiv1.TraceEvent{
+		IsConnHint:    true,
+		Namespace:     "default",
+		PodName:       "frontend-abcdef123-bbb22",
+		RemoteNs:      "default",
+		RemotePod:     "kubernetes",
+		RemoteKind:    model.EndpointKindService,
+		ConnDirection: DirectionLocalToRemote,
+	})
+
+	edges := s.Snapshot("")
+	if len(edges) != 1 {
+		t.Fatalf("edges = %d, want 1", len(edges))
+	}
+	if edges[0].Key.Src != "default/frontend" ||
+		edges[0].Key.Dst != "service/default/kubernetes" {
+		t.Fatalf("edge = %s -> %s", edges[0].Key.Src, edges[0].Key.Dst)
+	}
+	if edges[0].SourceType != model.EndpointKindWorkload ||
+		edges[0].TargetType != model.EndpointKindService {
+		t.Fatalf("edge types = %s -> %s", edges[0].SourceType, edges[0].TargetType)
+	}
+}

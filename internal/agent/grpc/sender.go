@@ -58,7 +58,7 @@ func New(serverAddr, nodeName string, opts Options) *Sender {
 
 // Send는 DataEvent를 TraceEvent로 변환해 전송 큐에 넣는다.
 // 큐가 가득 차면 이벤트를 drop한다 (캡처 루프 블로킹 방지).
-func (s *Sender) Send(ev *model.DataEvent, namespace, podName, remoteNs, remotePod string) {
+func (s *Sender) Send(ev *model.DataEvent, namespace, podName, remoteNs, remotePod, remoteKind string) {
 	proto := &nefiv1.TraceEvent{
 		TimestampNs: ev.TimestampNs,
 		Pid:         ev.PID,
@@ -75,6 +75,7 @@ func (s *Sender) Send(ev *model.DataEvent, namespace, podName, remoteNs, remoteP
 		RemotePort:  uint32(ev.RemotePort),
 		RemoteNs:    remoteNs,
 		RemotePod:   remotePod,
+		RemoteKind:  remoteKind,
 	}
 	if s.sendPayload {
 		proto.Payload = ev.Payload()
@@ -90,7 +91,7 @@ func (s *Sender) Send(ev *model.DataEvent, namespace, podName, remoteNs, remoteP
 // SendConnHint sends a payload-free TCP connection hint. These hints let the
 // server show topology edges for long-lived connections even before an
 // application-level request/response record is parsed.
-func (s *Sender) SendConnHint(pid, fd uint32, namespace, podName string, remoteIP uint32, remotePort uint16, remoteNs, remotePod string, connDirection uint32) {
+func (s *Sender) SendConnHint(pid, fd uint32, namespace, podName string, remoteIP uint32, remotePort uint16, remoteNs, remotePod, remoteKind string, connDirection uint32) {
 	proto := &nefiv1.TraceEvent{
 		TimestampNs:   uint64(time.Now().UnixNano()),
 		Pid:           pid,
@@ -102,6 +103,7 @@ func (s *Sender) SendConnHint(pid, fd uint32, namespace, podName string, remoteI
 		RemotePort:    uint32(remotePort),
 		RemoteNs:      remoteNs,
 		RemotePod:     remotePod,
+		RemoteKind:    remoteKind,
 		IsConnHint:    true,
 		ConnDirection: connDirection,
 	}
