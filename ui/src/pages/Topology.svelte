@@ -106,7 +106,10 @@
 
   // ── 엣지 레이턴시 패널 열기 ───────────────────────────────────
   async function openEdgePanel(src, dst, edge = null) {
-    panel = { visible: true, loading: true, data: null, src, dst, edge };
+    const shouldFetchLatency = edgeCanFetchLatency(edge);
+    panel = { visible: true, loading: shouldFetchLatency, data: null, src, dst, edge };
+    if (!shouldFetchLatency) return;
+
     try {
       const data = await fetchEdgeLatency(src, dst, 300);
       panel = { ...panel, loading: false, data };
@@ -282,6 +285,38 @@
     if (edge.kind) return edge.kind;
     if (edgeObservedBy(edge) === 'conn_hint') return 'tcp_hint';
     return 'traffic_metric';
+  }
+
+  function edgeCanFetchLatency(edge) {
+    if (!edge) return false;
+    if (edgeKind(edge) === 'service_backend') return false;
+    if (edgeObservedOnly(edge)) return false;
+    return !!edge.has_semantic_metrics || (edge.total || 0) > 0;
+  }
+
+  function edgeKindLabel(edge) {
+    const kind = edgeKind(edge || {});
+    if (kind === 'service_backend') return 'Service backend';
+    if (kind === 'tcp_hint') return 'TCP hint';
+    return 'Traffic metric';
+  }
+
+  function edgeStateTitle(edge) {
+    const kind = edgeKind(edge || {});
+    if (kind === 'service_backend') return 'Service backend inferred';
+    if (kind === 'tcp_hint') return 'TCP connection observed';
+    return 'No latency samples';
+  }
+
+  function edgeStateDescription(edge) {
+    const kind = edgeKind(edge || {});
+    if (kind === 'service_backend') {
+      return 'Kubernetes Service selector와 관측된 backend workload를 연결한 metadata edge입니다. 요청 수나 레이턴시 metric은 아닙니다.';
+    }
+    if (kind === 'tcp_hint') {
+      return 'ESTABLISHED socket에서 확인한 TCP 연결입니다. HTTP/gRPC method, status, latency metric은 아직 없습니다.';
+    }
+    return 'Semantic event는 있으나 현재 window에서 latency sample이 없습니다.';
   }
 
   function shouldShowEdge(edge) {
@@ -533,10 +568,9 @@
 
     cy.on('mouseout', () => { tooltip = { ...tooltip, visible: false }; });
 
-    // 엣지 클릭 → 레이턴시 패널
+    // 엣지 클릭 → 엣지 상세 패널
     cy.on('tap', 'edge', (e) => {
       const d = e.target.data();
-      if (d.observed_only) return;
       e.target.select();
       openEdgePanel(d.source, d.target, d);
     });
@@ -730,16 +764,32 @@
             {#each edgeSources(panel.edge) as source}
               <span class="edge-chip source">{observedLabel(source)}</span>
             {/each}
+            <span class="edge-chip kind">{edgeKindLabel(panel.edge)}</span>
             <span class="edge-chip count">{panel.edge.semantic_count || 0} semantic</span>
             <span class="edge-chip count">{panel.edge.method_count || 0} methods</span>
             {#if (panel.edge.tcp_hint_count || 0) > 0}
               <span class="edge-chip count">{panel.edge.tcp_hint_count} TCP</span>
             {/if}
           </div>
+          <div class="edge-detail-grid">
+            <div><span>Source</span><strong>{endpointTypeLabel(panel.edge.source_type)}</strong></div>
+            <div><span>Target</span><strong>{endpointTypeLabel(panel.edge.target_type)}</strong></div>
+            <div><span>Protocol</span><strong>{edgeProtocolText(panel.edge)}</strong></div>
+            <div><span>Observed</span><strong>{edgeSourceText(panel.edge)}</strong></div>
+            <div><span>Semantic</span><strong>{panel.edge.semantic_count || 0}</strong></div>
+            <div><span>TCP hints</span><strong>{panel.edge.tcp_hint_count || 0}</strong></div>
+            <div><span>Methods</span><strong>{panel.edge.method_count || 0}</strong></div>
+            <div><span>Last seen</span><strong>{panel.edge.last_seen ? fmtTime(panel.edge.last_seen) : '—'}</strong></div>
+          </div>
         {/if}
 
         {#if panel.loading}
           <div class="panel-loading">로딩 중...</div>
+        {:else if !edgeCanFetchLatency(panel.edge)}
+          <div class="edge-state">
+            <div class="edge-state-title">{edgeStateTitle(panel.edge)}</div>
+            <div class="edge-state-desc">{edgeStateDescription(panel.edge)}</div>
+          </div>
         {:else if !panel.data}
           <div class="panel-loading">데이터를 불러올 수 없습니다.</div>
         {:else}
@@ -1068,10 +1118,63 @@
     border: 1px solid #4c1d95;
     background: #1e1b4b;
   }
+  .edge-chip.kind {
+    color: #fde68a;
+    border: 1px solid #92400e;
+    background: #2b1d07;
+  }
   .edge-chip.count {
     color: #94a3b8;
     border: 1px solid #334155;
     background: #111827;
+  }
+
+  .edge-detail-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0 0 14px;
+  }
+  .edge-detail-grid div {
+    min-width: 0;
+    background: #111827;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    padding: 7px 8px;
+  }
+  .edge-detail-grid span {
+    display: block;
+    color: #64748b;
+    font-size: 10px;
+    margin-bottom: 3px;
+  }
+  .edge-detail-grid strong {
+    display: block;
+    min-width: 0;
+    color: #e2e8f0;
+    font-size: 11px;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .edge-state {
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    background: #111827;
+    padding: 12px;
+    color: #94a3b8;
+  }
+  .edge-state-title {
+    color: #e2e8f0;
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .edge-state-desc {
+    font-size: 12px;
+    line-height: 1.55;
   }
 
   .stat-row {
