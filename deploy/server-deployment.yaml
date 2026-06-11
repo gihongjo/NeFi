@@ -37,7 +37,7 @@ spec:
     spec:
       containers:
         - name: nefi-server
-          image: ghcr.io/gihongjo/nefi-server:loopback-endpoints-20260610160731-b291378
+          image: ghcr.io/gihongjo/nefi-server:service-endpoints-20260611104804-edfb0dd
           args:
             - --grpc-addr=:9090
             - --http-addr=:8080
