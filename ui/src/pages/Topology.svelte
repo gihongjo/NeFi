@@ -31,6 +31,15 @@
   let showTrafficMetrics = $state(true);
   let showTcpHints = $state(true);
   let showServiceBackends = $state(true);
+  let showConnectedOnly = $state(false);
+  let visibleSummary = $state({
+    nodes: 0,
+    edges: 0,
+    trafficMetricEdges: 0,
+    tcpHintEdges: 0,
+    serviceBackendEdges: 0,
+    hiddenNodes: 0,
+  });
   let tooltip = $state({ visible: false, html: '', x: 0, y: 0 });
 
   // 노드 정렬 자동화
@@ -304,8 +313,35 @@
     return 'external';
   }
 
+  function fallbackNode(id, endpointType) {
+    return {
+      id,
+      namespace: '',
+      workload: id,
+      display_name: id,
+      type: endpointType || inferEndpointType(id),
+    };
+  }
+
+  function ensureEndpointNode(nodeMap, allNodeMap, id, endpointType) {
+    if (!nodeMap[id]) {
+      nodeMap[id] = allNodeMap[id] || fallbackNode(id, endpointType);
+    }
+  }
+
+  function emptySummary() {
+    return {
+      nodes: 0,
+      edges: 0,
+      trafficMetricEdges: 0,
+      tcpHintEdges: 0,
+      serviceBackendEdges: 0,
+      hiddenNodes: 0,
+    };
+  }
+
   // ── elements 빌드 ──────────────────────────────────────────────
-  function buildElements(data, nsFilter) {
+  function buildGraph(data, nsFilter) {
     const filter = nsFilter.trim().toLowerCase();
     const allNodeMap = {};
     const nodeMap = {};
@@ -317,17 +353,34 @@
     });
 
     const edgeList = [];
+    const connectedNodeIds = new Set();
+    const summary = emptySummary();
+
     (data.edges || []).forEach(e => {
       if (!shouldShowEdge(e)) return;
       if (filter) {
         const srcOk = !!nodeMap[e.source];
         const dstOk = !!nodeMap[e.target];
         if (!srcOk && !dstOk) return;
-        if (!nodeMap[e.source]) nodeMap[e.source] = allNodeMap[e.source] || { id: e.source, namespace: '', workload: e.source, display_name: e.source, type: e.source_type || inferEndpointType(e.source) };
-        if (!nodeMap[e.target]) nodeMap[e.target] = allNodeMap[e.target] || { id: e.target, namespace: '', workload: e.target, display_name: e.target, type: e.target_type || inferEndpointType(e.target) };
       }
+      ensureEndpointNode(nodeMap, allNodeMap, e.source, e.source_type);
+      ensureEndpointNode(nodeMap, allNodeMap, e.target, e.target_type);
+      connectedNodeIds.add(e.source);
+      connectedNodeIds.add(e.target);
       edgeList.push(e);
+
+      const kind = edgeKind(e);
+      if (kind === 'service_backend') summary.serviceBackendEdges += 1;
+      else if (kind === 'tcp_hint') summary.tcpHintEdges += 1;
+      else summary.trafficMetricEdges += 1;
     });
+
+    const nodesBeforePrune = Object.keys(nodeMap).length;
+    if (showConnectedOnly) {
+      Object.keys(nodeMap).forEach(id => {
+        if (!connectedNodeIds.has(id)) delete nodeMap[id];
+      });
+    }
 
     const elements = [];
     Object.values(nodeMap).forEach(n => {
@@ -357,7 +410,11 @@
         },
       });
     });
-    return elements;
+
+    summary.nodes = Object.keys(nodeMap).length;
+    summary.edges = edgeList.length;
+    summary.hiddenNodes = Math.max(0, nodesBeforePrune - summary.nodes);
+    return { elements, summary };
   }
 
   // ── cy 초기 생성 ───────────────────────────────────────────────
@@ -481,9 +538,11 @@
   }
 
   $effect(() => {
-    const _track = `${showTrafficMetrics}:${showTcpHints}:${showServiceBackends}`;
+    const _track = `${showTrafficMetrics}:${showTcpHints}:${showServiceBackends}:${showConnectedOnly}`;
     if (!cy || !currentData) return;
-    updateCy(buildElements(currentData, nsFilter.active));
+    const graph = buildGraph(currentData, nsFilter.active);
+    visibleSummary = graph.summary;
+    updateCy(graph.elements);
   });
 
   // ── fetch + 렌더 ───────────────────────────────────────────────
@@ -491,11 +550,12 @@
     try {
       const data = await fetchTopology(limit, nsFilter.active);
       currentData = data;
-      const elements = buildElements(data, nsFilter.active);
+      const graph = buildGraph(data, nsFilter.active);
+      visibleSummary = graph.summary;
       if (!cy) {
-        initCy(elements);
+        initCy(graph.elements);
       } else {
-        updateCy(elements);
+        updateCy(graph.elements);
       }
     } catch (err) {
       console.error('topology fetch error:', err);
@@ -585,6 +645,21 @@
         <input type="checkbox" bind:checked={showServiceBackends} />
         Service backends
       </label>
+      <label class="toggle-label" title="현재 표시 중인 엣지에 연결된 노드만 표시합니다">
+        <input type="checkbox" bind:checked={showConnectedOnly} />
+        Connected only
+      </label>
+    </div>
+
+    <div class="graph-summary" aria-label="표시 중인 토폴로지 요약">
+      <span><strong>{visibleSummary.nodes}</strong> nodes</span>
+      <span><strong>{visibleSummary.edges}</strong> edges</span>
+      <span><strong>{visibleSummary.trafficMetricEdges}</strong> metrics</span>
+      <span><strong>{visibleSummary.tcpHintEdges}</strong> TCP</span>
+      <span><strong>{visibleSummary.serviceBackendEdges}</strong> backend</span>
+      {#if showConnectedOnly && visibleSummary.hiddenNodes > 0}
+        <span><strong>{visibleSummary.hiddenNodes}</strong> hidden</span>
+      {/if}
     </div>
 
     <div class="divider"></div>
@@ -770,6 +845,31 @@
     align-self: flex-end;
     padding-bottom: 2px;
     flex-wrap: wrap;
+  }
+
+  .graph-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    align-self: flex-end;
+    padding-bottom: 2px;
+    flex-wrap: wrap;
+    color: #64748b;
+    font-size: 12px;
+  }
+  .graph-summary span {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    padding: 3px 7px;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    background: #0f172a;
+    white-space: nowrap;
+  }
+  .graph-summary strong {
+    color: #e2e8f0;
+    font-size: 13px;
   }
 
   .toggle-label {
