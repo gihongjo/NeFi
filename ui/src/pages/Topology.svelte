@@ -1,5 +1,6 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
+  import AgentStatusBadge from '../components/AgentStatusBadge.svelte';
   import { fetchTopology, fetchEdgeLatency } from '../api/client.js';
   import { settings } from '../lib/settings.svelte.js';
   import { THEMES } from '../lib/themes.js';
@@ -592,6 +593,7 @@
 
 <div class="page">
   <div class="controls">
+    <AgentStatusBadge />
     {#if nsFilter.active}
       <div class="ns-badge">{nsFilter.active}</div>
     {/if}

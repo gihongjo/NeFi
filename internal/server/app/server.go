@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/server/agentstate"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/api"
 	"github.com/gihongjo/nefi/internal/server/collector"
@@ -51,6 +52,7 @@ func New(cfg Config) (*Server, error) {
 
 	s := store.New(cfg.Capacity)
 	cs := connstore.New(connstore.DefaultTTL)
+	agents := agentstate.New()
 	agg := aggregator.New(s)
 	h := hub.New(s, agg, cfg.AllowedOrigins)
 	var k8sLister api.PodLister
@@ -69,7 +71,7 @@ func New(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("gRPC listen %s: %w", cfg.GRPCAddr, err)
 	}
 	grpcSrv := grpc.NewServer()
-	nefiv1.RegisterNefiCollectorServer(grpcSrv, collector.New(s, cs))
+	nefiv1.RegisterNefiCollectorServer(grpcSrv, collector.New(s, cs, agents))
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
@@ -89,7 +91,7 @@ func New(cfg Config) (*Server, error) {
 		}
 		r.Use(cors.New(corsCfg))
 	}
-	api.New(s, agg, cs, k8sLister).Register(r)
+	api.New(s, agg, cs, k8sLister, agents).Register(r)
 	r.GET("/ws", gin.WrapH(h))
 
 	// Svelte 빌드 결과물 (web/dist/) 서빙

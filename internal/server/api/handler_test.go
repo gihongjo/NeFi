@@ -9,6 +9,7 @@ import (
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	"github.com/gihongjo/nefi/internal/model"
+	"github.com/gihongjo/nefi/internal/server/agentstate"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
 	serverk8s "github.com/gihongjo/nefi/internal/server/k8s"
@@ -81,6 +82,14 @@ func (f *fakePodLister) ListServiceBackends(namespace string) []serverk8s.Servic
 	return out
 }
 
+type fakeAgentLister struct {
+	agents []agentstate.Status
+}
+
+func (f fakeAgentLister) Snapshot() []agentstate.Status {
+	return f.agents
+}
+
 func newRouter(s store.Store) *gin.Engine {
 	agg := aggregator.New(s)
 	h := New(s, agg, nil, nil) // pods=nil: K8s 없는 테스트 환경
@@ -103,6 +112,61 @@ func newRouterWithConns(s store.Store, conns *connstore.Store) *gin.Engine {
 	r := gin.New()
 	h.Register(r)
 	return r
+}
+
+func newRouterWithAgents(s store.Store, agents AgentLister) *gin.Engine {
+	agg := aggregator.New(s)
+	h := New(s, agg, nil, nil, agents)
+	r := gin.New()
+	h.Register(r)
+	return r
+}
+
+func TestGetAgents(t *testing.T) {
+	now := time.Unix(1234, 0)
+	r := newRouterWithAgents(&fakeStore{}, fakeAgentLister{agents: []agentstate.Status{
+		{
+			ID:          "stream-1",
+			NodeName:    "node-a",
+			PeerAddr:    "10.0.0.1:12345",
+			Connected:   true,
+			ConnectedAt: now,
+			LastSeen:    now.Add(2 * time.Second),
+			Received:    42,
+		},
+		{
+			ID:             "stream-2",
+			NodeName:       "node-b",
+			PeerAddr:       "10.0.0.2:12345",
+			Connected:      false,
+			ConnectedAt:    now,
+			LastSeen:       now.Add(1 * time.Second),
+			DisconnectedAt: now.Add(3 * time.Second),
+			Received:       7,
+		},
+	}})
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/agents", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp agentsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Connected != 1 || resp.Total != 2 {
+		t.Fatalf("summary: got connected=%d total=%d, want 1/2", resp.Connected, resp.Total)
+	}
+	if resp.Agents[0].NodeName != "node-a" || !resp.Agents[0].Connected || resp.Agents[0].Received != 42 {
+		t.Fatalf("first agent mismatch: %#v", resp.Agents[0])
+	}
+	if resp.Agents[1].DisconnectedAt != now.Add(3*time.Second).Unix() {
+		t.Fatalf("disconnected_at: got %d", resp.Agents[1].DisconnectedAt)
+	}
 }
 
 // TestGetEvents_GRPCFields는 /api/v1/events 응답에 gRPC 필드가 포함되는지 검증한다.

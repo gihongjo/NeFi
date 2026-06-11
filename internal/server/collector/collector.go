@@ -18,6 +18,7 @@ import (
 	"log"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/server/agentstate"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
 	"github.com/gihongjo/nefi/internal/server/http2parse"
@@ -31,14 +32,20 @@ type Service struct {
 	nefiv1.UnimplementedNefiCollectorServer
 	store     store.Store
 	connStore *connstore.Store
+	agents    *agentstate.Registry
 	tracker   *connTracker
 }
 
 // New는 주어진 Store를 사용하는 CollectorService를 반환한다.
-func New(s store.Store, cs *connstore.Store) *Service {
+func New(s store.Store, cs *connstore.Store, registries ...*agentstate.Registry) *Service {
+	var agents *agentstate.Registry
+	if len(registries) > 0 {
+		agents = registries[0]
+	}
 	return &Service{
 		store:     s,
 		connStore: cs,
+		agents:    agents,
 		tracker:   newConnTracker(),
 	}
 }
@@ -48,6 +55,11 @@ func (s *Service) SendEvents(stream nefiv1.NefiCollector_SendEventsServer) error
 	addr := ""
 	if p, ok := peer.FromContext(stream.Context()); ok {
 		addr = p.Addr.String()
+	}
+	agentID := ""
+	if s.agents != nil {
+		agentID = s.agents.Connect(addr)
+		defer s.agents.Disconnect(agentID)
 	}
 	log.Printf("[collector] agent connected: %s", addr)
 
@@ -60,6 +72,9 @@ func (s *Service) SendEvents(stream nefiv1.NefiCollector_SendEventsServer) error
 		if err != nil {
 			log.Printf("[collector] stream error from %s: %v", addr, err)
 			return err
+		}
+		if s.agents != nil {
+			s.agents.RecordEvent(agentID, event)
 		}
 		if event.IsConnHint && s.connStore != nil {
 			s.connStore.AddHint(event)

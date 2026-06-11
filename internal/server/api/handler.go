@@ -7,17 +7,20 @@
 //	GET /api/v1/events?limit=100         — store 최근 이벤트 목록
 //	GET /api/v1/topology?limit=5000      — workload 간 트래픽 토폴로지
 //	GET /api/v1/namespaces               — 알려진 namespace 목록
+//	GET /api/v1/agents                   — collector에 연결된 agent 상태
 package api
 
 import (
 	"net"
 	"net/http"
 	"sort"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	"github.com/gihongjo/nefi/internal/model"
+	"github.com/gihongjo/nefi/internal/server/agentstate"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
 	serverk8s "github.com/gihongjo/nefi/internal/server/k8s"
@@ -43,6 +46,23 @@ type statsResponse struct {
 type eventsResponse struct {
 	Count  int             `json:"count"`
 	Events []eventResponse `json:"events"`
+}
+
+type agentsResponse struct {
+	Connected int             `json:"connected"`
+	Total     int             `json:"total"`
+	Agents    []agentResponse `json:"agents"`
+}
+
+type agentResponse struct {
+	ID             string `json:"id"`
+	NodeName       string `json:"node_name,omitempty"`
+	PeerAddr       string `json:"peer_addr,omitempty"`
+	Connected      bool   `json:"connected"`
+	ConnectedAt    int64  `json:"connected_at,omitempty"`
+	LastSeen       int64  `json:"last_seen,omitempty"`
+	DisconnectedAt int64  `json:"disconnected_at,omitempty"`
+	Received       uint64 `json:"received"`
 }
 
 type eventResponse struct {
@@ -79,17 +99,26 @@ type PodLister interface {
 	ListServiceBackends(namespace string) []serverk8s.ServiceBackend
 }
 
+type AgentLister interface {
+	Snapshot() []agentstate.Status
+}
+
 // Handler는 REST API 핸들러 의존성을 보유한다.
 type Handler struct {
-	store store.Store
-	agg   *aggregator.Aggregator
-	conns *connstore.Store
-	pods  PodLister // nil if no K8s pod source
+	store  store.Store
+	agg    *aggregator.Aggregator
+	conns  *connstore.Store
+	pods   PodLister // nil if no K8s pod source
+	agents AgentLister
 }
 
 // New는 Handler를 생성한다. pods는 nil이어도 된다.
-func New(s store.Store, agg *aggregator.Aggregator, conns *connstore.Store, pods PodLister) *Handler {
-	return &Handler{store: s, agg: agg, conns: conns, pods: pods}
+func New(s store.Store, agg *aggregator.Aggregator, conns *connstore.Store, pods PodLister, agents ...AgentLister) *Handler {
+	var agentLister AgentLister
+	if len(agents) > 0 {
+		agentLister = agents[0]
+	}
+	return &Handler{store: s, agg: agg, conns: conns, pods: pods, agents: agentLister}
 }
 
 // Register는 라우터에 엔드포인트를 등록한다.
@@ -104,6 +133,7 @@ func (h *Handler) Register(r gin.IRouter) {
 		v1.GET("/topology", h.getTopology)
 		v1.GET("/topology/edge/latency", h.getEdgeLatency)
 		v1.GET("/namespaces", h.getNamespaces)
+		v1.GET("/agents", h.getAgents)
 	}
 }
 
@@ -128,6 +158,46 @@ func (h *Handler) getStats(c *gin.Context) {
 		WindowSec: q.Window,
 		Endpoints: h.agg.Snapshot(q.Window),
 	})
+}
+
+// GET /api/v1/agents
+func (h *Handler) getAgents(c *gin.Context) {
+	if h.agents == nil {
+		c.JSON(http.StatusOK, agentsResponse{})
+		return
+	}
+
+	statuses := h.agents.Snapshot()
+	agents := make([]agentResponse, 0, len(statuses))
+	connected := 0
+	for _, status := range statuses {
+		if status.Connected {
+			connected++
+		}
+		agents = append(agents, agentResponse{
+			ID:             status.ID,
+			NodeName:       status.NodeName,
+			PeerAddr:       status.PeerAddr,
+			Connected:      status.Connected,
+			ConnectedAt:    unixOrZero(status.ConnectedAt),
+			LastSeen:       unixOrZero(status.LastSeen),
+			DisconnectedAt: unixOrZero(status.DisconnectedAt),
+			Received:       status.Received,
+		})
+	}
+
+	c.JSON(http.StatusOK, agentsResponse{
+		Connected: connected,
+		Total:     len(agents),
+		Agents:    agents,
+	})
+}
+
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
 }
 
 // GET /api/v1/events?limit=100&namespace=default

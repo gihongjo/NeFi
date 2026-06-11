@@ -1,5 +1,6 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
+  import AgentStatusBadge from '../components/AgentStatusBadge.svelte';
   import { createWS } from '../lib/websocket.js';
   import { fetchStats } from '../api/client.js';
   import { nsFilter } from '../lib/ns.svelte.js';
@@ -76,6 +77,7 @@
     <div class="status-badge" class:connected>
       {connected ? '● Live' : '○ Disconnected'}
     </div>
+    <AgentStatusBadge />
 
     {#if nsFilter.active}
       <div class="ns-badge">{nsFilter.active}</div>

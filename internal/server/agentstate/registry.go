@@ -1,0 +1,165 @@
+// Package agentstate tracks currently connected nefi-agent streams.
+package agentstate
+
+import (
+	"fmt"
+	"sort"
+	"sync"
+	"time"
+
+	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+)
+
+const defaultMaxEntries = 128
+
+// Status is a snapshot of one agent stream.
+type Status struct {
+	ID             string
+	NodeName       string
+	PeerAddr       string
+	Connected      bool
+	ConnectedAt    time.Time
+	LastSeen       time.Time
+	DisconnectedAt time.Time
+	Received       uint64
+}
+
+// Registry stores active agent streams and a bounded recent disconnect history.
+type Registry struct {
+	mu         sync.RWMutex
+	nextID     uint64
+	maxEntries int
+	agents     map[string]*Status
+}
+
+// New returns an agent stream registry.
+func New() *Registry {
+	return NewWithMaxEntries(defaultMaxEntries)
+}
+
+// NewWithMaxEntries returns a registry with a custom bounded history size.
+func NewWithMaxEntries(maxEntries int) *Registry {
+	if maxEntries <= 0 {
+		maxEntries = defaultMaxEntries
+	}
+	return &Registry{
+		maxEntries: maxEntries,
+		agents:     make(map[string]*Status),
+	}
+}
+
+// Connect records a newly opened collector stream and returns its stream ID.
+func (r *Registry) Connect(peerAddr string) string {
+	now := time.Now()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.nextID++
+	id := fmt.Sprintf("stream-%d", r.nextID)
+	r.agents[id] = &Status{
+		ID:          id,
+		PeerAddr:    peerAddr,
+		Connected:   true,
+		ConnectedAt: now,
+		LastSeen:    now,
+	}
+	r.pruneLocked()
+	return id
+}
+
+// RecordEvent updates stream metadata from a received trace event.
+func (r *Registry) RecordEvent(id string, ev *nefiv1.TraceEvent) {
+	if id == "" || ev == nil {
+		return
+	}
+
+	now := time.Now()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	agent, ok := r.agents[id]
+	if !ok {
+		return
+	}
+	if ev.NodeName != "" {
+		agent.NodeName = ev.NodeName
+		for otherID, other := range r.agents {
+			if otherID != id && other.NodeName == ev.NodeName {
+				delete(r.agents, otherID)
+			}
+		}
+	}
+	agent.LastSeen = now
+	agent.Received++
+}
+
+// Disconnect marks a stream as closed.
+func (r *Registry) Disconnect(id string) {
+	if id == "" {
+		return
+	}
+
+	now := time.Now()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	agent, ok := r.agents[id]
+	if !ok {
+		return
+	}
+	agent.Connected = false
+	agent.DisconnectedAt = now
+	if agent.LastSeen.IsZero() {
+		agent.LastSeen = now
+	}
+	r.pruneLocked()
+}
+
+// Snapshot returns a stable copy of known agent stream statuses.
+func (r *Registry) Snapshot() []Status {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := make([]Status, 0, len(r.agents))
+	for _, agent := range r.agents {
+		out = append(out, *agent)
+	}
+	sortStatuses(out)
+	return out
+}
+
+func (r *Registry) pruneLocked() {
+	if len(r.agents) <= r.maxEntries {
+		return
+	}
+
+	var disconnected []Status
+	for _, agent := range r.agents {
+		if !agent.Connected {
+			disconnected = append(disconnected, *agent)
+		}
+	}
+	sort.Slice(disconnected, func(i, j int) bool {
+		return disconnected[i].DisconnectedAt.Before(disconnected[j].DisconnectedAt)
+	})
+
+	for len(r.agents) > r.maxEntries && len(disconnected) > 0 {
+		delete(r.agents, disconnected[0].ID)
+		disconnected = disconnected[1:]
+	}
+}
+
+func sortStatuses(statuses []Status) {
+	sort.Slice(statuses, func(i, j int) bool {
+		if statuses[i].Connected != statuses[j].Connected {
+			return statuses[i].Connected
+		}
+		if statuses[i].NodeName != statuses[j].NodeName {
+			return statuses[i].NodeName < statuses[j].NodeName
+		}
+		return statuses[i].ConnectedAt.Before(statuses[j].ConnectedAt)
+	})
+}

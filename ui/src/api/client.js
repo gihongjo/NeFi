@@ -6,6 +6,12 @@ export async function fetchStats(windowSec) {
   return r.json();
 }
 
+export async function fetchAgents() {
+  const r = await fetch(`${base()}/api/v1/agents`);
+  if (!r.ok) throw new Error(`agents ${r.status}`);
+  return r.json();
+}
+
 export async function fetchTopology(limit = 5000, namespace = '') {
   let url = `${base()}/api/v1/topology?limit=${limit}`;
   if (namespace) url += `&namespace=${encodeURIComponent(namespace)}`;
