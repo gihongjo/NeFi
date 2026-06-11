@@ -118,6 +118,7 @@ $("$KUBECTL" -n "$DEMO_NAMESPACE" get pods -o wide 2>&1 || true)
 - [ ] \`make demo-test\`
 - [ ] \`make demo-overhead\`
 - [ ] \`NEFI_SOAK_DURATION_SECONDS=${SOAK_DURATION_SECONDS} make demo-soak\`
+- [ ] \`make release-gate RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}\`
 
 ## Verification Results
 
@@ -128,6 +129,7 @@ Record exact command output summaries here before creating the Git tag.
 - demo-test:
 - demo-overhead:
 - demo-soak:
+- release-gate:
 
 ## Tag Gate
 
@@ -135,6 +137,7 @@ Record exact command output summaries here before creating the Git tag.
 - [ ] manifest pins match the release images.
 - [ ] live cluster images match the release images.
 - [ ] smoke, overhead, and soak checks passed on the release images.
+- [ ] release gate passed.
 - [ ] no system/CNI restart increase was observed during soak.
 - [ ] Git tag can be created on the verified release manifest commit.
 EOF
