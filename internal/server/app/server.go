@@ -21,6 +21,7 @@ import (
 	"github.com/gihongjo/nefi/internal/server/collector"
 	"github.com/gihongjo/nefi/internal/server/connstore"
 	"github.com/gihongjo/nefi/internal/server/hub"
+	serverk8s "github.com/gihongjo/nefi/internal/server/k8s"
 	"github.com/gihongjo/nefi/internal/server/store"
 	"github.com/gihongjo/nefi/web"
 )
@@ -52,6 +53,13 @@ func New(cfg Config) (*Server, error) {
 	cs := connstore.New(connstore.DefaultTTL)
 	agg := aggregator.New(s)
 	h := hub.New(s, agg, cfg.AllowedOrigins)
+	var k8sLister api.PodLister
+	if pl, err := serverk8s.New(); err != nil {
+		log.Printf("[k8s] metadata lister disabled: %v", err)
+	} else {
+		log.Printf("[+] Kubernetes metadata lister active")
+		k8sLister = pl
+	}
 
 	grpcLis, err := net.Listen("tcp", cfg.GRPCAddr)
 	if err != nil {
@@ -81,7 +89,7 @@ func New(cfg Config) (*Server, error) {
 		}
 		r.Use(cors.New(corsCfg))
 	}
-	api.New(s, agg, cs, nil).Register(r)
+	api.New(s, agg, cs, k8sLister).Register(r)
 	r.GET("/ws", gin.WrapH(h))
 
 	// Svelte 빌드 결과물 (web/dist/) 서빙

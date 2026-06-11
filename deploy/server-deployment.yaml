@@ -4,6 +4,34 @@ metadata:
   name: nefi
 ---
 apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nefi-server
+  namespace: nefi
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: nefi-server
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: nefi-server
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: nefi-server
+subjects:
+  - kind: ServiceAccount
+    name: nefi-server
+    namespace: nefi
+---
+apiVersion: v1
 kind: Service
 metadata:
   name: nefi-server
@@ -35,6 +63,7 @@ spec:
       labels:
         app: nefi-server
     spec:
+      serviceAccountName: nefi-server
       containers:
         - name: nefi-server
           image: ghcr.io/gihongjo/nefi-server:service-endpoints-20260611104804-edfb0dd

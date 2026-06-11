@@ -11,6 +11,7 @@ import (
 	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
+	serverk8s "github.com/gihongjo/nefi/internal/server/k8s"
 	"github.com/gihongjo/nefi/internal/server/store"
 	"github.com/gin-gonic/gin"
 )
@@ -58,9 +59,39 @@ func (f *fakeStore) Close() {}
 
 var _ store.Store = (*fakeStore)(nil)
 
+type fakePodLister struct {
+	namespaces []string
+	backends   []serverk8s.ServiceBackend
+}
+
+func (f *fakePodLister) ListNamespaces() []string {
+	return f.namespaces
+}
+
+func (f *fakePodLister) ListServiceBackends(namespace string) []serverk8s.ServiceBackend {
+	if namespace == "" {
+		return f.backends
+	}
+	out := make([]serverk8s.ServiceBackend, 0, len(f.backends))
+	for _, backend := range f.backends {
+		if backend.ServiceNamespace == namespace || backend.BackendNamespace == namespace {
+			out = append(out, backend)
+		}
+	}
+	return out
+}
+
 func newRouter(s store.Store) *gin.Engine {
 	agg := aggregator.New(s)
 	h := New(s, agg, nil, nil) // pods=nil: K8s 없는 테스트 환경
+	r := gin.New()
+	h.Register(r)
+	return r
+}
+
+func newRouterWithMetadata(s store.Store, pods PodLister) *gin.Engine {
+	agg := aggregator.New(s)
+	h := New(s, agg, nil, pods)
 	r := gin.New()
 	h.Register(r)
 	return r
@@ -487,6 +518,47 @@ func TestGetTopology_ServiceEndpointEdgeType(t *testing.T) {
 		}
 	}
 	t.Fatalf("service endpoint not found in %+v", resp.Nodes)
+}
+
+func TestGetTopology_ServiceBackendEdge(t *testing.T) {
+	s := &fakeStore{}
+	pods := &fakePodLister{backends: []serverk8s.ServiceBackend{
+		{
+			ServiceNamespace: "nefi-demo",
+			ServiceName:      "grpcbin",
+			BackendNamespace: "nefi-demo",
+			BackendPod:       "grpcbin-66ddd45bbd-sz2bm",
+		},
+		{
+			ServiceNamespace: "nefi-demo",
+			ServiceName:      "grpcbin",
+			BackendNamespace: "nefi-demo",
+			BackendPod:       "grpcbin-66ddd45bbd-abcd1",
+		},
+	}}
+
+	r := newRouterWithMetadata(s, pods)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Edges) != 1 {
+		t.Fatalf("edges: got %d, want 1: %+v", len(resp.Edges), resp.Edges)
+	}
+	edge := resp.Edges[0]
+	if edge.Source != "service/nefi-demo/grpcbin" || edge.Target != "nefi-demo/grpcbin" {
+		t.Fatalf("backend edge = %s -> %s", edge.Source, edge.Target)
+	}
+	if edge.Kind != edgeKindServiceBackend || edge.ObservedBy != edgeObservedByBackend || !edge.ObservedOnly {
+		t.Fatalf("backend edge metadata = kind:%q observed_by:%q observed_only:%v", edge.Kind, edge.ObservedBy, edge.ObservedOnly)
+	}
+	if edge.SourceType != "service" || edge.TargetType != "workload" {
+		t.Fatalf("backend edge types = %s -> %s", edge.SourceType, edge.TargetType)
+	}
 }
 
 func TestEndpointTypeFromID(t *testing.T) {

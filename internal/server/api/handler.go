@@ -20,6 +20,7 @@ import (
 	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
+	serverk8s "github.com/gihongjo/nefi/internal/server/k8s"
 	"github.com/gihongjo/nefi/internal/server/store"
 )
 
@@ -75,6 +76,7 @@ type eventResponse struct {
 // nil이어도 무방하며, 없으면 store 이벤트에서 namespace를 추출한다.
 type PodLister interface {
 	ListNamespaces() []string
+	ListServiceBackends(namespace string) []serverk8s.ServiceBackend
 }
 
 // Handler는 REST API 핸들러 의존성을 보유한다.
@@ -211,6 +213,7 @@ type topoEdge struct {
 	Target       string  `json:"target"`
 	SourceType   string  `json:"source_type"`
 	TargetType   string  `json:"target_type"`
+	Kind         string  `json:"kind"`
 	ObservedBy   string  `json:"observed_by"`
 	ObservedOnly bool    `json:"observed_only"`
 	LastSeen     int64   `json:"last_seen,omitempty"`
@@ -230,6 +233,11 @@ const (
 	edgeObservedByMetrics  = "metrics"
 	edgeObservedByConnHint = "conn_hint"
 	edgeObservedByBoth     = "both"
+	edgeObservedByBackend  = "service_backend"
+
+	edgeKindTrafficMetric  = "traffic_metric"
+	edgeKindTCPHint        = "tcp_hint"
+	edgeKindServiceBackend = "service_backend"
 )
 
 // GET /api/v1/topology?limit=5000&namespace=default&window=300
@@ -306,6 +314,7 @@ func (h *Handler) getTopology(c *gin.Context) {
 			Target:       ek.Dst,
 			SourceType:   endpointTypeFromID(ek.Src, ec.SrcType),
 			TargetType:   endpointTypeFromID(ek.Dst, ec.DstType),
+			Kind:         edgeKindTrafficMetric,
 			ObservedBy:   observedBy,
 			ObservedOnly: false,
 			LastSeen:     lastSeen,
@@ -326,10 +335,15 @@ func (h *Handler) getTopology(c *gin.Context) {
 			Target:       edge.Key.Dst,
 			SourceType:   endpointTypeFromID(edge.Key.Src, edge.SourceType),
 			TargetType:   endpointTypeFromID(edge.Key.Dst, edge.TargetType),
+			Kind:         edgeKindTCPHint,
 			ObservedBy:   edgeObservedByConnHint,
 			ObservedOnly: true,
 			LastSeen:     edge.LastSeen.Unix(),
 		})
+	}
+
+	if h.pods != nil {
+		edges = append(edges, h.serviceBackendEdges(q.Namespace, nodeSet)...)
 	}
 
 	nodes := make([]topoNode, 0, len(nodeSet))
@@ -338,6 +352,46 @@ func (h *Handler) getTopology(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, topoResponse{Nodes: nodes, Edges: edges})
+}
+
+func (h *Handler) serviceBackendEdges(namespace string, nodeSet map[string]topoNode) []topoEdge {
+	backends := h.pods.ListServiceBackends(namespace)
+	seen := make(map[string]struct{}, len(backends))
+	edges := make([]topoEdge, 0, len(backends))
+	for _, backend := range backends {
+		serviceID := aggregator.EndpointIDForKind(
+			model.EndpointKindService,
+			backend.ServiceNamespace,
+			backend.ServiceName,
+		)
+		workloadID := aggregator.EndpointIDForKind(
+			model.EndpointKindWorkload,
+			backend.BackendNamespace,
+			backend.BackendPod,
+		)
+		if serviceID == "" || workloadID == "" {
+			continue
+		}
+		id := topologyEdgeID(serviceID, workloadID)
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+
+		upsertTopoNode(nodeSet, serviceID, model.EndpointKindService)
+		upsertTopoNode(nodeSet, workloadID, model.EndpointKindWorkload)
+		edges = append(edges, topoEdge{
+			ID:           id,
+			Source:       serviceID,
+			Target:       workloadID,
+			SourceType:   model.EndpointKindService,
+			TargetType:   model.EndpointKindWorkload,
+			Kind:         edgeKindServiceBackend,
+			ObservedBy:   edgeObservedByBackend,
+			ObservedOnly: true,
+		})
+	}
+	return edges
 }
 
 func upsertTopoNode(nodeSet map[string]topoNode, id, typ string) {

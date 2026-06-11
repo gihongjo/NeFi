@@ -211,6 +211,14 @@
         },
       },
       {
+        selector: 'edge[kind = "service_backend"]',
+        style: {
+          'line-style':           'dotted',
+          'width':                Math.max(1, g.edgeWidth - 1),
+          'opacity':              0.5,
+        },
+      },
+      {
         selector: 'node:selected',
         style: { 'border-color': tv['--c-accent-text'], 'border-width': 3 },
       },
@@ -237,6 +245,11 @@
     return '#f87171';
   }
 
+  function edgeColor(edge, observedOnly) {
+    if (edge.kind === 'service_backend') return '#64748b';
+    return observedOnly ? '#94a3b8' : rateColor(edge.success_rate);
+  }
+
   function edgeObservedBy(edge) {
     return edge.observed_by || ((edge.total || 0) === 0 ? 'conn_hint' : 'metrics');
   }
@@ -249,6 +262,7 @@
   function observedLabel(value) {
     if (value === 'both') return 'metrics + TCP hint';
     if (value === 'conn_hint') return 'TCP hint';
+    if (value === 'service_backend') return 'service backend';
     return 'metrics';
   }
 
@@ -317,10 +331,11 @@
           avg_latency_ms: e.avg_latency_ms || 0,
           source_type: e.source_type || 'workload',
           target_type: e.target_type || 'workload',
+          kind: e.kind || '',
           observed_by,
           observed_only,
           last_seen: e.last_seen || 0,
-          color: observed_only ? '#94a3b8' : rateColor(e.success_rate),
+          color: edgeColor(e, observed_only),
         },
       });
     });
@@ -358,12 +373,13 @@
         ? `<div><span class="lbl">최근</span> ${fmtTime(d.last_seen)}</div>`
         : '';
       if (d.observed_only) {
+        const state = d.kind === 'service_backend' ? 'Service selector backend' : 'TCP 연결만 관측';
         tooltip = {
           visible: true,
           html: `
             <div><span class="lbl">경로</span> ${d.source} → ${d.target}</div>
             ${observed}
-            <div><span class="lbl">상태</span> TCP 연결만 관측</div>
+            <div><span class="lbl">상태</span> ${state}</div>
             ${lastSeen}
           `,
           x: pos.clientX + 14,
@@ -598,6 +614,7 @@
     <span><span class="dot" style="background:#facc15"></span>성공률 80~95%</span>
     <span><span class="dot" style="background:#f87171"></span>성공률 &lt; 80%</span>
     <span><span class="dash"></span>TCP hint only</span>
+    <span><span class="backend-dash"></span>service backend</span>
     <span><span class="node-key workload"></span>workload</span>
     <span><span class="node-key node"></span>node</span>
     <span><span class="node-key service"></span>service</span>
@@ -855,6 +872,14 @@
     width: 18px;
     height: 0;
     border-top: 2px dashed #94a3b8;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  .backend-dash {
+    display: inline-block;
+    width: 18px;
+    height: 0;
+    border-top: 2px dotted #64748b;
     margin-right: 4px;
     vertical-align: middle;
   }
