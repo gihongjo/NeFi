@@ -102,6 +102,33 @@ def is_grpc_edge(edge):
     return total > 0 and has_semantic_summary(edge, "grpc") and "grpc-trafficgen" in src and "grpcbin" in dst
 
 
+def fetch_edge_latency(edge):
+    return fetch(
+        "/api/v1/topology/edge/latency",
+        {"src": edge.get("source", ""), "dst": edge.get("target", ""), "window": 300},
+    )
+
+
+def is_grpc_latency_detail(detail):
+    if not detail or (detail.get("sample_count") or 0) <= 0:
+        return False
+    for method in detail.get("methods") or []:
+        path = method.get("path") or ""
+        statuses = method.get("status_counts") or []
+        ok_statuses = [
+            status for status in statuses
+            if status.get("status") == 0 and (status.get("count") or 0) > 0
+        ]
+        if (
+            method.get("protocol") == "grpc"
+            and "grpcbin.GRPCBin" in path
+            and (method.get("total") or 0) > 0
+            and ok_statuses
+        ):
+            return True
+    return False
+
+
 def is_redis_hint(edge):
     src = edge.get("source", "")
     dst = edge.get("target", "")
@@ -146,6 +173,15 @@ while time.time() < deadline:
     redis_hints = [edge for edge in edges if is_redis_hint(edge)]
     service_edges = [edge for edge in edges if is_service_edge(edge)]
     service_backend_edges = [edge for edge in edges if is_service_backend_edge(edge)]
+    grpc_latency = None
+    grpc_latency_ok = False
+    grpc_latency_error = ""
+    if grpc_edges:
+        try:
+            grpc_latency = fetch_edge_latency(grpc_edges[0])
+            grpc_latency_ok = is_grpc_latency_detail(grpc_latency)
+        except Exception as exc:
+            grpc_latency_error = str(exc)
 
     last = {
         "event_count": len(events),
@@ -154,6 +190,9 @@ while time.time() < deadline:
         "http_edges": http_edges[:5],
         "grpc_events": grpc_events[:5],
         "grpc_edges": grpc_edges[:5],
+        "grpc_latency_ok": grpc_latency_ok,
+        "grpc_latency_error": grpc_latency_error,
+        "grpc_latency": grpc_latency,
         "redis_hints": redis_hints[:5],
         "service_edges": service_edges[:5],
         "service_backend_edges": service_backend_edges[:5],
@@ -163,14 +202,14 @@ while time.time() < deadline:
         ][:10],
     }
 
-    if http_edges and grpc_events and grpc_edges and redis_hints and service_edges and service_backend_edges:
+    if http_edges and grpc_events and grpc_edges and grpc_latency_ok and redis_hints and service_edges and service_backend_edges:
         print("[smoke] PASS")
         print(json.dumps(last, indent=2, sort_keys=True))
         sys.exit(0)
 
     time.sleep(5)
 
-print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, Redis TCP hint, service edge, and service backend edge")
+print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, Redis TCP hint, service edge, and service backend edge")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

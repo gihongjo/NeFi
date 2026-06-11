@@ -79,12 +79,12 @@ kubectl -n nefi get pods -o wide
 
 - `make demo-test`가 HTTP semantic edge, gRPC semantic edge, workload -> service edge, service -> backend inferred edge, Redis TCP-only hint를 검증한다.
 - smoke test가 `/topology`의 `protocols`, `observation_sources`, `semantic_count`, `tcp_hint_count`, `method_count`, `has_semantic_metrics`를 확인한다.
+- smoke test가 `/topology/edge/latency`의 gRPC method/path/status detail을 확인한다.
 
 남은 범위:
 
 - demo namespace 안에서 workload -> node edge를 안정적으로 재현하는 방법 결정.
 - demo namespace 안에서 workload -> external IP edge를 안정적으로 재현하는 방법 결정.
-- `/topology/edge/latency` gRPC method/path/status 검증을 `make demo-test`에 포함.
 
 필수 edge 유형:
 
@@ -101,7 +101,7 @@ kubectl -n nefi get pods -o wide
 - [ ] `nefi-demo` 배포 스크립트를 정리한다.
 - [x] demo traffic generator가 HTTP/gRPC/TCP-only 흐름을 안정적으로 만든다.
 - [x] `/api/v1/topology` 응답을 검사하는 smoke/golden test를 추가한다.
-- [ ] `/api/v1/topology/edge/latency`에서 gRPC method/path/status가 나오는지 검증한다.
+- [x] `/api/v1/topology/edge/latency`에서 gRPC method/path/status가 나오는지 검증한다.
 - [ ] namespace filter가 demo namespace에서 기대 edge만 보여주는지 확인한다.
 
 완료 기준:
