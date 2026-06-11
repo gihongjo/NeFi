@@ -28,6 +28,9 @@
 
   let container = $state(null);
   let limit = $state(5000);
+  let showTrafficMetrics = $state(true);
+  let showTcpHints = $state(true);
+  let showServiceBackends = $state(true);
   let tooltip = $state({ visible: false, html: '', x: 0, y: 0 });
 
   // 노드 정렬 자동화
@@ -245,8 +248,8 @@
     return '#f87171';
   }
 
-  function edgeColor(edge, observedOnly) {
-    if (edge.kind === 'service_backend') return '#64748b';
+  function edgeColor(edge, observedOnly, kind = edge.kind) {
+    if (kind === 'service_backend') return '#64748b';
     return observedOnly ? '#94a3b8' : rateColor(edge.success_rate);
   }
 
@@ -257,6 +260,19 @@
   function edgeObservedOnly(edge) {
     if (typeof edge.observed_only === 'boolean') return edge.observed_only;
     return edgeObservedBy(edge) === 'conn_hint' && (edge.total || 0) === 0;
+  }
+
+  function edgeKind(edge) {
+    if (edge.kind) return edge.kind;
+    if (edgeObservedBy(edge) === 'conn_hint') return 'tcp_hint';
+    return 'traffic_metric';
+  }
+
+  function shouldShowEdge(edge) {
+    const kind = edgeKind(edge);
+    if (kind === 'service_backend') return showServiceBackends;
+    if (kind === 'tcp_hint') return showTcpHints;
+    return showTrafficMetrics;
   }
 
   function observedLabel(value) {
@@ -302,6 +318,7 @@
 
     const edgeList = [];
     (data.edges || []).forEach(e => {
+      if (!shouldShowEdge(e)) return;
       if (filter) {
         const srcOk = !!nodeMap[e.source];
         const dstOk = !!nodeMap[e.target];
@@ -317,6 +334,7 @@
       elements.push({ data: { id: n.id, label: n.display_name || n.name || n.workload || n.id, namespace: n.namespace || '', type: n.type || 'workload' } });
     });
     edgeList.forEach(e => {
+      const kind = edgeKind(e);
       const observed_by = edgeObservedBy(e);
       const observed_only = edgeObservedOnly(e);
       elements.push({
@@ -331,11 +349,11 @@
           avg_latency_ms: e.avg_latency_ms || 0,
           source_type: e.source_type || 'workload',
           target_type: e.target_type || 'workload',
-          kind: e.kind || '',
+          kind,
           observed_by,
           observed_only,
           last_seen: e.last_seen || 0,
-          color: edgeColor(e, observed_only),
+          color: edgeColor(e, observed_only, kind),
         },
       });
     });
@@ -462,6 +480,12 @@
     }
   }
 
+  $effect(() => {
+    const _track = `${showTrafficMetrics}:${showTcpHints}:${showServiceBackends}`;
+    if (!cy || !currentData) return;
+    updateCy(buildElements(currentData, nsFilter.active));
+  });
+
   // ── fetch + 렌더 ───────────────────────────────────────────────
   async function load() {
     try {
@@ -544,6 +568,23 @@
         </label>
         <span class="countdown">({formatCountdown(nextLayoutIn)} 후)</span>
       {/if}
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="edge-filters" aria-label="엣지 표시 필터">
+      <label class="toggle-label" title="실제 trace/metric 이벤트에서 집계된 엣지를 표시합니다">
+        <input type="checkbox" bind:checked={showTrafficMetrics} />
+        Metrics
+      </label>
+      <label class="toggle-label" title="TCP 연결 힌트만 있는 엣지를 표시합니다">
+        <input type="checkbox" bind:checked={showTcpHints} />
+        TCP hints
+      </label>
+      <label class="toggle-label" title="관측된 Service와 selector backend 관계를 표시합니다">
+        <input type="checkbox" bind:checked={showServiceBackends} />
+        Service backends
+      </label>
     </div>
 
     <div class="divider"></div>
@@ -720,6 +761,15 @@
     gap: 8px;
     align-self: flex-end;
     padding-bottom: 2px;
+  }
+
+  .edge-filters {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    align-self: flex-end;
+    padding-bottom: 2px;
+    flex-wrap: wrap;
   }
 
   .toggle-label {
