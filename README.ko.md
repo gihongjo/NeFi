@@ -108,7 +108,7 @@ Topology edge 응답은 기존 `observed_by` 필드를 유지하면서
 - [ ] 알림 기능 — 성공률·레이턴시 임계값 기반 알림
 - [ ] 멀티 클러스터 지원
 - [ ] 대시보드 인증
-- [ ] Helm chart
+- [ ] Helm chart (post-MVP, MVP 설치 경로는 Kustomize)
 
 ---
 
@@ -131,7 +131,7 @@ Topology edge 응답은 기존 `observed_by` 필드를 유지하면서
 
 agent 바이너리의 raw payload forwarding 기본값은 비활성화입니다. Kubernetes manifest에서는 현재 MVP의 HTTP/HTTP2/gRPC semantic parsing이 아직 `nefi-server`에서 수행되므로 `--send-payload=true`를 명시적으로 켭니다. 이 부분은 production hardening 전에 agent-side parsing으로 옮기는 것이 다음 개선 방향입니다.
 
-권장 배포 방식은 kustomize overlay입니다.
+권장 배포 방식은 kustomize overlay입니다. Helm chart는 MVP 범위에서는 제공하지 않고, `values.yaml` 기반 설치 요구가 생기면 post-MVP에서 도입합니다.
 
 ```bash
 # 1. canary: nefi-agent=enabled label이 붙은 노드에만 agent 배포

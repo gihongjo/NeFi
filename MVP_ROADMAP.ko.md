@@ -17,6 +17,7 @@ MVP는 다음 상태를 의미한다.
 - gRPC uprobe는 전역 attach가 아니라 opt-in workload에만 붙는다.
 - agent telemetry에서 event drop, BPF ringbuf reserve failure, gRPC attach 상태를 확인할 수 있다.
 - Kustomize `base`, `overlays/canary`, `overlays/prod`와 `scripts/ci/verify-deploy.sh`가 있다.
+- Helm chart는 MVP 범위에서 도입하지 않고, Kustomize overlay를 단일 설치 경로로 유지한다.
 
 ## 진행 원칙
 
@@ -196,11 +197,17 @@ npm --prefix ui run test:topology
 작업:
 
 - [x] Kustomize overlay를 MVP 기본 설치 경로로 확정한다.
-- [ ] Helm chart 도입 여부를 결정한다.
+- [x] Helm chart 도입 여부를 결정한다. MVP에서는 보류하고 Kustomize 단일 배포 경로를 유지한다.
 - [ ] canary -> prod 전환 절차를 README와 roadmap에 맞춘다.
 - [ ] image tag, app version, git commit 매핑 규칙을 정한다.
 - [ ] rollback 절차를 작성한다.
 - [ ] resource limit, namespace exclude, gRPC allowlist를 설정값으로 노출한다.
+
+결정:
+
+- MVP에서는 Helm chart를 만들지 않는다.
+- 배포/검증/rollback 절차는 Kustomize overlay 기준으로 고정한다.
+- Helm은 post-MVP에서 `values.yaml` 기반 설정 요구, chart repository 배포, multi-environment release packaging이 필요해질 때 도입한다.
 
 완료 기준:
 

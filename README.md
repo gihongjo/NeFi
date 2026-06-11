@@ -108,7 +108,7 @@ The detailed MVP roadmap is tracked in [MVP_ROADMAP.ko.md](MVP_ROADMAP.ko.md).
 - [ ] Alerting — configurable thresholds on success rate or latency
 - [ ] Multi-cluster support
 - [ ] Dashboard authentication
-- [ ] Helm chart
+- [ ] Helm chart (post-MVP; Kustomize is the MVP install path)
 
 ---
 
@@ -131,7 +131,7 @@ The default observation scope is all application namespaces. System/CNI namespac
 
 Raw payload forwarding is disabled by default in the agent binary. The Kubernetes manifests enable `--send-payload=true` explicitly because the current MVP still performs HTTP/HTTP2/gRPC semantic parsing in `nefi-server`; this should move agent-side before broader production hardening.
 
-The recommended deployment path is the kustomize overlays:
+The recommended deployment path is the kustomize overlays. The MVP does not ship a Helm chart; Helm should be added post-MVP if `values.yaml`-driven installs become a release requirement.
 
 ```bash
 # 1. Canary: deploy the agent only on nodes labelled nefi-agent=enabled
