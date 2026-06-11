@@ -167,6 +167,23 @@ def is_external_ip_edge(edge):
     )
 
 
+def is_node_edge(edge):
+    src = edge.get("source", "")
+    dst = edge.get("target", "")
+    has_hint = (
+        "tcp" in protocols(edge)
+        and "conn_hint" in sources(edge)
+        and (edge.get("tcp_hint_count") or 0) > 0
+    )
+    return (
+        src == f"{demo_ns}/node-trafficgen"
+        and edge.get("source_type") == "workload"
+        and edge.get("target_type") == "node"
+        and dst.startswith("node/")
+        and (has_semantic_summary(edge, "http") or has_hint)
+    )
+
+
 def is_service_edge(edge):
     src = edge.get("source", "")
     dst = edge.get("target", "")
@@ -201,6 +218,7 @@ while time.time() < deadline:
     grpc_edges = [edge for edge in edges if is_grpc_edge(edge)]
     redis_hints = [edge for edge in edges if is_redis_hint(edge)]
     external_ip_edges = [edge for edge in edges if is_external_ip_edge(edge)]
+    node_edges = [edge for edge in edges if is_node_edge(edge)]
     service_edges = [edge for edge in edges if is_service_edge(edge)]
     service_backend_edges = [edge for edge in edges if is_service_backend_edge(edge)]
     grpc_latency = None
@@ -225,6 +243,7 @@ while time.time() < deadline:
         "grpc_latency": summarize_grpc_latency(grpc_latency),
         "redis_hints": redis_hints[:5],
         "external_ip_edges": external_ip_edges[:5],
+        "node_edges": node_edges[:5],
         "service_edges": service_edges[:5],
         "service_backend_edges": service_backend_edges[:5],
         "sample_edges": edges[:10],
@@ -240,6 +259,7 @@ while time.time() < deadline:
         and grpc_latency_ok
         and redis_hints
         and external_ip_edges
+        and node_edges
         and service_edges
         and service_backend_edges
     ):
@@ -249,7 +269,7 @@ while time.time() < deadline:
 
     time.sleep(5)
 
-print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, Redis TCP hint, external IP edge, service edge, and service backend edge")
+print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, Redis TCP hint, external IP edge, node edge, service edge, and service backend edge")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

@@ -81,10 +81,11 @@ kubectl -n nefi get pods -o wide
 - smoke test가 `/topology`의 `protocols`, `observation_sources`, `semantic_count`, `tcp_hint_count`, `method_count`, `has_semantic_metrics`를 확인한다.
 - smoke test가 `/topology/edge/latency`의 gRPC method/path/status detail을 확인한다.
 - `external-trafficgen`이 낮은 대역폭의 장기 HTTP 다운로드를 유지해 workload -> external IP edge를 재현한다.
+- `node-trafficgen`이 `catalog-nodeport`를 node IP로 호출해 workload -> node edge를 재현한다.
 
 남은 범위:
 
-- demo namespace 안에서 workload -> node edge를 안정적으로 재현하는 방법 결정.
+- namespace filter가 demo namespace에서 기대 edge만 보여주는지 확인.
 
 필수 edge 유형:
 
@@ -92,7 +93,7 @@ kubectl -n nefi get pods -o wide
 - [x] workload -> workload gRPC semantic edge
 - [x] workload -> service edge
 - [x] service -> backend workload inferred edge
-- [ ] workload -> node edge
+- [x] workload -> node edge
 - [x] workload -> external IP edge
 - [x] TCP-only connection hint edge
 

@@ -56,6 +56,21 @@ spec:
       port: 8080
       targetPort: 8080
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-nodeport
+  namespace: nefi-demo
+spec:
+  type: NodePort
+  selector:
+    app: catalog
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: 30082
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -256,6 +271,46 @@ spec:
               while true; do
                 curl -fsS --connect-timeout 5 --limit-rate 1024 --max-time 70 --http1.1 \
                   "http://ipv4.download.thinkbroadband.com/5MB.zip" -o /dev/null || true
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: node-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: node-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: node-trafficgen
+  template:
+    metadata:
+      labels:
+        app: node-trafficgen
+    spec:
+      containers:
+        - name: nc
+          image: busybox:1.36
+          command: ["/bin/sh", "-c"]
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+          args:
+            - |
+              while true; do
+                sleep 65 | nc -w 70 "${NODE_IP}" 30082 >/dev/null 2>&1 || true
                 sleep 1
               done
           resources:
