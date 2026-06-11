@@ -255,7 +255,7 @@ make deploy-diff-prod
 
 작업:
 
-- [ ] 모든 milestone 완료 여부를 점검한다.
+- [x] 모든 milestone 완료 여부를 점검한다.
 - [ ] release image를 빌드/push한다.
 - [ ] release manifest image pin을 고정한다.
 - [ ] smoke test와 soak test 결과를 기록한다.
@@ -277,6 +277,10 @@ scripts/ci/verify-deploy.sh
 scripts/ci/test-arm64-compile.sh
 scripts/ci/test-linux-agent.sh
 ```
+
+사전 점검:
+
+- [docs/release-readiness.ko.md](docs/release-readiness.ko.md)
 
 ## MVP 이후
 
