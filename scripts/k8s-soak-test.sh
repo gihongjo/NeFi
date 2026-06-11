@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+KUBECTL="${KUBECTL:-kubectl}"
+NEFI_NAMESPACE="${NEFI_NAMESPACE:-nefi}"
+DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
+DURATION_SECONDS="${NEFI_SOAK_DURATION_SECONDS:-1800}"
+MAX_DROP_DELTA="${NEFI_SOAK_MAX_DROP_DELTA:-0}"
+LOCAL_PORT="${NEFI_SOAK_LOCAL_PORT:-18091}"
+RESTART_NAMESPACES="${NEFI_SOAK_RESTART_NAMESPACES:-${NEFI_NAMESPACE},${DEMO_NAMESPACE},kube-system,calico-system,tigera-operator}"
+
+before_restarts="$(mktemp)"
+after_restarts="$(mktemp)"
+
+cleanup() {
+  rm -f "$before_restarts" "$after_restarts"
+}
+trap cleanup EXIT INT TERM
+
+collect_restarts() {
+  local pods_json
+  pods_json="$(mktemp)"
+  "$KUBECTL" get pods -A -o json >"$pods_json"
+  python3 - "$RESTART_NAMESPACES" "$pods_json" <<'PY'
+import json
+import sys
+
+namespaces = {ns.strip() for ns in sys.argv[1].split(",") if ns.strip()}
+with open(sys.argv[2], "r", encoding="utf-8") as f:
+    payload = json.load(f)
+out = {}
+
+for item in payload.get("items", []):
+    meta = item.get("metadata") or {}
+    status = item.get("status") or {}
+    namespace = meta.get("namespace") or ""
+    if namespaces and namespace not in namespaces:
+        continue
+    pod = meta.get("name") or ""
+    for group in ("initContainerStatuses", "containerStatuses"):
+        for container in status.get(group) or []:
+            name = container.get("name") or ""
+            key = f"{namespace}/{pod}/{name}"
+            out[key] = int(container.get("restartCount") or 0)
+
+print(json.dumps(out, sort_keys=True))
+PY
+  rm -f "$pods_json"
+}
+
+print_resources() {
+  echo "[soak] pod resources, if metrics-server is available"
+  IFS=',' read -r -a namespaces <<<"$RESTART_NAMESPACES"
+  for ns in "${namespaces[@]}"; do
+    ns="${ns//[[:space:]]/}"
+    if [ -z "$ns" ]; then
+      continue
+    fi
+    if ! "$KUBECTL" get namespace "$ns" >/dev/null 2>&1; then
+      continue
+    fi
+    echo "[soak] namespace=${ns}"
+    "$KUBECTL" top pods -n "$ns" --no-headers 2>/dev/null || true
+  done
+}
+
+compare_restarts() {
+  python3 - "$before_restarts" "$after_restarts" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    before = json.load(f)
+with open(sys.argv[2], "r", encoding="utf-8") as f:
+    after = json.load(f)
+
+failures = []
+for key, after_count in sorted(after.items()):
+    before_count = int(before.get(key, 0))
+    if int(after_count) > before_count:
+        failures.append({
+            "container": key,
+            "before": before_count,
+            "after": int(after_count),
+            "delta": int(after_count) - before_count,
+        })
+
+summary = {
+    "checked_containers": len(after),
+    "restart_failures": failures,
+}
+
+if failures:
+    print("[soak] FAIL: container restart count increased")
+    print(json.dumps(summary, indent=2, sort_keys=True))
+    sys.exit(1)
+
+print("[soak] restart check PASS")
+print(json.dumps(summary, indent=2, sort_keys=True))
+PY
+}
+
+echo "[soak] duration=${DURATION_SECONDS}s max_drop_delta=${MAX_DROP_DELTA}"
+echo "[soak] restart namespaces=${RESTART_NAMESPACES}"
+
+echo "[soak] collecting restart baseline"
+collect_restarts >"$before_restarts"
+print_resources
+
+echo "[soak] running overhead delta check for ${DURATION_SECONDS}s"
+KUBECTL="$KUBECTL" \
+NEFI_NAMESPACE="$NEFI_NAMESPACE" \
+NEFI_OVERHEAD_DURATION_SECONDS="$DURATION_SECONDS" \
+NEFI_OVERHEAD_MAX_DROP_DELTA="$MAX_DROP_DELTA" \
+NEFI_OVERHEAD_LOCAL_PORT="$LOCAL_PORT" \
+  scripts/k8s-overhead-check.sh
+
+echo "[soak] collecting restart results"
+collect_restarts >"$after_restarts"
+compare_restarts
+print_resources
+
+echo "[soak] PASS"

@@ -136,7 +136,7 @@ curl -s 'http://127.0.0.1:18081/api/v1/topology/edge/latency?src=<src>&dst=<dst>
 - [x] event rate, sent rate, drop delta, BPF reserve failure delta를 확인하는 smoke script를 만든다.
 - [x] gRPC uprobe attach count, failed count, retry pending count의 정상 범위를 문서화한다.
 - [x] scanner interval, max method key, conn hint TTL 같은 cardinality/주기 설정을 문서화한다.
-- [ ] 최소 30분 soak test 절차를 작성한다.
+- [x] 최소 30분 soak test 절차를 작성한다.
 
 결정:
 
@@ -144,6 +144,7 @@ curl -s 'http://127.0.0.1:18081/api/v1/topology/edge/latency?src=<src>&dst=<dst>
 - 현재 MVP manifest는 HTTP/HTTP2/gRPC semantic parsing이 server-side에 남아 있으므로 `--send-payload=true`를 명시한다.
 - production hardening 단계에서는 raw payload를 server로 보내지 않도록 HTTP/HTTP2/gRPC enrichment를 agent-side metadata 생성으로 옮긴다.
 - gRPC attach, scanner 주기, cardinality/TTL 기준은 [docs/operational-safety.ko.md](docs/operational-safety.ko.md)를 기준으로 검증한다.
+- 30분 soak test는 `make demo-soak`를 기준으로 수행한다.
 
 완료 기준:
 
@@ -159,6 +160,7 @@ kubectl -n nefi top pods
 kubectl get pods -A | rg 'calico|tigera|nefi'
 curl -s http://127.0.0.1:18081/api/v1/agents | jq .
 make demo-overhead
+make demo-soak
 ```
 
 ## Milestone 3: UI MVP 완성도

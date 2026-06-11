@@ -5,7 +5,7 @@
         proto \
         deploy-verify deploy-canary deploy-prod \
         ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build \
-        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-down \
+        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
 REGISTRY ?= ghcr.io/gihongjo
@@ -177,6 +177,9 @@ demo-test:
 demo-overhead:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) scripts/k8s-overhead-check.sh
 
+demo-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-soak-test.sh
+
 demo-down:
 	$(KUBECTL) delete -f deploy/demo-workloads.yaml --ignore-not-found
 
@@ -230,6 +233,7 @@ help:
 	@echo "  make demo-up                     Apply demo workloads and wait for rollout"
 	@echo "  make demo-test                   Smoke-test events/topology through the server API"
 	@echo "  make demo-overhead               Check agent drop/reserve-failure deltas"
+	@echo "  make demo-soak                   Run 30-minute overhead and restart soak check"
 	@echo "  make demo-down                   Delete demo workloads"
 	@echo ""
 	@echo "BCC Test:"
