@@ -4,9 +4,9 @@
 
 ## 기준
 
-- 검증 시각: 2026-06-11T16:08:17Z
+- 검증 시각: 2026-06-11T21:21:34Z
 - branch: `fix/observability-hardening`
-- 검증 commit: `a54564a8c5cc66dcd0144086c61fdb38140ac013`
+- 검증 commit: `278cf0c5c287c15a9f9f24666572c2d38012a24b`
 
 ## 완료된 Milestone 점검
 
@@ -28,6 +28,10 @@
 - `scripts/ci/test-linux-agent.sh`
 - `scripts/ci/verify-generated-ebpf.sh`
 - `npm --prefix ui run test:topology`
+- `npm --prefix ui audit --audit-level=moderate`
+- `make ci-ui-audit`
+- `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`
+- `scripts/ci/build-images.sh`
 - `make demo-test`
 - `make demo-overhead`
 - `NEFI_SOAK_DURATION_SECONDS=60 make demo-soak`
@@ -35,6 +39,9 @@
 참고:
 
 - `scripts/ci/verify-generated-ebpf.sh` 실행 중 `grpc_trace.c` loop unroll 관련 clang warning이 출력되지만, generated artifact diff 검증은 통과했다.
+- `cytoscape-dagre` 업데이트로 `dagre/graphlib/lodash` tree가 제거됐고, UI dependency audit은 0건이다.
+- `release-pin`은 현재 manifest pin으로 idempotent 실행이 통과했고, `:latest` tag 입력은 의도대로 거부했다.
+- local image build 중 Docker BuildKit cache 부족으로 한 차례 실패했으나, 오래된 build cache 정리 후 `scripts/ci/build-images.sh`가 agent/server 이미지 모두 성공했다.
 - 60초 soak는 restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0으로 통과했다.
 - 정식 release 전에는 release image를 배포한 상태에서 30분 soak를 다시 수행한다.
 
@@ -65,7 +72,7 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 
 1. release tag 이름을 확정한다. 예: `v0.1.0-mvp.1`
 2. current commit 기준 server/agent image를 build/push한다.
-3. `deploy/base`, `deploy/overlays/canary`, `deploy/overlays/prod`, flat YAML image pin을 release image tag로 갱신한다.
+3. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 `deploy/base`, `deploy/overlays/canary`, `deploy/overlays/prod`, flat YAML image pin을 release image tag로 갱신한다.
 4. `make deploy-verify`를 다시 수행한다.
 5. canary -> prod 순서로 release image를 배포한다.
 6. `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`를 수행한다.
