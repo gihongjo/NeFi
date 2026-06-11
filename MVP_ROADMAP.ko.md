@@ -233,17 +233,21 @@ make deploy-diff-prod
 
 작업:
 
-- [ ] 설치 전 요구 사항을 정리한다.
-- [ ] agent/server health checklist를 작성한다.
-- [ ] Calico/CNI 영향 확인 절차를 문서화한다.
-- [ ] gRPC uprobe가 disabled/failed일 때 의미와 조치 방법을 작성한다.
-- [ ] topology에 edge가 없을 때 확인 순서를 작성한다.
-- [ ] drop/reserve failure가 증가할 때 확인 순서를 작성한다.
+- [x] 설치 전 요구 사항을 정리한다.
+- [x] agent/server health checklist를 작성한다.
+- [x] Calico/CNI 영향 확인 절차를 문서화한다.
+- [x] gRPC uprobe가 disabled/failed일 때 의미와 조치 방법을 작성한다.
+- [x] topology에 edge가 없을 때 확인 순서를 작성한다.
+- [x] drop/reserve failure가 증가할 때 확인 순서를 작성한다.
 
 완료 기준:
 
 - 문제가 생겼을 때 `kubectl`, `/api/v1/agents`, `/api/v1/topology` 기준으로 원인 후보를 좁힐 수 있다.
 - MVP demo를 실행하고 성공 여부를 판단하는 문서가 있다.
+
+문서:
+
+- [docs/troubleshooting.ko.md](docs/troubleshooting.ko.md)
 
 ## Milestone 6: MVP Release Cut
 

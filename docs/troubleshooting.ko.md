@@ -1,0 +1,207 @@
+# Troubleshooting
+
+이 문서는 MVP 운영 중 문제를 좁히는 순서를 고정한다. 기본 전제는 Kustomize overlay 배포, system/CNI namespace 제외, gRPC uprobe opt-in 유지다.
+
+## 1. 설치 전 요구 사항
+
+클러스터와 노드:
+
+```bash
+kubectl config current-context
+kubectl get nodes -o wide
+kubectl get nodes -L kubernetes.io/os,nefi-agent
+```
+
+확인 기준:
+
+- Linux worker node가 있다.
+- agent를 canary로 시작하려면 대상 node에 `nefi-agent=enabled` label이 있다.
+- node에서 eBPF와 ring buffer를 사용할 수 있는 Linux kernel이 필요하다.
+- agent DaemonSet은 `privileged`, `hostPID`, `hostNetwork`, `/sys/kernel/debug`, `/sys/fs/bpf` 접근이 필요하다.
+
+배포 manifest:
+
+```bash
+make deploy-verify
+make deploy-diff-canary
+```
+
+확인 기준:
+
+- `make deploy-verify`가 render와 client dry-run을 통과한다.
+- canary overlay는 `nodeSelector: nefi-agent: enabled`를 유지한다.
+- prod overlay는 canary node selector를 제거한다.
+- image tag가 `latest`가 아니다.
+
+## 2. Agent/Server Health Checklist
+
+Pod와 rollout:
+
+```bash
+kubectl -n nefi get pod -o wide
+kubectl -n nefi rollout status deployment/nefi-server --timeout=180s
+kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
+kubectl -n nefi logs -l app=nefi-server --tail=100
+kubectl -n nefi logs -l app=nefi-agent --tail=100 --max-log-requests=20
+```
+
+API:
+
+```bash
+kubectl -n nefi port-forward svc/nefi-server 18081:8080
+curl -fsS http://127.0.0.1:18081/healthz
+curl -fsS http://127.0.0.1:18081/api/v1/agents
+curl -fsS 'http://127.0.0.1:18081/api/v1/topology?limit=20'
+```
+
+정상 기준:
+
+- `nefi-server` Pod가 Ready 상태다.
+- canary에서는 label이 붙은 node에만 `nefi-agent`가 떠 있다.
+- prod에서는 schedulable Linux worker node마다 agent가 떠 있다.
+- `/api/v1/agents`에 모든 agent가 connected로 보인다.
+- agent telemetry의 drop/reserve failure delta가 증가하지 않는다.
+
+## 3. Calico/CNI 영향 확인
+
+restart count:
+
+```bash
+kubectl -n calico-system get pod -o wide
+kubectl -n tigera-operator get pod -o wide
+kubectl -n kube-system get pod -o wide
+```
+
+soak 기준 확인:
+
+```bash
+make demo-soak
+```
+
+확인 기준:
+
+- `calico-system`, `tigera-operator`, `kube-system` container restart count가 증가하지 않는다.
+- topology에 Calico/CoreDNS/kube-system workload endpoint가 섞이지 않는다.
+- agent 로그에 Calico, kubelet, containerd 같은 핵심 프로세스 attach 시도가 반복되지 않는다.
+
+문제가 있으면:
+
+- prod 확장을 중단한다.
+- canary라면 `make agent-disable-node NODE=<canary-node>`로 agent를 제거한다.
+- `deploy/overlays/*/agent-config-patch.yaml`에서 system/CNI namespace exclude가 유지되는지 확인한다.
+- `deploy/overlays/*/agent-config-patch.yaml`의 `grpc_uprobe_targets`에 system/CNI namespace가 들어갔는지 확인한다.
+
+## 4. gRPC Uprobe Disabled/Failed
+
+disabled:
+
+- agent 로그에 `Go gRPC uprobes disabled`가 있으면 gRPC method/status/latency는 수집되지 않는다.
+- 이 경우 TCP edge는 보일 수 있지만 gRPC semantic metric은 없다.
+- `deploy/overlays/*/agent-config-patch.yaml`의 `enable_grpc_uprobe`가 `"true"`인지 확인한다.
+
+opt-in 확인:
+
+```bash
+kubectl -n <namespace> get pod <pod> -o yaml | grep -A5 'nefi.io/grpc-uprobe'
+```
+
+정상 opt-in 방법:
+
+- workload annotation 또는 label: `nefi.io/grpc-uprobe: "enabled"` 또는 `"true"`
+- 명시 target: `grpc_uprobe_targets: namespace/workload`
+
+failed/retry pending:
+
+```bash
+curl -fsS http://127.0.0.1:18081/api/v1/agents
+kubectl -n nefi logs -l app=nefi-agent --tail=300 --max-log-requests=20 | grep -E 'GRPC|grpc'
+```
+
+확인 기준:
+
+- `grpc_uprobe_failed == 0`
+- steady state에서 `grpc_uprobe_retry_pending == 0`
+- demo 기준 `grpcbin`이 있는 node에서만 `grpc_uprobe_attached == 1`이고 다른 node는 0일 수 있다.
+
+문제가 있으면:
+
+- target binary가 Go gRPC binary인지 확인한다.
+- stripped binary, symbol mismatch, 짧게 떴다 사라지는 Pod, `/proc/<pid>/root/...` 접근 실패 가능성을 본다.
+- allowlist를 줄이고 canary에서 다시 `make demo-overhead`를 실행한다.
+
+## 5. Topology Edge가 없을 때
+
+demo workload:
+
+```bash
+make demo-up
+make demo-test
+```
+
+API 순서:
+
+```bash
+curl -fsS http://127.0.0.1:18081/api/v1/agents
+curl -fsS 'http://127.0.0.1:18081/api/v1/topology?limit=20'
+curl -fsS 'http://127.0.0.1:18081/api/v1/topology?limit=20&namespace=nefi-demo'
+```
+
+확인 순서:
+
+- agent가 connected인지 본다.
+- demo traffic generator Pod가 Running인지 본다.
+- 관측하려는 namespace가 `exclude_namespaces`에 들어가 있지 않은지 확인한다.
+- UI namespace/protocol/filter 조합 때문에 edge가 숨겨진 것은 아닌지 확인한다.
+- TCP-only edge는 보이는데 HTTP/gRPC detail이 없으면 semantic parsing 또는 gRPC uprobe 경로를 확인한다.
+- service edge는 보이는데 backend edge가 없으면 Service selector와 Pod label을 확인한다.
+
+## 6. Drop/Reserve Failure 증가
+
+빠른 확인:
+
+```bash
+make demo-overhead
+```
+
+장시간 확인:
+
+```bash
+NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
+```
+
+주요 지표:
+
+- `events_dropped`
+- `conn_hints_dropped`
+- `telemetry_dropped`
+- `bpf_main_ringbuf_reserve_failed`
+- `bpf_grpc_ringbuf_reserve_failed`
+- `bpf_ssl_ringbuf_reserve_failed`
+- `store_subscriber_drops`
+- `hub_client_drops`
+
+대응:
+
+- gRPC target 수를 줄인다.
+- `enable_grpc_uprobe`를 일시적으로 `"false"`로 내려 TCP topology만 유지한다.
+- agent/server resource limit을 높인다.
+- traffic burst가 큰 namespace를 exclude하거나 canary 범위를 줄인다.
+- drop이 계속 증가하면 prod 확장을 중단하고 [rollback.ko.md](rollback.ko.md)를 따른다.
+
+## 7. MVP Demo 성공 기준
+
+```bash
+make demo-up
+make demo-test
+make demo-overhead
+```
+
+성공 기준:
+
+- HTTP semantic edge가 보인다.
+- gRPC semantic event, edge, latency detail이 보인다.
+- Redis TCP-only hint가 보인다.
+- external IP edge와 node endpoint edge가 보인다.
+- workload -> service edge와 service -> backend edge가 보인다.
+- non-demo namespace endpoint가 demo topology에 섞이지 않는다.
+- drop/reserve failure delta가 0이다.

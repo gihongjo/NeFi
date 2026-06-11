@@ -155,6 +155,7 @@ For the detailed canary-to-prod checklist, follow [docs/deployment.ko.md](docs/d
 Image tag and app version mapping rules are documented in [docs/release-versioning.ko.md](docs/release-versioning.ko.md).
 Rollback procedures are documented in [docs/rollback.ko.md](docs/rollback.ko.md).
 Resource limits, namespace exclusions, and gRPC allowlists are documented in [docs/configuration.ko.md](docs/configuration.ko.md).
+Troubleshooting steps are documented in [docs/troubleshooting.ko.md](docs/troubleshooting.ko.md).
 
 The flat YAML files are kept for compatibility, but fresh-checkout reproducibility is verified through the overlays.
 
