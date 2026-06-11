@@ -29,6 +29,14 @@ typedef short          s16;
 #define PROBE_BUF_SIZE 64
 #define AF_INET 2
 
+#define EVENT_STAT_MAIN_SUBMITTED       0
+#define EVENT_STAT_MAIN_RESERVE_FAILED  1
+#define EVENT_STAT_GRPC_SUBMITTED       2
+#define EVENT_STAT_GRPC_RESERVE_FAILED  3
+#define EVENT_STAT_SSL_SUBMITTED        4
+#define EVENT_STAT_SSL_RESERVE_FAILED   5
+#define EVENT_STAT_MAX                  6
+
 // ─── Network address structs ────────────────────────────────────
 
 struct sockaddr_in {
@@ -139,6 +147,13 @@ struct {
 } events SEC(".maps");
 
 struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+	__uint(max_entries, EVENT_STAT_MAX);
+	__type(key, u32);
+	__type(value, u64);
+} event_stats SEC(".maps");
+
+struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
 	__uint(max_entries, 131072);
 	__type(key, u32);  // host PID
@@ -194,6 +209,13 @@ static __always_inline int is_allowed_pid(u32 pid)
 {
 	u8 *allowed = bpf_map_lookup_elem(&allowed_pids, &pid);
 	return allowed && *allowed;
+}
+
+static __always_inline void inc_event_stat(u32 key)
+{
+	u64 *value = bpf_map_lookup_elem(&event_stats, &key);
+	if (value)
+		(*value)++;
 }
 
 // ─── Helpers (ported from Pixie bpf_tools/utils.h) ──────────────
@@ -804,8 +826,10 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 
 	// ── Phase 2: ringbuf reserve + payload copy (simple, verifier-friendly) ──
 	struct data_event_t *event = bpf_ringbuf_reserve(&events, sizeof(*event), 0);
-	if (!event)
+	if (!event) {
+		inc_event_stat(EVENT_STAT_MAIN_RESERVE_FAILED);
 		return 0;
+	}
 
 	event->timestamp_ns = bpf_ktime_get_ns();
 	event->pid       = pid;
@@ -832,6 +856,7 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	copy &= (MAX_MSG_SIZE - 1);
 	bpf_probe_read_user(&event->msg, copy + 1, (void *)a->buf);
 
+	inc_event_stat(EVENT_STAT_MAIN_SUBMITTED);
 	bpf_ringbuf_submit(event, 0);
 	return 0;
 }

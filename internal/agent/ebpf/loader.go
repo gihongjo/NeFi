@@ -148,10 +148,23 @@ func (l *Loader) EventsMap() *ciliumebpf.Map {
 	return l.objs.Events
 }
 
+// EventStatsMap returns the shared per-CPU stats map.
+func (l *Loader) EventStatsMap() *ciliumebpf.Map {
+	return l.objs.EventStats
+}
+
 // AllowedPidsMap returns the main tracepoint PID allowlist map.
 // Uprobe loaders may either share it or keep their own narrower map.
 func (l *Loader) AllowedPidsMap() *ciliumebpf.Map {
 	return l.objs.AllowedPids
+}
+
+// BPFStats returns aggregated counters from the shared BPF stats map.
+func (l *Loader) BPFStats() (BPFStatsSnapshot, error) {
+	if l == nil {
+		return BPFStatsSnapshot{}, nil
+	}
+	return readBPFStats(l.objs.EventStats)
 }
 
 func replaceAllowedPIDs(m *ciliumebpf.Map, pids []uint32) error {

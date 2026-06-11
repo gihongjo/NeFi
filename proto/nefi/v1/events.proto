@@ -72,4 +72,11 @@ message AgentTelemetry {
   int64  resolver_last_success_unix = 12;
   string resolver_last_error        = 13;
   int64  created_at_unix            = 14;
+  uint64 bpf_main_events_submitted       = 15;
+  uint64 bpf_main_ringbuf_reserve_failed = 16;
+  uint64 bpf_grpc_events_submitted       = 17;
+  uint64 bpf_grpc_ringbuf_reserve_failed = 18;
+  uint64 bpf_ssl_events_submitted        = 19;
+  uint64 bpf_ssl_ringbuf_reserve_failed  = 20;
+  string bpf_stats_last_error            = 21;
 }

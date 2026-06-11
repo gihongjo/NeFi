@@ -76,20 +76,27 @@ type agentResponse struct {
 }
 
 type agentTelemetryResponse struct {
-	EventsRead              uint64 `json:"events_read"`
-	EventsFiltered          uint64 `json:"events_filtered"`
-	EventsEnqueued          uint64 `json:"events_enqueued"`
-	EventsDropped           uint64 `json:"events_dropped"`
-	EventsSent              uint64 `json:"events_sent"`
-	ConnHintsEnqueued       uint64 `json:"conn_hints_enqueued"`
-	ConnHintsDropped        uint64 `json:"conn_hints_dropped"`
-	ConnHintsSent           uint64 `json:"conn_hints_sent"`
-	TelemetryEnqueued       uint64 `json:"telemetry_enqueued"`
-	TelemetryDropped        uint64 `json:"telemetry_dropped"`
-	TelemetrySent           uint64 `json:"telemetry_sent"`
-	ResolverLastSuccessUnix int64  `json:"resolver_last_success_unix,omitempty"`
-	ResolverLastError       string `json:"resolver_last_error,omitempty"`
-	CreatedAtUnix           int64  `json:"created_at_unix,omitempty"`
+	EventsRead                  uint64 `json:"events_read"`
+	EventsFiltered              uint64 `json:"events_filtered"`
+	EventsEnqueued              uint64 `json:"events_enqueued"`
+	EventsDropped               uint64 `json:"events_dropped"`
+	EventsSent                  uint64 `json:"events_sent"`
+	ConnHintsEnqueued           uint64 `json:"conn_hints_enqueued"`
+	ConnHintsDropped            uint64 `json:"conn_hints_dropped"`
+	ConnHintsSent               uint64 `json:"conn_hints_sent"`
+	TelemetryEnqueued           uint64 `json:"telemetry_enqueued"`
+	TelemetryDropped            uint64 `json:"telemetry_dropped"`
+	TelemetrySent               uint64 `json:"telemetry_sent"`
+	ResolverLastSuccessUnix     int64  `json:"resolver_last_success_unix,omitempty"`
+	ResolverLastError           string `json:"resolver_last_error,omitempty"`
+	CreatedAtUnix               int64  `json:"created_at_unix,omitempty"`
+	BPFMainEventsSubmitted      uint64 `json:"bpf_main_events_submitted"`
+	BPFMainRingbufReserveFailed uint64 `json:"bpf_main_ringbuf_reserve_failed"`
+	BPFGRPCEventsSubmitted      uint64 `json:"bpf_grpc_events_submitted"`
+	BPFGRPCRingbufReserveFailed uint64 `json:"bpf_grpc_ringbuf_reserve_failed"`
+	BPFSSLEventsSubmitted       uint64 `json:"bpf_ssl_events_submitted"`
+	BPFSSLRingbufReserveFailed  uint64 `json:"bpf_ssl_ringbuf_reserve_failed"`
+	BPFStatsLastError           string `json:"bpf_stats_last_error,omitempty"`
 }
 
 type eventResponse struct {
@@ -247,24 +254,35 @@ func (h *Handler) serverSnapshot() *serverResponse {
 func telemetryResponse(t agentstate.Telemetry) *agentTelemetryResponse {
 	if t.CreatedAtUnix == 0 && t.EventsRead == 0 && t.EventsSent == 0 &&
 		t.EventsDropped == 0 && t.ConnHintsSent == 0 && t.ConnHintsDropped == 0 &&
-		t.TelemetrySent == 0 && t.TelemetryDropped == 0 && t.ResolverLastError == "" {
+		t.TelemetrySent == 0 && t.TelemetryDropped == 0 && t.ResolverLastError == "" &&
+		t.BPFMainEventsSubmitted == 0 && t.BPFMainRingbufReserveFailed == 0 &&
+		t.BPFGRPCEventsSubmitted == 0 && t.BPFGRPCRingbufReserveFailed == 0 &&
+		t.BPFSSLEventsSubmitted == 0 && t.BPFSSLRingbufReserveFailed == 0 &&
+		t.BPFStatsLastError == "" {
 		return nil
 	}
 	return &agentTelemetryResponse{
-		EventsRead:              t.EventsRead,
-		EventsFiltered:          t.EventsFiltered,
-		EventsEnqueued:          t.EventsEnqueued,
-		EventsDropped:           t.EventsDropped,
-		EventsSent:              t.EventsSent,
-		ConnHintsEnqueued:       t.ConnHintsEnqueued,
-		ConnHintsDropped:        t.ConnHintsDropped,
-		ConnHintsSent:           t.ConnHintsSent,
-		TelemetryEnqueued:       t.TelemetryEnqueued,
-		TelemetryDropped:        t.TelemetryDropped,
-		TelemetrySent:           t.TelemetrySent,
-		ResolverLastSuccessUnix: t.ResolverLastSuccessUnix,
-		ResolverLastError:       t.ResolverLastError,
-		CreatedAtUnix:           t.CreatedAtUnix,
+		EventsRead:                  t.EventsRead,
+		EventsFiltered:              t.EventsFiltered,
+		EventsEnqueued:              t.EventsEnqueued,
+		EventsDropped:               t.EventsDropped,
+		EventsSent:                  t.EventsSent,
+		ConnHintsEnqueued:           t.ConnHintsEnqueued,
+		ConnHintsDropped:            t.ConnHintsDropped,
+		ConnHintsSent:               t.ConnHintsSent,
+		TelemetryEnqueued:           t.TelemetryEnqueued,
+		TelemetryDropped:            t.TelemetryDropped,
+		TelemetrySent:               t.TelemetrySent,
+		ResolverLastSuccessUnix:     t.ResolverLastSuccessUnix,
+		ResolverLastError:           t.ResolverLastError,
+		CreatedAtUnix:               t.CreatedAtUnix,
+		BPFMainEventsSubmitted:      t.BPFMainEventsSubmitted,
+		BPFMainRingbufReserveFailed: t.BPFMainRingbufReserveFailed,
+		BPFGRPCEventsSubmitted:      t.BPFGRPCEventsSubmitted,
+		BPFGRPCRingbufReserveFailed: t.BPFGRPCRingbufReserveFailed,
+		BPFSSLEventsSubmitted:       t.BPFSSLEventsSubmitted,
+		BPFSSLRingbufReserveFailed:  t.BPFSSLRingbufReserveFailed,
+		BPFStatsLastError:           t.BPFStatsLastError,
 	}
 }
 

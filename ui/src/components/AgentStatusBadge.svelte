@@ -35,8 +35,22 @@
       return (t?.events_dropped || 0) > 0
         || (t?.conn_hints_dropped || 0) > 0
         || (t?.telemetry_dropped || 0) > 0
+        || bpfReserveFailed(t) > 0
+        || !!t?.bpf_stats_last_error
         || !!t?.resolver_last_error;
     });
+  }
+
+  function bpfSubmitted(t) {
+    return (t?.bpf_main_events_submitted || 0)
+      + (t?.bpf_grpc_events_submitted || 0)
+      + (t?.bpf_ssl_events_submitted || 0);
+  }
+
+  function bpfReserveFailed(t) {
+    return (t?.bpf_main_ringbuf_reserve_failed || 0)
+      + (t?.bpf_grpc_ringbuf_reserve_failed || 0)
+      + (t?.bpf_ssl_ringbuf_reserve_failed || 0);
   }
 
   function titleText() {
@@ -47,7 +61,9 @@
       const base = `${a.connected ? 'connected' : 'disconnected'} ${a.node_name || a.peer_addr || a.id}`;
       if (!t) return `${base} (${a.received || 0} received)`;
       const resolver = t.resolver_last_error ? ` resolver_error=${t.resolver_last_error}` : '';
-      return `${base} read=${t.events_read || 0} sent=${t.events_sent || 0} dropped=${t.events_dropped || 0} hints=${t.conn_hints_sent || 0}/${t.conn_hints_dropped || 0}${resolver}`;
+      const bpfError = t.bpf_stats_last_error ? ` bpf_error=${t.bpf_stats_last_error}` : '';
+      const bpfByLoader = `main=${t.bpf_main_events_submitted || 0}/${t.bpf_main_ringbuf_reserve_failed || 0} grpc=${t.bpf_grpc_events_submitted || 0}/${t.bpf_grpc_ringbuf_reserve_failed || 0} ssl=${t.bpf_ssl_events_submitted || 0}/${t.bpf_ssl_ringbuf_reserve_failed || 0}`;
+      return `${base} read=${t.events_read || 0} sent=${t.events_sent || 0} user_drop=${t.events_dropped || 0} hints=${t.conn_hints_sent || 0}/${t.conn_hints_dropped || 0} bpf=${bpfSubmitted(t)}/${bpfReserveFailed(t)} (${bpfByLoader})${resolver}${bpfError}`;
     });
     if (server) {
       lines.push(`server store_drops=${server.store_subscriber_drops || 0} hub_drops=${server.hub_client_drops || 0}`);

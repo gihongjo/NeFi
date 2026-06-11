@@ -28,20 +28,27 @@ type Status struct {
 }
 
 type Telemetry struct {
-	EventsRead              uint64
-	EventsFiltered          uint64
-	EventsEnqueued          uint64
-	EventsDropped           uint64
-	EventsSent              uint64
-	ConnHintsEnqueued       uint64
-	ConnHintsDropped        uint64
-	ConnHintsSent           uint64
-	TelemetryEnqueued       uint64
-	TelemetryDropped        uint64
-	TelemetrySent           uint64
-	ResolverLastSuccessUnix int64
-	ResolverLastError       string
-	CreatedAtUnix           int64
+	EventsRead                  uint64
+	EventsFiltered              uint64
+	EventsEnqueued              uint64
+	EventsDropped               uint64
+	EventsSent                  uint64
+	ConnHintsEnqueued           uint64
+	ConnHintsDropped            uint64
+	ConnHintsSent               uint64
+	TelemetryEnqueued           uint64
+	TelemetryDropped            uint64
+	TelemetrySent               uint64
+	ResolverLastSuccessUnix     int64
+	ResolverLastError           string
+	CreatedAtUnix               int64
+	BPFMainEventsSubmitted      uint64
+	BPFMainRingbufReserveFailed uint64
+	BPFGRPCEventsSubmitted      uint64
+	BPFGRPCRingbufReserveFailed uint64
+	BPFSSLEventsSubmitted       uint64
+	BPFSSLRingbufReserveFailed  uint64
+	BPFStatsLastError           string
 }
 
 // Registry stores active agent streams and a bounded recent disconnect history.
@@ -133,20 +140,27 @@ func (r *Registry) RecordTelemetry(id, nodeName string, telemetry *nefiv1.AgentT
 	agent.LastSeen = now
 	agent.TelemetryCount++
 	agent.Telemetry = Telemetry{
-		EventsRead:              telemetry.EventsRead,
-		EventsFiltered:          telemetry.EventsFiltered,
-		EventsEnqueued:          telemetry.EventsEnqueued,
-		EventsDropped:           telemetry.EventsDropped,
-		EventsSent:              telemetry.EventsSent,
-		ConnHintsEnqueued:       telemetry.ConnHintsEnqueued,
-		ConnHintsDropped:        telemetry.ConnHintsDropped,
-		ConnHintsSent:           telemetry.ConnHintsSent,
-		TelemetryEnqueued:       telemetry.TelemetryEnqueued,
-		TelemetryDropped:        telemetry.TelemetryDropped,
-		TelemetrySent:           telemetry.TelemetrySent,
-		ResolverLastSuccessUnix: telemetry.ResolverLastSuccessUnix,
-		ResolverLastError:       telemetry.ResolverLastError,
-		CreatedAtUnix:           telemetry.CreatedAtUnix,
+		EventsRead:                  telemetry.EventsRead,
+		EventsFiltered:              telemetry.EventsFiltered,
+		EventsEnqueued:              telemetry.EventsEnqueued,
+		EventsDropped:               telemetry.EventsDropped,
+		EventsSent:                  telemetry.EventsSent,
+		ConnHintsEnqueued:           telemetry.ConnHintsEnqueued,
+		ConnHintsDropped:            telemetry.ConnHintsDropped,
+		ConnHintsSent:               telemetry.ConnHintsSent,
+		TelemetryEnqueued:           telemetry.TelemetryEnqueued,
+		TelemetryDropped:            telemetry.TelemetryDropped,
+		TelemetrySent:               telemetry.TelemetrySent,
+		ResolverLastSuccessUnix:     telemetry.ResolverLastSuccessUnix,
+		ResolverLastError:           telemetry.ResolverLastError,
+		CreatedAtUnix:               telemetry.CreatedAtUnix,
+		BPFMainEventsSubmitted:      telemetry.BpfMainEventsSubmitted,
+		BPFMainRingbufReserveFailed: telemetry.BpfMainRingbufReserveFailed,
+		BPFGRPCEventsSubmitted:      telemetry.BpfGrpcEventsSubmitted,
+		BPFGRPCRingbufReserveFailed: telemetry.BpfGrpcRingbufReserveFailed,
+		BPFSSLEventsSubmitted:       telemetry.BpfSslEventsSubmitted,
+		BPFSSLRingbufReserveFailed:  telemetry.BpfSslRingbufReserveFailed,
+		BPFStatsLastError:           telemetry.BpfStatsLastError,
 	}
 }
 

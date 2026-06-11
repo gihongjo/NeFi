@@ -292,23 +292,30 @@ func (x *TraceEvent) GetAgentTelemetry() *AgentTelemetry {
 }
 
 type AgentTelemetry struct {
-	state                   protoimpl.MessageState `protogen:"open.v1"`
-	EventsRead              uint64                 `protobuf:"varint,1,opt,name=events_read,json=eventsRead,proto3" json:"events_read,omitempty"`
-	EventsFiltered          uint64                 `protobuf:"varint,2,opt,name=events_filtered,json=eventsFiltered,proto3" json:"events_filtered,omitempty"`
-	EventsEnqueued          uint64                 `protobuf:"varint,3,opt,name=events_enqueued,json=eventsEnqueued,proto3" json:"events_enqueued,omitempty"`
-	EventsDropped           uint64                 `protobuf:"varint,4,opt,name=events_dropped,json=eventsDropped,proto3" json:"events_dropped,omitempty"`
-	EventsSent              uint64                 `protobuf:"varint,5,opt,name=events_sent,json=eventsSent,proto3" json:"events_sent,omitempty"`
-	ConnHintsEnqueued       uint64                 `protobuf:"varint,6,opt,name=conn_hints_enqueued,json=connHintsEnqueued,proto3" json:"conn_hints_enqueued,omitempty"`
-	ConnHintsDropped        uint64                 `protobuf:"varint,7,opt,name=conn_hints_dropped,json=connHintsDropped,proto3" json:"conn_hints_dropped,omitempty"`
-	ConnHintsSent           uint64                 `protobuf:"varint,8,opt,name=conn_hints_sent,json=connHintsSent,proto3" json:"conn_hints_sent,omitempty"`
-	TelemetryEnqueued       uint64                 `protobuf:"varint,9,opt,name=telemetry_enqueued,json=telemetryEnqueued,proto3" json:"telemetry_enqueued,omitempty"`
-	TelemetryDropped        uint64                 `protobuf:"varint,10,opt,name=telemetry_dropped,json=telemetryDropped,proto3" json:"telemetry_dropped,omitempty"`
-	TelemetrySent           uint64                 `protobuf:"varint,11,opt,name=telemetry_sent,json=telemetrySent,proto3" json:"telemetry_sent,omitempty"`
-	ResolverLastSuccessUnix int64                  `protobuf:"varint,12,opt,name=resolver_last_success_unix,json=resolverLastSuccessUnix,proto3" json:"resolver_last_success_unix,omitempty"`
-	ResolverLastError       string                 `protobuf:"bytes,13,opt,name=resolver_last_error,json=resolverLastError,proto3" json:"resolver_last_error,omitempty"`
-	CreatedAtUnix           int64                  `protobuf:"varint,14,opt,name=created_at_unix,json=createdAtUnix,proto3" json:"created_at_unix,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	state                       protoimpl.MessageState `protogen:"open.v1"`
+	EventsRead                  uint64                 `protobuf:"varint,1,opt,name=events_read,json=eventsRead,proto3" json:"events_read,omitempty"`
+	EventsFiltered              uint64                 `protobuf:"varint,2,opt,name=events_filtered,json=eventsFiltered,proto3" json:"events_filtered,omitempty"`
+	EventsEnqueued              uint64                 `protobuf:"varint,3,opt,name=events_enqueued,json=eventsEnqueued,proto3" json:"events_enqueued,omitempty"`
+	EventsDropped               uint64                 `protobuf:"varint,4,opt,name=events_dropped,json=eventsDropped,proto3" json:"events_dropped,omitempty"`
+	EventsSent                  uint64                 `protobuf:"varint,5,opt,name=events_sent,json=eventsSent,proto3" json:"events_sent,omitempty"`
+	ConnHintsEnqueued           uint64                 `protobuf:"varint,6,opt,name=conn_hints_enqueued,json=connHintsEnqueued,proto3" json:"conn_hints_enqueued,omitempty"`
+	ConnHintsDropped            uint64                 `protobuf:"varint,7,opt,name=conn_hints_dropped,json=connHintsDropped,proto3" json:"conn_hints_dropped,omitempty"`
+	ConnHintsSent               uint64                 `protobuf:"varint,8,opt,name=conn_hints_sent,json=connHintsSent,proto3" json:"conn_hints_sent,omitempty"`
+	TelemetryEnqueued           uint64                 `protobuf:"varint,9,opt,name=telemetry_enqueued,json=telemetryEnqueued,proto3" json:"telemetry_enqueued,omitempty"`
+	TelemetryDropped            uint64                 `protobuf:"varint,10,opt,name=telemetry_dropped,json=telemetryDropped,proto3" json:"telemetry_dropped,omitempty"`
+	TelemetrySent               uint64                 `protobuf:"varint,11,opt,name=telemetry_sent,json=telemetrySent,proto3" json:"telemetry_sent,omitempty"`
+	ResolverLastSuccessUnix     int64                  `protobuf:"varint,12,opt,name=resolver_last_success_unix,json=resolverLastSuccessUnix,proto3" json:"resolver_last_success_unix,omitempty"`
+	ResolverLastError           string                 `protobuf:"bytes,13,opt,name=resolver_last_error,json=resolverLastError,proto3" json:"resolver_last_error,omitempty"`
+	CreatedAtUnix               int64                  `protobuf:"varint,14,opt,name=created_at_unix,json=createdAtUnix,proto3" json:"created_at_unix,omitempty"`
+	BpfMainEventsSubmitted      uint64                 `protobuf:"varint,15,opt,name=bpf_main_events_submitted,json=bpfMainEventsSubmitted,proto3" json:"bpf_main_events_submitted,omitempty"`
+	BpfMainRingbufReserveFailed uint64                 `protobuf:"varint,16,opt,name=bpf_main_ringbuf_reserve_failed,json=bpfMainRingbufReserveFailed,proto3" json:"bpf_main_ringbuf_reserve_failed,omitempty"`
+	BpfGrpcEventsSubmitted      uint64                 `protobuf:"varint,17,opt,name=bpf_grpc_events_submitted,json=bpfGrpcEventsSubmitted,proto3" json:"bpf_grpc_events_submitted,omitempty"`
+	BpfGrpcRingbufReserveFailed uint64                 `protobuf:"varint,18,opt,name=bpf_grpc_ringbuf_reserve_failed,json=bpfGrpcRingbufReserveFailed,proto3" json:"bpf_grpc_ringbuf_reserve_failed,omitempty"`
+	BpfSslEventsSubmitted       uint64                 `protobuf:"varint,19,opt,name=bpf_ssl_events_submitted,json=bpfSslEventsSubmitted,proto3" json:"bpf_ssl_events_submitted,omitempty"`
+	BpfSslRingbufReserveFailed  uint64                 `protobuf:"varint,20,opt,name=bpf_ssl_ringbuf_reserve_failed,json=bpfSslRingbufReserveFailed,proto3" json:"bpf_ssl_ringbuf_reserve_failed,omitempty"`
+	BpfStatsLastError           string                 `protobuf:"bytes,21,opt,name=bpf_stats_last_error,json=bpfStatsLastError,proto3" json:"bpf_stats_last_error,omitempty"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
 }
 
 func (x *AgentTelemetry) Reset() {
@@ -439,6 +446,55 @@ func (x *AgentTelemetry) GetCreatedAtUnix() int64 {
 	return 0
 }
 
+func (x *AgentTelemetry) GetBpfMainEventsSubmitted() uint64 {
+	if x != nil {
+		return x.BpfMainEventsSubmitted
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetBpfMainRingbufReserveFailed() uint64 {
+	if x != nil {
+		return x.BpfMainRingbufReserveFailed
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetBpfGrpcEventsSubmitted() uint64 {
+	if x != nil {
+		return x.BpfGrpcEventsSubmitted
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetBpfGrpcRingbufReserveFailed() uint64 {
+	if x != nil {
+		return x.BpfGrpcRingbufReserveFailed
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetBpfSslEventsSubmitted() uint64 {
+	if x != nil {
+		return x.BpfSslEventsSubmitted
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetBpfSslRingbufReserveFailed() uint64 {
+	if x != nil {
+		return x.BpfSslRingbufReserveFailed
+	}
+	return 0
+}
+
+func (x *AgentTelemetry) GetBpfStatsLastError() string {
+	if x != nil {
+		return x.BpfStatsLastError
+	}
+	return ""
+}
+
 var File_nefi_v1_events_proto protoreflect.FileDescriptor
 
 const file_nefi_v1_events_proto_rawDesc = "" +
@@ -482,7 +538,7 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"\fis_conn_hint\x18\x1e \x01(\bR\n" +
 	"isConnHint\x12%\n" +
 	"\x0econn_direction\x18! \x01(\rR\rconnDirection\x12@\n" +
-	"\x0fagent_telemetry\x18\" \x01(\v2\x17.nefi.v1.AgentTelemetryR\x0eagentTelemetryJ\x04\b\x1f\x10 J\x04\b \x10!\"\xe9\x04\n" +
+	"\x0fagent_telemetry\x18\" \x01(\v2\x17.nefi.v1.AgentTelemetryR\x0eagentTelemetryJ\x04\b\x1f\x10 J\x04\b \x10!\"\x99\b\n" +
 	"\x0eAgentTelemetry\x12\x1f\n" +
 	"\vevents_read\x18\x01 \x01(\x04R\n" +
 	"eventsRead\x12'\n" +
@@ -500,7 +556,14 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"\x0etelemetry_sent\x18\v \x01(\x04R\rtelemetrySent\x12;\n" +
 	"\x1aresolver_last_success_unix\x18\f \x01(\x03R\x17resolverLastSuccessUnix\x12.\n" +
 	"\x13resolver_last_error\x18\r \x01(\tR\x11resolverLastError\x12&\n" +
-	"\x0fcreated_at_unix\x18\x0e \x01(\x03R\rcreatedAtUnixB/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
+	"\x0fcreated_at_unix\x18\x0e \x01(\x03R\rcreatedAtUnix\x129\n" +
+	"\x19bpf_main_events_submitted\x18\x0f \x01(\x04R\x16bpfMainEventsSubmitted\x12D\n" +
+	"\x1fbpf_main_ringbuf_reserve_failed\x18\x10 \x01(\x04R\x1bbpfMainRingbufReserveFailed\x129\n" +
+	"\x19bpf_grpc_events_submitted\x18\x11 \x01(\x04R\x16bpfGrpcEventsSubmitted\x12D\n" +
+	"\x1fbpf_grpc_ringbuf_reserve_failed\x18\x12 \x01(\x04R\x1bbpfGrpcRingbufReserveFailed\x127\n" +
+	"\x18bpf_ssl_events_submitted\x18\x13 \x01(\x04R\x15bpfSslEventsSubmitted\x12B\n" +
+	"\x1ebpf_ssl_ringbuf_reserve_failed\x18\x14 \x01(\x04R\x1abpfSslRingbufReserveFailed\x12/\n" +
+	"\x14bpf_stats_last_error\x18\x15 \x01(\tR\x11bpfStatsLastErrorB/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
 
 var (
 	file_nefi_v1_events_proto_rawDescOnce sync.Once

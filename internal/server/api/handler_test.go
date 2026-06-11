@@ -192,17 +192,22 @@ func TestGetAgentsIncludesTelemetryAndServerMetrics(t *testing.T) {
 			ConnHints:      3,
 			TelemetryCount: 1,
 			Telemetry: agentstate.Telemetry{
-				EventsRead:              20,
-				EventsFiltered:          2,
-				EventsEnqueued:          9,
-				EventsDropped:           1,
-				EventsSent:              8,
-				ConnHintsSent:           3,
-				ConnHintsDropped:        1,
-				TelemetrySent:           4,
-				ResolverLastSuccessUnix: 123,
-				ResolverLastError:       "temporary error",
-				CreatedAtUnix:           456,
+				EventsRead:                  20,
+				EventsFiltered:              2,
+				EventsEnqueued:              9,
+				EventsDropped:               1,
+				EventsSent:                  8,
+				ConnHintsSent:               3,
+				ConnHintsDropped:            1,
+				TelemetrySent:               4,
+				ResolverLastSuccessUnix:     123,
+				ResolverLastError:           "temporary error",
+				CreatedAtUnix:               456,
+				BPFMainEventsSubmitted:      11,
+				BPFMainRingbufReserveFailed: 1,
+				BPFGRPCEventsSubmitted:      5,
+				BPFGRPCRingbufReserveFailed: 2,
+				BPFStatsLastError:           "stats read failed",
 			},
 		},
 	}}, metrics)
@@ -237,6 +242,12 @@ func TestGetAgentsIncludesTelemetryAndServerMetrics(t *testing.T) {
 	}
 	if agent.Telemetry.ResolverLastError != "temporary error" {
 		t.Fatalf("resolver error: got %q", agent.Telemetry.ResolverLastError)
+	}
+	if agent.Telemetry.BPFMainEventsSubmitted != 11 || agent.Telemetry.BPFGRPCRingbufReserveFailed != 2 {
+		t.Fatalf("bpf telemetry counters: %#v", agent.Telemetry)
+	}
+	if agent.Telemetry.BPFStatsLastError != "stats read failed" {
+		t.Fatalf("bpf stats error: got %q", agent.Telemetry.BPFStatsLastError)
 	}
 }
 

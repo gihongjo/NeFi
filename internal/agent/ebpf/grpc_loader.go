@@ -66,10 +66,14 @@ type GRPCLoader struct {
 
 // NewGRPCLoader는 grpc_trace.c BPF 프로그램을 로드한다.
 // sharedEvents는 main tracepoint loader의 ring buffer로 교체한다.
+// sharedStats가 nil이 아니면 main tracepoint loader의 event_stats map으로 교체한다.
 // allowedPids가 nil이면 gRPC loader 전용 PID allowlist map을 사용한다.
-func NewGRPCLoader(sharedEvents, allowedPids *ciliumebpf.Map) (*GRPCLoader, error) {
+func NewGRPCLoader(sharedEvents, sharedStats, allowedPids *ciliumebpf.Map) (*GRPCLoader, error) {
 	replacements := map[string]*ciliumebpf.Map{
 		"events": sharedEvents,
+	}
+	if sharedStats != nil {
+		replacements["event_stats"] = sharedStats
 	}
 	if allowedPids != nil {
 		replacements["allowed_pids"] = allowedPids

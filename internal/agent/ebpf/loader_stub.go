@@ -23,7 +23,11 @@ func (l *Loader) Read() (*model.DataEvent, error) {
 
 func (l *Loader) EventsMap() *ciliumebpf.Map { return nil }
 
+func (l *Loader) EventStatsMap() *ciliumebpf.Map { return nil }
+
 func (l *Loader) AllowedPidsMap() *ciliumebpf.Map { return nil }
+
+func (l *Loader) BPFStats() (BPFStatsSnapshot, error) { return BPFStatsSnapshot{}, nil }
 
 func (l *Loader) ReplaceAllowedPIDs(_ []uint32) error {
 	return errors.New("eBPF loader is Linux-only")

@@ -102,6 +102,14 @@ struct user_pt_regs {
 #define HEADER_VALUE_MAX 512
 #define VALUE_MAX        (MAX_MSG_SIZE - NAME_MAX - 2)  // name\0value\0
 
+#define EVENT_STAT_MAIN_SUBMITTED       0
+#define EVENT_STAT_MAIN_RESERVE_FAILED  1
+#define EVENT_STAT_GRPC_SUBMITTED       2
+#define EVENT_STAT_GRPC_RESERVE_FAILED  3
+#define EVENT_STAT_SSL_SUBMITTED        4
+#define EVENT_STAT_SSL_RESERVE_FAILED   5
+#define EVENT_STAT_MAX                  6
+
 // ─── data_event_t ─────────────────────────────────────────────────
 // ssl_trace.c / nefi_trace.c와 동일한 packed 레이아웃
 
@@ -136,6 +144,13 @@ struct {
 } events SEC(".maps");
 
 struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+	__uint(max_entries, EVENT_STAT_MAX);
+	__type(key, u32);
+	__type(value, u64);
+} event_stats SEC(".maps");
+
+struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
 	__uint(max_entries, 131072);
 	__type(key, u32);  // host PID
@@ -146,6 +161,13 @@ static __always_inline int is_allowed_pid(u32 pid)
 {
 	u8 *allowed = bpf_map_lookup_elem(&allowed_pids, &pid);
 	return allowed && *allowed;
+}
+
+static __always_inline void inc_event_stat(u32 key)
+{
+	u64 *value = bpf_map_lookup_elem(&event_stats, &key);
+	if (value)
+		(*value)++;
 }
 
 // ─── Go Register ABI 헬퍼 ─────────────────────────────────────────
@@ -182,8 +204,10 @@ static __always_inline int emit_header_event(u32 pid, u32 stream_id,
 		return 0;
 
 	struct data_event_t *ev = bpf_ringbuf_reserve(&events, sizeof(*ev), 0);
-	if (!ev)
+	if (!ev) {
+		inc_event_stat(EVENT_STAT_GRPC_RESERVE_FAILED);
 		return 0;
+	}
 
 	ev->timestamp_ns = bpf_ktime_get_ns();
 	ev->pid          = pid;
@@ -223,6 +247,7 @@ static __always_inline int emit_header_event(u32 pid, u32 stream_id,
 
 	ev->msg_size = v_off + v_len + 1;
 
+	inc_event_stat(EVENT_STAT_GRPC_SUBMITTED);
 	bpf_ringbuf_submit(ev, 0);
 	return 0;
 }

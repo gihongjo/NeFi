@@ -69,9 +69,12 @@ type SSLLoader struct {
 
 // NewSSLLoader initialises the SSL uprobe BPF programs, replacing shared maps
 // with the ones owned by the main Loader.
-func NewSSLLoader(sharedEvents, allowedPids *ciliumebpf.Map) (*SSLLoader, error) {
+func NewSSLLoader(sharedEvents, sharedStats, allowedPids *ciliumebpf.Map) (*SSLLoader, error) {
 	replacements := map[string]*ciliumebpf.Map{
 		"events": sharedEvents,
+	}
+	if sharedStats != nil {
+		replacements["event_stats"] = sharedStats
 	}
 	if allowedPids != nil {
 		replacements["allowed_pids"] = allowedPids

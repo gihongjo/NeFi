@@ -72,17 +72,22 @@ func TestRegistryRecordsTelemetry(t *testing.T) {
 
 	id := r.Connect("10.0.0.1:12345")
 	r.RecordTelemetry(id, "node-a", &nefiv1.AgentTelemetry{
-		EventsRead:              10,
-		EventsFiltered:          2,
-		EventsEnqueued:          7,
-		EventsDropped:           1,
-		EventsSent:              6,
-		ConnHintsSent:           3,
-		ConnHintsDropped:        1,
-		TelemetrySent:           4,
-		ResolverLastSuccessUnix: 123,
-		ResolverLastError:       "temporary error",
-		CreatedAtUnix:           456,
+		EventsRead:                  10,
+		EventsFiltered:              2,
+		EventsEnqueued:              7,
+		EventsDropped:               1,
+		EventsSent:                  6,
+		ConnHintsSent:               3,
+		ConnHintsDropped:            1,
+		TelemetrySent:               4,
+		ResolverLastSuccessUnix:     123,
+		ResolverLastError:           "temporary error",
+		CreatedAtUnix:               456,
+		BpfMainEventsSubmitted:      11,
+		BpfMainRingbufReserveFailed: 1,
+		BpfGrpcEventsSubmitted:      5,
+		BpfGrpcRingbufReserveFailed: 2,
+		BpfStatsLastError:           "stats read failed",
 	})
 
 	agents := r.Snapshot()
@@ -100,6 +105,12 @@ func TestRegistryRecordsTelemetry(t *testing.T) {
 	}
 	if agents[0].Telemetry.ResolverLastError != "temporary error" {
 		t.Fatalf("resolver error: got %q", agents[0].Telemetry.ResolverLastError)
+	}
+	if agents[0].Telemetry.BPFMainEventsSubmitted != 11 || agents[0].Telemetry.BPFGRPCRingbufReserveFailed != 2 {
+		t.Fatalf("bpf stats: %#v", agents[0].Telemetry)
+	}
+	if agents[0].Telemetry.BPFStatsLastError != "stats read failed" {
+		t.Fatalf("bpf stats error: got %q", agents[0].Telemetry.BPFStatsLastError)
 	}
 }
 

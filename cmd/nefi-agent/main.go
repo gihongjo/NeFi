@@ -296,7 +296,7 @@ func main() {
 	}
 
 	if cfg.enableOpenSSLUprobe || cfg.dangerouslyEnableGoTLSUprobe {
-		sslLoader, err := agentebpf.NewSSLLoader(loader.EventsMap(), loader.AllowedPidsMap())
+		sslLoader, err := agentebpf.NewSSLLoader(loader.EventsMap(), loader.EventStatsMap(), loader.AllowedPidsMap())
 		if err != nil {
 			log.Printf("[WARN] SSL/TLS tracing disabled: %v", err)
 		} else {
@@ -318,7 +318,7 @@ func main() {
 
 	if cfg.enableGRPCUprobe {
 		grpcPIDFilter := newGRPCUprobePIDFilter(resolver, targetPolicy, grpcUprobeTargets)
-		grpcLoader, err := agentebpf.NewGRPCLoader(loader.EventsMap(), nil)
+		grpcLoader, err := agentebpf.NewGRPCLoader(loader.EventsMap(), loader.EventStatsMap(), nil)
 		if err != nil {
 			log.Printf("[WARN] Go gRPC header tracing disabled: %v", err)
 		} else {
@@ -354,7 +354,7 @@ func main() {
 		fmt.Printf("[+] gRPC sender active → %s\n", cfg.serverAddr)
 	}
 	if sender != nil {
-		go runTelemetry(sender, metrics, resolver, telemetryInterval)
+		go runTelemetry(sender, metrics, resolver, loader, telemetryInterval)
 		go runConnScanner(sender, resolver, pidFilter, selfPID)
 		fmt.Println("[+] TCP connection hints active (30 s scan interval)")
 		fmt.Printf("[+] Agent telemetry active (%s interval)\n", telemetryInterval)
@@ -561,7 +561,7 @@ func runAllowedPIDRefresh(loader allowedPIDReplacer, filter agentebpf.PIDFilter,
 	}
 }
 
-func runTelemetry(sender *agentgrpc.Sender, counters *agentmetrics.Counters, resolver *agentk8s.Resolver, interval time.Duration) {
+func runTelemetry(sender *agentgrpc.Sender, counters *agentmetrics.Counters, resolver *agentk8s.Resolver, loader *agentebpf.Loader, interval time.Duration) {
 	if sender == nil {
 		return
 	}
@@ -570,7 +570,7 @@ func runTelemetry(sender *agentgrpc.Sender, counters *agentmetrics.Counters, res
 	}
 
 	send := func() {
-		sender.SendTelemetry(buildAgentTelemetry(counters, resolver))
+		sender.SendTelemetry(buildAgentTelemetry(counters, resolver, loader))
 	}
 	send()
 
@@ -581,7 +581,7 @@ func runTelemetry(sender *agentgrpc.Sender, counters *agentmetrics.Counters, res
 	}
 }
 
-func buildAgentTelemetry(counters *agentmetrics.Counters, resolver *agentk8s.Resolver) *nefiv1.AgentTelemetry {
+func buildAgentTelemetry(counters *agentmetrics.Counters, resolver *agentk8s.Resolver, loader *agentebpf.Loader) *nefiv1.AgentTelemetry {
 	s := counters.Snapshot()
 	var lastSuccess int64
 	var lastError string
@@ -592,21 +592,37 @@ func buildAgentTelemetry(counters *agentmetrics.Counters, resolver *agentk8s.Res
 		}
 		lastError = status.LastError
 	}
+	var bpfStats agentebpf.BPFStatsSnapshot
+	var bpfStatsLastError string
+	if loader != nil {
+		var err error
+		bpfStats, err = loader.BPFStats()
+		if err != nil {
+			bpfStatsLastError = err.Error()
+		}
+	}
 	return &nefiv1.AgentTelemetry{
-		EventsRead:              s.EventsRead,
-		EventsFiltered:          s.EventsFiltered,
-		EventsEnqueued:          s.EventsEnqueued,
-		EventsDropped:           s.EventsDropped,
-		EventsSent:              s.EventsSent,
-		ConnHintsEnqueued:       s.ConnHintsEnqueued,
-		ConnHintsDropped:        s.ConnHintsDropped,
-		ConnHintsSent:           s.ConnHintsSent,
-		TelemetryEnqueued:       s.TelemetryEnqueued,
-		TelemetryDropped:        s.TelemetryDropped,
-		TelemetrySent:           s.TelemetrySent,
-		ResolverLastSuccessUnix: lastSuccess,
-		ResolverLastError:       lastError,
-		CreatedAtUnix:           time.Now().Unix(),
+		EventsRead:                  s.EventsRead,
+		EventsFiltered:              s.EventsFiltered,
+		EventsEnqueued:              s.EventsEnqueued,
+		EventsDropped:               s.EventsDropped,
+		EventsSent:                  s.EventsSent,
+		ConnHintsEnqueued:           s.ConnHintsEnqueued,
+		ConnHintsDropped:            s.ConnHintsDropped,
+		ConnHintsSent:               s.ConnHintsSent,
+		TelemetryEnqueued:           s.TelemetryEnqueued,
+		TelemetryDropped:            s.TelemetryDropped,
+		TelemetrySent:               s.TelemetrySent,
+		ResolverLastSuccessUnix:     lastSuccess,
+		ResolverLastError:           lastError,
+		CreatedAtUnix:               time.Now().Unix(),
+		BpfMainEventsSubmitted:      bpfStats.MainEventsSubmitted,
+		BpfMainRingbufReserveFailed: bpfStats.MainRingbufReserveFailed,
+		BpfGrpcEventsSubmitted:      bpfStats.GRPCEventsSubmitted,
+		BpfGrpcRingbufReserveFailed: bpfStats.GRPCRingbufReserveFailed,
+		BpfSslEventsSubmitted:       bpfStats.SSLEventsSubmitted,
+		BpfSslRingbufReserveFailed:  bpfStats.SSLRingbufReserveFailed,
+		BpfStatsLastError:           bpfStatsLastError,
 	}
 }
 

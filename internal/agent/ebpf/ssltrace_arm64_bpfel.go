@@ -73,6 +73,7 @@ type sslTraceMapSpecs struct {
 	ActiveSslReadArgs   *ebpf.MapSpec `ebpf:"active_ssl_read_args"`
 	ActiveSslWriteArgs  *ebpf.MapSpec `ebpf:"active_ssl_write_args"`
 	AllowedPids         *ebpf.MapSpec `ebpf:"allowed_pids"`
+	EventStats          *ebpf.MapSpec `ebpf:"event_stats"`
 	Events              *ebpf.MapSpec `ebpf:"events"`
 }
 
@@ -106,6 +107,7 @@ type sslTraceMaps struct {
 	ActiveSslReadArgs   *ebpf.Map `ebpf:"active_ssl_read_args"`
 	ActiveSslWriteArgs  *ebpf.Map `ebpf:"active_ssl_write_args"`
 	AllowedPids         *ebpf.Map `ebpf:"allowed_pids"`
+	EventStats          *ebpf.Map `ebpf:"event_stats"`
 	Events              *ebpf.Map `ebpf:"events"`
 }
 
@@ -115,6 +117,7 @@ func (m *sslTraceMaps) Close() error {
 		m.ActiveSslReadArgs,
 		m.ActiveSslWriteArgs,
 		m.AllowedPids,
+		m.EventStats,
 		m.Events,
 	)
 }
