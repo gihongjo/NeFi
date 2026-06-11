@@ -74,6 +74,7 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 
 - server live image가 manifest pin보다 최신이다.
 - release cut 전에는 현재 commit 기준 server/agent release image를 build/push하고 manifest pin을 그 image tag로 갱신해야 한다.
+- 2026-06-11T23:59:27Z 기준 `make release-gate RELEASE_VERSION=v0.1.0-mvp.1 ...`는 registry image 존재, manifest 재현성, rollout status까지 통과한 뒤 `live server image mismatch`에서 의도대로 실패했다.
 
 ## 남은 Release 작업
 
