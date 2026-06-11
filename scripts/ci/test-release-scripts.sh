@@ -218,6 +218,7 @@ chmod +x "$slowgit/git"
 
 if PATH="$slowgit:$PATH" \
   SLOW_GIT_LOG="$tmp_dir/slowgit-targets.out" \
+  CHECK_REMOTE_TAGS=1 \
   RELEASE_VERSION=v0.1.0-mvp.1001 \
   REMOTE_TAG_CHECK_TIMEOUT_SECONDS=1 \
   scripts/release/check-tag-available.sh \

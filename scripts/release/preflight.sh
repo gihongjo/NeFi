@@ -92,6 +92,7 @@ if [[ "$RUN_CHECKS" == "1" ]]; then
   run npm --prefix ui run test:topology
   run npm --prefix ui audit --audit-level=moderate
   run env KUBECTL="$KUBECTL" scripts/ci/verify-deploy.sh
+  run env KUBECTL="$KUBECTL" scripts/ci/test-release-scripts.sh
 fi
 
 if [[ "$RUN_SLOW_CHECKS" == "1" ]]; then
