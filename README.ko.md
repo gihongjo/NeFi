@@ -136,15 +136,20 @@ agent 바이너리의 raw payload forwarding 기본값은 비활성화입니다.
 ```bash
 # 1. canary: nefi-agent=enabled label이 붙은 노드에만 agent 배포
 kubectl label node <노드-이름> nefi-agent=enabled --overwrite
-kubectl apply -k deploy/overlays/canary
+make deploy-verify
+make deploy-diff-canary
+make deploy-canary
 
 # 2. 검증 후 전체 schedulable worker 노드로 확장
-kubectl apply -k deploy/overlays/prod
+make deploy-diff-prod
+make deploy-prod
 
 # 3. 대시보드 열기
 kubectl port-forward -n nefi svc/nefi-server 8080:8080
 # → http://localhost:8080
 ```
+
+`make deploy-diff-*`는 live cluster와 overlay 차이를 보여주며, 차이가 있는 경우에도 diff 검토를 위해 성공으로 종료합니다. 출력 내용을 확인한 뒤 `deploy-canary` 또는 `deploy-prod`를 실행하세요.
 
 flat YAML은 호환성을 위해 남아 있지만, fresh checkout 재현성 검증은 overlay 기준으로 수행합니다.
 

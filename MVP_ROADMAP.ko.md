@@ -195,7 +195,7 @@ npm --prefix ui run test:topology
 
 작업:
 
-- [ ] Kustomize overlay를 MVP 기본 설치 경로로 확정한다.
+- [x] Kustomize overlay를 MVP 기본 설치 경로로 확정한다.
 - [ ] Helm chart 도입 여부를 결정한다.
 - [ ] canary -> prod 전환 절차를 README와 roadmap에 맞춘다.
 - [ ] image tag, app version, git commit 매핑 규칙을 정한다.
@@ -212,8 +212,8 @@ npm --prefix ui run test:topology
 
 ```bash
 scripts/ci/verify-deploy.sh
-kubectl diff -k deploy/overlays/canary
-kubectl diff -k deploy/overlays/prod
+make deploy-diff-canary
+make deploy-diff-prod
 ```
 
 ## Milestone 5: 운영 문서와 Troubleshooting

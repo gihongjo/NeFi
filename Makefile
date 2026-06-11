@@ -3,7 +3,7 @@
         ui ui-dev \
         server server-deploy server-logs server-clean \
         proto \
-        deploy-verify deploy-canary deploy-prod \
+        deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
         ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
@@ -101,6 +101,12 @@ proto:
 
 deploy-verify:
 	KUBECTL=$(KUBECTL) scripts/ci/verify-deploy.sh
+
+deploy-diff-canary:
+	@$(KUBECTL) diff -k deploy/overlays/canary; rc=$$?; if [ $$rc -gt 1 ]; then exit $$rc; fi; exit 0
+
+deploy-diff-prod:
+	@$(KUBECTL) diff -k deploy/overlays/prod; rc=$$?; if [ $$rc -gt 1 ]; then exit $$rc; fi; exit 0
 
 deploy-canary:
 	$(KUBECTL) apply -k deploy/overlays/canary
@@ -214,6 +220,8 @@ help:
 	@echo ""
 	@echo "CI / Reproducibility:"
 	@echo "  make deploy-verify               Render and dry-run Kubernetes manifests"
+	@echo "  make deploy-diff-canary          Show live diff for canary overlay without failing on differences"
+	@echo "  make deploy-diff-prod            Show live diff for prod overlay without failing on differences"
 	@echo "  make deploy-canary               Apply canary overlay (nodes labelled nefi-agent=enabled)"
 	@echo "  make deploy-prod                 Apply prod overlay (all schedulable Linux worker nodes)"
 	@echo "  make ci-test                     Run go test ./..."

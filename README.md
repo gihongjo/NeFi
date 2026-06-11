@@ -136,15 +136,20 @@ The recommended deployment path is the kustomize overlays:
 ```bash
 # 1. Canary: deploy the agent only on nodes labelled nefi-agent=enabled
 kubectl label node <node-name> nefi-agent=enabled --overwrite
-kubectl apply -k deploy/overlays/canary
+make deploy-verify
+make deploy-diff-canary
+make deploy-canary
 
 # 2. After validation, expand to all schedulable worker nodes
-kubectl apply -k deploy/overlays/prod
+make deploy-diff-prod
+make deploy-prod
 
 # 3. Open the dashboard
 kubectl port-forward -n nefi svc/nefi-server 8080:8080
 # → http://localhost:8080
 ```
+
+`make deploy-diff-*` shows differences between the live cluster and the selected overlay, and exits successfully even when differences exist so the diff can be reviewed. Inspect the output before running `deploy-canary` or `deploy-prod`.
 
 The flat YAML files are kept for compatibility, but fresh-checkout reproducibility is verified through the overlays.
 
