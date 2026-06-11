@@ -102,6 +102,8 @@ metadata without requiring a detail-panel lookup.
 
 ### Roadmap
 
+The detailed MVP roadmap is tracked in [MVP_ROADMAP.ko.md](MVP_ROADMAP.ko.md).
+
 - [ ] Persistent storage (server restart currently loses all data)
 - [ ] Alerting — configurable thresholds on success rate or latency
 - [ ] Multi-cluster support
