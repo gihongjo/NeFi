@@ -150,6 +150,7 @@ grep -Fq 'make release-gate RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_ou
 echo "[ci] release preflight rejects remote tag collision"
 if make release-preflight \
   RELEASE_VERSION=v0.1.0-mvp.1000 \
+  PREFLIGHT_CHECK_REMOTE_TAGS=1 \
   RUN_CHECKS=0 \
   >"$tmp_dir/preflight-remote-tag.out" 2>&1; then
   echo "[ci] expected release-preflight to reject remote tag collision" >&2
