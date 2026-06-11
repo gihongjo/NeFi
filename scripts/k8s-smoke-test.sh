@@ -60,11 +60,29 @@ def fetch(path, params):
         return json.loads(res.read().decode("utf-8"))
 
 
+def protocols(edge):
+    return set(edge.get("protocols") or [])
+
+
+def sources(edge):
+    return set(edge.get("observation_sources") or [])
+
+
+def has_semantic_summary(edge, protocol):
+    return (
+        protocol in protocols(edge)
+        and "metrics" in sources(edge)
+        and bool(edge.get("has_semantic_metrics"))
+        and (edge.get("semantic_count") or 0) > 0
+        and (edge.get("method_count") or 0) > 0
+    )
+
+
 def is_http_edge(edge):
     src = edge.get("source", "")
     dst = edge.get("target", "")
     total = edge.get("total") or 0
-    return total > 0 and "http-trafficgen" in src and (
+    return total > 0 and has_semantic_summary(edge, "http") and "http-trafficgen" in src and (
         "catalog" in dst or "payments" in dst
     )
 
@@ -81,16 +99,35 @@ def is_grpc_edge(edge):
     src = edge.get("source", "")
     dst = edge.get("target", "")
     total = edge.get("total") or 0
-    return total > 0 and "grpc-trafficgen" in src and "grpcbin" in dst
+    return total > 0 and has_semantic_summary(edge, "grpc") and "grpc-trafficgen" in src and "grpcbin" in dst
 
 
 def is_redis_hint(edge):
     src = edge.get("source", "")
     dst = edge.get("target", "")
     total = edge.get("total") or 0
-    return total == 0 and (
+    return total == 0 and "tcp" in protocols(edge) and "conn_hint" in sources(edge) and (
         "redis-trafficgen" in src or "redis-monitor" in src
     ) and "redis" in dst
+
+
+def is_service_edge(edge):
+    src = edge.get("source", "")
+    dst = edge.get("target", "")
+    return src.startswith(f"{demo_ns}/") and dst.startswith(f"service/{demo_ns}/")
+
+
+def is_service_backend_edge(edge):
+    src = edge.get("source", "")
+    dst = edge.get("target", "")
+    return (
+        edge.get("kind") == "service_backend"
+        and edge.get("observed_by") == "service_backend"
+        and "service_backend" in sources(edge)
+        and bool(edge.get("observed_only"))
+        and src.startswith(f"service/{demo_ns}/")
+        and dst.startswith(f"{demo_ns}/")
+    )
 
 
 last = {}
@@ -107,6 +144,8 @@ while time.time() < deadline:
     grpc_events = [event for event in events if is_grpc_event(event)]
     grpc_edges = [edge for edge in edges if is_grpc_edge(edge)]
     redis_hints = [edge for edge in edges if is_redis_hint(edge)]
+    service_edges = [edge for edge in edges if is_service_edge(edge)]
+    service_backend_edges = [edge for edge in edges if is_service_backend_edge(edge)]
 
     last = {
         "event_count": len(events),
@@ -116,20 +155,22 @@ while time.time() < deadline:
         "grpc_events": grpc_events[:5],
         "grpc_edges": grpc_edges[:5],
         "redis_hints": redis_hints[:5],
+        "service_edges": service_edges[:5],
+        "service_backend_edges": service_backend_edges[:5],
         "sample_edges": edges[:10],
         "sample_grpc_paths": [
             event.get("grpc_path") for event in events if event.get("grpc_path")
         ][:10],
     }
 
-    if http_edges and grpc_events and grpc_edges and redis_hints:
+    if http_edges and grpc_events and grpc_edges and redis_hints and service_edges and service_backend_edges:
         print("[smoke] PASS")
         print(json.dumps(last, indent=2, sort_keys=True))
         sys.exit(0)
 
     time.sleep(5)
 
-print("[smoke] FAIL: expected HTTP edge, gRPC semantic event, gRPC counted edge, and Redis TCP hint")
+print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, Redis TCP hint, service edge, and service backend edge")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY
