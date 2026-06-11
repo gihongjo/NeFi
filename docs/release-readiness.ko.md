@@ -7,7 +7,8 @@
 - branch: `fix/observability-hardening`
 - 마지막 전체 사전 검증 시각: 2026-06-11T21:21:34Z
 - 마지막 전체 사전 검증 commit: `278cf0c5c287c15a9f9f24666572c2d38012a24b`
-- 마지막 기본 release preflight: 2026-06-11T21:46:58Z, commit `eed46a0fb008919159caf41399c6dbbb5ab34eff`
+- 마지막 full local release preflight: 2026-06-11T22:13:22Z, commit `aada68280476699d0e413bf5abc55b18fce746c9`
+- full local preflight images: `nefi-agent:release-preflight-aada682`, `nefi-server:release-preflight-aada682`
 - release cut 직전 최종 기준은 `make release-preflight RELEASE_VERSION=...` 출력의 source commit으로 다시 고정한다.
 
 ## 완료된 Milestone 점검
@@ -45,8 +46,8 @@
 - `scripts/ci/verify-generated-ebpf.sh` 실행 중 `grpc_trace.c` loop unroll 관련 clang warning이 출력되지만, generated artifact diff 검증은 통과했다.
 - `cytoscape-dagre` 업데이트로 `dagre/graphlib/lodash` tree가 제거됐고, UI dependency audit은 0건이다.
 - `release-pin`은 현재 manifest pin으로 idempotent 실행이 통과했고, `:latest` tag 입력은 의도대로 거부했다.
-- 기본 `release-preflight`는 clean worktree, release version 형식, tag 충돌, image tag 산출, Go/UI/audit/deploy render 검증을 수행한다. 느린 Linux/Docker 검증은 `RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1`로 별도 포함한다.
-- local image build 중 Docker BuildKit cache 부족으로 한 차례 실패했으나, 오래된 build cache 정리 후 `scripts/ci/build-images.sh`가 agent/server 이미지 모두 성공했다.
+- `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1`는 clean worktree, release version 형식, tag 충돌, image tag 산출, Go/UI/audit/deploy render, Linux/arm64, generated eBPF diff, local agent/server image build를 모두 통과했다.
+- 이전 local image build 중 Docker BuildKit cache 부족으로 한 차례 실패한 이력이 있으나, 현재 full local preflight에서는 agent/server 이미지 모두 성공했다.
 - 60초 soak는 restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0으로 통과했다.
 - 정식 release 전에는 release image를 배포한 상태에서 30분 soak를 다시 수행한다.
 
