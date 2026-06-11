@@ -172,7 +172,7 @@ make demo-soak
 - [x] edge badge 색상과 라벨을 HTTP/gRPC/TCP/service backend 기준으로 정리한다.
 - [x] node, service, workload, loopback, external IP endpoint의 시각 구분을 점검한다.
 - [x] edge detail panel에서 source, protocol, semantic count, TCP hint count, method count를 명확히 보여준다.
-- [ ] namespace filter, connected-only filter, edge type filter의 조합을 검증한다.
+- [x] namespace filter, connected-only filter, edge type filter의 조합을 검증한다.
 - [x] empty/loading/error 상태를 정리한다.
 - [x] 작은 화면에서 panel과 controls가 겹치지 않는지 확인한다.
 
@@ -186,6 +186,7 @@ make demo-soak
 
 ```bash
 npm --prefix ui run build
+npm --prefix ui run test:topology
 ```
 
 ## Milestone 4: 배포 패키징

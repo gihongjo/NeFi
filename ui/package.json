@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test:topology": "node ../scripts/ui-topology-filter-check.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {
