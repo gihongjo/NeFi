@@ -184,6 +184,47 @@ if make release-image-check \
 fi
 grep -Fq "must not use latest" "$tmp_dir/image-check-latest.out"
 
+echo "[ci] release tag check times out stalled remote lookup"
+slowgit="$tmp_dir/slowgit"
+mkdir -p "$slowgit"
+cat >"$slowgit/git" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "$1" in
+  remote)
+    if [[ "${2:-}" == "get-url" ]]; then
+      echo "git@github.com:example/slow.git"
+      exit 0
+    fi
+    ;;
+  rev-parse)
+    exit 1
+    ;;
+  ls-remote)
+    sleep 10 &
+    child="$!"
+    trap 'kill "$child" 2>/dev/null || true; exit 143' TERM INT
+    wait "$child"
+    exit 1
+    ;;
+esac
+
+echo "fake slow git: unsupported command: $*" >&2
+exit 1
+SH
+chmod +x "$slowgit/git"
+
+if PATH="$slowgit:$PATH" \
+  RELEASE_VERSION=v0.1.0-mvp.1001 \
+  REMOTE_TAG_CHECK_TIMEOUT_SECONDS=1 \
+  scripts/release/check-tag-available.sh \
+  >"$tmp_dir/tag-check-timeout.out" 2>&1; then
+  echo "[ci] expected release tag check to reject stalled remote lookup" >&2
+  exit 1
+fi
+grep -Fq "remote tag check timed out after 1s" "$tmp_dir/tag-check-timeout.out"
+
 echo "[ci] release evidence output"
 evidence_out="$tmp_dir/evidence.out"
 make release-evidence RELEASE_VERSION=v0.1.0-mvp.999 >"$evidence_out"
