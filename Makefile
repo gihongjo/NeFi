@@ -4,7 +4,7 @@
         server server-image server-deploy server-deploy-image server-logs server-clean \
         proto \
         deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
-        release-preflight release-pin release-evidence release-gate \
+        release-preflight release-image-check release-pin release-evidence release-gate \
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-audit \
         ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-release-scripts ci-build \
@@ -17,6 +17,7 @@ AGENT_IMAGE ?= $(REGISTRY)/nefi-agent:latest
 SERVER_IMAGE ?= $(REGISTRY)/nefi-server:latest
 TARGETARCH ?= amd64
 KUBECTL ?= kubectl
+DOCKER ?= docker
 KUBE_NAMESPACE ?= nefi
 DEMO_NAMESPACE ?= nefi-demo
 DEPLOY_OVERLAY ?= canary
@@ -141,6 +142,9 @@ release-preflight:
 
 release-pin:
 	KUBECTL=$(KUBECTL) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) scripts/release/update-image-pins.sh
+
+release-image-check:
+	DOCKER=$(DOCKER) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) scripts/release/verify-images.sh
 
 release-evidence:
 	@KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) \
@@ -290,6 +294,7 @@ help:
 	@echo "  make deploy-canary               Apply canary overlay (nodes labelled nefi-agent=enabled)"
 	@echo "  make deploy-prod                 Apply prod overlay (all schedulable Linux worker nodes)"
 	@echo "  make release-preflight           Check local release readiness (RELEASE_VERSION=v0.1.0-mvp.1)"
+	@echo "  make release-image-check         Verify pushed release images exist (AGENT_IMAGE=..., SERVER_IMAGE=...)"
 	@echo "  make release-pin                 Update manifest image pins (AGENT_IMAGE=..., SERVER_IMAGE=...)"
 	@echo "  make release-evidence            Print Markdown release evidence (RELEASE_VERSION=...)"
 	@echo "  make release-gate                Verify manifest/live images before Git tag"

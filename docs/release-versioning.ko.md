@@ -60,6 +60,7 @@ git show v0.1.0-mvp.1
 Git tag는 다음 조건을 만족한 뒤 생성한다.
 
 - server/agent image가 registry에 push되어 있다.
+- `make release-image-check AGENT_IMAGE=... SERVER_IMAGE=...`가 통과한다.
 - manifest image pin이 해당 image tag를 가리킨다.
 - `make deploy-verify`가 통과한다.
 - canary -> prod 검증이 통과한다.
@@ -89,7 +90,10 @@ SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:<server-scope>-${STAMP}-${COMMIT}"
 
 make agent-image AGENT_IMAGE="${AGENT_IMAGE}" TARGETARCH=amd64
 make server-image SERVER_IMAGE="${SERVER_IMAGE}" TARGETARCH=amd64
+make release-image-check AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
 ```
+
+`release-image-check`는 push된 tag가 registry에서 조회되는지만 확인하며, cluster 배포나 manifest 변경은 수행하지 않는다.
 
 기존 image를 배포할 때는 build 없이 image만 rollout한다.
 

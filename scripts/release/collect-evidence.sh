@@ -114,6 +114,7 @@ $("$KUBECTL" -n "$DEMO_NAMESPACE" get pods -o wide 2>&1 || true)
 ## Required Verification Commands
 
 - [ ] \`make release-preflight RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1\`
+- [ ] \`make release-image-check AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}\`
 - [ ] \`make deploy-verify\`
 - [ ] \`make demo-test\`
 - [ ] \`make demo-overhead\`
@@ -125,6 +126,7 @@ $("$KUBECTL" -n "$DEMO_NAMESPACE" get pods -o wide 2>&1 || true)
 Record exact command output summaries here before creating the Git tag.
 
 - release-preflight:
+- release-image-check:
 - deploy-verify:
 - demo-test:
 - demo-overhead:

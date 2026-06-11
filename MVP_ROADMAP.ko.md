@@ -300,8 +300,9 @@ MVP 이후 작업은 다음으로 미룬다.
 1. 사용자 확인 후 release tag와 server/agent image tag를 확정한다.
 2. `make release-preflight RELEASE_VERSION=...`로 release tag/image tag와 로컬 검증 상태를 확인한다.
 3. 현재 commit 기준 release image를 build/push한다.
-4. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest pin을 release image로 고정하고 `make deploy-verify`를 수행한다.
-5. canary -> prod 순서로 release image를 배포한다.
-6. release image 기준 `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak` 결과를 `make release-evidence` 출력에 기록한다.
-7. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 tag 직전 gate를 통과시킨다.
-8. 검증된 release manifest commit에 Git tag를 생성한다.
+4. `make release-image-check AGENT_IMAGE=... SERVER_IMAGE=...`로 registry image 존재를 확인한다.
+5. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest pin을 release image로 고정하고 `make deploy-verify`를 수행한다.
+6. canary -> prod 순서로 release image를 배포한다.
+7. release image 기준 `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak` 결과를 `make release-evidence` 출력에 기록한다.
+8. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 tag 직전 gate를 통과시킨다.
+9. 검증된 release manifest commit에 Git tag를 생성한다.

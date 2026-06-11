@@ -99,6 +99,26 @@ exit 1
 SH
 chmod +x "$fakebin/kubectl"
 
+cat >"$fakebin/docker" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$1" == "buildx" && "${2:-}" == "imagetools" && "${3:-}" == "inspect" ]]; then
+  image="${4:-}"
+  [[ -n "$image" ]] || exit 2
+  if [[ "$image" == *"missing"* ]]; then
+    echo "image not found: ${image}" >&2
+    exit 1
+  fi
+  echo "Name: ${image}"
+  exit 0
+fi
+
+echo "fake docker: unsupported command: $*" >&2
+exit 1
+SH
+chmod +x "$fakebin/docker"
+
 export PATH="$fakebin:$PATH"
 export REAL_KUBECTL
 export FAKE_NEFI_NAMESPACE="nefi"
@@ -113,13 +133,41 @@ export FAKE_SERVER_IMAGE="$server_image"
 echo "[ci] release preflight dry path"
 preflight_out="$tmp_dir/preflight.out"
 make release-preflight RELEASE_VERSION=v0.1.0-mvp.999 RUN_CHECKS=0 >"$preflight_out"
+grep -Fq 'make release-image-check AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"' "$preflight_out"
 grep -Fq 'make release-gate RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
+
+echo "[ci] release image check pass"
+make release-image-check \
+  AGENT_IMAGE="$agent_image" \
+  SERVER_IMAGE="$server_image" \
+  >"$tmp_dir/release-image-check-pass.out"
+
+echo "[ci] release image check rejects missing image"
+if make release-image-check \
+  AGENT_IMAGE="$agent_image" \
+  SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:missing" \
+  >"$tmp_dir/image-check-missing.out" 2>&1; then
+  echo "[ci] expected release-image-check to reject missing server image" >&2
+  exit 1
+fi
+grep -Fq "image not available in registry" "$tmp_dir/image-check-missing.out"
+
+echo "[ci] release image check rejects latest"
+if make release-image-check \
+  AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:latest \
+  SERVER_IMAGE="$server_image" \
+  >"$tmp_dir/image-check-latest.out" 2>&1; then
+  echo "[ci] expected release-image-check to reject latest agent image" >&2
+  exit 1
+fi
+grep -Fq "must not use latest" "$tmp_dir/image-check-latest.out"
 
 echo "[ci] release evidence output"
 evidence_out="$tmp_dir/evidence.out"
 make release-evidence RELEASE_VERSION=v0.1.0-mvp.999 >"$evidence_out"
 grep -Fq "worktree_state: clean" "$evidence_out"
 grep -Fq "live server matches expected: yes" "$evidence_out"
+grep -Fq "make release-image-check" "$evidence_out"
 grep -Fq "make release-gate RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
 
 echo "[ci] release gate pass"

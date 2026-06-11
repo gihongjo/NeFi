@@ -80,10 +80,11 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 1. release tag 이름을 확정한다. 예: `v0.1.0-mvp.1`
 2. `make release-preflight RELEASE_VERSION=...`를 수행해 release image tag와 로컬 검증 상태를 확인한다.
 3. current commit 기준 server/agent image를 build/push한다.
-4. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 `deploy/base`, `deploy/overlays/canary`, `deploy/overlays/prod`, flat YAML image pin을 release image tag로 갱신한다.
-5. `make deploy-verify`를 다시 수행한다.
-6. canary -> prod 순서로 release image를 배포한다.
-7. `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`를 수행한다.
-8. `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 release image, live image, smoke/soak 결과를 기록한다.
-9. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest/live image/tag gate를 통과시킨다.
-10. Git tag를 생성한다.
+4. `make release-image-check AGENT_IMAGE=... SERVER_IMAGE=...`로 push된 release image tag가 registry에서 조회되는지 확인한다.
+5. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 `deploy/base`, `deploy/overlays/canary`, `deploy/overlays/prod`, flat YAML image pin을 release image tag로 갱신한다.
+6. `make deploy-verify`를 다시 수행한다.
+7. canary -> prod 순서로 release image를 배포한다.
+8. `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`를 수행한다.
+9. `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 release image, live image, smoke/soak 결과를 기록한다.
+10. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest/live image/tag gate를 통과시킨다.
+11. Git tag를 생성한다.
