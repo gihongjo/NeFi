@@ -105,6 +105,8 @@ NEFI_SOAK_DURATION_SECONDS=60 make demo-soak
 - `NEFI_SOAK_RUN_SMOKE`: 기본 1. 0이면 soak 전후 topology smoke를 생략한다.
 - `NEFI_SOAK_SMOKE_WAIT_SECONDS`: 기본 120초
 - `NEFI_SOAK_SMOKE_LOCAL_PORT`: 기본 18080
+- `NEFI_SOAK_SMOKE_OUTPUT`: 기본 `summary`. `full`이면 soak 전후 smoke의 상세 JSON을 출력한다.
+- `NEFI_SMOKE_OUTPUT`: `make demo-test` 상세 수준. 기본 `full`, `summary`로 줄일 수 있다.
 
 ## 현재 남은 hardening 방향
 

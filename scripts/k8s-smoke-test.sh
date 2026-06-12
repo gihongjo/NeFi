@@ -6,6 +6,16 @@ NEFI_NAMESPACE="${NEFI_NAMESPACE:-nefi}"
 DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
 LOCAL_PORT="${NEFI_SMOKE_LOCAL_PORT:-18080}"
 WAIT_SECONDS="${NEFI_SMOKE_WAIT_SECONDS:-120}"
+OUTPUT="${NEFI_SMOKE_OUTPUT:-full}"
+
+case "$OUTPUT" in
+  full|summary)
+    ;;
+  *)
+    echo "[smoke] NEFI_SMOKE_OUTPUT must be full or summary, got: ${OUTPUT}" >&2
+    exit 2
+    ;;
+esac
 
 pf_log="${TMPDIR:-/tmp}/nefi-port-forward.$$"
 pf_pid=""
@@ -40,7 +50,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" <<'PY'
+python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" <<'PY'
 import json
 import sys
 import time
@@ -50,8 +60,13 @@ import urllib.request
 port = sys.argv[1]
 demo_ns = sys.argv[2]
 wait_seconds = int(sys.argv[3])
+output = sys.argv[4]
 base = f"http://127.0.0.1:{port}"
 deadline = time.time() + wait_seconds
+
+if output not in ("full", "summary"):
+    print(f"[smoke] FAIL: NEFI_SMOKE_OUTPUT must be full or summary, got {output!r}", file=sys.stderr)
+    sys.exit(2)
 
 
 def fetch(path, params):
@@ -143,6 +158,81 @@ def summarize_grpc_latency(detail):
         "p99_ms": detail.get("p99_ms"),
         "methods": (detail.get("methods") or [])[:5],
     }
+
+
+def summarize_edge(edge):
+    if not edge:
+        return None
+    out = {}
+    for key in (
+        "source",
+        "target",
+        "source_type",
+        "target_type",
+        "kind",
+        "protocols",
+        "observation_sources",
+        "total",
+        "semantic_count",
+        "tcp_hint_count",
+        "avg_latency_ms",
+        "success_rate",
+    ):
+        value = edge.get(key)
+        if value not in (None, "", [], {}):
+            out[key] = value
+    return out
+
+
+def unique_limited(values, limit):
+    out = []
+    seen = set()
+    for value in values:
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        out.append(value)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def summarize_smoke(last):
+    return {
+        "event_count": last.get("event_count", 0),
+        "node_count": last.get("node_count", 0),
+        "edge_count": last.get("edge_count", 0),
+        "checks": {
+            "http_edges": len(last.get("http_edges") or []),
+            "grpc_events": len(last.get("grpc_events") or []),
+            "grpc_edges": len(last.get("grpc_edges") or []),
+            "grpc_latency_ok": bool(last.get("grpc_latency_ok")),
+            "redis_hints": len(last.get("redis_hints") or []),
+            "external_ip_edges": len(last.get("external_ip_edges") or []),
+            "node_edges": len(last.get("node_edges") or []),
+            "service_edges": len(last.get("service_edges") or []),
+            "service_backend_edges": len(last.get("service_backend_edges") or []),
+            "unexpected_edges": len(last.get("unexpected_edges") or []),
+            "unexpected_nodes": len(last.get("unexpected_nodes") or []),
+        },
+        "sample_http_edge": summarize_edge((last.get("http_edges") or [None])[0]),
+        "sample_grpc_edge": summarize_edge((last.get("grpc_edges") or [None])[0]),
+        "sample_redis_hint": summarize_edge((last.get("redis_hints") or [None])[0]),
+        "sample_external_ip_edge": summarize_edge((last.get("external_ip_edges") or [None])[0]),
+        "sample_node_edge": summarize_edge((last.get("node_edges") or [None])[0]),
+        "sample_service_edge": summarize_edge((last.get("service_edges") or [None])[0]),
+        "sample_service_backend_edge": summarize_edge((last.get("service_backend_edges") or [None])[0]),
+        "sample_grpc_paths": unique_limited(last.get("sample_grpc_paths") or [], 5),
+        "grpc_latency": last.get("grpc_latency"),
+        "grpc_latency_error": last.get("grpc_latency_error"),
+    }
+
+
+def print_success(last):
+    if output == "summary":
+        print(json.dumps(summarize_smoke(last), indent=2, sort_keys=True))
+        return
+    print(json.dumps(last, indent=2, sort_keys=True))
 
 
 def is_redis_hint(edge):
@@ -301,7 +391,7 @@ while time.time() < deadline:
         and not unexpected_nodes
     ):
         print("[smoke] PASS")
-        print(json.dumps(last, indent=2, sort_keys=True))
+        print_success(last)
         sys.exit(0)
 
     time.sleep(5)

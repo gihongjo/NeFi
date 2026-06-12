@@ -10,7 +10,17 @@ LOCAL_PORT="${NEFI_SOAK_LOCAL_PORT:-18091}"
 RUN_SMOKE="${NEFI_SOAK_RUN_SMOKE:-1}"
 SMOKE_WAIT_SECONDS="${NEFI_SOAK_SMOKE_WAIT_SECONDS:-120}"
 SMOKE_LOCAL_PORT="${NEFI_SOAK_SMOKE_LOCAL_PORT:-18080}"
+SMOKE_OUTPUT="${NEFI_SOAK_SMOKE_OUTPUT:-summary}"
 RESTART_NAMESPACES="${NEFI_SOAK_RESTART_NAMESPACES:-${NEFI_NAMESPACE},${DEMO_NAMESPACE},kube-system,calico-system,tigera-operator}"
+
+case "$SMOKE_OUTPUT" in
+  full|summary)
+    ;;
+  *)
+    echo "[soak] NEFI_SOAK_SMOKE_OUTPUT must be full or summary, got: ${SMOKE_OUTPUT}" >&2
+    exit 2
+    ;;
+esac
 
 before_restarts="$(mktemp)"
 after_restarts="$(mktemp)"
@@ -81,6 +91,7 @@ run_smoke_check() {
   DEMO_NAMESPACE="$DEMO_NAMESPACE" \
   NEFI_SMOKE_WAIT_SECONDS="$SMOKE_WAIT_SECONDS" \
   NEFI_SMOKE_LOCAL_PORT="$SMOKE_LOCAL_PORT" \
+  NEFI_SMOKE_OUTPUT="$SMOKE_OUTPUT" \
     scripts/k8s-smoke-test.sh
 }
 
@@ -122,7 +133,7 @@ PY
 
 echo "[soak] duration=${DURATION_SECONDS}s max_drop_delta=${MAX_DROP_DELTA}"
 echo "[soak] restart namespaces=${RESTART_NAMESPACES}"
-echo "[soak] run_smoke=${RUN_SMOKE} smoke_wait=${SMOKE_WAIT_SECONDS}s"
+echo "[soak] run_smoke=${RUN_SMOKE} smoke_wait=${SMOKE_WAIT_SECONDS}s smoke_output=${SMOKE_OUTPUT}"
 
 run_smoke_check "before"
 
