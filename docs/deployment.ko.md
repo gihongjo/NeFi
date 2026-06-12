@@ -21,6 +21,7 @@ make deploy-verify
 확인 기준:
 
 - `make deploy-verify`가 base, canary, prod render와 client dry-run을 모두 통과한다.
+- `make deploy-verify`가 system/CNI namespace 제외, 핵심 프로세스 deny, gRPC uprobe opt-in 정책도 통과한다.
 - canary 대상은 Linux worker node 1대로 시작한다.
 - overlay image tag가 배포하려는 release tag와 일치한다.
 
