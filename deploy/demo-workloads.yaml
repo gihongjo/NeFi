@@ -24,7 +24,7 @@ spec:
     spec:
       containers:
         - name: catalog
-          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          image: registry.k8s.io/e2e-test-images/agnhost@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
           args: ["netexec", "--http-port=8080"]
           ports:
             - containerPort: 8080
@@ -90,7 +90,7 @@ spec:
     spec:
       containers:
         - name: payments
-          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          image: registry.k8s.io/e2e-test-images/agnhost@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
           args: ["netexec", "--http-port=8080"]
           ports:
             - containerPort: 8080
@@ -141,7 +141,7 @@ spec:
     spec:
       containers:
         - name: redis
-          image: redis:7-alpine
+          image: docker.io/library/redis@sha256:7aec734b2bb298a1d769fd8729f13b8514a41bf90fcdd1f38ec52267fbaa8ee6
           ports:
             - containerPort: 6379
               name: redis
@@ -190,7 +190,7 @@ spec:
     spec:
       containers:
         - name: curl
-          image: curlimages/curl:8.13.0
+          image: docker.io/curlimages/curl@sha256:d43bdb28bae0be0998f3be83199bfb2b81e0a30b034b6d7586ce7e05de34c3fd
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -228,7 +228,7 @@ spec:
     spec:
       containers:
         - name: redis-client
-          image: redis:7-alpine
+          image: docker.io/library/redis@sha256:7aec734b2bb298a1d769fd8729f13b8514a41bf90fcdd1f38ec52267fbaa8ee6
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -264,7 +264,7 @@ spec:
     spec:
       containers:
         - name: curl
-          image: curlimages/curl:8.13.0
+          image: docker.io/curlimages/curl@sha256:d43bdb28bae0be0998f3be83199bfb2b81e0a30b034b6d7586ce7e05de34c3fd
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -300,7 +300,7 @@ spec:
     spec:
       containers:
         - name: nc
-          image: busybox:1.36
+          image: docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
           command: ["/bin/sh", "-c"]
           env:
             - name: NODE_IP
@@ -436,7 +436,7 @@ spec:
     spec:
       containers:
         - name: redis-monitor
-          image: redis:7-alpine
+          image: docker.io/library/redis@sha256:7aec734b2bb298a1d769fd8729f13b8514a41bf90fcdd1f38ec52267fbaa8ee6
           command: ["/bin/sh", "-c"]
           args:
             - |

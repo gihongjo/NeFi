@@ -168,21 +168,21 @@ reject_latest_image() {
   fi
 }
 
-reject_latest_manifest_images() {
+require_digest_manifest_images() {
   local file="$1"
   local reason="$2"
-  local latest_images
+  local unpinned_images
 
-  latest_images="$(
+  unpinned_images="$(
     awk '
-      $1 == "image:" && $2 ~ /(^|:|\/)latest($|@)/ {
+      $1 == "image:" && $2 !~ /@sha256:[0-9a-f]{64}$/ {
         print $2
       }
     ' "$file"
   )"
-  if [[ -n "$latest_images" ]]; then
-    echo "[ci] ${reason} must not use latest image tags:" >&2
-    echo "$latest_images" >&2
+  if [[ -n "$unpinned_images" ]]; then
+    echo "[ci] ${reason} images must be digest-pinned:" >&2
+    echo "$unpinned_images" >&2
     return 1
   fi
 }
@@ -261,7 +261,7 @@ done
 require_text "$canary_render" "nefi-agent: enabled" "canary node selector"
 reject_text "$prod_render" "nefi-agent: enabled" "prod node selector"
 
-reject_latest_manifest_images "$DEMO_WORKLOADS_FILE" "demo workloads"
+require_digest_manifest_images "$DEMO_WORKLOADS_FILE" "demo workloads"
 client_dry_run "$DEMO_WORKLOADS_FILE"
 server_dry_run "$DEMO_WORKLOADS_FILE"
 

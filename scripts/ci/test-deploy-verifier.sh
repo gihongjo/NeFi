@@ -103,15 +103,15 @@ expect_failure "trace-scope-namespaces" "trace_scope must remain all-app-namespa
 echo "[ci] deploy verifier rejects enabled OpenSSL uprobe"
 expect_failure "openssl-enabled" "missing agent OpenSSL uprobe disabled arg"
 
-echo "[ci] deploy verifier rejects demo latest image tags"
-demo_latest_manifest="$tmp_dir/demo-latest.yaml"
+echo "[ci] deploy verifier rejects demo unpinned image tags"
+demo_latest_manifest="$tmp_dir/demo-unpinned.yaml"
 sed 's|ghcr.io/bojand/ghz@sha256:[0-9a-f]*|ghcr.io/bojand/ghz:latest|' \
   deploy/demo-workloads.yaml >"$demo_latest_manifest"
-if DEMO_WORKLOADS_FILE="$demo_latest_manifest" run_verify "" "$tmp_dir/demo-latest.out"; then
-  echo "[ci] expected deploy verifier to reject demo latest image tag" >&2
+if DEMO_WORKLOADS_FILE="$demo_latest_manifest" run_verify "" "$tmp_dir/demo-unpinned.out"; then
+  echo "[ci] expected deploy verifier to reject demo unpinned image tag" >&2
   exit 1
 fi
-grep -Fq "demo workloads must not use latest image tags" "$tmp_dir/demo-latest.out"
-grep -Fq "ghcr.io/bojand/ghz:latest" "$tmp_dir/demo-latest.out"
+grep -Fq "demo workloads images must be digest-pinned" "$tmp_dir/demo-unpinned.out"
+grep -Fq "ghcr.io/bojand/ghz:latest" "$tmp_dir/demo-unpinned.out"
 
 echo "[ci] deploy verifier policy tests PASS"
