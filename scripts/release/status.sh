@@ -39,6 +39,7 @@ live_server_match="$(release_match_state "$expected_server_image" "$live_server_
 image_source_sha_match="$(release_match_state "$agent_image_source_sha" "$server_image_source_sha")"
 image_source_is_release_ancestor="$(release_ancestor_state "$image_source_commit" "$commit")"
 post_image_source_changes_release_only="$(release_only_changes_state "$image_source_commit" "$commit")"
+non_release_changes_after_image_source="$(release_non_release_changes_since "$image_source_commit" "$commit")"
 
 blockers=()
 [[ -n "$RELEASE_VERSION" ]] || blockers+=("release_version is missing")
@@ -101,6 +102,14 @@ if [[ "${#blockers[@]}" -gt 0 ]]; then
   for blocker in "${blockers[@]}"; do
     printf -- '- %s\n' "$blocker"
   done
+fi
+
+if [[ -n "$non_release_changes_after_image_source" ]]; then
+  printf '\nnon_release_changes_after_image_source:\n'
+  while IFS= read -r changed_path; do
+    [[ -n "$changed_path" ]] || continue
+    printf -- '- %s\n' "$changed_path"
+  done <<<"$non_release_changes_after_image_source"
 fi
 
 cat <<EOF

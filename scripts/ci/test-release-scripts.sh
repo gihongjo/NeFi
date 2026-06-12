@@ -427,5 +427,7 @@ make release-status RELEASE_VERSION=v0.1.0-mvp.999 >"$status_source_mismatch_out
 grep -Fq "post_image_source_changes_release_only: no" "$status_source_mismatch_out"
 grep -Fq "local_release_status_ready: no" "$status_source_mismatch_out"
 grep -Fq "non-release files changed after the expected image source commit" "$status_source_mismatch_out"
+grep -Fq "non_release_changes_after_image_source:" "$status_source_mismatch_out"
+grep -Fq -- "- README.md" "$status_source_mismatch_out"
 
 echo "[ci] release scripts PASS"
