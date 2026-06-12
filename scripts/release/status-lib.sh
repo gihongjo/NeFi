@@ -223,3 +223,35 @@ release_pair_alignment_ready() {
   fi
   echo "no"
 }
+
+release_readiness_blockers() {
+  local release_version="$1"
+  local worktree_state="$2"
+  local expected_agent_image="$3"
+  local expected_server_image="$4"
+  local agent_image_source_sha="$5"
+  local server_image_source_sha="$6"
+  local image_source_sha_match="$7"
+  local image_source_commit="$8"
+  local image_source_is_release_ancestor="$9"
+  local post_image_source_changes_release_only="${10}"
+  local manifest_agent_match="${11}"
+  local manifest_server_match="${12}"
+  local live_agent_match="${13}"
+  local live_server_match="${14}"
+
+  [[ -n "$release_version" ]] || printf '%s\n' "release_version is missing"
+  [[ "$worktree_state" == "clean" ]] || printf '%s\n' "worktree is dirty"
+  [[ -n "$expected_agent_image" ]] || printf '%s\n' "expected agent image is missing"
+  [[ -n "$expected_server_image" ]] || printf '%s\n' "expected server image is missing"
+  [[ -n "$agent_image_source_sha" ]] || printf '%s\n' "expected agent image source sha is missing"
+  [[ -n "$server_image_source_sha" ]] || printf '%s\n' "expected server image source sha is missing"
+  [[ "$image_source_sha_match" == "yes" ]] || printf '%s\n' "agent/server image source sha differ"
+  [[ -n "$image_source_commit" ]] || printf '%s\n' "expected image source sha does not resolve to a git commit"
+  [[ "$image_source_is_release_ancestor" == "yes" ]] || printf '%s\n' "expected image source commit is not an ancestor of the release manifest commit"
+  [[ "$post_image_source_changes_release_only" == "yes" ]] || printf '%s\n' "non-release files changed after the expected image source commit"
+  [[ "$manifest_agent_match" == "yes" ]] || printf '%s\n' "prod manifest agent image does not match expected image"
+  [[ "$manifest_server_match" == "yes" ]] || printf '%s\n' "prod manifest server image does not match expected image"
+  [[ "$live_agent_match" == "yes" ]] || printf '%s\n' "live agent image does not match expected image"
+  [[ "$live_server_match" == "yes" ]] || printf '%s\n' "live server image does not match expected image"
+}

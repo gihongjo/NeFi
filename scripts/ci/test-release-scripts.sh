@@ -266,6 +266,13 @@ grep -Fq "post image source changes release only: yes" "$evidence_out"
 grep -Fq "source_lineage_ready: yes" "$evidence_out"
 grep -Fq "manifest_alignment_ready: yes" "$evidence_out"
 grep -Fq "live_alignment_ready: yes" "$evidence_out"
+grep -Fq "## Release Blockers" "$evidence_out"
+awk '
+  /^## Release Blockers$/ { in_section = 1; next }
+  /^## / && in_section { exit }
+  in_section && $0 == "none" { found = 1 }
+  END { exit found ? 0 : 1 }
+' "$evidence_out"
 grep -Fq "prod agent matches expected: yes" "$evidence_out"
 grep -Fq "prod server matches expected: yes" "$evidence_out"
 grep -Fq "live server matches expected: yes" "$evidence_out"

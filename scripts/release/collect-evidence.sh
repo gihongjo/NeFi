@@ -68,6 +68,21 @@ source_lineage_ready="$(release_source_lineage_ready \
   "$post_image_source_changes_release_only")"
 manifest_alignment_ready="$(release_pair_alignment_ready "$manifest_agent_match" "$manifest_server_match")"
 live_alignment_ready="$(release_pair_alignment_ready "$image_match_agent" "$image_match_server")"
+blockers="$(release_readiness_blockers \
+  "$RELEASE_VERSION" \
+  "$worktree_state" \
+  "$expected_agent_image" \
+  "$expected_server_image" \
+  "$agent_image_source_sha" \
+  "$server_image_source_sha" \
+  "$image_source_sha_match" \
+  "$image_source_commit" \
+  "$image_source_is_release_ancestor" \
+  "$post_image_source_changes_release_only" \
+  "$manifest_agent_match" \
+  "$manifest_server_match" \
+  "$image_match_agent" \
+  "$image_match_server")"
 
 demo_manifest_image_list="$(demo_manifest_images "$DEMO_WORKLOADS_FILE")"
 demo_manifest_unpinned_image_list="$(demo_manifest_unpinned_images "$DEMO_WORKLOADS_FILE")"
@@ -109,6 +124,12 @@ cat <<EOF
 - source_lineage_ready: ${source_lineage_ready}
 - manifest_alignment_ready: ${manifest_alignment_ready}
 - live_alignment_ready: ${live_alignment_ready}
+
+## Release Blockers
+
+\`\`\`text
+${blockers:-none}
+\`\`\`
 
 ## Manifest Pins
 

@@ -41,21 +41,21 @@ image_source_is_release_ancestor="$(release_ancestor_state "$image_source_commit
 post_image_source_changes_release_only="$(release_only_changes_state "$image_source_commit" "$commit")"
 non_release_changes_after_image_source="$(release_non_release_changes_since "$image_source_commit" "$commit")"
 
-blockers=()
-[[ -n "$RELEASE_VERSION" ]] || blockers+=("release_version is missing")
-[[ "$worktree_state" == "clean" ]] || blockers+=("worktree is dirty")
-[[ -n "$expected_agent_image" ]] || blockers+=("expected agent image is missing")
-[[ -n "$expected_server_image" ]] || blockers+=("expected server image is missing")
-[[ -n "$agent_image_source_sha" ]] || blockers+=("expected agent image source sha is missing")
-[[ -n "$server_image_source_sha" ]] || blockers+=("expected server image source sha is missing")
-[[ "$image_source_sha_match" == "yes" ]] || blockers+=("agent/server image source sha differ")
-[[ -n "$image_source_commit" ]] || blockers+=("expected image source sha does not resolve to a git commit")
-[[ "$image_source_is_release_ancestor" == "yes" ]] || blockers+=("expected image source commit is not an ancestor of the release manifest commit")
-[[ "$post_image_source_changes_release_only" == "yes" ]] || blockers+=("non-release files changed after the expected image source commit")
-[[ "$manifest_agent_match" == "yes" ]] || blockers+=("prod manifest agent image does not match expected image")
-[[ "$manifest_server_match" == "yes" ]] || blockers+=("prod manifest server image does not match expected image")
-[[ "$live_agent_match" == "yes" ]] || blockers+=("live agent image does not match expected image")
-[[ "$live_server_match" == "yes" ]] || blockers+=("live server image does not match expected image")
+blockers="$(release_readiness_blockers \
+  "$RELEASE_VERSION" \
+  "$worktree_state" \
+  "$expected_agent_image" \
+  "$expected_server_image" \
+  "$agent_image_source_sha" \
+  "$server_image_source_sha" \
+  "$image_source_sha_match" \
+  "$image_source_commit" \
+  "$image_source_is_release_ancestor" \
+  "$post_image_source_changes_release_only" \
+  "$manifest_agent_match" \
+  "$manifest_server_match" \
+  "$live_agent_match" \
+  "$live_server_match")"
 
 source_lineage_ready="$(release_source_lineage_ready \
   "$agent_image_source_sha" \
@@ -68,7 +68,7 @@ manifest_alignment_ready="$(release_pair_alignment_ready "$manifest_agent_match"
 live_alignment_ready="$(release_pair_alignment_ready "$live_agent_match" "$live_server_match")"
 
 local_release_status_ready="no"
-if [[ "${#blockers[@]}" -eq 0 ]]; then
+if [[ -z "$blockers" ]]; then
   local_release_status_ready="yes"
 fi
 
@@ -110,11 +110,12 @@ local_release_status_ready: ${local_release_status_ready}
 release_gate_check: not_run
 EOF
 
-if [[ "${#blockers[@]}" -gt 0 ]]; then
+if [[ -n "$blockers" ]]; then
   printf '\nblockers:\n'
-  for blocker in "${blockers[@]}"; do
+  while IFS= read -r blocker; do
+    [[ -n "$blocker" ]] || continue
     printf -- '- %s\n' "$blocker"
-  done
+  done <<<"$blockers"
 fi
 
 if [[ -n "$non_release_changes_after_image_source" ]]; then
