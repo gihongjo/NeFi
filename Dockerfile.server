@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 # Dockerfile.server — nefi-server 멀티스테이지 빌드
 #
 # Stage 1 (ui):  Svelte + Vite 빌드 → web/dist/ 생성
@@ -24,13 +26,16 @@ ARG TARGETARCH
 WORKDIR /src
 
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 
 COPY . .
 # ui 빌드 결과물 복사 (embed 대상)
 COPY --from=ui /src/ui/../web/dist ./web/dist
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -tags=embedui -ldflags="-s -w" -o /out/nefi-server ./cmd/nefi-server
 
 # ── runtime ──────────────────────────────────────────────────────────────────

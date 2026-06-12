@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 FROM golang:1.25-bookworm AS agent-build-base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -12,21 +14,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 
 FROM agent-build-base AS ebpf-generate
 
 COPY . .
 
 # Generate BPF object + Go bindings via bpf2go
-RUN cd internal/agent/ebpf && go generate
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    cd internal/agent/ebpf && go generate
 
 FROM ebpf-generate AS builder
 
 # Build static Go binary. Docker BuildKit sets TARGETARCH automatically;
 # pass --build-arg TARGETARCH=amd64 or arm64 only when overriding it.
 ARG TARGETARCH
-RUN if [ -z "$TARGETARCH" ]; then TARGETARCH="$(go env GOARCH)"; fi; \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    if [ -z "$TARGETARCH" ]; then TARGETARCH="$(go env GOARCH)"; fi; \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -o /nefi-agent ./cmd/nefi-agent
 
 # Stage 2: Minimal runtime image
