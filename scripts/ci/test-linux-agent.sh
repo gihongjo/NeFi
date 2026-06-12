@@ -7,7 +7,7 @@ cd "$ROOT_DIR"
 EBPF_GENERATE_IMAGE="${EBPF_GENERATE_IMAGE:-nefi-ebpf-generate:local}"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
-mkdir -p "$tmp_dir/gotmp" "$tmp_dir/gocache" "$tmp_dir/gomod"
+mkdir -p "$tmp_dir/gotmp" "$tmp_dir/gocache"
 
 echo "[ci] building Linux eBPF/Go toolchain image: ${EBPF_GENERATE_IMAGE}"
 docker build --target agent-build-base -f Dockerfile.agent -t "$EBPF_GENERATE_IMAGE" .
@@ -18,7 +18,6 @@ docker run --rm \
   -v "$tmp_dir:/ci-cache" \
   -e GOTMPDIR=/ci-cache/gotmp \
   -e GOCACHE=/ci-cache/gocache \
-  -e GOMODCACHE=/ci-cache/gomod \
   -w /app \
   "$EBPF_GENERATE_IMAGE" \
   go test \

@@ -14,16 +14,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod \
-    go mod download
+RUN go mod download
 
 FROM agent-build-base AS ebpf-generate
 
 COPY . .
 
 # Generate BPF object + Go bindings via bpf2go
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,target=/root/.cache/go-build \
     cd internal/agent/ebpf && go generate
 
 FROM ebpf-generate AS builder
@@ -31,8 +29,7 @@ FROM ebpf-generate AS builder
 # Build static Go binary. Docker BuildKit sets TARGETARCH automatically;
 # pass --build-arg TARGETARCH=amd64 or arm64 only when overriding it.
 ARG TARGETARCH
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,target=/root/.cache/go-build \
     if [ -z "$TARGETARCH" ]; then TARGETARCH="$(go env GOARCH)"; fi; \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -o /nefi-agent ./cmd/nefi-agent
 

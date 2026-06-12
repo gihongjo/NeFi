@@ -26,15 +26,13 @@ ARG TARGETARCH
 WORKDIR /src
 
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod \
-    go mod download
+RUN go mod download
 
 COPY . .
 # ui 빌드 결과물 복사 (embed 대상)
 COPY --from=ui /src/ui/../web/dist ./web/dist
 
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -tags=embedui -ldflags="-s -w" -o /out/nefi-server ./cmd/nefi-server
 
