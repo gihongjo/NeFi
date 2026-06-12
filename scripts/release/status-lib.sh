@@ -132,6 +132,51 @@ release_non_release_changes_since() {
   done < <(git diff --name-only "${source_commit}..${target_commit}")
 }
 
+release_require_image_source_lineage() {
+  local agent_image="$1"
+  local server_image="$2"
+  local target_commit="$3"
+  local log_prefix="${4:-release-lineage}"
+  local agent_source_sha
+  local server_source_sha
+  local image_source_commit
+  local non_release_changes
+
+  agent_source_sha="$(release_image_source_sha "$agent_image")"
+  server_source_sha="$(release_image_source_sha "$server_image")"
+
+  if [[ -z "$agent_source_sha" ]]; then
+    echo "[${log_prefix}] agent image source sha is missing: ${agent_image}" >&2
+    return 1
+  fi
+  if [[ -z "$server_source_sha" ]]; then
+    echo "[${log_prefix}] server image source sha is missing: ${server_image}" >&2
+    return 1
+  fi
+  if [[ "$agent_source_sha" != "$server_source_sha" ]]; then
+    echo "[${log_prefix}] agent/server image source sha differ: agent=${agent_source_sha}, server=${server_source_sha}" >&2
+    return 1
+  fi
+
+  image_source_commit="$(release_git_commit_for_sha "$agent_source_sha")"
+  if [[ -z "$image_source_commit" ]]; then
+    echo "[${log_prefix}] image source sha does not resolve to a git commit: ${agent_source_sha}" >&2
+    return 1
+  fi
+  if ! git merge-base --is-ancestor "$image_source_commit" "$target_commit"; then
+    echo "[${log_prefix}] image source commit is not an ancestor of the release manifest commit: ${agent_source_sha}" >&2
+    return 1
+  fi
+
+  non_release_changes="$(release_non_release_changes_since "$image_source_commit" "$target_commit")"
+  if [[ -n "$non_release_changes" ]]; then
+    echo "[${log_prefix}] non-release files changed after image source commit ${agent_source_sha}: ${non_release_changes//$'\n'/, }" >&2
+    return 1
+  fi
+
+  echo "$image_source_commit"
+}
+
 release_only_changes_state() {
   local source_commit="$1"
   local target_commit="$2"
