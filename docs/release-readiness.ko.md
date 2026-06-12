@@ -5,10 +5,10 @@
 ## 최근 검증 기록
 
 - branch: `fix/observability-hardening`
-- 마지막 전체 사전 검증 시각: 2026-06-12T00:32:17Z
-- 마지막 전체 사전 검증 commit: `2033ba7ac34dacd72b3733a2a4a168014202db18`
-- 마지막 full local release preflight: 2026-06-12T00:32:17Z, commit `2033ba7ac34dacd72b3733a2a4a168014202db18`
-- full local preflight images: `nefi-agent:release-preflight-2033ba7`, `nefi-server:release-preflight-2033ba7`
+- 마지막 전체 사전 검증 시각: 2026-06-12T00:39:41Z
+- 마지막 전체 사전 검증 commit: `3c62ba215b17bdbdb6a3aee8dac45507d8294e04`
+- 마지막 full local release preflight: 2026-06-12T00:39:41Z, commit `3c62ba215b17bdbdb6a3aee8dac45507d8294e04`
+- full local preflight images: `nefi-agent:release-preflight-3c62ba2`, `nefi-server:release-preflight-3c62ba2`
 - release cut 직전 최종 기준은 `make release-preflight RELEASE_VERSION=...` 출력의 source commit으로 다시 고정한다.
 
 ## 완료된 Milestone 점검
@@ -50,8 +50,8 @@
 - 현재 `release-preflight`의 기본 `RUN_CHECKS=1` 경로에는 release helper tests도 포함된다.
 - 현재 release helper는 빠른 로컬 preflight에서는 원격 tag 확인을 기본 비활성화하고, tag 직전 `release-gate`에서는 원격 tag 충돌 확인을 기본 활성화한다. 기본 조회 timeout은 15초다.
 - `.dockerignore` 추가 후 Docker build context가 크게 줄었고, 현재 full local preflight에서는 agent context 약 1.43MB, server context 약 11.71kB로 agent/server 이미지 모두 성공했다.
-- Docker image build는 Go module/build cache mount를 사용한다. 현재 full local preflight에서 agent image의 eBPF generate는 약 10.6초, linux/amd64 `go build`는 약 3.1초, server `go build`는 약 2.2초로 통과했다.
-- Linux container package test는 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피한다. 현재 Docker BuildKit cache는 약 10.6GB다.
+- Docker image build는 Go build cache mount를 사용하고, Go module cache는 `agent-build-base`/server build layer에 남긴다. 현재 full local preflight에서 agent/server image build는 대부분 cache hit로 통과했다.
+- Linux container package test는 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피하고, module download 없이 통과했다. 현재 Docker BuildKit cache는 약 10.8GB다.
 - 60초 soak는 restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0으로 통과했다.
 - 정식 release 전에는 release image를 배포한 상태에서 30분 soak를 다시 수행한다.
 
