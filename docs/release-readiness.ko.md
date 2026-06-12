@@ -86,7 +86,7 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 외부 상태를 바꾸는 작업이므로 사용자 확인 후 수행한다.
 
 1. release tag 이름을 확정한다. 예: `v0.1.0-mvp.1`
-2. `make release-preflight RELEASE_VERSION=...`를 수행해 release image tag와 로컬 검증 상태를 확인한다.
+2. `make release-preflight RELEASE_VERSION=... RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`를 수행해 release image tag와 로컬 검증 상태를 확인한다.
 3. image tag source sha와 같은 checkout에서 server/agent image를 build/push한다.
 4. `make release-image-check AGENT_IMAGE=... SERVER_IMAGE=...`로 push된 release image tag가 registry에서 조회되는지 확인한다.
 5. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 `deploy/base`, `deploy/overlays/canary`, `deploy/overlays/prod`, flat YAML image pin을 release image tag로 갱신한다.

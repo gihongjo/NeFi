@@ -80,7 +80,7 @@ make release-preflight RELEASE_VERSION=v0.1.0-mvp.1
 느린 Docker/Linux 검증과 local image build까지 포함하려면 다음처럼 실행한다.
 
 ```bash
-RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 make release-preflight RELEASE_VERSION=v0.1.0-mvp.1
+make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1
 ```
 
 이미 build할 release image tag가 정해진 뒤 release manifest/docs commit 위에서 다시 확인할 때는 candidate가 흔들리지 않도록 image를 명시한다. 이 경우 preflight는 image source commit이 release manifest commit의 ancestor이고, 그 이후 변경이 release manifest 또는 release 문서에 한정되는지도 확인한다.

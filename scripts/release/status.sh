@@ -106,7 +106,7 @@ fi
 cat <<EOF
 
 external_state_steps_after_approval:
-- make release-preflight RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>} RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1
+- make release-preflight RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>} RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1
 - make agent-image AGENT_IMAGE=${expected_agent_image:-<agent-image>} TARGETARCH=amd64
 - make server-image SERVER_IMAGE=${expected_server_image:-<server-image>} TARGETARCH=amd64
 - make release-image-check AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}
