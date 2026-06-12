@@ -5,9 +5,9 @@
 ## 문서화된 검증 Checkpoint
 
 - branch: `fix/observability-hardening`
-- 마지막으로 문서에 고정한 full local preflight: 2026-06-12T01:42:50Z, commit `eeb5563164086f86bfd816e2efac0c01291115c8`
-- 문서화된 local preflight images: `nefi-agent:release-preflight-eeb5563`, `nefi-server:release-preflight-eeb5563`
-- 문서화된 release candidate images: `ghcr.io/gihongjo/nefi-agent:mvp-20260612014250-eeb5563`, `ghcr.io/gihongjo/nefi-server:mvp-20260612014250-eeb5563`
+- 마지막으로 문서에 고정한 full local preflight: 2026-06-12T02:00:43Z, commit `9d1adb12f020e9144de27919cbb0e132182dc6f3`
+- 문서화된 local preflight images: `nefi-agent:release-preflight-9d1adb1`, `nefi-server:release-preflight-9d1adb1`
+- 문서화된 release candidate images: `ghcr.io/gihongjo/nefi-agent:mvp-20260612020043-9d1adb1`, `ghcr.io/gihongjo/nefi-server:mvp-20260612020043-9d1adb1`
 - 이 섹션은 과거 검증 checkpoint다. release cut 직전 최종 기준은 항상 clean worktree에서 다시 실행한 `make release-preflight RELEASE_VERSION=...` 출력의 source commit과 image tag로 고정한다.
 
 ## 완료된 Milestone 점검
@@ -52,7 +52,7 @@
 - 현재 `release-status`/`release-gate`는 server/agent image tag의 source sha 일치, image source commit이 release manifest commit의 ancestor인지, image source 이후 변경이 release manifest 또는 release 문서에 한정되는지도 확인한다.
 - `.dockerignore` 추가 후 Docker build context가 크게 줄었고, 문서화된 checkpoint에서는 agent context 약 1.45MB, server context 약 11.85kB로 agent/server 이미지 모두 성공했다.
 - Docker image build는 Go build cache mount를 사용하고, Go module cache는 `agent-build-base`/server build layer에 남긴다. 문서화된 checkpoint에서 agent/server image build는 대부분 cache hit로 통과했다.
-- Linux container package test와 generated eBPF 재생성은 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피한다. Linux package test는 module download 없이 통과했다. 문서화된 checkpoint 직후 Docker BuildKit cache는 약 2.6GB다.
+- Linux container package test와 generated eBPF 재생성은 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피한다. Linux package test는 module download 없이 통과했다. 문서화된 checkpoint 직후 Docker BuildKit cache는 약 2.7GB다.
 - 60초 soak는 restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0으로 통과했다.
 - 정식 release 전에는 release image를 배포한 상태에서 30분 soak를 다시 수행한다.
 
@@ -76,7 +76,7 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 
 - server live image가 manifest pin보다 최신이다.
 - release cut 전에는 현재 commit 기준 server/agent release image를 build/push하고 manifest pin을 그 image tag로 갱신해야 한다.
-- 2026-06-12T01:48:08Z 당시 `make release-status RELEASE_VERSION=v0.1.0-mvp.1 AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:mvp-20260612014250-eeb5563 SERVER_IMAGE=ghcr.io/gihongjo/nefi-server:mvp-20260612014250-eeb5563`는 clean worktree에서 manifest/live image가 아직 release candidate와 다르다는 blocker만 표시했다. 이후 helper에는 image source ancestor/release-only 변경 guard가 추가됐다.
+- 2026-06-12T02:07:19Z 기준 `make release-status RELEASE_VERSION=v0.1.0-mvp.1 AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:mvp-20260612020043-9d1adb1 SERVER_IMAGE=ghcr.io/gihongjo/nefi-server:mvp-20260612020043-9d1adb1`는 clean worktree에서 image source lineage를 통과했고, manifest/live image가 아직 release candidate와 다르다는 blocker만 표시했다.
 - 2026-06-11T23:59:27Z 기준 `make release-gate RELEASE_VERSION=v0.1.0-mvp.1 ...`는 registry image 존재, manifest 재현성, rollout status까지 통과한 뒤 `live server image mismatch`에서 의도대로 실패했다.
 
 ## 남은 Release 작업
