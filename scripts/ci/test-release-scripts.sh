@@ -143,7 +143,12 @@ export FAKE_SERVER_IMAGE="$server_image"
 
 echo "[ci] release preflight dry path"
 preflight_out="$tmp_dir/preflight.out"
-make release-preflight RELEASE_VERSION=v0.1.0-mvp.999 RUN_CHECKS=0 >"$preflight_out"
+make release-preflight \
+  RELEASE_VERSION=v0.1.0-mvp.999 \
+  RUN_CHECKS=0 \
+  RUN_SLOW_CHECKS=0 \
+  RUN_IMAGE_BUILD=0 \
+  >"$preflight_out"
 grep -Fq 'make release-image-check AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"' "$preflight_out"
 grep -Fq 'make release-gate RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
 
@@ -152,6 +157,8 @@ if make release-preflight \
   RELEASE_VERSION=v0.1.0-mvp.1000 \
   PREFLIGHT_CHECK_REMOTE_TAGS=1 \
   RUN_CHECKS=0 \
+  RUN_SLOW_CHECKS=0 \
+  RUN_IMAGE_BUILD=0 \
   >"$tmp_dir/preflight-remote-tag.out" 2>&1; then
   echo "[ci] expected release-preflight to reject remote tag collision" >&2
   exit 1
