@@ -7,6 +7,7 @@ cd "$ROOT_DIR"
 KUBECTL="${KUBECTL:-kubectl}"
 AGENT_IMAGE="${AGENT_IMAGE:-}"
 SERVER_IMAGE="${SERVER_IMAGE:-}"
+DEMO_WORKLOADS_FILE="${DEMO_WORKLOADS_FILE:-deploy/demo-workloads.yaml}"
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -167,6 +168,25 @@ reject_latest_image() {
   fi
 }
 
+reject_latest_manifest_images() {
+  local file="$1"
+  local reason="$2"
+  local latest_images
+
+  latest_images="$(
+    awk '
+      $1 == "image:" && $2 ~ /(^|:|\/)latest($|@)/ {
+        print $2
+      }
+    ' "$file"
+  )"
+  if [[ -n "$latest_images" ]]; then
+    echo "[ci] ${reason} must not use latest image tags:" >&2
+    echo "$latest_images" >&2
+    return 1
+  fi
+}
+
 require_agent_settings() {
   local file="$1"
   local trace_scope
@@ -241,7 +261,8 @@ done
 require_text "$canary_render" "nefi-agent: enabled" "canary node selector"
 reject_text "$prod_render" "nefi-agent: enabled" "prod node selector"
 
-client_dry_run deploy/demo-workloads.yaml
-server_dry_run deploy/demo-workloads.yaml
+reject_latest_manifest_images "$DEMO_WORKLOADS_FILE" "demo workloads"
+client_dry_run "$DEMO_WORKLOADS_FILE"
+server_dry_run "$DEMO_WORKLOADS_FILE"
 
 echo "[ci] deploy manifests are reproducible"

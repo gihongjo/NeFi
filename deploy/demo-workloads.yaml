@@ -342,7 +342,7 @@ spec:
     spec:
       containers:
         - name: grpcbin
-          image: moul/grpcbin:latest
+          image: docker.io/moul/grpcbin@sha256:bd8f2ffdd02d0849fad2d1c754eff4402c867e7a3e0552b8992f4590f5687d20
           ports:
             - containerPort: 9000
               name: grpc
@@ -391,7 +391,7 @@ spec:
     spec:
       containers:
         - name: ghz
-          image: ghcr.io/bojand/ghz:latest
+          image: ghcr.io/bojand/ghz@sha256:53c0c9b704fd8ff8a11d1423692e00a63a4e621c2cfca6e69284ea30c282c344
           args:
             - --insecure
             - --call
