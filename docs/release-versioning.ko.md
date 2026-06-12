@@ -67,7 +67,7 @@ Git tag는 다음 조건을 만족한 뒤 생성한다.
 - manifest image pin이 해당 image tag를 가리킨다.
 - `make deploy-verify`가 통과한다.
 - canary -> prod 검증이 통과한다.
-- `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 blocker 목록, live image, demo manifest digest pin 상태, smoke/soak 결과가 기록되어 있다.
+- `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 blocker 목록, live image, demo manifest digest pin 상태, canary smoke/overhead/soak 결과, prod soak 결과가 기록되어 있다.
 - `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`가 통과한다.
 
 ## Build 명령
@@ -160,7 +160,7 @@ make release-evidence RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_
 ```
 
 `AGENT_IMAGE`와 `SERVER_IMAGE`를 생략하면 expected image는 prod overlay의 manifest pin으로 채워진다.
-evidence에는 `Release Blockers`, `Demo Manifest Images`, `Demo Manifest Unpinned Images` 섹션이 포함된다. 정상 release 직전에는 blocker가 `none`이어야 하며, demo manifest의 unpinned image도 `none`이어야 한다.
+evidence에는 `Release Blockers`, `Demo Manifest Images`, `Demo Manifest Unpinned Images`, `Required Verification Commands`, `Verification Results` 섹션이 포함된다. 정상 release 직전에는 blocker가 `none`이어야 하며, demo manifest의 unpinned image도 `none`이어야 한다. `Verification Results`에는 canary 배포 직후의 smoke/overhead/soak와 prod 배포 직후의 soak 결과를 구분해서 기록한다.
 
 간단한 read-only 상태 요약은 다음 명령으로 확인한다. 이 명령은 cluster 배포, registry push, Git tag 생성을 하지 않고 manifest pin, live image, 기대 image의 일치 여부와 image tag에서 추출한 component source sha를 출력한다. 또한 image source commit이 release manifest commit의 ancestor인지, 그 이후 변경이 release manifest 또는 release 문서에 한정되는지 확인한다. registry image 존재, 원격 tag, rollout 상태는 여전히 `release-gate`에서 최종 확인한다.
 
