@@ -36,9 +36,30 @@ fi
 
 image_match_agent="$(release_match_state "$expected_agent_image" "$live_agent_image")"
 image_match_server="$(release_match_state "$expected_server_image" "$live_server_image")"
+manifest_agent_match="$(release_match_state "$expected_agent_image" "$rendered_agent_image")"
+manifest_server_match="$(release_match_state "$expected_server_image" "$rendered_server_image")"
 image_source_sha_match="$(release_match_state "$agent_image_source_sha" "$server_image_source_sha")"
 image_source_is_release_ancestor="$(release_ancestor_state "$image_source_commit" "$commit")"
 post_image_source_changes_release_only="$(release_only_changes_state "$image_source_commit" "$commit")"
+
+source_lineage_ready="no"
+if [[ -n "$agent_image_source_sha" && -n "$server_image_source_sha" &&
+      "$image_source_sha_match" == "yes" &&
+      -n "$image_source_commit" &&
+      "$image_source_is_release_ancestor" == "yes" &&
+      "$post_image_source_changes_release_only" == "yes" ]]; then
+  source_lineage_ready="yes"
+fi
+
+manifest_alignment_ready="no"
+if [[ "$manifest_agent_match" == "yes" && "$manifest_server_match" == "yes" ]]; then
+  manifest_alignment_ready="yes"
+fi
+
+live_alignment_ready="no"
+if [[ "$image_match_agent" == "yes" && "$image_match_server" == "yes" ]]; then
+  live_alignment_ready="yes"
+fi
 
 cat <<EOF
 # nefi MVP Release Evidence
@@ -65,10 +86,18 @@ cat <<EOF
 - image source is release ancestor: ${image_source_is_release_ancestor}
 - post image source changes release only: ${post_image_source_changes_release_only}
 
+## Readiness Summary
+
+- source_lineage_ready: ${source_lineage_ready}
+- manifest_alignment_ready: ${manifest_alignment_ready}
+- live_alignment_ready: ${live_alignment_ready}
+
 ## Manifest Pins
 
 - prod nefi-agent: ${rendered_agent_image:-missing}
 - prod nefi-server: ${rendered_server_image:-missing}
+- prod agent matches expected: ${manifest_agent_match}
+- prod server matches expected: ${manifest_server_match}
 
 ## Live Cluster Images
 
