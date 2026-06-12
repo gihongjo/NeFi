@@ -182,12 +182,20 @@ ${demo_manifest_unpinned_image_list:-none}
 ## Required Verification Commands
 
 - [ ] \`make release-preflight RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>} RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1\`
+- [ ] \`make agent-image AGENT_IMAGE=${expected_agent_image:-<agent-image>} TARGETARCH=amd64\`
+- [ ] \`make server-image SERVER_IMAGE=${expected_server_image:-<server-image>} TARGETARCH=amd64\`
 - [ ] \`make release-image-check AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}\`
+- [ ] \`make release-pin AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}\`
 - [ ] \`make deploy-verify\`
 - [ ] \`make release-commit-manifests AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>} RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1}\`
-- [ ] \`make demo-test\`
-- [ ] \`make demo-overhead\`
-- [ ] \`NEFI_SOAK_DURATION_SECONDS=${SOAK_DURATION_SECONDS} make demo-soak\`
+- [ ] \`make deploy-diff-canary\`
+- [ ] \`make deploy-canary\`
+- [ ] canary: \`make demo-test\`
+- [ ] canary: \`make demo-overhead\`
+- [ ] canary: \`NEFI_SOAK_DURATION_SECONDS=${SOAK_DURATION_SECONDS} make demo-soak\`
+- [ ] \`make deploy-diff-prod\`
+- [ ] \`make deploy-prod\`
+- [ ] prod: \`NEFI_SOAK_DURATION_SECONDS=${SOAK_DURATION_SECONDS} make demo-soak\`
 - [ ] \`make release-status RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}\`
 - [ ] \`make release-gate RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}\`
 
@@ -196,12 +204,20 @@ ${demo_manifest_unpinned_image_list:-none}
 Record exact command output summaries here before creating the Git tag.
 
 - release-preflight:
+- agent-image:
+- server-image:
 - release-image-check:
+- release-pin:
 - deploy-verify:
 - release-manifest-commit:
-- demo-test:
-- demo-overhead:
-- demo-soak:
+- deploy-diff-canary:
+- deploy-canary:
+- canary demo-test:
+- canary demo-overhead:
+- canary demo-soak:
+- deploy-diff-prod:
+- deploy-prod:
+- prod demo-soak:
 - release-status:
 - release-gate:
 

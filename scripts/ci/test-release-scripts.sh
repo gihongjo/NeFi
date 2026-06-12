@@ -303,8 +303,17 @@ awk '
   END { exit found ? 0 : 1 }
 ' "$evidence_out"
 grep -Fq "make release-preflight RELEASE_VERSION=v0.1.0-mvp.999 AGENT_IMAGE=${agent_image} SERVER_IMAGE=${server_image} RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1" "$evidence_out"
+grep -Fq "make agent-image AGENT_IMAGE=${agent_image} TARGETARCH=amd64" "$evidence_out"
+grep -Fq "make server-image SERVER_IMAGE=${server_image} TARGETARCH=amd64" "$evidence_out"
 grep -Fq "make release-image-check" "$evidence_out"
+grep -Fq "make release-pin AGENT_IMAGE=${agent_image} SERVER_IMAGE=${server_image}" "$evidence_out"
 grep -Fq "make release-commit-manifests AGENT_IMAGE=${agent_image} SERVER_IMAGE=${server_image} RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
+grep -Fq "make deploy-diff-canary" "$evidence_out"
+grep -Fq "make deploy-canary" "$evidence_out"
+grep -Fq "make deploy-diff-prod" "$evidence_out"
+grep -Fq "make deploy-prod" "$evidence_out"
+grep -Fq "canary demo-soak:" "$evidence_out"
+grep -Fq "prod demo-soak:" "$evidence_out"
 grep -Fq "make release-status RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
 grep -Fq "make release-gate RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
 
