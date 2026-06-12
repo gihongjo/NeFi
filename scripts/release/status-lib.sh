@@ -72,3 +72,15 @@ release_match_state() {
   fi
   echo "no"
 }
+
+release_image_source_sha() {
+  local image="$1"
+  local tag
+
+  [[ -n "$image" ]] || return 0
+  [[ "$image" != *@* ]] || return 0
+  tag="${image##*:}"
+  if [[ "$tag" =~ -([0-9a-f]{7,40})$ ]]; then
+    echo "${BASH_REMATCH[1]}"
+  fi
+}

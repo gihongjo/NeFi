@@ -27,9 +27,12 @@ live_server_image="$(release_live_deployment_image "$KUBECTL" "$KUBE_NAMESPACE" 
 
 expected_agent_image="${AGENT_IMAGE:-$rendered_agent_image}"
 expected_server_image="${SERVER_IMAGE:-$rendered_server_image}"
+agent_image_source_sha="$(release_image_source_sha "$expected_agent_image")"
+server_image_source_sha="$(release_image_source_sha "$expected_server_image")"
 
 image_match_agent="$(release_match_state "$expected_agent_image" "$live_agent_image")"
 image_match_server="$(release_match_state "$expected_server_image" "$live_server_image")"
+image_source_sha_match="$(release_match_state "$agent_image_source_sha" "$server_image_source_sha")"
 
 cat <<EOF
 # nefi MVP Release Evidence
@@ -39,14 +42,19 @@ cat <<EOF
 - collected_at: ${timestamp}
 - release_version: ${RELEASE_VERSION:-TBD}
 - branch: ${branch}
-- source_commit: ${commit}
-- source_short_sha: ${short_commit}
+- current_git_commit: ${commit}
+- current_git_short_sha: ${short_commit}
+- release_manifest_commit: ${commit}
+- release_manifest_short_sha: ${short_commit}
 - worktree_state: ${worktree_state}
 
 ## Expected Images
 
 - nefi-agent: ${expected_agent_image:-TBD}
 - nefi-server: ${expected_server_image:-TBD}
+- nefi-agent source sha: ${agent_image_source_sha:-unknown}
+- nefi-server source sha: ${server_image_source_sha:-unknown}
+- agent/server source sha match: ${image_source_sha_match}
 
 ## Manifest Pins
 
@@ -103,7 +111,8 @@ Record exact command output summaries here before creating the Git tag.
 
 ## Tag Gate
 
-- [ ] source commit matches the pushed release images.
+- [ ] release manifest commit is the commit being tagged.
+- [ ] pushed release image source sha is recorded and intentional.
 - [ ] manifest pins match the release images.
 - [ ] live cluster images match the release images.
 - [ ] smoke, overhead, and soak checks passed on the release images.

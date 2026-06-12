@@ -40,6 +40,8 @@ topology-summary-20260611231800-309efee
 - 이미 검증된 component image를 조합하는 release라면 server/agent source sha가 달라도 된다. 이 경우 release manifest commit이 그 image 쌍의 app version 기준이다.
 - `latest`는 로컬 개발 편의용으로만 쓰고 canary/prod manifest에는 넣지 않는다.
 
+source commit과 release manifest commit은 다를 수 있다. 일반적인 release cut에서는 먼저 source commit에서 component image를 build/push하고, 그 다음 manifest pin과 evidence를 갱신해 별도의 release manifest commit을 만든다. Git tag는 release manifest commit에 붙이고, image tag 끝의 `source_short_sha`로 어떤 source commit에서 component image가 만들어졌는지 추적한다.
+
 ## App Version 규칙
 
 app version은 release manifest commit에 붙는 Git tag다.
@@ -142,7 +144,7 @@ make release-evidence RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_
 
 `AGENT_IMAGE`와 `SERVER_IMAGE`를 생략하면 expected image는 prod overlay의 manifest pin으로 채워진다.
 
-간단한 read-only 상태 요약은 다음 명령으로 확인한다. 이 명령은 cluster 배포, registry push, Git tag 생성을 하지 않고 manifest pin, live image, 기대 image의 일치 여부만 출력한다. registry image 존재, 원격 tag, rollout 상태는 여전히 `release-gate`에서 최종 확인한다.
+간단한 read-only 상태 요약은 다음 명령으로 확인한다. 이 명령은 cluster 배포, registry push, Git tag 생성을 하지 않고 manifest pin, live image, 기대 image의 일치 여부와 image tag에서 추출한 component source sha를 출력한다. registry image 존재, 원격 tag, rollout 상태는 여전히 `release-gate`에서 최종 확인한다.
 
 ```bash
 make release-status RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
