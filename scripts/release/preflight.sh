@@ -132,14 +132,20 @@ make release-image-check AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_I
 make release-pin AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}"
 make deploy-verify
 make release-commit-manifests AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}" RELEASE_VERSION="\${RELEASE_VERSION}"
+
+# Canary rollout and validation
 make deploy-diff-canary
 make deploy-canary
 make demo-test
 make demo-overhead
 NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
+
+# Prod rollout and validation
 make deploy-diff-prod
 make deploy-prod
 NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
+
+# Evidence, gate, and tag
 make release-evidence RELEASE_VERSION="\${RELEASE_VERSION}" AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}"
 make release-status RELEASE_VERSION="\${RELEASE_VERSION}" AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}"
 make release-gate RELEASE_VERSION="\${RELEASE_VERSION}" AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}"
