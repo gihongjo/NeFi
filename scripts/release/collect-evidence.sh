@@ -95,6 +95,7 @@ $("$KUBECTL" -n "$DEMO_NAMESPACE" get pods -o wide 2>&1 || true)
 - [ ] \`make demo-test\`
 - [ ] \`make demo-overhead\`
 - [ ] \`NEFI_SOAK_DURATION_SECONDS=${SOAK_DURATION_SECONDS} make demo-soak\`
+- [ ] \`make release-status RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}\`
 - [ ] \`make release-gate RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}\`
 
 ## Verification Results
@@ -107,6 +108,7 @@ Record exact command output summaries here before creating the Git tag.
 - demo-test:
 - demo-overhead:
 - demo-soak:
+- release-status:
 - release-gate:
 
 ## Tag Gate

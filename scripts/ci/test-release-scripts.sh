@@ -246,6 +246,7 @@ grep -Fq "release_manifest_commit:" "$evidence_out"
 grep -Fq "agent/server source sha match:" "$evidence_out"
 grep -Fq "live server matches expected: yes" "$evidence_out"
 grep -Fq "make release-image-check" "$evidence_out"
+grep -Fq "make release-status RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
 grep -Fq "make release-gate RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
 
 echo "[ci] release status output"
