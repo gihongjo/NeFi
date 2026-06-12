@@ -32,6 +32,7 @@
 - `npm --prefix ui run test:topology`
 - `npm --prefix ui audit --audit-level=moderate`
 - `make ci-ui-audit`
+- `make ci-deploy-policy`
 - `make ci-release-scripts`
 - `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`
 - `make release-status RELEASE_VERSION=v0.1.0-mvp.1`
@@ -46,7 +47,7 @@
 - gRPC header scan loop는 Linux 5.8+ bounded loop verifier 전제에 맞춰 unroll 강제를 제거했고, `scripts/ci/verify-generated-ebpf.sh`에서 generated artifact diff 검증이 통과한다.
 - `cytoscape-dagre` 업데이트로 `dagre/graphlib/lodash` tree가 제거됐고, UI dependency audit은 0건이다.
 - `release-pin`은 현재 manifest pin으로 idempotent 실행이 통과했고, `:latest` tag 입력은 의도대로 거부했다.
-- `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`는 clean worktree, release version 형식, local/remote tag 충돌, image tag 산출, Go/UI/audit/deploy render, Linux/arm64, generated eBPF diff, local agent/server image build를 모두 검증한다.
+- `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`는 clean worktree, release version 형식, local/remote tag 충돌, image tag 산출, Go/UI/audit/deploy render와 deploy policy regression, Linux/arm64, generated eBPF diff, local agent/server image build를 모두 검증한다.
 - 현재 `release-preflight`의 기본 `RUN_CHECKS=1` 경로에는 release helper tests도 포함된다.
 - 현재 release helper는 빠른 로컬 preflight에서는 원격 tag 확인을 기본 비활성화하고, tag 직전 `release-gate`에서는 원격 tag 충돌 확인을 기본 활성화한다. 기본 조회 timeout은 15초다.
 - 현재 `release-status`/`release-gate`는 server/agent image tag의 source sha 일치, image source commit이 release manifest commit의 ancestor인지, image source 이후 변경이 release manifest 또는 release 문서에 한정되는지도 확인한다.
