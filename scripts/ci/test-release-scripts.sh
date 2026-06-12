@@ -269,6 +269,17 @@ grep -Fq "live_alignment_ready: yes" "$evidence_out"
 grep -Fq "prod agent matches expected: yes" "$evidence_out"
 grep -Fq "prod server matches expected: yes" "$evidence_out"
 grep -Fq "live server matches expected: yes" "$evidence_out"
+grep -Fq "## Demo Manifest Images" "$evidence_out"
+grep -Fq "images_digest_pinned: yes" "$evidence_out"
+grep -Fq "docker.io/moul/grpcbin@sha256:" "$evidence_out"
+grep -Fq "ghcr.io/bojand/ghz@sha256:" "$evidence_out"
+grep -Fq "## Demo Manifest Unpinned Images" "$evidence_out"
+awk '
+  /^## Demo Manifest Unpinned Images$/ { in_section = 1; next }
+  /^## / && in_section { exit }
+  in_section && $0 == "none" { found = 1 }
+  END { exit found ? 0 : 1 }
+' "$evidence_out"
 grep -Fq "make release-preflight RELEASE_VERSION=v0.1.0-mvp.999 AGENT_IMAGE=${agent_image} SERVER_IMAGE=${server_image} RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1" "$evidence_out"
 grep -Fq "make release-image-check" "$evidence_out"
 grep -Fq "make release-commit-manifests AGENT_IMAGE=${agent_image} SERVER_IMAGE=${server_image} RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"

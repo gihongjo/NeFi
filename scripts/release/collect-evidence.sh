@@ -9,10 +9,27 @@ source scripts/release/status-lib.sh
 KUBECTL="${KUBECTL:-kubectl}"
 KUBE_NAMESPACE="${KUBE_NAMESPACE:-nefi}"
 DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
+DEMO_WORKLOADS_FILE="${DEMO_WORKLOADS_FILE:-deploy/demo-workloads.yaml}"
 RELEASE_VERSION="${RELEASE_VERSION:-}"
 AGENT_IMAGE="${AGENT_IMAGE:-}"
 SERVER_IMAGE="${SERVER_IMAGE:-}"
 SOAK_DURATION_SECONDS="${SOAK_DURATION_SECONDS:-1800}"
+
+demo_manifest_images() {
+  local file="$1"
+  [[ -f "$file" ]] || return 0
+  awk '$1 == "image:" { print $2 }' "$file"
+}
+
+demo_manifest_unpinned_images() {
+  local file="$1"
+  [[ -f "$file" ]] || return 0
+  awk '
+    $1 == "image:" && $2 !~ /@sha256:[0-9a-f]{64}$/ {
+      print $2
+    }
+  ' "$file"
+}
 
 timestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 branch="$(git branch --show-current)"
@@ -51,6 +68,16 @@ source_lineage_ready="$(release_source_lineage_ready \
   "$post_image_source_changes_release_only")"
 manifest_alignment_ready="$(release_pair_alignment_ready "$manifest_agent_match" "$manifest_server_match")"
 live_alignment_ready="$(release_pair_alignment_ready "$image_match_agent" "$image_match_server")"
+
+demo_manifest_image_list="$(demo_manifest_images "$DEMO_WORKLOADS_FILE")"
+demo_manifest_unpinned_image_list="$(demo_manifest_unpinned_images "$DEMO_WORKLOADS_FILE")"
+demo_manifest_images_digest_pinned="unknown"
+if [[ -f "$DEMO_WORKLOADS_FILE" ]]; then
+  demo_manifest_images_digest_pinned="yes"
+  if [[ -n "$demo_manifest_unpinned_image_list" ]]; then
+    demo_manifest_images_digest_pinned="no"
+  fi
+fi
 
 cat <<EOF
 # nefi MVP Release Evidence
@@ -114,6 +141,21 @@ $("$KUBECTL" -n "$KUBE_NAMESPACE" get pods -l app=nefi-agent -o wide 2>&1 || tru
 
 \`\`\`text
 $("$KUBECTL" -n "$DEMO_NAMESPACE" get pods -o wide 2>&1 || true)
+\`\`\`
+
+## Demo Manifest Images
+
+- manifest: ${DEMO_WORKLOADS_FILE}
+- images_digest_pinned: ${demo_manifest_images_digest_pinned}
+
+\`\`\`text
+${demo_manifest_image_list:-unavailable}
+\`\`\`
+
+## Demo Manifest Unpinned Images
+
+\`\`\`text
+${demo_manifest_unpinned_image_list:-none}
 \`\`\`
 
 ## Required Verification Commands
