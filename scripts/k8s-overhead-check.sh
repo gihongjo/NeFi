@@ -6,6 +6,16 @@ NEFI_NAMESPACE="${NEFI_NAMESPACE:-nefi}"
 LOCAL_PORT="${NEFI_OVERHEAD_LOCAL_PORT:-18089}"
 DURATION_SECONDS="${NEFI_OVERHEAD_DURATION_SECONDS:-30}"
 MAX_DROP_DELTA="${NEFI_OVERHEAD_MAX_DROP_DELTA:-0}"
+OUTPUT="${NEFI_OVERHEAD_OUTPUT:-full}"
+
+case "$OUTPUT" in
+  full|summary)
+    ;;
+  *)
+    echo "[overhead] NEFI_OVERHEAD_OUTPUT must be full or summary, got: ${OUTPUT}" >&2
+    exit 2
+    ;;
+esac
 
 pf_log="${TMPDIR:-/tmp}/nefi-overhead-port-forward.$$"
 pf_pid=""
@@ -43,7 +53,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" <<'PY'
+python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" <<'PY'
 import json
 import sys
 import time
@@ -52,7 +62,12 @@ import urllib.request
 port = sys.argv[1]
 duration = int(sys.argv[2])
 max_drop_delta = int(sys.argv[3])
+output = sys.argv[4]
 base = f"http://127.0.0.1:{port}"
+
+if output not in ("full", "summary"):
+    print(f"[overhead] FAIL: NEFI_OVERHEAD_OUTPUT must be full or summary, got {output!r}", file=sys.stderr)
+    sys.exit(2)
 
 
 def fetch_agents():
@@ -125,6 +140,40 @@ def server_deltas(before, after):
     return {key: (after_server.get(key) or 0) - (before_server.get(key) or 0) for key in keys}
 
 
+def summarize_overhead(summary):
+    after_agents = summary["after"]["agents"]
+    return {
+        "duration_seconds": summary["duration_seconds"],
+        "max_drop_delta": summary["max_drop_delta"],
+        "agents": {
+            "before_connected": summary["before"]["connected"],
+            "before_total": summary["before"]["total"],
+            "after_connected": summary["after"]["connected"],
+            "after_total": summary["after"]["total"],
+            "by_node": {
+                node: {
+                    "connected": after_agents.get(node, {}).get("connected", False),
+                    "grpc_uprobe_attached": after_agents.get(node, {}).get("grpc_uprobe_attached", 0),
+                    "grpc_uprobe_failed": after_agents.get(node, {}).get("grpc_uprobe_failed", 0),
+                    "grpc_uprobe_retry_pending": after_agents.get(node, {}).get("grpc_uprobe_retry_pending", 0),
+                    "delta": summary["delta"].get(node, {}),
+                    "rates": summary["rates"].get(node, {}),
+                }
+                for node in sorted(after_agents)
+            },
+        },
+        "server_delta": summary["server_delta"],
+        "failures": summary["failures"],
+    }
+
+
+def print_success(summary):
+    if output == "summary":
+        print(json.dumps(summarize_overhead(summary), indent=2, sort_keys=True))
+        return
+    print(json.dumps(summary, indent=2, sort_keys=True))
+
+
 before = fetch_agents()
 if before["total"] == 0 or before["connected"] != before["total"]:
     print("[overhead] FAIL: expected all agents to be connected")
@@ -184,5 +233,5 @@ if failures:
     sys.exit(1)
 
 print("[overhead] PASS")
-print(json.dumps(summary, indent=2, sort_keys=True))
+print_success(summary)
 PY
