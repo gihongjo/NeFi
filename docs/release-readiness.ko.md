@@ -51,7 +51,7 @@
 - 현재 release helper는 빠른 로컬 preflight에서는 원격 tag 확인을 기본 비활성화하고, tag 직전 `release-gate`에서는 원격 tag 충돌 확인을 기본 활성화한다. 기본 조회 timeout은 15초다.
 - `.dockerignore` 추가 후 Docker build context가 크게 줄었고, 문서화된 checkpoint에서는 agent context 약 1.44MB, server context 약 11.80kB로 agent/server 이미지 모두 성공했다.
 - Docker image build는 Go build cache mount를 사용하고, Go module cache는 `agent-build-base`/server build layer에 남긴다. 문서화된 checkpoint에서 agent/server image build는 대부분 cache hit로 통과했다.
-- Linux container package test는 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피하고, module download 없이 통과했다. 현재 Docker BuildKit cache는 약 10.8GB다.
+- Linux container package test와 generated eBPF 재생성은 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피한다. Linux package test는 module download 없이 통과했다. 현재 Docker BuildKit cache는 약 10.8GB다.
 - 60초 soak는 restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0으로 통과했다.
 - 정식 release 전에는 release image를 배포한 상태에서 30분 soak를 다시 수행한다.
 

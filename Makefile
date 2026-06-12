@@ -36,14 +36,7 @@ SERVER_SCOPE ?= mvp
 ## Agent (libbpf/CO-RE)
 
 generate-ebpf:
-	docker build --target agent-build-base -f Dockerfile.agent -t $(EBPF_GENERATE_IMAGE) .
-	docker run --rm \
-	  -e HOST_UID=$$(id -u) \
-	  -e HOST_GID=$$(id -g) \
-	  -v "$$(pwd):/app" \
-	  -w /app/internal/agent/ebpf \
-	  $(EBPF_GENERATE_IMAGE) \
-	  sh -c 'go generate && chown "$$HOST_UID:$$HOST_GID" *trace_*_bpfel.go *trace_*_bpfel.o'
+	EBPF_GENERATE_IMAGE=$(EBPF_GENERATE_IMAGE) scripts/ci/generate-ebpf.sh
 
 agent-image:
 	docker buildx build --platform linux/$(TARGETARCH) -f Dockerfile.agent -t $(AGENT_IMAGE) --push .
