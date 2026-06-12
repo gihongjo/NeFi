@@ -255,7 +255,8 @@ static __always_inline int emit_header_event(u32 pid, u32 stream_id,
 // ─── 헬퍼: hf 슬라이스에서 관심 헤더만 emit ──────────────────────
 //
 // 관심 헤더: ":path", "grpc-status"
-// BPF verifier 제한으로 루프를 #pragma unroll로 처리
+// nefi는 Linux 5.8+를 요구하므로 bounded loop verifier를 사용할 수 있다.
+// #pragma unroll은 이 루프에서 instruction/stack 비용을 키우고 clang warning을 만든다.
 
 static __always_inline void submit_headers_from_slice(u32 pid, u32 stream_id,
                                                        u8 direction, u8 end_stream,
@@ -264,10 +265,11 @@ static __always_inline void submit_headers_from_slice(u32 pid, u32 stream_id,
 	if (!is_allowed_pid(pid))
 		return;
 
-	if (fields_len <= 0 || fields_len > MAX_HEADER_COUNT)
+	if (fields_len <= 0)
 		return;
+	if (fields_len > MAX_HEADER_COUNT)
+		fields_len = MAX_HEADER_COUNT;
 
-#pragma unroll
 	for (int i = 0; i < MAX_HEADER_COUNT; i++) {
 		if (i >= fields_len)
 			break;
