@@ -166,6 +166,10 @@ grep -Fq 'make release-status RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_
 grep -Fq 'make release-gate RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
 grep -Fq 'make release-commit-manifests RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
 grep -Fq 'git tag "${RELEASE_VERSION}"' "$preflight_out"
+if grep -Fq 'AGENT_SCOPE=mvp SERVER_SCOPE=mvp  \' "$preflight_out"; then
+  echo "[ci] expected release-preflight command output to avoid duplicate optional-env spaces" >&2
+  exit 1
+fi
 
 echo "[ci] release preflight rejects remote tag collision"
 if make release-preflight \
