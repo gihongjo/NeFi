@@ -35,6 +35,7 @@
 - `make ci-ui-audit`
 - `make ci-release-scripts`
 - `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1`
+- `make release-status RELEASE_VERSION=v0.1.0-mvp.1`
 - `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`
 - `scripts/ci/build-images.sh`
 - `make demo-test`
@@ -90,5 +91,6 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 7. canary -> prod 순서로 release image를 배포한다.
 8. `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`를 수행한다.
 9. `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 release image, live image, smoke/soak 결과를 기록한다.
-10. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 registry/manifest/live image/tag gate를 통과시킨다.
-11. Git tag를 생성한다.
+10. `make release-status RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest/live image alignment를 빠르게 재확인한다.
+11. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 registry/manifest/live image/tag gate를 통과시킨다.
+12. Git tag를 생성한다.

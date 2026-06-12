@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
+source scripts/release/status-lib.sh
+
 KUBECTL="${KUBECTL:-kubectl}"
 KUBE_NAMESPACE="${KUBE_NAMESPACE:-nefi}"
 DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
@@ -16,52 +18,18 @@ timestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 branch="$(git branch --show-current)"
 commit="$(git rev-parse HEAD)"
 short_commit="$(git rev-parse --short=7 HEAD)"
+worktree_state="$(release_worktree_state)"
 
-worktree_state="clean"
-if ! git diff --quiet || ! git diff --cached --quiet || [[ -n "$(git status --short)" ]]; then
-  worktree_state="dirty"
-fi
-
-extract_rendered_image() {
-  local component="$1"
-  "$KUBECTL" kustomize deploy/overlays/prod | awk -v component="$component" '
-    $1 == "image:" {
-      image = $2
-      sub(/^.*\//, "", image)
-      if (image ~ ("^" component ":")) {
-        print $2
-        exit
-      }
-    }
-  '
-}
-
-live_deployment_image() {
-  local deployment="$1"
-  local container="$2"
-  "$KUBECTL" -n "$KUBE_NAMESPACE" get "deployment/${deployment}" \
-    -o "jsonpath={.spec.template.spec.containers[?(@.name==\"${container}\")].image}{\"\\n\"}" 2>/dev/null || true
-}
-
-live_daemonset_image() {
-  local daemonset="$1"
-  local container="$2"
-  "$KUBECTL" -n "$KUBE_NAMESPACE" get "daemonset/${daemonset}" \
-    -o "jsonpath={.spec.template.spec.containers[?(@.name==\"${container}\")].image}{\"\\n\"}" 2>/dev/null || true
-}
-
-rendered_agent_image="$(extract_rendered_image nefi-agent)"
-rendered_server_image="$(extract_rendered_image nefi-server)"
-live_agent_image="$(live_daemonset_image nefi-agent nefi-agent)"
-live_server_image="$(live_deployment_image nefi-server nefi-server)"
+rendered_agent_image="$(release_extract_rendered_image "$KUBECTL" nefi-agent)"
+rendered_server_image="$(release_extract_rendered_image "$KUBECTL" nefi-server)"
+live_agent_image="$(release_live_daemonset_image "$KUBECTL" "$KUBE_NAMESPACE" nefi-agent nefi-agent)"
+live_server_image="$(release_live_deployment_image "$KUBECTL" "$KUBE_NAMESPACE" nefi-server nefi-server)"
 
 expected_agent_image="${AGENT_IMAGE:-$rendered_agent_image}"
 expected_server_image="${SERVER_IMAGE:-$rendered_server_image}"
 
-image_match_agent="unknown"
-image_match_server="unknown"
-[[ -n "$live_agent_image" ]] && image_match_agent="$([[ "$live_agent_image" == "$expected_agent_image" ]] && echo yes || echo no)"
-[[ -n "$live_server_image" ]] && image_match_server="$([[ "$live_server_image" == "$expected_server_image" ]] && echo yes || echo no)"
+image_match_agent="$(release_match_state "$expected_agent_image" "$live_agent_image")"
+image_match_server="$(release_match_state "$expected_server_image" "$live_server_image")"
 
 cat <<EOF
 # nefi MVP Release Evidence

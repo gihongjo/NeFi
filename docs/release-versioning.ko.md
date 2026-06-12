@@ -142,6 +142,12 @@ make release-evidence RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_
 
 `AGENT_IMAGE`와 `SERVER_IMAGE`를 생략하면 expected image는 prod overlay의 manifest pin으로 채워진다.
 
+간단한 read-only 상태 요약은 다음 명령으로 확인한다. 이 명령은 cluster 배포, registry push, Git tag 생성을 하지 않고 manifest pin, live image, 기대 image의 일치 여부만 출력한다. registry image 존재, 원격 tag, rollout 상태는 여전히 `release-gate`에서 최종 확인한다.
+
+```bash
+make release-status RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
+```
+
 Git tag 직전에는 registry image 존재 여부, manifest pin, live cluster image가 release image와 일치하는지 gate를 통과시킨다.
 
 ```bash

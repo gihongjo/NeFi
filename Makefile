@@ -4,7 +4,7 @@
         server server-image server-deploy server-deploy-image server-logs server-clean \
         proto \
         deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
-        release-preflight release-image-check release-pin release-evidence release-gate \
+        release-preflight release-image-check release-pin release-evidence release-status release-gate \
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-audit \
         ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-release-scripts ci-build \
@@ -158,6 +158,12 @@ release-evidence:
 	  $(if $(filter command line environment,$(origin SERVER_IMAGE)),SERVER_IMAGE=$(SERVER_IMAGE),) \
 	  scripts/release/collect-evidence.sh
 
+release-status:
+	@KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE) RELEASE_VERSION=$(RELEASE_VERSION) \
+	  $(if $(filter command line environment,$(origin AGENT_IMAGE)),AGENT_IMAGE=$(AGENT_IMAGE),) \
+	  $(if $(filter command line environment,$(origin SERVER_IMAGE)),SERVER_IMAGE=$(SERVER_IMAGE),) \
+	  scripts/release/status.sh
+
 release-gate:
 	KUBECTL=$(KUBECTL) DOCKER=$(DOCKER) KUBE_NAMESPACE=$(KUBE_NAMESPACE) GIT_REMOTE=$(GIT_REMOTE) \
 	  CHECK_REMOTE_TAGS=$(RELEASE_GATE_CHECK_REMOTE_TAGS) RELEASE_VERSION=$(RELEASE_VERSION) \
@@ -304,6 +310,7 @@ help:
 	@echo "  make release-image-check         Verify pushed release images exist (AGENT_IMAGE=..., SERVER_IMAGE=...)"
 	@echo "  make release-pin                 Update manifest image pins (AGENT_IMAGE=..., SERVER_IMAGE=...)"
 	@echo "  make release-evidence            Print Markdown release evidence (RELEASE_VERSION=...)"
+	@echo "  make release-status              Print read-only release readiness summary"
 	@echo "  make release-gate                Verify registry, manifest, and live images before Git tag"
 	@echo "  make deploy-history              Show server and agent rollout history"
 	@echo "  make rollback-server             Undo nefi-server Deployment to the previous revision"
