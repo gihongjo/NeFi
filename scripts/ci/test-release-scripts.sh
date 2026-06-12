@@ -150,7 +150,9 @@ make release-preflight \
   RUN_IMAGE_BUILD=0 \
   >"$preflight_out"
 grep -Fq 'make release-image-check AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"' "$preflight_out"
+grep -Fq 'make release-status RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
 grep -Fq 'make release-gate RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
+grep -Fq 'git tag "${RELEASE_VERSION}"' "$preflight_out"
 
 echo "[ci] release preflight rejects remote tag collision"
 if make release-preflight \
@@ -262,7 +264,9 @@ grep -Fq "make deploy-verify" "$status_out"
 grep -Fq "make deploy-canary" "$status_out"
 grep -Fq "make deploy-prod" "$status_out"
 grep -Fq "make release-evidence" "$status_out"
+grep -Fq "make release-status RELEASE_VERSION=v0.1.0-mvp.999" "$status_out"
 grep -Fq "make release-gate RELEASE_VERSION=v0.1.0-mvp.999" "$status_out"
+grep -Fq "git tag v0.1.0-mvp.999" "$status_out"
 
 echo "[ci] release gate pass"
 make release-gate \

@@ -118,5 +118,7 @@ external_state_steps_after_approval:
 - make deploy-prod
 - NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
 - make release-evidence RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}
+- make release-status RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}
 - make release-gate RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}
+- git tag ${RELEASE_VERSION:-v0.1.0-mvp.1}
 EOF
