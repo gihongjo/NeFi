@@ -29,10 +29,16 @@ expected_agent_image="${AGENT_IMAGE:-$rendered_agent_image}"
 expected_server_image="${SERVER_IMAGE:-$rendered_server_image}"
 agent_image_source_sha="$(release_image_source_sha "$expected_agent_image")"
 server_image_source_sha="$(release_image_source_sha "$expected_server_image")"
+image_source_commit=""
+if [[ -n "$agent_image_source_sha" && "$agent_image_source_sha" == "$server_image_source_sha" ]]; then
+  image_source_commit="$(release_git_commit_for_sha "$agent_image_source_sha")"
+fi
 
 image_match_agent="$(release_match_state "$expected_agent_image" "$live_agent_image")"
 image_match_server="$(release_match_state "$expected_server_image" "$live_server_image")"
 image_source_sha_match="$(release_match_state "$agent_image_source_sha" "$server_image_source_sha")"
+image_source_is_release_ancestor="$(release_ancestor_state "$image_source_commit" "$commit")"
+post_image_source_changes_release_only="$(release_only_changes_state "$image_source_commit" "$commit")"
 
 cat <<EOF
 # nefi MVP Release Evidence
@@ -55,6 +61,9 @@ cat <<EOF
 - nefi-agent source sha: ${agent_image_source_sha:-unknown}
 - nefi-server source sha: ${server_image_source_sha:-unknown}
 - agent/server source sha match: ${image_source_sha_match}
+- image source commit: ${image_source_commit:-unknown}
+- image source is release ancestor: ${image_source_is_release_ancestor}
+- post image source changes release only: ${post_image_source_changes_release_only}
 
 ## Manifest Pins
 
@@ -115,6 +124,8 @@ Record exact command output summaries here before creating the Git tag.
 
 - [ ] release manifest commit is the commit being tagged.
 - [ ] pushed release image source sha is recorded and intentional.
+- [ ] pushed release image source commit is an ancestor of the release manifest commit.
+- [ ] commits after the image source commit only change release manifests or release documentation.
 - [ ] manifest pins match the release images.
 - [ ] live cluster images match the release images.
 - [ ] smoke, overhead, and soak checks passed on the release images.

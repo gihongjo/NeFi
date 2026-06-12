@@ -136,8 +136,12 @@ export FAKE_NEFI_NAMESPACE="nefi"
 
 cd "$repo_dir"
 
-agent_image="$(awk '$1 == "image:" && $2 ~ /nefi-agent:/ {print $2; exit}' deploy/base/agent-daemonset.yaml)"
-server_image="$(awk '$1 == "image:" && $2 ~ /nefi-server:/ {print $2; exit}' deploy/base/server-deployment.yaml)"
+image_source_short_sha="$(git rev-parse --short=7 HEAD)"
+agent_image="ghcr.io/gihongjo/nefi-agent:release-test-${image_source_short_sha}"
+server_image="ghcr.io/gihongjo/nefi-server:release-test-${image_source_short_sha}"
+AGENT_IMAGE="$agent_image" SERVER_IMAGE="$server_image" scripts/release/update-image-pins.sh >"$tmp_dir/release-test-pin.out"
+git add deploy
+git commit -qm "pin test release images"
 export FAKE_AGENT_IMAGE="$agent_image"
 export FAKE_SERVER_IMAGE="$server_image"
 
@@ -244,6 +248,8 @@ make release-evidence RELEASE_VERSION=v0.1.0-mvp.999 >"$evidence_out"
 grep -Fq "worktree_state: clean" "$evidence_out"
 grep -Fq "release_manifest_commit:" "$evidence_out"
 grep -Fq "agent/server source sha match:" "$evidence_out"
+grep -Fq "image source is release ancestor: yes" "$evidence_out"
+grep -Fq "post image source changes release only: yes" "$evidence_out"
 grep -Fq "live server matches expected: yes" "$evidence_out"
 grep -Fq "make release-image-check" "$evidence_out"
 grep -Fq "make release-status RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
@@ -255,6 +261,8 @@ make release-status RELEASE_VERSION=v0.1.0-mvp.999 >"$status_out"
 grep -Fq "worktree_state: clean" "$status_out"
 grep -Fq "release_manifest_commit:" "$status_out"
 grep -Fq "expected_agent_image_source_sha:" "$status_out"
+grep -Fq "expected_image_source_is_release_ancestor: yes" "$status_out"
+grep -Fq "post_image_source_changes_release_only: yes" "$status_out"
 grep -Fq "local_release_status_ready: yes" "$status_out"
 grep -Fq "release_gate_check: not_run" "$status_out"
 grep -Fq "live_server_matches_expected: yes" "$status_out"
@@ -291,7 +299,7 @@ echo "[ci] release gate rejects missing registry image"
 if make release-gate \
   RELEASE_VERSION=v0.1.0-mvp.999 \
   AGENT_IMAGE="$agent_image" \
-  SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:missing" \
+  SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:missing-${image_source_short_sha}" \
   >"$tmp_dir/gate-missing-image.out" 2>&1; then
   echo "[ci] expected release-gate to reject missing server image" >&2
   exit 1
@@ -333,5 +341,25 @@ grep -Fq "must not use latest" "$tmp_dir/pin-latest.out"
 echo "[ci] release pin idempotent path"
 AGENT_IMAGE="$agent_image" SERVER_IMAGE="$server_image" scripts/release/update-image-pins.sh >"$tmp_dir/release-pin.out"
 git diff --quiet -- deploy
+
+echo "[ci] release gate rejects non-release changes after image source"
+printf '\nrelease source mismatch test\n' >> README.md
+git add README.md
+git commit -qm "change non-release file after image source"
+if make release-gate \
+  RELEASE_VERSION=v0.1.0-mvp.999 \
+  AGENT_IMAGE="$agent_image" \
+  SERVER_IMAGE="$server_image" \
+  >"$tmp_dir/gate-source-mismatch.out" 2>&1; then
+  echo "[ci] expected release-gate to reject non-release changes after image source" >&2
+  exit 1
+fi
+grep -Fq "non-release files changed after image source commit" "$tmp_dir/gate-source-mismatch.out"
+
+status_source_mismatch_out="$tmp_dir/status-source-mismatch.out"
+make release-status RELEASE_VERSION=v0.1.0-mvp.999 >"$status_source_mismatch_out"
+grep -Fq "post_image_source_changes_release_only: no" "$status_source_mismatch_out"
+grep -Fq "local_release_status_ready: no" "$status_source_mismatch_out"
+grep -Fq "non-release files changed after the expected image source commit" "$status_source_mismatch_out"
 
 echo "[ci] release scripts PASS"

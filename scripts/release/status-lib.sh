@@ -84,3 +84,67 @@ release_image_source_sha() {
     echo "${BASH_REMATCH[1]}"
   fi
 }
+
+release_git_commit_for_sha() {
+  local sha="$1"
+
+  [[ -n "$sha" ]] || return 0
+  git rev-parse --verify --quiet "${sha}^{commit}" 2>/dev/null || true
+}
+
+release_ancestor_state() {
+  local ancestor="$1"
+  local descendant="$2"
+
+  if [[ -z "$ancestor" || -z "$descendant" ]]; then
+    echo "unknown"
+    return 0
+  fi
+  if git merge-base --is-ancestor "$ancestor" "$descendant"; then
+    echo "yes"
+    return 0
+  fi
+  echo "no"
+}
+
+release_is_release_only_path() {
+  local path="$1"
+
+  case "$path" in
+    deploy/*|docs/release-*.md|docs/release-*.ko.md)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+release_non_release_changes_since() {
+  local source_commit="$1"
+  local target_commit="$2"
+  local path
+
+  [[ -n "$source_commit" && -n "$target_commit" ]] || return 0
+  while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    if ! release_is_release_only_path "$path"; then
+      printf '%s\n' "$path"
+    fi
+  done < <(git diff --name-only "${source_commit}..${target_commit}")
+}
+
+release_only_changes_state() {
+  local source_commit="$1"
+  local target_commit="$2"
+  local non_release
+
+  if [[ -z "$source_commit" || -z "$target_commit" ]]; then
+    echo "unknown"
+    return 0
+  fi
+  non_release="$(release_non_release_changes_since "$source_commit" "$target_commit")"
+  if [[ -n "$non_release" ]]; then
+    echo "no"
+    return 0
+  fi
+  echo "yes"
+}

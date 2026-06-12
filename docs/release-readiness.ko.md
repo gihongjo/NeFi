@@ -49,6 +49,7 @@
 - `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`는 문서화된 checkpoint에서 clean worktree, release version 형식, local/remote tag 충돌, image tag 산출, Go/UI/audit/deploy render, Linux/arm64, generated eBPF diff, local agent/server image build를 모두 통과했다.
 - 현재 `release-preflight`의 기본 `RUN_CHECKS=1` 경로에는 release helper tests도 포함된다.
 - 현재 release helper는 빠른 로컬 preflight에서는 원격 tag 확인을 기본 비활성화하고, tag 직전 `release-gate`에서는 원격 tag 충돌 확인을 기본 활성화한다. 기본 조회 timeout은 15초다.
+- 현재 `release-status`/`release-gate`는 server/agent image tag의 source sha 일치, image source commit이 release manifest commit의 ancestor인지, image source 이후 변경이 release manifest 또는 release 문서에 한정되는지도 확인한다.
 - `.dockerignore` 추가 후 Docker build context가 크게 줄었고, 문서화된 checkpoint에서는 agent context 약 1.45MB, server context 약 11.85kB로 agent/server 이미지 모두 성공했다.
 - Docker image build는 Go build cache mount를 사용하고, Go module cache는 `agent-build-base`/server build layer에 남긴다. 문서화된 checkpoint에서 agent/server image build는 대부분 cache hit로 통과했다.
 - Linux container package test와 generated eBPF 재생성은 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피한다. Linux package test는 module download 없이 통과했다. 문서화된 checkpoint 직후 Docker BuildKit cache는 약 2.6GB다.
@@ -75,7 +76,7 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 
 - server live image가 manifest pin보다 최신이다.
 - release cut 전에는 현재 commit 기준 server/agent release image를 build/push하고 manifest pin을 그 image tag로 갱신해야 한다.
-- 2026-06-12T01:48:08Z 기준 `make release-status RELEASE_VERSION=v0.1.0-mvp.1 AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:mvp-20260612014250-eeb5563 SERVER_IMAGE=ghcr.io/gihongjo/nefi-server:mvp-20260612014250-eeb5563`는 clean worktree에서 manifest/live image가 아직 release candidate와 다르다는 blocker만 표시했다.
+- 2026-06-12T01:48:08Z 당시 `make release-status RELEASE_VERSION=v0.1.0-mvp.1 AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:mvp-20260612014250-eeb5563 SERVER_IMAGE=ghcr.io/gihongjo/nefi-server:mvp-20260612014250-eeb5563`는 clean worktree에서 manifest/live image가 아직 release candidate와 다르다는 blocker만 표시했다. 이후 helper에는 image source ancestor/release-only 변경 guard가 추가됐다.
 - 2026-06-11T23:59:27Z 기준 `make release-gate RELEASE_VERSION=v0.1.0-mvp.1 ...`는 registry image 존재, manifest 재현성, rollout status까지 통과한 뒤 `live server image mismatch`에서 의도대로 실패했다.
 
 ## 남은 Release 작업
@@ -91,6 +92,6 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 7. canary -> prod 순서로 release image를 배포한다.
 8. `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`를 수행한다.
 9. `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 release image, live image, smoke/soak 결과를 기록한다.
-10. `make release-status RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest/live image alignment를 빠르게 재확인한다.
-11. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 registry/manifest/live image/tag gate를 통과시킨다.
+10. `make release-status RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest/live image alignment와 image source lineage를 빠르게 재확인한다.
+11. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 registry/manifest/live image/source lineage/tag gate를 통과시킨다.
 12. Git tag를 생성한다.

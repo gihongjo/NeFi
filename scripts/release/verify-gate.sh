@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
+source scripts/release/status-lib.sh
+
 KUBECTL="${KUBECTL:-kubectl}"
 DOCKER="${DOCKER:-docker}"
 KUBE_NAMESPACE="${KUBE_NAMESPACE:-nefi}"
@@ -74,6 +76,36 @@ require_equal() {
   fi
 }
 
+require_release_image_source() {
+  local current_commit="$1"
+  local agent_source_sha
+  local server_source_sha
+  local image_source_commit
+  local non_release_changes
+
+  agent_source_sha="$(release_image_source_sha "$AGENT_IMAGE")"
+  server_source_sha="$(release_image_source_sha "$SERVER_IMAGE")"
+
+  [[ -n "$agent_source_sha" ]] || fail "agent image source sha is missing: ${AGENT_IMAGE}"
+  [[ -n "$server_source_sha" ]] || fail "server image source sha is missing: ${SERVER_IMAGE}"
+  if [[ "$agent_source_sha" != "$server_source_sha" ]]; then
+    fail "agent/server image source sha differ: agent=${agent_source_sha}, server=${server_source_sha}"
+  fi
+
+  image_source_commit="$(release_git_commit_for_sha "$agent_source_sha")"
+  [[ -n "$image_source_commit" ]] || fail "image source sha does not resolve to a git commit: ${agent_source_sha}"
+  if ! git merge-base --is-ancestor "$image_source_commit" "$current_commit"; then
+    fail "image source commit is not an ancestor of the release manifest commit: ${agent_source_sha}"
+  fi
+
+  non_release_changes="$(release_non_release_changes_since "$image_source_commit" "$current_commit")"
+  if [[ -n "$non_release_changes" ]]; then
+    fail "non-release files changed after image source commit ${agent_source_sha}: ${non_release_changes//$'\n'/, }"
+  fi
+
+  info "image source commit: ${image_source_commit}"
+}
+
 live_deployment_image() {
   local deployment="$1"
   local container="$2"
@@ -99,10 +131,12 @@ LOG_PREFIX=release-gate \
 require_image "$AGENT_IMAGE" "nefi-agent"
 require_image "$SERVER_IMAGE" "nefi-server"
 
+current_commit="$(git rev-parse HEAD)"
 info "release version: ${RELEASE_VERSION}"
-info "source commit: $(git rev-parse HEAD)"
+info "source commit: ${current_commit}"
 info "agent image: ${AGENT_IMAGE}"
 info "server image: ${SERVER_IMAGE}"
+require_release_image_source "$current_commit"
 
 info "checking release image availability"
 DOCKER="$DOCKER" AGENT_IMAGE="$AGENT_IMAGE" SERVER_IMAGE="$SERVER_IMAGE" \

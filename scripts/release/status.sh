@@ -27,27 +27,34 @@ expected_agent_image="${AGENT_IMAGE:-$rendered_agent_image}"
 expected_server_image="${SERVER_IMAGE:-$rendered_server_image}"
 agent_image_source_sha="$(release_image_source_sha "$expected_agent_image")"
 server_image_source_sha="$(release_image_source_sha "$expected_server_image")"
+image_source_commit=""
+if [[ -n "$agent_image_source_sha" && "$agent_image_source_sha" == "$server_image_source_sha" ]]; then
+  image_source_commit="$(release_git_commit_for_sha "$agent_image_source_sha")"
+fi
 
 manifest_agent_match="$(release_match_state "$expected_agent_image" "$rendered_agent_image")"
 manifest_server_match="$(release_match_state "$expected_server_image" "$rendered_server_image")"
 live_agent_match="$(release_match_state "$expected_agent_image" "$live_agent_image")"
 live_server_match="$(release_match_state "$expected_server_image" "$live_server_image")"
 image_source_sha_match="$(release_match_state "$agent_image_source_sha" "$server_image_source_sha")"
+image_source_is_release_ancestor="$(release_ancestor_state "$image_source_commit" "$commit")"
+post_image_source_changes_release_only="$(release_only_changes_state "$image_source_commit" "$commit")"
 
 blockers=()
 [[ -n "$RELEASE_VERSION" ]] || blockers+=("release_version is missing")
 [[ "$worktree_state" == "clean" ]] || blockers+=("worktree is dirty")
 [[ -n "$expected_agent_image" ]] || blockers+=("expected agent image is missing")
 [[ -n "$expected_server_image" ]] || blockers+=("expected server image is missing")
+[[ -n "$agent_image_source_sha" ]] || blockers+=("expected agent image source sha is missing")
+[[ -n "$server_image_source_sha" ]] || blockers+=("expected server image source sha is missing")
+[[ "$image_source_sha_match" == "yes" ]] || blockers+=("agent/server image source sha differ")
+[[ -n "$image_source_commit" ]] || blockers+=("expected image source sha does not resolve to a git commit")
+[[ "$image_source_is_release_ancestor" == "yes" ]] || blockers+=("expected image source commit is not an ancestor of the release manifest commit")
+[[ "$post_image_source_changes_release_only" == "yes" ]] || blockers+=("non-release files changed after the expected image source commit")
 [[ "$manifest_agent_match" == "yes" ]] || blockers+=("prod manifest agent image does not match expected image")
 [[ "$manifest_server_match" == "yes" ]] || blockers+=("prod manifest server image does not match expected image")
 [[ "$live_agent_match" == "yes" ]] || blockers+=("live agent image does not match expected image")
 [[ "$live_server_match" == "yes" ]] || blockers+=("live server image does not match expected image")
-
-warnings=()
-if [[ "$image_source_sha_match" == "no" ]]; then
-  warnings+=("agent/server image source sha differ")
-fi
 
 local_release_status_ready="no"
 if [[ "${#blockers[@]}" -eq 0 ]]; then
@@ -72,6 +79,9 @@ expected_server_image: ${expected_server_image:-missing}
 expected_agent_image_source_sha: ${agent_image_source_sha:-unknown}
 expected_server_image_source_sha: ${server_image_source_sha:-unknown}
 expected_image_source_sha_match: ${image_source_sha_match}
+expected_image_source_commit: ${image_source_commit:-unknown}
+expected_image_source_is_release_ancestor: ${image_source_is_release_ancestor}
+post_image_source_changes_release_only: ${post_image_source_changes_release_only}
 
 prod_manifest_agent_image: ${rendered_agent_image:-missing}
 prod_manifest_server_image: ${rendered_server_image:-missing}
@@ -90,13 +100,6 @@ if [[ "${#blockers[@]}" -gt 0 ]]; then
   printf '\nblockers:\n'
   for blocker in "${blockers[@]}"; do
     printf -- '- %s\n' "$blocker"
-  done
-fi
-
-if [[ "${#warnings[@]}" -gt 0 ]]; then
-  printf '\nwarnings:\n'
-  for warning in "${warnings[@]}"; do
-    printf -- '- %s\n' "$warning"
   done
 fi
 

@@ -37,7 +37,7 @@ topology-summary-20260611231800-309efee
 - `utc_timestamp`는 `date -u +%Y%m%d%H%M%S` 형식이다.
 - `source_short_sha`는 `git rev-parse --short=7 HEAD` 결과다.
 - 같은 commit에서 server와 agent를 함께 자르는 release라면 두 image tag는 같은 `source_short_sha`를 가져야 한다.
-- 이미 검증된 component image를 조합하는 release라면 server/agent source sha가 달라도 된다. 이 경우 release manifest commit이 그 image 쌍의 app version 기준이다.
+- MVP release에서는 server/agent image tag의 source sha가 같아야 한다. release manifest commit은 그 image source commit의 descendant여야 하며, image source commit 이후 변경은 release manifest 또는 release 문서에 한정한다.
 - `latest`는 로컬 개발 편의용으로만 쓰고 canary/prod manifest에는 넣지 않는다.
 
 source commit과 release manifest commit은 다를 수 있다. 일반적인 release cut에서는 먼저 source commit에서 component image를 build/push하고, 그 다음 manifest pin과 evidence를 갱신해 별도의 release manifest commit을 만든다. Git tag는 release manifest commit에 붙이고, image tag 끝의 `source_short_sha`로 어떤 source commit에서 component image가 만들어졌는지 추적한다.
@@ -144,13 +144,13 @@ make release-evidence RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_
 
 `AGENT_IMAGE`와 `SERVER_IMAGE`를 생략하면 expected image는 prod overlay의 manifest pin으로 채워진다.
 
-간단한 read-only 상태 요약은 다음 명령으로 확인한다. 이 명령은 cluster 배포, registry push, Git tag 생성을 하지 않고 manifest pin, live image, 기대 image의 일치 여부와 image tag에서 추출한 component source sha를 출력한다. registry image 존재, 원격 tag, rollout 상태는 여전히 `release-gate`에서 최종 확인한다.
+간단한 read-only 상태 요약은 다음 명령으로 확인한다. 이 명령은 cluster 배포, registry push, Git tag 생성을 하지 않고 manifest pin, live image, 기대 image의 일치 여부와 image tag에서 추출한 component source sha를 출력한다. 또한 image source commit이 release manifest commit의 ancestor인지, 그 이후 변경이 release manifest 또는 release 문서에 한정되는지 확인한다. registry image 존재, 원격 tag, rollout 상태는 여전히 `release-gate`에서 최종 확인한다.
 
 ```bash
 make release-status RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
 ```
 
-Git tag 직전에는 registry image 존재 여부, manifest pin, live cluster image가 release image와 일치하는지 gate를 통과시킨다.
+Git tag 직전에는 registry image 존재 여부, manifest pin, live cluster image가 release image와 일치하는지 gate를 통과시킨다. `release-gate`는 server/agent image source sha가 다르거나, image source commit 이후 일반 코드가 변경된 경우 실패한다.
 
 ```bash
 make release-gate RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
