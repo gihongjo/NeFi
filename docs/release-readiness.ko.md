@@ -51,6 +51,7 @@
 - 현재 `release-preflight`의 기본 `RUN_CHECKS=1` 경로에는 release helper tests도 포함된다.
 - 현재 release helper는 빠른 로컬 preflight에서는 원격 tag 확인을 기본 비활성화하고, tag 직전 `release-gate`에서는 원격 tag 충돌 확인을 기본 활성화한다. 기본 조회 timeout은 15초다.
 - 현재 `release-status`/`release-gate`는 server/agent image tag의 source sha 일치, image source commit이 release manifest commit의 ancestor인지, image source 이후 변경이 release manifest 또는 release 문서에 한정되는지도 확인한다.
+- 현재 `release-status`는 `source_lineage_ready`, `manifest_alignment_ready`, `live_alignment_ready`를 분리해 표시한다. release image 후보가 현재 commit 기준으로 안전해도 manifest pin과 live cluster가 아직 전환되지 않았으면 뒤의 두 값은 `no`가 되는 것이 정상이다.
 - 현재 `agent-image`/`server-image`는 image tag source sha와 현재 checkout commit이 다르면 build/push를 거부한다.
 - `.dockerignore` 추가 후 Docker build context가 크게 줄었다. 최근 full local image build 기준 agent context는 약 1.45MB, server context는 약 11.85kB다.
 - Docker image build는 Go build cache mount를 사용하고, Go module cache는 `agent-build-base`/server build layer에 남긴다.
@@ -79,6 +80,7 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 - server live image가 manifest pin보다 최신이다.
 - release cut 전에는 현재 commit 기준 server/agent release image를 build/push하고 manifest pin을 그 image tag로 갱신해야 한다.
 - `make release-status RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`가 image source lineage를 통과한 뒤에도, release cut 전에는 manifest/live image가 아직 release candidate와 다르다는 blocker가 남는 것이 정상이다.
+- 이 상태에서 기대되는 ready 필드는 `source_lineage_ready: yes`, `manifest_alignment_ready: no`, `live_alignment_ready: no`다.
 - 2026-06-11T23:59:27Z 기준 `make release-gate RELEASE_VERSION=v0.1.0-mvp.1 ...`는 registry image 존재, manifest 재현성, rollout status까지 통과한 뒤 `live server image mismatch`에서 의도대로 실패했다.
 
 ## 남은 Release 작업
