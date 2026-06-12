@@ -255,6 +255,8 @@ grep -Fq "expected_agent_image_source_sha:" "$status_out"
 grep -Fq "local_release_status_ready: yes" "$status_out"
 grep -Fq "release_gate_check: not_run" "$status_out"
 grep -Fq "live_server_matches_expected: yes" "$status_out"
+grep -Fq "make release-pin" "$status_out"
+grep -Fq "make deploy-verify" "$status_out"
 grep -Fq "make release-gate RELEASE_VERSION=v0.1.0-mvp.999" "$status_out"
 
 echo "[ci] release gate pass"
