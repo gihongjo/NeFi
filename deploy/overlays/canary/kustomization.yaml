@@ -11,6 +11,6 @@ patches:
 
 images:
   - name: ghcr.io/gihongjo/nefi-agent
-    newTag: grpc-attach-telemetry-20260611220500-0d90bfe
+    newTag: mvp-20260612124348-80c74da
   - name: ghcr.io/gihongjo/nefi-server
-    newTag: topology-summary-20260611231800-309efee
+    newTag: mvp-20260612124348-80c74da

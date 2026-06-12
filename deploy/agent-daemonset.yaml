@@ -64,7 +64,7 @@ spec:
         nefi-agent: enabled
       containers:
         - name: nefi-agent
-          image: ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d90bfe
+          image: ghcr.io/gihongjo/nefi-agent:mvp-20260612124348-80c74da
           args:
             - --server-addr=nefi-server.nefi.svc.cluster.local:9090
             - --trace-scope=$(NEFI_TRACE_SCOPE)
