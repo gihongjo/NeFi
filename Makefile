@@ -349,7 +349,7 @@ help:
 	@echo "  make demo-up                     Apply demo workloads and wait for rollout"
 	@echo "  make demo-test                   Smoke-test events/topology through the server API"
 	@echo "  make demo-overhead               Check agent drop/reserve-failure deltas"
-	@echo "  make demo-soak                   Run 30-minute overhead and restart soak check"
+	@echo "  make demo-soak                   Run topology smoke, overhead, and restart soak checks"
 	@echo "  make demo-down                   Delete demo workloads"
 	@echo ""
 	@echo "BCC Test:"

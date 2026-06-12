@@ -58,7 +58,7 @@
 - `.dockerignore` 추가 후 Docker build context가 크게 줄었다. 최근 full local image build 기준 agent context는 약 1.45MB, server context는 약 11.85kB다.
 - Docker image build는 Go build cache mount를 사용하고, Go module cache는 `agent-build-base`/server build layer에 남긴다.
 - Linux container package test와 generated eBPF 재생성은 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피한다.
-- 60초 soak는 restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0으로 통과했다.
+- 현재 soak 기준은 topology smoke, restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0을 포함한다.
 - 정식 release 전에는 release image를 배포한 상태에서 30분 soak를 다시 수행한다.
 
 ## Live Cluster 상태

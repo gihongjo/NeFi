@@ -7,6 +7,9 @@ DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
 DURATION_SECONDS="${NEFI_SOAK_DURATION_SECONDS:-1800}"
 MAX_DROP_DELTA="${NEFI_SOAK_MAX_DROP_DELTA:-0}"
 LOCAL_PORT="${NEFI_SOAK_LOCAL_PORT:-18091}"
+RUN_SMOKE="${NEFI_SOAK_RUN_SMOKE:-1}"
+SMOKE_WAIT_SECONDS="${NEFI_SOAK_SMOKE_WAIT_SECONDS:-120}"
+SMOKE_LOCAL_PORT="${NEFI_SOAK_SMOKE_LOCAL_PORT:-18080}"
 RESTART_NAMESPACES="${NEFI_SOAK_RESTART_NAMESPACES:-${NEFI_NAMESPACE},${DEMO_NAMESPACE},kube-system,calico-system,tigera-operator}"
 
 before_restarts="$(mktemp)"
@@ -64,6 +67,23 @@ print_resources() {
   done
 }
 
+run_smoke_check() {
+  local phase="$1"
+
+  if [ "$RUN_SMOKE" = "0" ]; then
+    echo "[soak] smoke check ${phase}: skipped because NEFI_SOAK_RUN_SMOKE=0"
+    return 0
+  fi
+
+  echo "[soak] smoke check ${phase}: verifying demo topology"
+  KUBECTL="$KUBECTL" \
+  NEFI_NAMESPACE="$NEFI_NAMESPACE" \
+  DEMO_NAMESPACE="$DEMO_NAMESPACE" \
+  NEFI_SMOKE_WAIT_SECONDS="$SMOKE_WAIT_SECONDS" \
+  NEFI_SMOKE_LOCAL_PORT="$SMOKE_LOCAL_PORT" \
+    scripts/k8s-smoke-test.sh
+}
+
 compare_restarts() {
   python3 - "$before_restarts" "$after_restarts" <<'PY'
 import json
@@ -102,6 +122,9 @@ PY
 
 echo "[soak] duration=${DURATION_SECONDS}s max_drop_delta=${MAX_DROP_DELTA}"
 echo "[soak] restart namespaces=${RESTART_NAMESPACES}"
+echo "[soak] run_smoke=${RUN_SMOKE} smoke_wait=${SMOKE_WAIT_SECONDS}s"
+
+run_smoke_check "before"
 
 echo "[soak] collecting restart baseline"
 collect_restarts >"$before_restarts"
@@ -119,5 +142,6 @@ echo "[soak] collecting restart results"
 collect_restarts >"$after_restarts"
 compare_restarts
 print_resources
+run_smoke_check "after"
 
 echo "[soak] PASS"

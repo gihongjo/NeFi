@@ -90,7 +90,7 @@ make demo-soak
 - `grpc_uprobe_failed > 0`
 - `grpc_uprobe_retry_pending > 0`
 
-`make demo-soak`는 기본 30분 동안 같은 overhead delta 기준을 적용하고, 시작/종료 시점의 container restart count를 비교한다. 짧은 검증은 다음처럼 실행한다.
+`make demo-soak`는 기본 30분 동안 같은 overhead delta 기준을 적용하고, 시작/종료 시점의 container restart count를 비교한다. 또한 soak 전후에 `make demo-test`와 같은 topology smoke 기준을 실행해 HTTP/gRPC/Redis/node/external/service edge가 유지되는지 확인한다. 짧은 검증은 다음처럼 실행한다.
 
 ```bash
 NEFI_SOAK_DURATION_SECONDS=60 make demo-soak
@@ -102,9 +102,12 @@ NEFI_SOAK_DURATION_SECONDS=60 make demo-soak
 - `NEFI_SOAK_MAX_DROP_DELTA`: 기본 0
 - `NEFI_SOAK_RESTART_NAMESPACES`: 기본 `nefi,nefi-demo,kube-system,calico-system,tigera-operator`
 - `NEFI_SOAK_LOCAL_PORT`: 기본 18091
+- `NEFI_SOAK_RUN_SMOKE`: 기본 1. 0이면 soak 전후 topology smoke를 생략한다.
+- `NEFI_SOAK_SMOKE_WAIT_SECONDS`: 기본 120초
+- `NEFI_SOAK_SMOKE_LOCAL_PORT`: 기본 18080
 
 ## 현재 남은 hardening 방향
 
 - raw payload를 server로 보내지 않도록 HTTP/HTTP2/gRPC enrichment를 agent-side metadata 생성으로 이동한다.
 - scanner 주기, conn hint TTL, sender queue, store capacity를 manifest/env/flag로 설정 가능하게 만들지 결정한다.
-- 30분 이상 soak test에서 drop delta, CNI/demo/nefi restart, CPU/memory 안정성을 확인한다.
+- 30분 이상 soak test에서 topology smoke, drop delta, CNI/demo/nefi restart, CPU/memory 안정성을 확인한다.
