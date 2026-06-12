@@ -5,10 +5,11 @@
 ## 최근 검증 기록
 
 - branch: `fix/observability-hardening`
-- 마지막 전체 사전 검증 시각: 2026-06-12T00:39:41Z
-- 마지막 전체 사전 검증 commit: `3c62ba215b17bdbdb6a3aee8dac45507d8294e04`
-- 마지막 full local release preflight: 2026-06-12T00:39:41Z, commit `3c62ba215b17bdbdb6a3aee8dac45507d8294e04`
-- full local preflight images: `nefi-agent:release-preflight-3c62ba2`, `nefi-server:release-preflight-3c62ba2`
+- 마지막 전체 사전 검증 시각: 2026-06-12T00:51:26Z
+- 마지막 전체 사전 검증 commit: `c720899ef777716162b6939dcb0982f2df15b06d`
+- 마지막 full local release preflight: 2026-06-12T00:51:26Z, commit `c720899ef777716162b6939dcb0982f2df15b06d`
+- full local preflight images: `nefi-agent:release-preflight-c720899`, `nefi-server:release-preflight-c720899`
+- full local release candidate images: `ghcr.io/gihongjo/nefi-agent:mvp-20260612005126-c720899`, `ghcr.io/gihongjo/nefi-server:mvp-20260612005126-c720899`
 - release cut 직전 최종 기준은 `make release-preflight RELEASE_VERSION=...` 출력의 source commit으로 다시 고정한다.
 
 ## 완료된 Milestone 점검
@@ -34,7 +35,7 @@
 - `npm --prefix ui audit --audit-level=moderate`
 - `make ci-ui-audit`
 - `make ci-release-scripts`
-- `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1`
+- `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`
 - `make release-status RELEASE_VERSION=v0.1.0-mvp.1`
 - `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`
 - `scripts/ci/build-images.sh`
@@ -47,10 +48,10 @@
 - `scripts/ci/verify-generated-ebpf.sh` 실행 중 `grpc_trace.c` loop unroll 관련 clang warning이 출력되지만, generated artifact diff 검증은 통과했다.
 - `cytoscape-dagre` 업데이트로 `dagre/graphlib/lodash` tree가 제거됐고, UI dependency audit은 0건이다.
 - `release-pin`은 현재 manifest pin으로 idempotent 실행이 통과했고, `:latest` tag 입력은 의도대로 거부했다.
-- `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1`는 clean worktree, release version 형식, tag 충돌, image tag 산출, Go/UI/audit/deploy render, Linux/arm64, generated eBPF diff, local agent/server image build를 모두 통과했다.
+- `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`는 clean worktree, release version 형식, local/remote tag 충돌, image tag 산출, Go/UI/audit/deploy render, Linux/arm64, generated eBPF diff, local agent/server image build를 모두 통과했다.
 - 현재 `release-preflight`의 기본 `RUN_CHECKS=1` 경로에는 release helper tests도 포함된다.
 - 현재 release helper는 빠른 로컬 preflight에서는 원격 tag 확인을 기본 비활성화하고, tag 직전 `release-gate`에서는 원격 tag 충돌 확인을 기본 활성화한다. 기본 조회 timeout은 15초다.
-- `.dockerignore` 추가 후 Docker build context가 크게 줄었고, 현재 full local preflight에서는 agent context 약 1.43MB, server context 약 11.71kB로 agent/server 이미지 모두 성공했다.
+- `.dockerignore` 추가 후 Docker build context가 크게 줄었고, 현재 full local preflight에서는 agent context 약 1.44MB, server context 약 11.80kB로 agent/server 이미지 모두 성공했다.
 - Docker image build는 Go build cache mount를 사용하고, Go module cache는 `agent-build-base`/server build layer에 남긴다. 현재 full local preflight에서 agent/server image build는 대부분 cache hit로 통과했다.
 - Linux container package test는 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피하고, module download 없이 통과했다. 현재 Docker BuildKit cache는 약 10.8GB다.
 - 60초 soak는 restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0으로 통과했다.
@@ -76,6 +77,7 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 
 - server live image가 manifest pin보다 최신이다.
 - release cut 전에는 현재 commit 기준 server/agent release image를 build/push하고 manifest pin을 그 image tag로 갱신해야 한다.
+- 2026-06-12T00:50:56Z 기준 `make release-status RELEASE_VERSION=v0.1.0-mvp.1`는 clean worktree에서 `live server image does not match expected image`만 blocker로 표시했다.
 - 2026-06-11T23:59:27Z 기준 `make release-gate RELEASE_VERSION=v0.1.0-mvp.1 ...`는 registry image 존재, manifest 재현성, rollout status까지 통과한 뒤 `live server image mismatch`에서 의도대로 실패했다.
 
 ## 남은 Release 작업
