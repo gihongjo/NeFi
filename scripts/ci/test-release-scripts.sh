@@ -165,6 +165,7 @@ make release-preflight \
 grep -Fq 'make release-image-check AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"' "$preflight_out"
 grep -Fq 'make release-status RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
 grep -Fq 'make release-gate RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
+grep -Fq 'git add deploy && git commit -m "Pin v0.1.0-mvp.999 release images"' "$preflight_out"
 grep -Fq 'git tag "${RELEASE_VERSION}"' "$preflight_out"
 
 echo "[ci] release preflight rejects remote tag collision"
@@ -262,6 +263,7 @@ grep -Fq "post image source changes release only: yes" "$evidence_out"
 grep -Fq "live server matches expected: yes" "$evidence_out"
 grep -Fq "make release-preflight RELEASE_VERSION=v0.1.0-mvp.999 AGENT_IMAGE=${agent_image} SERVER_IMAGE=${server_image}" "$evidence_out"
 grep -Fq "make release-image-check" "$evidence_out"
+grep -Fq 'git add deploy && git commit -m "Pin v0.1.0-mvp.999 release images"' "$evidence_out"
 grep -Fq "make release-status RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
 grep -Fq "make release-gate RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
 
@@ -281,6 +283,7 @@ grep -Fq "make release-preflight RELEASE_VERSION=v0.1.0-mvp.999 AGENT_IMAGE=${ag
 grep -Fq "make agent-image" "$status_out"
 grep -Fq "make release-pin" "$status_out"
 grep -Fq "make deploy-verify" "$status_out"
+grep -Fq 'git add deploy && git commit -m "Pin v0.1.0-mvp.999 release images"' "$status_out"
 grep -Fq "make deploy-canary" "$status_out"
 grep -Fq "make deploy-prod" "$status_out"
 grep -Fq "make release-evidence" "$status_out"

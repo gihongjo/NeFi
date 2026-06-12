@@ -156,6 +156,7 @@ make server-image SERVER_IMAGE="\${SERVER_IMAGE}" TARGETARCH="${TARGETARCH}"
 make release-image-check AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}"
 make release-pin AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}"
 make deploy-verify
+git add deploy && git commit -m "Pin ${RELEASE_VERSION} release images"
 make deploy-diff-canary
 make deploy-canary
 make demo-test
