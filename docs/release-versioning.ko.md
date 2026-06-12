@@ -133,10 +133,10 @@ make server-deploy-image SERVER_IMAGE="${SERVER_IMAGE}"
 ```bash
 make release-pin AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
 make deploy-verify
-git add deploy && git commit -m "Pin ${RELEASE_VERSION} release images"
+make release-commit-manifests RELEASE_VERSION="${RELEASE_VERSION}"
 ```
 
-`release-pin`은 manifest 파일을 수정하므로, `release-gate` 전에는 이 변경이 commit되어 있어야 한다. `release-gate`는 dirty worktree를 거부한다.
+`release-pin`은 manifest 파일을 수정하므로, `release-gate` 전에는 이 변경이 commit되어 있어야 한다. `release-commit-manifests`는 `release-pin`이 관리하는 manifest pin 파일만 staging하고, 그 외 dirty 파일이 있으면 실패한다. `release-gate`는 dirty worktree를 거부한다.
 
 ## Runtime 확인
 

@@ -112,7 +112,7 @@ external_state_steps_after_approval:
 - make release-image-check AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}
 - make release-pin AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}
 - make deploy-verify
-- git add deploy && git commit -m "Pin ${RELEASE_VERSION:-v0.1.0-mvp.1} release images"
+- make release-commit-manifests RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1}
 - make deploy-diff-canary
 - make deploy-canary
 - make demo-test
