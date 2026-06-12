@@ -102,10 +102,21 @@ fi
 
 cat <<EOF
 
-next_commands:
+external_state_steps_after_approval:
 - make release-preflight RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1
+- make agent-image AGENT_IMAGE=${expected_agent_image:-<agent-image>} TARGETARCH=amd64
+- make server-image SERVER_IMAGE=${expected_server_image:-<server-image>} TARGETARCH=amd64
 - make release-image-check AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}
 - make release-pin AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}
 - make deploy-verify
+- make deploy-diff-canary
+- make deploy-canary
+- make demo-test
+- make demo-overhead
+- NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
+- make deploy-diff-prod
+- make deploy-prod
+- NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
+- make release-evidence RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}
 - make release-gate RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}
 EOF
