@@ -97,6 +97,7 @@ if [[ "$RUN_CHECKS" == "1" ]]; then
   run env KUBECTL="$KUBECTL" scripts/ci/verify-deploy.sh
   run env KUBECTL="$KUBECTL" scripts/ci/test-deploy-verifier.sh
   run env KUBECTL="$KUBECTL" scripts/ci/test-release-scripts.sh
+  run scripts/ci/test-k8s-check-scripts.sh
 fi
 
 if [[ "$RUN_SLOW_CHECKS" == "1" ]]; then

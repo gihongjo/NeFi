@@ -7,7 +7,7 @@
         release-preflight release-image-check release-pin release-commit-manifests release-evidence release-status release-gate \
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-audit \
-        ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-build \
+        ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -217,13 +217,16 @@ ci-deploy-policy:
 ci-release-scripts:
 	KUBECTL=$(KUBECTL) scripts/ci/test-release-scripts.sh
 
+ci-k8s-check-scripts:
+	scripts/ci/test-k8s-check-scripts.sh
+
 ci-ui-audit:
 	npm --prefix ui audit --audit-level=moderate
 
 ci-build:
 	scripts/ci/build-images.sh
 
-ci: ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-ui-audit ci-build
+ci: ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-ui-audit ci-build
 
 ## BCC Test
 
@@ -336,6 +339,7 @@ help:
 	@echo "  make ci-deploy                   Verify Kubernetes manifest reproducibility"
 	@echo "  make ci-deploy-policy            Test deploy safety policy verifier regressions"
 	@echo "  make ci-release-scripts          Test release helper scripts with a fake cluster"
+	@echo "  make ci-k8s-check-scripts        Test Kubernetes check script validation without a cluster"
 	@echo "  make ci-ui-audit                 Run npm audit for UI dependencies"
 	@echo "  make ci-build                    Build agent/server images locally without pushing"
 	@echo "  make ci                          Run all non-Kubernetes CI checks"
