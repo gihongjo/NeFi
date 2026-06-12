@@ -52,7 +52,9 @@
 - 현재 release helper는 빠른 로컬 preflight에서는 원격 tag 확인을 기본 비활성화하고, tag 직전 `release-gate`에서는 원격 tag 충돌 확인을 기본 활성화한다. 기본 조회 timeout은 15초다.
 - 현재 `release-status`/`release-gate`는 server/agent image tag의 source sha 일치, image source commit이 release manifest commit의 ancestor인지, image source 이후 변경이 release manifest 또는 release 문서에 한정되는지도 확인한다.
 - 현재 `release-status`는 `source_lineage_ready`, `manifest_alignment_ready`, `live_alignment_ready`를 분리해 표시한다. release image 후보가 현재 commit 기준으로 안전해도 manifest pin과 live cluster가 아직 전환되지 않았으면 뒤의 두 값은 `no`가 되는 것이 정상이다.
+- 현재 `release-evidence`는 `release-status`와 같은 blocker helper를 사용해 `Release Blockers` 섹션을 출력한다. evidence만 보더라도 source lineage, manifest alignment, live alignment 중 무엇이 남았는지 확인할 수 있어야 한다.
 - 현재 `agent-image`/`server-image`는 image tag source sha와 현재 checkout commit이 다르면 build/push를 거부한다.
+- 현재 `deploy/demo-workloads.yaml`의 demo workload image는 모두 digest pin이어야 하며, `scripts/ci/verify-deploy.sh`는 tag-only demo image를 거부한다. `release-evidence`는 `Demo Manifest Images`와 `Demo Manifest Unpinned Images` 섹션으로 이 상태를 증거화한다.
 - `.dockerignore` 추가 후 Docker build context가 크게 줄었다. 최근 full local image build 기준 agent context는 약 1.45MB, server context는 약 11.85kB다.
 - Docker image build는 Go build cache mount를 사용하고, Go module cache는 `agent-build-base`/server build layer에 남긴다.
 - Linux container package test와 generated eBPF 재생성은 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피한다.
@@ -96,7 +98,7 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 7. `make release-commit-manifests AGENT_IMAGE=... SERVER_IMAGE=... RELEASE_VERSION=<release-version>`로 release manifest commit을 남긴다. 이 타깃은 `release-pin`이 관리하는 manifest pin 파일만 staging하고, 기대 image pin과 다르거나 그 외 dirty 파일이 있으면 실패한다.
 8. canary -> prod 순서로 release image를 배포한다.
 9. `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`를 수행한다.
-10. `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 release image, live image, smoke/soak 결과를 기록한다.
+10. `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 release image, blocker 목록, live image, demo manifest digest pin 상태, smoke/soak 결과를 기록한다.
 11. `make release-status RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest/live image alignment와 image source lineage를 빠르게 재확인한다.
 12. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 registry/manifest/live image/source lineage/tag gate를 통과시킨다.
 13. Git tag를 생성한다.

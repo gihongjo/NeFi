@@ -16,6 +16,7 @@
 - `deploy/overlays/canary/kustomization.yaml`, `deploy/base/*.yaml`, `deploy/*.yaml`은 component별로 prod overlay와 같은 image tag를 가리켜야 한다.
 - `scripts/ci/verify-deploy.sh`는 prod overlay render에서 기대 image를 읽고, base/canary/prod render가 같은 image pin을 갖는지 확인한다.
 - `scripts/ci/verify-deploy.sh`는 canary/prod에 `latest` tag가 들어가면 실패한다.
+- `deploy/demo-workloads.yaml`의 demo image는 release 검증 재현성을 위해 digest pin이어야 하며, `scripts/ci/verify-deploy.sh`는 tag-only demo image를 거부한다.
 
 ## Image Tag 규칙
 
@@ -66,7 +67,7 @@ Git tag는 다음 조건을 만족한 뒤 생성한다.
 - manifest image pin이 해당 image tag를 가리킨다.
 - `make deploy-verify`가 통과한다.
 - canary -> prod 검증이 통과한다.
-- `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 live image와 smoke/soak 결과가 기록되어 있다.
+- `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 blocker 목록, live image, demo manifest digest pin 상태, smoke/soak 결과가 기록되어 있다.
 - `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`가 통과한다.
 
 ## Build 명령
@@ -159,6 +160,7 @@ make release-evidence RELEASE_VERSION="${RELEASE_VERSION}" AGENT_IMAGE="${AGENT_
 ```
 
 `AGENT_IMAGE`와 `SERVER_IMAGE`를 생략하면 expected image는 prod overlay의 manifest pin으로 채워진다.
+evidence에는 `Release Blockers`, `Demo Manifest Images`, `Demo Manifest Unpinned Images` 섹션이 포함된다. 정상 release 직전에는 blocker가 `none`이어야 하며, demo manifest의 unpinned image도 `none`이어야 한다.
 
 간단한 read-only 상태 요약은 다음 명령으로 확인한다. 이 명령은 cluster 배포, registry push, Git tag 생성을 하지 않고 manifest pin, live image, 기대 image의 일치 여부와 image tag에서 추출한 component source sha를 출력한다. 또한 image source commit이 release manifest commit의 ancestor인지, 그 이후 변경이 release manifest 또는 release 문서에 한정되는지 확인한다. registry image 존재, 원격 tag, rollout 상태는 여전히 `release-gate`에서 최종 확인한다.
 
