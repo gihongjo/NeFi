@@ -57,24 +57,15 @@ blockers=()
 [[ "$live_agent_match" == "yes" ]] || blockers+=("live agent image does not match expected image")
 [[ "$live_server_match" == "yes" ]] || blockers+=("live server image does not match expected image")
 
-source_lineage_ready="no"
-if [[ -n "$agent_image_source_sha" && -n "$server_image_source_sha" &&
-      "$image_source_sha_match" == "yes" &&
-      -n "$image_source_commit" &&
-      "$image_source_is_release_ancestor" == "yes" &&
-      "$post_image_source_changes_release_only" == "yes" ]]; then
-  source_lineage_ready="yes"
-fi
-
-manifest_alignment_ready="no"
-if [[ "$manifest_agent_match" == "yes" && "$manifest_server_match" == "yes" ]]; then
-  manifest_alignment_ready="yes"
-fi
-
-live_alignment_ready="no"
-if [[ "$live_agent_match" == "yes" && "$live_server_match" == "yes" ]]; then
-  live_alignment_ready="yes"
-fi
+source_lineage_ready="$(release_source_lineage_ready \
+  "$agent_image_source_sha" \
+  "$server_image_source_sha" \
+  "$image_source_sha_match" \
+  "$image_source_commit" \
+  "$image_source_is_release_ancestor" \
+  "$post_image_source_changes_release_only")"
+manifest_alignment_ready="$(release_pair_alignment_ready "$manifest_agent_match" "$manifest_server_match")"
+live_alignment_ready="$(release_pair_alignment_ready "$live_agent_match" "$live_server_match")"
 
 local_release_status_ready="no"
 if [[ "${#blockers[@]}" -eq 0 ]]; then

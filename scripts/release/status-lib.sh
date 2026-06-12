@@ -193,3 +193,33 @@ release_only_changes_state() {
   fi
   echo "yes"
 }
+
+release_source_lineage_ready() {
+  local agent_source_sha="$1"
+  local server_source_sha="$2"
+  local image_source_sha_match="$3"
+  local image_source_commit="$4"
+  local image_source_is_release_ancestor="$5"
+  local post_image_source_changes_release_only="$6"
+
+  if [[ -n "$agent_source_sha" && -n "$server_source_sha" &&
+        "$image_source_sha_match" == "yes" &&
+        -n "$image_source_commit" &&
+        "$image_source_is_release_ancestor" == "yes" &&
+        "$post_image_source_changes_release_only" == "yes" ]]; then
+    echo "yes"
+    return 0
+  fi
+  echo "no"
+}
+
+release_pair_alignment_ready() {
+  local first_match="$1"
+  local second_match="$2"
+
+  if [[ "$first_match" == "yes" && "$second_match" == "yes" ]]; then
+    echo "yes"
+    return 0
+  fi
+  echo "no"
+}
