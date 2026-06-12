@@ -171,6 +171,21 @@ if grep -Fq 'AGENT_SCOPE=mvp SERVER_SCOPE=mvp  \' "$preflight_out"; then
   exit 1
 fi
 
+preflight_explicit_images_out="$tmp_dir/preflight-explicit-images.out"
+make release-preflight \
+  RELEASE_VERSION=v0.1.0-mvp.999 \
+  AGENT_IMAGE="$agent_image" \
+  SERVER_IMAGE="$server_image" \
+  RUN_CHECKS=0 \
+  RUN_SLOW_CHECKS=0 \
+  RUN_IMAGE_BUILD=0 \
+  >"$preflight_explicit_images_out"
+grep -Fq "AGENT_SCOPE=mvp SERVER_SCOPE=mvp AGENT_IMAGE=${agent_image} SERVER_IMAGE=${server_image} \\" "$preflight_explicit_images_out"
+if grep -Fq "SERVER_SCOPE=mvp  AGENT_IMAGE=" "$preflight_explicit_images_out"; then
+  echo "[ci] expected explicit-image release-preflight output to avoid duplicate optional-env spaces" >&2
+  exit 1
+fi
+
 echo "[ci] release preflight rejects remote tag collision"
 if make release-preflight \
   RELEASE_VERSION=v0.1.0-mvp.1000 \
