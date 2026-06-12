@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
+source scripts/release/status-lib.sh
+
 REGISTRY="${REGISTRY:-ghcr.io/gihongjo}"
 TARGETARCH="${TARGETARCH:-amd64}"
 KUBECTL="${KUBECTL:-kubectl}"
@@ -64,6 +66,33 @@ require_image() {
   [[ "$image" != *@* ]] || fail "${component} image must be tag-based, not digest-based: ${image}"
 }
 
+require_release_image_source() {
+  local agent_source_sha
+  local server_source_sha
+  local image_source_commit
+  local non_release_changes
+
+  agent_source_sha="$(release_image_source_sha "$AGENT_IMAGE")"
+  server_source_sha="$(release_image_source_sha "$SERVER_IMAGE")"
+
+  [[ -n "$agent_source_sha" ]] || fail "agent image source sha is missing: ${AGENT_IMAGE}"
+  [[ -n "$server_source_sha" ]] || fail "server image source sha is missing: ${SERVER_IMAGE}"
+  if [[ "$agent_source_sha" != "$server_source_sha" ]]; then
+    fail "agent/server image source sha differ: agent=${agent_source_sha}, server=${server_source_sha}"
+  fi
+
+  image_source_commit="$(release_git_commit_for_sha "$agent_source_sha")"
+  [[ -n "$image_source_commit" ]] || fail "image source sha does not resolve to a git commit: ${agent_source_sha}"
+  if ! git merge-base --is-ancestor "$image_source_commit" "$SOURCE_COMMIT"; then
+    fail "image source commit is not an ancestor of the release manifest commit: ${agent_source_sha}"
+  fi
+
+  non_release_changes="$(release_non_release_changes_since "$image_source_commit" "$SOURCE_COMMIT")"
+  if [[ -n "$non_release_changes" ]]; then
+    fail "non-release files changed after image source commit ${agent_source_sha}: ${non_release_changes//$'\n'/, }"
+  fi
+}
+
 require_bool "RELEASE_ALLOW_DIRTY" "$RELEASE_ALLOW_DIRTY"
 require_bool "CHECK_REMOTE_TAGS" "$CHECK_REMOTE_TAGS"
 require_bool "RUN_CHECKS" "$RUN_CHECKS"
@@ -78,6 +107,7 @@ LOG_PREFIX=release-preflight \
   scripts/release/check-tag-available.sh
 require_image "$AGENT_IMAGE" "nefi-agent"
 require_image "$SERVER_IMAGE" "nefi-server"
+require_release_image_source
 
 echo "[release-preflight] release version: ${RELEASE_VERSION}"
 echo "[release-preflight] source commit: ${SOURCE_COMMIT}"

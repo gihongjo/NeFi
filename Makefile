@@ -39,6 +39,7 @@ generate-ebpf:
 	EBPF_GENERATE_IMAGE=$(EBPF_GENERATE_IMAGE) scripts/ci/generate-ebpf.sh
 
 agent-image:
+	scripts/release/verify-build-source.sh "$(AGENT_IMAGE)"
 	docker buildx build --platform linux/$(TARGETARCH) -f Dockerfile.agent -t $(AGENT_IMAGE) --push .
 
 agent:
@@ -82,7 +83,9 @@ ui-dev:
 
 ## Server
 
-server-image: ui
+server-image:
+	scripts/release/verify-build-source.sh "$(SERVER_IMAGE)"
+	$(MAKE) ui
 	docker buildx build --platform linux/$(TARGETARCH) -f Dockerfile.server -t $(SERVER_IMAGE) --push .
 
 server: server-image
@@ -136,6 +139,8 @@ release-preflight:
 	  CHECK_REMOTE_TAGS=$(PREFLIGHT_CHECK_REMOTE_TAGS) REMOTE_TAG_CHECK_TIMEOUT_SECONDS=$(REMOTE_TAG_CHECK_TIMEOUT_SECONDS) \
 	  RUN_CHECKS=$(RUN_CHECKS) RUN_SLOW_CHECKS=$(RUN_SLOW_CHECKS) RUN_IMAGE_BUILD=$(RUN_IMAGE_BUILD) \
 	  AGENT_SCOPE=$(AGENT_SCOPE) SERVER_SCOPE=$(SERVER_SCOPE) \
+	  $(if $(filter command line environment,$(origin AGENT_IMAGE)),AGENT_IMAGE=$(AGENT_IMAGE),) \
+	  $(if $(filter command line environment,$(origin SERVER_IMAGE)),SERVER_IMAGE=$(SERVER_IMAGE),) \
 	  scripts/release/preflight.sh
 
 release-pin:

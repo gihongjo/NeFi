@@ -83,6 +83,17 @@ make release-preflight RELEASE_VERSION=v0.1.0-mvp.1
 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 make release-preflight RELEASE_VERSION=v0.1.0-mvp.1
 ```
 
+이미 build할 release image tag가 정해진 뒤 release manifest/docs commit 위에서 다시 확인할 때는 candidate가 흔들리지 않도록 image를 명시한다. 이 경우 preflight는 image source commit이 release manifest commit의 ancestor이고, 그 이후 변경이 release manifest 또는 release 문서에 한정되는지도 확인한다.
+
+```bash
+make release-preflight \
+  RELEASE_VERSION="${RELEASE_VERSION}" \
+  AGENT_IMAGE="${AGENT_IMAGE}" \
+  SERVER_IMAGE="${SERVER_IMAGE}" \
+  RUN_SLOW_CHECKS=1 \
+  RUN_IMAGE_BUILD=1
+```
+
 ```bash
 COMMIT="$(git rev-parse --short=7 HEAD)"
 STAMP="$(date -u +%Y%m%d%H%M%S)"
@@ -94,6 +105,8 @@ make agent-image AGENT_IMAGE="${AGENT_IMAGE}" TARGETARCH=amd64
 make server-image SERVER_IMAGE="${SERVER_IMAGE}" TARGETARCH=amd64
 make release-image-check AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"
 ```
+
+`agent-image`와 `server-image`는 image tag 끝의 source sha가 현재 checkout commit과 일치하는지 확인한다. release manifest/docs commit 위에서 이전 source sha tag를 다시 build/push하려 하면 실패하므로, image push는 해당 source commit checkout에서 수행하거나 현재 checkout에 맞는 새 tag를 산출해야 한다.
 
 `release-image-check`는 push된 tag가 registry에서 조회되는지만 확인하며, cluster 배포나 manifest 변경은 수행하지 않는다.
 
