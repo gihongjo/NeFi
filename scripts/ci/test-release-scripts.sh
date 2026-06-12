@@ -142,7 +142,7 @@ server_image="ghcr.io/gihongjo/nefi-server:release-test-${image_source_short_sha
 scripts/release/verify-build-source.sh "$agent_image"
 scripts/release/verify-build-source.sh "$server_image"
 AGENT_IMAGE="$agent_image" SERVER_IMAGE="$server_image" scripts/release/update-image-pins.sh >"$tmp_dir/release-test-pin.out"
-RELEASE_VERSION=v0.1.0-mvp.999 scripts/release/commit-manifests.sh >"$tmp_dir/release-test-commit.out"
+AGENT_IMAGE="$agent_image" SERVER_IMAGE="$server_image" RELEASE_VERSION=v0.1.0-mvp.999 scripts/release/commit-manifests.sh >"$tmp_dir/release-test-commit.out"
 export FAKE_AGENT_IMAGE="$agent_image"
 export FAKE_SERVER_IMAGE="$server_image"
 
@@ -164,7 +164,7 @@ make release-preflight \
 grep -Fq 'make release-image-check AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}"' "$preflight_out"
 grep -Fq 'make release-status RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
 grep -Fq 'make release-gate RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
-grep -Fq 'make release-commit-manifests RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
+grep -Fq 'make release-commit-manifests AGENT_IMAGE="${AGENT_IMAGE}" SERVER_IMAGE="${SERVER_IMAGE}" RELEASE_VERSION="${RELEASE_VERSION}"' "$preflight_out"
 grep -Fq 'git tag "${RELEASE_VERSION}"' "$preflight_out"
 if grep -Fq 'AGENT_SCOPE=mvp SERVER_SCOPE=mvp  \' "$preflight_out"; then
   echo "[ci] expected release-preflight command output to avoid duplicate optional-env spaces" >&2
@@ -266,7 +266,7 @@ grep -Fq "post image source changes release only: yes" "$evidence_out"
 grep -Fq "live server matches expected: yes" "$evidence_out"
 grep -Fq "make release-preflight RELEASE_VERSION=v0.1.0-mvp.999 AGENT_IMAGE=${agent_image} SERVER_IMAGE=${server_image} RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1" "$evidence_out"
 grep -Fq "make release-image-check" "$evidence_out"
-grep -Fq "make release-commit-manifests RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
+grep -Fq "make release-commit-manifests AGENT_IMAGE=${agent_image} SERVER_IMAGE=${server_image} RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
 grep -Fq "make release-status RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
 grep -Fq "make release-gate RELEASE_VERSION=v0.1.0-mvp.999" "$evidence_out"
 
@@ -286,7 +286,7 @@ grep -Fq "make release-preflight RELEASE_VERSION=v0.1.0-mvp.999 AGENT_IMAGE=${ag
 grep -Fq "make agent-image" "$status_out"
 grep -Fq "make release-pin" "$status_out"
 grep -Fq "make deploy-verify" "$status_out"
-grep -Fq "make release-commit-manifests RELEASE_VERSION=v0.1.0-mvp.999" "$status_out"
+grep -Fq "make release-commit-manifests AGENT_IMAGE=${agent_image} SERVER_IMAGE=${server_image} RELEASE_VERSION=v0.1.0-mvp.999" "$status_out"
 grep -Fq "make deploy-canary" "$status_out"
 grep -Fq "make deploy-prod" "$status_out"
 grep -Fq "make release-evidence" "$status_out"
@@ -358,8 +358,18 @@ grep -Fq "must not use latest" "$tmp_dir/pin-latest.out"
 echo "[ci] release pin idempotent path"
 AGENT_IMAGE="$agent_image" SERVER_IMAGE="$server_image" scripts/release/update-image-pins.sh >"$tmp_dir/release-pin.out"
 git diff --quiet -- deploy
-RELEASE_VERSION=v0.1.0-mvp.999 scripts/release/commit-manifests.sh >"$tmp_dir/release-commit-noop.out"
+AGENT_IMAGE="$agent_image" SERVER_IMAGE="$server_image" RELEASE_VERSION=v0.1.0-mvp.999 scripts/release/commit-manifests.sh >"$tmp_dir/release-commit-noop.out"
 grep -Fq "no release manifest changes to commit" "$tmp_dir/release-commit-noop.out"
+
+echo "[ci] release manifest commit rejects expected image mismatch"
+if AGENT_IMAGE="$agent_image" \
+  SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:mismatch-${image_source_short_sha}" \
+  RELEASE_VERSION=v0.1.0-mvp.999 \
+  scripts/release/commit-manifests.sh >"$tmp_dir/release-commit-image-mismatch.out" 2>&1; then
+  echo "[ci] expected release manifest commit to reject image mismatch" >&2
+  exit 1
+fi
+grep -Fq "release manifest pins do not match expected images" "$tmp_dir/release-commit-image-mismatch.out"
 
 echo "[ci] release manifest commit rejects invalid release version"
 if RELEASE_VERSION=not-a-release scripts/release/commit-manifests.sh >"$tmp_dir/release-commit-invalid-version.out" 2>&1; then

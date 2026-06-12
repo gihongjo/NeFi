@@ -130,7 +130,7 @@ make server-image SERVER_IMAGE="\${SERVER_IMAGE}" TARGETARCH="${TARGETARCH}"
 make release-image-check AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}"
 make release-pin AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}"
 make deploy-verify
-make release-commit-manifests RELEASE_VERSION="\${RELEASE_VERSION}"
+make release-commit-manifests AGENT_IMAGE="\${AGENT_IMAGE}" SERVER_IMAGE="\${SERVER_IMAGE}" RELEASE_VERSION="\${RELEASE_VERSION}"
 make deploy-diff-canary
 make deploy-canary
 make demo-test

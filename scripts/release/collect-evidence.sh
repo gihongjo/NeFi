@@ -101,7 +101,7 @@ $("$KUBECTL" -n "$DEMO_NAMESPACE" get pods -o wide 2>&1 || true)
 - [ ] \`make release-preflight RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1} AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>} RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1\`
 - [ ] \`make release-image-check AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>}\`
 - [ ] \`make deploy-verify\`
-- [ ] \`make release-commit-manifests RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1}\`
+- [ ] \`make release-commit-manifests AGENT_IMAGE=${expected_agent_image:-<agent-image>} SERVER_IMAGE=${expected_server_image:-<server-image>} RELEASE_VERSION=${RELEASE_VERSION:-v0.1.0-mvp.1}\`
 - [ ] \`make demo-test\`
 - [ ] \`make demo-overhead\`
 - [ ] \`NEFI_SOAK_DURATION_SECONDS=${SOAK_DURATION_SECONDS} make demo-soak\`

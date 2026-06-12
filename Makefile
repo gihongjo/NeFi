@@ -152,7 +152,10 @@ release-pin:
 	KUBECTL=$(KUBECTL) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) scripts/release/update-image-pins.sh
 
 release-commit-manifests:
-	RELEASE_VERSION=$(RELEASE_VERSION) scripts/release/commit-manifests.sh
+	KUBECTL=$(KUBECTL) RELEASE_VERSION=$(RELEASE_VERSION) \
+	  $(if $(filter command line environment,$(origin AGENT_IMAGE)),AGENT_IMAGE=$(AGENT_IMAGE),) \
+	  $(if $(filter command line environment,$(origin SERVER_IMAGE)),SERVER_IMAGE=$(SERVER_IMAGE),) \
+	  scripts/release/commit-manifests.sh
 
 release-image-check:
 	DOCKER=$(DOCKER) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) scripts/release/verify-images.sh
@@ -318,7 +321,7 @@ help:
 	@echo "  make release-preflight           Check local release readiness (RELEASE_VERSION=v0.1.0-mvp.1)"
 	@echo "  make release-image-check         Verify pushed release images exist (AGENT_IMAGE=..., SERVER_IMAGE=...)"
 	@echo "  make release-pin                 Update manifest image pins (AGENT_IMAGE=..., SERVER_IMAGE=...)"
-	@echo "  make release-commit-manifests    Commit only the expected release manifest pin files"
+	@echo "  make release-commit-manifests    Verify and commit only release manifest pin files"
 	@echo "  make release-evidence            Print Markdown release evidence (RELEASE_VERSION=...)"
 	@echo "  make release-status              Print read-only release readiness summary"
 	@echo "  make release-gate                Verify registry, manifest, and live images before Git tag"

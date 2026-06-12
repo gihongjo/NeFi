@@ -91,7 +91,7 @@ nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d
 4. `make release-image-check AGENT_IMAGE=... SERVER_IMAGE=...`로 push된 release image tag가 registry에서 조회되는지 확인한다.
 5. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 `deploy/base`, `deploy/overlays/canary`, `deploy/overlays/prod`, flat YAML image pin을 release image tag로 갱신한다.
 6. `make deploy-verify`를 다시 수행한다.
-7. `make release-commit-manifests RELEASE_VERSION=<release-version>`로 release manifest commit을 남긴다. 이 타깃은 `release-pin`이 관리하는 manifest pin 파일만 staging하고, 그 외 dirty 파일이 있으면 실패한다.
+7. `make release-commit-manifests AGENT_IMAGE=... SERVER_IMAGE=... RELEASE_VERSION=<release-version>`로 release manifest commit을 남긴다. 이 타깃은 `release-pin`이 관리하는 manifest pin 파일만 staging하고, 기대 image pin과 다르거나 그 외 dirty 파일이 있으면 실패한다.
 8. canary -> prod 순서로 release image를 배포한다.
 9. `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`를 수행한다.
 10. `make release-evidence RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...` 결과에 release image, live image, smoke/soak 결과를 기록한다.

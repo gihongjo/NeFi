@@ -304,7 +304,7 @@ MVP 이후 작업은 다음으로 미룬다.
 4. `make release-image-check AGENT_IMAGE=... SERVER_IMAGE=...`로 registry image 존재를 확인한다.
 5. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest pin을 release image로 고정한다.
 6. `make deploy-verify`로 render/dry-run과 system/CNI 제외, 핵심 프로세스 deny, gRPC opt-in 정책을 다시 확인한다.
-7. `make release-commit-manifests RELEASE_VERSION=...`로 release manifest commit을 남긴다.
+7. `make release-commit-manifests AGENT_IMAGE=... SERVER_IMAGE=... RELEASE_VERSION=...`로 release manifest commit을 남긴다.
 8. canary -> prod 순서로 release image를 배포한다.
 9. release image 기준 `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak` 결과를 `make release-evidence` 출력에 기록한다.
 10. `make release-status RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest/live image alignment와 image source lineage를 빠르게 재확인한다.

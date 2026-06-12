@@ -5,6 +5,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
 RELEASE_VERSION="${RELEASE_VERSION:-}"
+AGENT_IMAGE="${AGENT_IMAGE:-}"
+SERVER_IMAGE="${SERVER_IMAGE:-}"
+KUBECTL="${KUBECTL:-kubectl}"
 
 release_manifest_files=(
   deploy/base/agent-daemonset.yaml
@@ -68,6 +71,24 @@ require_no_unexpected_dirty_files() {
   fi
 }
 
+verify_expected_manifest_pins() {
+  local verify_out
+
+  if [[ -z "$AGENT_IMAGE" && -z "$SERVER_IMAGE" ]]; then
+    return 0
+  fi
+  [[ -n "$AGENT_IMAGE" ]] || fail "AGENT_IMAGE is required when SERVER_IMAGE is set"
+  [[ -n "$SERVER_IMAGE" ]] || fail "SERVER_IMAGE is required when AGENT_IMAGE is set"
+
+  verify_out="$(mktemp)"
+  if ! KUBECTL="$KUBECTL" AGENT_IMAGE="$AGENT_IMAGE" SERVER_IMAGE="$SERVER_IMAGE" scripts/ci/verify-deploy.sh >"$verify_out" 2>&1; then
+    cat "$verify_out" >&2
+    rm -f "$verify_out"
+    fail "release manifest pins do not match expected images"
+  fi
+  rm -f "$verify_out"
+}
+
 commit_release_manifest_changes() {
   git add -- "${release_manifest_files[@]}"
 
@@ -82,4 +103,5 @@ commit_release_manifest_changes() {
 require_release_version
 require_manifest_files_exist
 require_no_unexpected_dirty_files
+verify_expected_manifest_pins
 commit_release_manifest_changes
