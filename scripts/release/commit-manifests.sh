@@ -8,6 +8,17 @@ RELEASE_VERSION="${RELEASE_VERSION:-}"
 AGENT_IMAGE="${AGENT_IMAGE:-}"
 SERVER_IMAGE="${SERVER_IMAGE:-}"
 KUBECTL="${KUBECTL:-kubectl}"
+tmp_files=()
+
+cleanup_tmp_files() {
+  local tmp_file
+
+  for tmp_file in "${tmp_files[@]}"; do
+    [[ -n "$tmp_file" ]] && rm -f "$tmp_file"
+  done
+}
+
+trap cleanup_tmp_files EXIT
 
 release_manifest_files=(
   deploy/base/agent-daemonset.yaml
@@ -81,12 +92,11 @@ verify_expected_manifest_pins() {
   [[ -n "$SERVER_IMAGE" ]] || fail "SERVER_IMAGE is required when AGENT_IMAGE is set"
 
   verify_out="$(mktemp)"
+  tmp_files+=("$verify_out")
   if ! KUBECTL="$KUBECTL" AGENT_IMAGE="$AGENT_IMAGE" SERVER_IMAGE="$SERVER_IMAGE" scripts/ci/verify-deploy.sh >"$verify_out" 2>&1; then
     cat "$verify_out" >&2
-    rm -f "$verify_out"
     fail "release manifest pins do not match expected images"
   fi
-  rm -f "$verify_out"
 }
 
 commit_release_manifest_changes() {

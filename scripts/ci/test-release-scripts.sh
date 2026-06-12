@@ -362,14 +362,21 @@ AGENT_IMAGE="$agent_image" SERVER_IMAGE="$server_image" RELEASE_VERSION=v0.1.0-m
 grep -Fq "no release manifest changes to commit" "$tmp_dir/release-commit-noop.out"
 
 echo "[ci] release manifest commit rejects expected image mismatch"
+mismatch_tmp_dir="$tmp_dir/release-commit-mismatch-tmp"
+mkdir -p "$mismatch_tmp_dir"
 if AGENT_IMAGE="$agent_image" \
   SERVER_IMAGE="ghcr.io/gihongjo/nefi-server:mismatch-${image_source_short_sha}" \
   RELEASE_VERSION=v0.1.0-mvp.999 \
+  TMPDIR="$mismatch_tmp_dir" \
   scripts/release/commit-manifests.sh >"$tmp_dir/release-commit-image-mismatch.out" 2>&1; then
   echo "[ci] expected release manifest commit to reject image mismatch" >&2
   exit 1
 fi
 grep -Fq "release manifest pins do not match expected images" "$tmp_dir/release-commit-image-mismatch.out"
+if find "$mismatch_tmp_dir" -type f | grep -q .; then
+  echo "[ci] expected release manifest commit to clean temporary files after mismatch" >&2
+  exit 1
+fi
 
 echo "[ci] release manifest commit rejects invalid release version"
 if RELEASE_VERSION=not-a-release scripts/release/commit-manifests.sh >"$tmp_dir/release-commit-invalid-version.out" 2>&1; then
