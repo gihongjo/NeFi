@@ -241,4 +241,7 @@ done
 require_text "$canary_render" "nefi-agent: enabled" "canary node selector"
 reject_text "$prod_render" "nefi-agent: enabled" "prod node selector"
 
+client_dry_run deploy/demo-workloads.yaml
+server_dry_run deploy/demo-workloads.yaml
+
 echo "[ci] deploy manifests are reproducible"

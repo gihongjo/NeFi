@@ -403,7 +403,9 @@ spec:
             - --concurrency
             - "1"
             - --duration
-            - 24h
+            # Keep the demo traffic generator alive across multi-day release
+            # rehearsals; a 24h duration causes normal Completed restarts.
+            - 8760h
             - --format
             - summary
             - grpcbin:9000
