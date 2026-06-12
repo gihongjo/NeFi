@@ -258,6 +258,7 @@ make deploy-diff-prod
 - [x] 모든 milestone 완료 여부를 점검한다.
 - [ ] release image를 빌드/push한다.
 - [ ] release manifest image pin을 고정한다.
+- [ ] `release-commit-manifests`로 release manifest commit을 남긴다.
 - [ ] smoke test와 soak test 결과를 release evidence로 기록한다.
 - [ ] Git tag를 생성한다.
 - [x] README의 상태를 MVP 기준으로 갱신한다.
@@ -298,12 +299,14 @@ MVP 이후 작업은 다음으로 미룬다.
 현재 우선순위는 다음 순서다.
 
 1. 사용자 확인 후 release tag와 server/agent image tag를 확정한다.
-2. `make release-preflight RELEASE_VERSION=...`로 release tag/image tag와 로컬 검증 상태를 확인한다.
-3. 현재 commit 기준 release image를 build/push한다.
+2. `make release-preflight RELEASE_VERSION=... RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`로 release tag/image tag와 로컬 검증 상태를 확인한다.
+3. image tag source sha와 같은 checkout에서 release image를 build/push한다.
 4. `make release-image-check AGENT_IMAGE=... SERVER_IMAGE=...`로 registry image 존재를 확인한다.
-5. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest pin을 release image로 고정하고 `make deploy-verify`를 수행한다.
-6. canary -> prod 순서로 release image를 배포한다.
-7. release image 기준 `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak` 결과를 `make release-evidence` 출력에 기록한다.
-8. `make release-status RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest/live image alignment를 빠르게 재확인한다.
-9. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 tag 직전 gate를 통과시킨다.
-10. 검증된 release manifest commit에 Git tag를 생성한다.
+5. `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest pin을 release image로 고정한다.
+6. `make deploy-verify`로 render/dry-run과 system/CNI 제외, 핵심 프로세스 deny, gRPC opt-in 정책을 다시 확인한다.
+7. `make release-commit-manifests RELEASE_VERSION=...`로 release manifest commit을 남긴다.
+8. canary -> prod 순서로 release image를 배포한다.
+9. release image 기준 `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak` 결과를 `make release-evidence` 출력에 기록한다.
+10. `make release-status RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 manifest/live image alignment와 image source lineage를 빠르게 재확인한다.
+11. `make release-gate RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`로 tag 직전 gate를 통과시킨다.
+12. 검증된 release manifest commit에 Git tag를 생성한다.
