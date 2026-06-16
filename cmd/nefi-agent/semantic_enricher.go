@@ -35,6 +35,7 @@ const (
 	semanticSQLMaxConns     = 1024
 	semanticSQLMaxPending   = 64
 	semanticKafkaMaxEntries = 1024
+	semanticNATSMaxEntries  = 1024
 	semanticMongoMaxEntries = 1024
 	semanticCQLMaxEntries   = 1024
 	semanticHPACKMaxEntries = 1024
@@ -127,6 +128,23 @@ type semanticKafkaEntry struct {
 	expiresAt  time.Time
 }
 
+type semanticNATSKey struct {
+	podName string
+	pid     uint32
+	fd      uint32
+	replyTo string
+}
+
+type semanticNATSEntry struct {
+	operation string
+	resource  string
+	subject   string
+	replyTo   string
+	truncated bool
+	timestamp uint64
+	expiresAt time.Time
+}
+
 type semanticMongoKey struct {
 	podName   string
 	pid       uint32
@@ -172,6 +190,7 @@ type semanticEnricher struct {
 	redisCache    map[semanticConnKey][]semanticRedisEntry
 	sqlCache      map[semanticSQLKey][]semanticSQLEntry
 	kafkaCache    map[semanticKafkaKey]semanticKafkaEntry
+	natsCache     map[semanticNATSKey]semanticNATSEntry
 	mongoCache    map[semanticMongoKey]semanticMongoEntry
 	cqlCache      map[semanticCQLKey]semanticCQLEntry
 	hpackDecoders map[semanticConnKey]semanticHpackEntry
@@ -186,6 +205,7 @@ func newSemanticEnricher() *semanticEnricher {
 		redisCache:    make(map[semanticConnKey][]semanticRedisEntry),
 		sqlCache:      make(map[semanticSQLKey][]semanticSQLEntry),
 		kafkaCache:    make(map[semanticKafkaKey]semanticKafkaEntry),
+		natsCache:     make(map[semanticNATSKey]semanticNATSEntry),
 		mongoCache:    make(map[semanticMongoKey]semanticMongoEntry),
 		cqlCache:      make(map[semanticCQLKey]semanticCQLEntry),
 		hpackDecoders: make(map[semanticConnKey]semanticHpackEntry),
@@ -219,7 +239,7 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 	case model.ProtoAMQP:
 		return e.enrichAMQP(ev)
 	case model.ProtoNATS:
-		return e.enrichNATS(ev)
+		return e.enrichNATS(ev, podName)
 	case model.ProtoMongo:
 		return e.enrichMongo(ev, podName)
 	case model.ProtoCQL:
@@ -784,11 +804,33 @@ func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent) agentgrpc.EventMetada
 	)
 }
 
-func (e *semanticEnricher) enrichNATS(ev *model.DataEvent) agentgrpc.EventMetadata {
+func (e *semanticEnricher) enrichNATS(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
 	parsed := natsparse.Parse(ev.Payload())
 	if parsed == nil {
 		return agentgrpc.EventMetadata{}
 	}
+	key := semanticNATSKey{podName: podName, pid: ev.PID, fd: ev.FD, replyTo: parsed.ReplyTo}
+	if parsed.Operation == "REQUEST" && parsed.ReplyTo != "" && !parsed.Truncated {
+		entry := semanticNATSEntry{
+			operation: parsed.Operation,
+			resource:  parsed.Resource,
+			subject:   parsed.Subject,
+			replyTo:   parsed.ReplyTo,
+			truncated: parsed.Truncated,
+			timestamp: ev.TimestampNs,
+			expiresAt: time.Now().Add(semanticCacheTTL),
+		}
+		e.setNATS(key, entry)
+		return natsRequestMetadata(entry)
+	}
+
+	if parsed.Operation == "MESSAGE" && parsed.Subject != "" {
+		responseKey := semanticNATSKey{podName: podName, pid: ev.PID, fd: ev.FD, replyTo: parsed.Subject}
+		if entry, ok := e.popNATS(responseKey); ok {
+			return natsResponseMetadata(entry, parsed, ev.TimestampNs)
+		}
+	}
+
 	return semanticStandaloneMetadata(
 		model.SemanticProtocolNATS,
 		parsed.Operation,
@@ -799,6 +841,69 @@ func (e *semanticEnricher) enrichNATS(ev *model.DataEvent) agentgrpc.EventMetada
 		parsed.Truncated,
 		natsparse.Attributes(parsed),
 	)
+}
+
+func natsRequestMetadata(entry semanticNATSEntry) agentgrpc.EventMetadata {
+	return agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolNATS,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticAttributes: natsAttributes(entry, ""),
+		SemanticTruncated:  entry.truncated,
+	}
+}
+
+func natsResponseMetadata(entry semanticNATSEntry, resp *natsparse.Message, responseTs uint64) agentgrpc.EventMetadata {
+	md := agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolNATS,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticStatus:     "OK",
+		SemanticResult:     model.SemanticResultSuccess,
+		SemanticAttributes: natsAttributes(entry, "OK"),
+		SemanticTruncated:  entry.truncated || resp.Truncated,
+	}
+	if entry.timestamp > 0 && responseTs >= entry.timestamp {
+		md.LatencyNs = responseTs - entry.timestamp
+	}
+	return md
+}
+
+func natsAttributes(entry semanticNATSEntry, status string) map[string]string {
+	attrs := make(map[string]string, 5)
+	if entry.operation != "" {
+		attrs["command"] = entry.operation
+	}
+	if entry.subject != "" {
+		attrs["subject"] = entry.subject
+	}
+	if entry.replyTo != "" {
+		attrs["reply_to"] = entry.replyTo
+	}
+	if status != "" {
+		attrs["status"] = status
+	}
+	if entry.truncated {
+		attrs["truncated"] = "true"
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
+func (e *semanticEnricher) setNATS(key semanticNATSKey, entry semanticNATSEntry) {
+	evictOneIfFull(e.natsCache, key, semanticNATSMaxEntries)
+	e.natsCache[key] = entry
+}
+
+func (e *semanticEnricher) popNATS(key semanticNATSKey) (semanticNATSEntry, bool) {
+	entry, ok := e.natsCache[key]
+	if !ok {
+		return semanticNATSEntry{}, false
+	}
+	delete(e.natsCache, key)
+	return entry, true
 }
 
 func semanticStandaloneMetadata(protocol string, operation string, resource string, status string, statusCode int32, isError bool, truncated bool, attrs map[string]string) agentgrpc.EventMetadata {
@@ -1116,6 +1221,11 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 	for k, entry := range e.kafkaCache {
 		if now.After(entry.expiresAt) {
 			delete(e.kafkaCache, k)
+		}
+	}
+	for k, entry := range e.natsCache {
+		if now.After(entry.expiresAt) {
+			delete(e.natsCache, k)
 		}
 	}
 	for k, entry := range e.mongoCache {

@@ -10,9 +10,28 @@ func TestParsePUB(t *testing.T) {
 	if msg == nil {
 		t.Fatal("Parse() = nil")
 	}
-	if msg.Operation != "PUBLISH" || msg.Resource != "subject:tenant.orders" ||
+	if msg.Operation != operationPublish || msg.Resource != "subject:tenant.orders" ||
 		msg.Subject != "tenant.orders" || msg.Status != statusObserved || msg.Error {
 		t.Fatalf("message = %+v", msg)
+	}
+	if strings.Contains(msg.Resource, "secret-payload") {
+		t.Fatalf("resource leaked payload: %q", msg.Resource)
+	}
+}
+
+func TestParseRequestReplyPUB(t *testing.T) {
+	msg := Parse([]byte("PUB svc.lookup _INBOX.abc123 14\r\nsecret-payload\r\n"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != operationRequest || msg.Resource != "subject:svc.lookup" ||
+		msg.Subject != "svc.lookup" || msg.ReplyTo != "_INBOX.abc123" ||
+		msg.Status != statusObserved || msg.Error {
+		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["subject"] != "svc.lookup" || attrs["reply_to"] != "_INBOX.abc123" {
+		t.Fatalf("attributes = %+v", attrs)
 	}
 	if strings.Contains(msg.Resource, "secret-payload") {
 		t.Fatalf("resource leaked payload: %q", msg.Resource)
@@ -24,7 +43,7 @@ func TestParseSkipsControlLinesBeforePUB(t *testing.T) {
 	if msg == nil {
 		t.Fatal("Parse() = nil")
 	}
-	if msg.Operation != "PUBLISH" || msg.Resource != "subject:tenant.orders" {
+	if msg.Operation != operationPublish || msg.Resource != "subject:tenant.orders" {
 		t.Fatalf("message = %+v", msg)
 	}
 	if strings.Contains(msg.Resource, "secret-payload") {
@@ -37,7 +56,7 @@ func TestParseSUB(t *testing.T) {
 	if msg == nil {
 		t.Fatal("Parse() = nil")
 	}
-	if msg.Operation != "SUBSCRIBE" || msg.Resource != "subject:tenant.orders" ||
+	if msg.Operation != operationSubscribe || msg.Resource != "subject:tenant.orders" ||
 		msg.Queue != "workers" {
 		t.Fatalf("message = %+v", msg)
 	}
@@ -52,7 +71,18 @@ func TestParseMSG(t *testing.T) {
 	if msg == nil {
 		t.Fatal("Parse() = nil")
 	}
-	if msg.Operation != "MESSAGE" || msg.Resource != "subject:tenant.orders" {
+	if msg.Operation != operationMessage || msg.Resource != "subject:tenant.orders" {
+		t.Fatalf("message = %+v", msg)
+	}
+}
+
+func TestParseMSGWithReplyTo(t *testing.T) {
+	msg := Parse([]byte("MSG svc.lookup sid-1 _INBOX.abc123 14\r\nsecret-payload\r\n"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != operationMessage || msg.Resource != "subject:svc.lookup" ||
+		msg.ReplyTo != "_INBOX.abc123" {
 		t.Fatalf("message = %+v", msg)
 	}
 }
@@ -62,7 +92,7 @@ func TestParseSkipsInfoBeforeMSG(t *testing.T) {
 	if msg == nil {
 		t.Fatal("Parse() = nil")
 	}
-	if msg.Operation != "MESSAGE" || msg.Resource != "subject:tenant.orders" {
+	if msg.Operation != operationMessage || msg.Resource != "subject:tenant.orders" {
 		t.Fatalf("message = %+v", msg)
 	}
 }

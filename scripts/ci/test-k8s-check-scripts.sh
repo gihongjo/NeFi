@@ -94,7 +94,7 @@ require_text scripts/k8s-smoke-test.sh "amqp-trafficgen"
 
 echo "[ci] k8s smoke script supports optional NATS semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_NATS"
-require_text scripts/k8s-smoke-test.sh "NATS semantic edge and detail"
+require_text scripts/k8s-smoke-test.sh "NATS semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "nats-trafficgen"
 
 echo "[ci] k8s smoke script supports optional MongoDB semantic checks"

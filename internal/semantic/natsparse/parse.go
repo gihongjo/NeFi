@@ -7,9 +7,13 @@ import (
 )
 
 const (
-	maxNATSSubjectLen = 96
-	statusObserved    = "OBSERVED"
-	statusError       = "ERROR"
+	maxNATSSubjectLen  = 96
+	statusObserved     = "OBSERVED"
+	statusError        = "ERROR"
+	operationPublish   = "PUBLISH"
+	operationRequest   = "REQUEST"
+	operationSubscribe = "SUBSCRIBE"
+	operationMessage   = "MESSAGE"
 )
 
 type Message struct {
@@ -17,6 +21,7 @@ type Message struct {
 	Resource   string
 	Subject    string
 	Queue      string
+	ReplyTo    string
 	Status     string
 	StatusCode int32
 	Error      bool
@@ -51,7 +56,13 @@ func parseLine(line []byte, truncated bool) *Message {
 		if len(fields) < 3 {
 			return nil
 		}
-		return subjectMessage("PUBLISH", fields[1], "", truncated)
+		operation := operationPublish
+		replyTo := ""
+		if len(fields) >= 4 {
+			operation = operationRequest
+			replyTo = fields[2]
+		}
+		return subjectMessage(operation, fields[1], "", replyTo, truncated)
 	case "SUB":
 		if len(fields) < 3 {
 			return nil
@@ -60,12 +71,16 @@ func parseLine(line []byte, truncated bool) *Message {
 		if len(fields) >= 4 {
 			queue = fields[2]
 		}
-		return subjectMessage("SUBSCRIBE", fields[1], queue, truncated)
+		return subjectMessage(operationSubscribe, fields[1], queue, "", truncated)
 	case "MSG":
 		if len(fields) < 4 {
 			return nil
 		}
-		return subjectMessage("MESSAGE", fields[1], "", truncated)
+		replyTo := ""
+		if len(fields) >= 5 {
+			replyTo = fields[3]
+		}
+		return subjectMessage(operationMessage, fields[1], "", replyTo, truncated)
 	case "-ERR":
 		return &Message{
 			Operation:  "ERROR",
@@ -80,9 +95,10 @@ func parseLine(line []byte, truncated bool) *Message {
 	}
 }
 
-func subjectMessage(operation string, subject string, queue string, truncated bool) *Message {
+func subjectMessage(operation string, subject string, queue string, replyTo string, truncated bool) *Message {
 	safeSubject, subjectTruncated := sanitizeNATSField([]byte(subject))
 	safeQueue, queueTruncated := sanitizeNATSField([]byte(queue))
+	safeReplyTo, replyToTruncated := sanitizeNATSField([]byte(replyTo))
 	resource := "(unknown)"
 	if safeSubject != "" {
 		resource = "subject:" + safeSubject
@@ -92,8 +108,9 @@ func subjectMessage(operation string, subject string, queue string, truncated bo
 		Resource:  resource,
 		Subject:   safeSubject,
 		Queue:     safeQueue,
+		ReplyTo:   safeReplyTo,
 		Status:    statusObserved,
-		Truncated: truncated || subjectTruncated || queueTruncated,
+		Truncated: truncated || subjectTruncated || queueTruncated || replyToTruncated,
 	}
 }
 
@@ -110,6 +127,9 @@ func Attributes(msg *Message) map[string]string {
 	}
 	if msg.Queue != "" {
 		attrs["queue"] = msg.Queue
+	}
+	if msg.ReplyTo != "" {
+		attrs["reply_to"] = msg.ReplyTo
 	}
 	if msg.Truncated {
 		attrs["truncated"] = "true"

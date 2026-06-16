@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -467,6 +468,16 @@ func TestSemanticEnricherCorrelationCachesAreBounded(t *testing.T) {
 	}
 	if len(enricher.kafkaCache) > semanticKafkaMaxEntries {
 		t.Fatalf("kafka cache len = %d, want <= %d", len(enricher.kafkaCache), semanticKafkaMaxEntries)
+	}
+
+	for i := 0; i < semanticNATSMaxEntries+16; i++ {
+		enricher.setNATS(
+			semanticNATSKey{podName: "pod", pid: 1, fd: 1, replyTo: "_INBOX." + strconv.Itoa(i+1)},
+			semanticNATSEntry{operation: "REQUEST", resource: "subject:lookup", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.natsCache) > semanticNATSMaxEntries {
+		t.Fatalf("nats cache len = %d, want <= %d", len(enricher.natsCache), semanticNATSMaxEntries)
 	}
 
 	for i := 0; i < semanticMongoMaxEntries+16; i++ {
@@ -1102,6 +1113,74 @@ func TestSemanticEnricherNATSPublishAndError(t *testing.T) {
 		errMD.SemanticStatusCode != 1 ||
 		errMD.SemanticResult != model.SemanticResultError {
 		t.Fatalf("error metadata = %+v", errMD)
+	}
+}
+
+func TestSemanticEnricherNATSRequestReplyLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoNATS,
+		641,
+		72,
+		20_000,
+		[]byte("PUB svc.lookup _INBOX.reply.1 14\r\nsecret-payload\r\n"),
+	)
+	reqMD := enricher.enrich(req, "nats-client-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolNATS ||
+		reqMD.SemanticOperation != "REQUEST" ||
+		reqMD.SemanticResource != "subject:svc.lookup" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown ||
+		reqMD.SemanticAttributes["subject"] != "svc.lookup" ||
+		reqMD.SemanticAttributes["reply_to"] != "_INBOX.reply.1" {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	if strings.Contains(reqMD.SemanticResource, "secret-payload") {
+		t.Fatalf("request resource leaked payload: %q", reqMD.SemanticResource)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoNATS,
+		641,
+		72,
+		27_500,
+		[]byte("MSG _INBOX.reply.1 sid-1 15\r\nsecret-response\r\n"),
+	)
+	respMD := enricher.enrich(resp, "nats-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolNATS ||
+		respMD.SemanticOperation != "REQUEST" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["status"] != "OK" ||
+		respMD.SemanticAttributes["reply_to"] != "_INBOX.reply.1" {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 7_500 {
+		t.Fatalf("LatencyNs = %d, want 7500", respMD.LatencyNs)
+	}
+	if strings.Contains(respMD.SemanticResource, "secret-response") {
+		t.Fatalf("response resource leaked payload: %q", respMD.SemanticResource)
+	}
+}
+
+func TestSemanticEnricherNATSSkipsUnmatchedReplyMessage(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	resp := dataEventWithPayload(
+		model.ProtoNATS,
+		642,
+		73,
+		20_000,
+		[]byte("MSG _INBOX.missing sid-1 15\r\nsecret-response\r\n"),
+	)
+	respMD := enricher.enrich(resp, "nats-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolNATS ||
+		respMD.SemanticOperation != "MESSAGE" ||
+		respMD.SemanticResource != "subject:_INBOX.missing" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 0 {
+		t.Fatalf("unmatched response metadata = %+v", respMD)
 	}
 }
 

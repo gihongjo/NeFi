@@ -77,13 +77,39 @@ spec:
           command: ["/bin/sh", "-c"]
           args:
             - |
+              responder() {
+                while true; do
+                  {
+                    printf 'CONNECT {}\r\n'
+                    printf 'SUB svc.lookup responder-sid\r\n'
+                    while true; do sleep 30; done
+                  } | nc nats 4222 2>/dev/null | while IFS= read -r line; do
+                    case "$line" in
+                      MSG\ svc.lookup*)
+                        set -- $line
+                        reply_to="$4"
+                        if [ -n "$reply_to" ]; then
+                          {
+                            printf 'CONNECT {}\r\n'
+                            printf 'PUB %s 2\r\nok\r\n' "$reply_to"
+                          } | nc -w 2 nats 4222 >/dev/null 2>&1 || true
+                        fi
+                        ;;
+                    esac
+                  done
+                  sleep 1
+                done
+              }
+              responder &
+              i=0
               while true; do
+                i=$((i + 1))
+                reply="_INBOX.nefi.${i}"
                 {
                   printf 'CONNECT {}\r\n'
-                  sleep 0.1
-                  printf 'PING\r\n'
-                  sleep 0.1
-                  printf 'PUB nefi.demo 4\r\nping\r\n'
+                  printf 'SUB %s requester-sid\r\n' "$reply"
+                  printf 'PUB svc.lookup %s 4\r\nping\r\n' "$reply"
+                  sleep 1
                 } | nc -w 2 nats 4222 >/dev/null 2>&1 || true
                 sleep 2
               done

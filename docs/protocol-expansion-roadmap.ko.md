@@ -28,7 +28,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `mysql` | MySQL COM_QUERY metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver metadata-only 1차 pipeline, 기본 off | publish/deliver, capped exchange/routing key, observed count |
-| `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, 기본 off | publish/subscribe/message, capped subject, error |
+| `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, capped subject/reply-to, error/latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off | command, capped collection, status, latency |
 | `cassandra` | Cassandra CQL QUERY/PREPARE metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, status, latency |
 | `tcp` | established socket connection hint | 없음 |
@@ -109,7 +109,7 @@ protocol parser는 payload 전체 보관이 아니라 request/response metadata�
 - cache TTL, cleanup interval, max entries를 protocol별로 제한한다.
 - parser가 확신하지 못하는 frame은 semantic metric으로 승격하지 않고 TCP-only edge로 남긴다.
 
-현재 agent semantic enricher는 HTTP, gRPC, DNS, Redis, SQL, Kafka, MongoDB, Cassandra CQL, HPACK decoder cache에 TTL과 hard cap을 적용해 one-way traffic이나 응답 누락이 있어도 correlation cache가 무제한 증가하지 않게 한다. AMQP와 NATS 1차 parser는 standalone metadata-only 경로라 request-response cache를 쓰지 않는다.
+현재 agent semantic enricher는 HTTP, gRPC, DNS, Redis, SQL, Kafka, NATS request-reply, MongoDB, Cassandra CQL, HPACK decoder cache에 TTL과 hard cap을 적용해 one-way traffic이나 응답 누락이 있어도 correlation cache가 무제한 증가하지 않게 한다. AMQP 1차 parser와 NATS 일반 PUB/SUB/MSG는 standalone metadata-only 경로를 유지한다.
 
 ### Server aggregation과 API
 
@@ -153,7 +153,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 | MySQL | command, normalized query fingerprint, optional table, error code, latency | SQL 원문, bind value | PostgreSQL과 같은 SQL summary UI 사용 | packet split, prepared statement |
 | Kafka | api key, topic, producer/consumer 방향, error code, latency | record payload, key/value | workload -> broker edge 우선. topic virtual node는 후순위 | correlation id, batching, topic cardinality |
 | AMQP | publish/deliver, exchange, queue/routing key redacted, latency/error | message body, headers 원문 | workload -> broker edge와 queue/exchange summary | frame 분할, routing metadata 민감도 |
-| NATS | publish/subscribe/request, subject redacted, status, latency | message body | workload -> broker edge와 subject summary | subject cardinality, request-reply correlation |
+| NATS | publish/subscribe/message/request, subject/reply-to redacted, status, latency | message body | workload -> broker edge와 subject summary | subject cardinality, request-reply correlation |
 | MongoDB | command, database, collection, status/error, latency | document body, filter/update document | workload -> mongodb edge detail에 command/status/latency summary | OP_MSG section parsing, responseTo correlation, compression |
 | Cassandra | operation, keyspace/table 추정, status/error, latency | CQL 원문, bind value | workload -> cassandra edge detail에 operation summary | binary frame, prepared statement |
 
@@ -249,8 +249,8 @@ AMQP 검증도 기본 demo에 포함하지 않고 선택형 AMQP demo로 분리�
 NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리한다.
 
 - agent canary 설정에서 `enable_nats_semantic=true`를 명시적으로 켠다.
-- `make demo-nats-up`으로 plaintext NATS server와 `nats-trafficgen` publisher loop를 추가한다.
-- `make demo-nats-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_NATS=1`로 NATS publish semantic edge와 edge detail을 요구한다.
+- `make demo-nats-up`으로 plaintext NATS server와 `nats-trafficgen` request-reply loop를 추가한다.
+- `make demo-nats-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_NATS=1`로 NATS request semantic edge와 latency detail을 요구한다.
 - 검증 후 `make demo-nats-down`으로 NATS demo workload만 제거한다.
 
 MongoDB 검증도 기본 demo에 포함하지 않고 선택형 MongoDB demo로 분리한다.

@@ -501,15 +501,21 @@ def is_nats_edge(edge):
 
 
 def is_nats_detail(detail):
-    if not detail or (detail.get("matched_events") or 0) <= 0:
+    if (
+        not detail
+        or (detail.get("matched_events") or 0) <= 0
+        or (detail.get("total_latency_samples") or 0) <= 0
+        or (detail.get("avg_latency_ms") or 0) <= 0
+    ):
         return False
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
         if (
             method.get("protocol") == "nats"
-            and method.get("method") == "PUBLISH"
-            and "nefi.demo" in path
+            and method.get("method") == "REQUEST"
+            and "svc.lookup" in path
             and (method.get("total") or 0) > 0
+            and (method.get("avg_latency_ms") or 0) > 0
         ):
             return True
     return False
@@ -970,7 +976,7 @@ while time.time() < deadline:
 sql_expectation = ", PostgreSQL and MySQL semantic edges and latency details" if expect_sql else ""
 kafka_expectation = ", Kafka semantic edge and latency detail" if expect_kafka else ""
 amqp_expectation = ", AMQP semantic edge and detail" if expect_amqp else ""
-nats_expectation = ", NATS semantic edge and detail" if expect_nats else ""
+nats_expectation = ", NATS semantic edge and latency detail" if expect_nats else ""
 mongo_expectation = ", MongoDB semantic edge and latency detail" if expect_mongo else ""
 cassandra_expectation = ", Cassandra semantic edge and latency detail" if expect_cassandra else ""
 print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no unexpected namespace endpoints")
