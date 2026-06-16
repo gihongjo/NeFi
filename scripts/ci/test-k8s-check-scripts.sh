@@ -59,6 +59,15 @@ require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_KAFKA"
 require_text scripts/k8s-smoke-test.sh "Kafka semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "kafka-trafficgen"
 
+echo "[ci] optional protocol demo manifests are digest-pinned and wired to Makefile targets"
+require_text deploy/demo-sql-workloads.yaml "docker.io/library/postgres@sha256:"
+require_text deploy/demo-sql-workloads.yaml "docker.io/library/mysql@sha256:"
+require_text deploy/demo-kafka-workloads.yaml "docker.io/apache/kafka@sha256:"
+require_text Makefile "demo-sql-up:"
+require_text Makefile "demo-kafka-up:"
+require_text Makefile "NEFI_SMOKE_EXPECT_SQL=1"
+require_text Makefile "NEFI_SMOKE_EXPECT_KAFKA=1"
+
 echo "[ci] k8s check scripts reject invalid output modes"
 require_invalid_output_mode \
   smoke-output \
