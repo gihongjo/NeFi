@@ -99,6 +99,36 @@ func kafkaSemanticString(s string) []byte {
 	return out
 }
 
+func kafkaSemanticUnsignedVarint(n uint64) []byte {
+	out := make([]byte, 0, 5)
+	for {
+		b := byte(n & 0x7f)
+		n >>= 7
+		if n == 0 {
+			out = append(out, b)
+			return out
+		}
+		out = append(out, b|0x80)
+	}
+}
+
+func kafkaSemanticCompactString(s string) []byte {
+	out := kafkaSemanticUnsignedVarint(uint64(len(s) + 1))
+	out = append(out, []byte(s)...)
+	return out
+}
+
+func kafkaSemanticCompactNullableString(s string) []byte {
+	if s == "" {
+		return []byte{0}
+	}
+	return kafkaSemanticCompactString(s)
+}
+
+func kafkaSemanticCompactArrayLen(count int) []byte {
+	return kafkaSemanticUnsignedVarint(uint64(count + 1))
+}
+
 func kafkaSemanticProduceRequest(correlationID int32, topic string) []byte {
 	body := make([]byte, 0, 64)
 	body = binary.BigEndian.AppendUint16(body, 0) // Produce
@@ -114,6 +144,22 @@ func kafkaSemanticProduceRequest(correlationID int32, topic string) []byte {
 	return kafkaSemanticFrame(body)
 }
 
+func kafkaSemanticFlexibleProduceRequest(correlationID int32, topic string) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint16(body, 0) // Produce
+	body = binary.BigEndian.AppendUint16(body, 9)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, kafkaSemanticCompactNullableString("client-a")...)
+	body = append(body, 0) // request header tagged fields
+	body = append(body, kafkaSemanticCompactNullableString("")...)
+	body = binary.BigEndian.AppendUint16(body, 1)
+	body = binary.BigEndian.AppendUint32(body, 1000)
+	body = append(body, kafkaSemanticCompactArrayLen(1)...)
+	body = append(body, kafkaSemanticCompactString(topic)...)
+	body = append(body, []byte("record-payload")...)
+	return kafkaSemanticFrame(body)
+}
+
 func kafkaSemanticProduceResponse(correlationID int32, topic string, errorCode int16) []byte {
 	body := make([]byte, 0, 64)
 	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
@@ -123,6 +169,20 @@ func kafkaSemanticProduceResponse(correlationID int32, topic string, errorCode i
 	body = binary.BigEndian.AppendUint32(body, 0)
 	body = binary.BigEndian.AppendUint16(body, uint16(errorCode))
 	body = binary.BigEndian.AppendUint64(body, 123)
+	return kafkaSemanticFrame(body)
+}
+
+func kafkaSemanticFlexibleProduceResponse(correlationID int32, topic string, errorCode int16) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, 0)                        // response header tagged fields
+	body = binary.BigEndian.AppendUint32(body, 0) // throttle_time_ms
+	body = append(body, kafkaSemanticCompactArrayLen(1)...)
+	body = append(body, kafkaSemanticCompactString(topic)...)
+	body = append(body, kafkaSemanticCompactArrayLen(1)...)
+	body = binary.BigEndian.AppendUint32(body, 0)
+	body = binary.BigEndian.AppendUint16(body, uint16(errorCode))
+	body = append(body, []byte("record-payload")...)
 	return kafkaSemanticFrame(body)
 }
 
@@ -659,6 +719,50 @@ func TestSemanticEnricherKafkaResponseLatency(t *testing.T) {
 	}
 	if respMD.LatencyNs != 8_000 {
 		t.Fatalf("LatencyNs = %d, want 8000", respMD.LatencyNs)
+	}
+}
+
+func TestSemanticEnricherKafkaFlexibleResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoKafka,
+		624,
+		55,
+		7_000,
+		kafkaSemanticFlexibleProduceRequest(88, "orders.secret-tenant"),
+	)
+	reqMD := enricher.enrich(req, "kafka-client-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		reqMD.SemanticOperation != "PRODUCE" ||
+		reqMD.SemanticResource != "topic:orders.secret-tenant" ||
+		reqMD.SemanticAttributes["api"] != "PRODUCE" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	for _, forbidden := range []string{"record-payload", "client-a"} {
+		if strings.Contains(reqMD.SemanticResource, forbidden) {
+			t.Fatalf("request resource leaked %q: %q", forbidden, reqMD.SemanticResource)
+		}
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoKafka,
+		624,
+		55,
+		16_000,
+		kafkaSemanticFlexibleProduceResponse(88, "orders.secret-tenant", 0),
+	)
+	respMD := enricher.enrich(resp, "kafka-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		respMD.SemanticOperation != "PRODUCE" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 9_000 {
+		t.Fatalf("LatencyNs = %d, want 9000", respMD.LatencyNs)
 	}
 }
 

@@ -24,6 +24,36 @@ func kafkaNullableString(s string) []byte {
 	return kafkaString(s)
 }
 
+func kafkaUnsignedVarint(n uint64) []byte {
+	out := make([]byte, 0, 5)
+	for {
+		b := byte(n & 0x7f)
+		n >>= 7
+		if n == 0 {
+			out = append(out, b)
+			return out
+		}
+		out = append(out, b|0x80)
+	}
+}
+
+func kafkaCompactString(s string) []byte {
+	out := kafkaUnsignedVarint(uint64(len(s) + 1))
+	out = append(out, []byte(s)...)
+	return out
+}
+
+func kafkaCompactNullableString(s string) []byte {
+	if s == "" {
+		return []byte{0}
+	}
+	return kafkaCompactString(s)
+}
+
+func kafkaCompactArrayLen(count int) []byte {
+	return kafkaUnsignedVarint(uint64(count + 1))
+}
+
 func produceRequest(correlationID int32, topic string) []byte {
 	body := make([]byte, 0, 64)
 	body = binary.BigEndian.AppendUint16(body, uint16(APIProduce))
@@ -35,6 +65,22 @@ func produceRequest(correlationID int32, topic string) []byte {
 	body = binary.BigEndian.AppendUint32(body, 1)    // topic_data count
 	body = append(body, kafkaString(topic)...)       // topic
 	body = binary.BigEndian.AppendUint32(body, 0)    // partition_data count
+	body = append(body, []byte("record-payload")...) // parser must ignore trailing record data
+	return kafkaFrame(body)
+}
+
+func flexibleProduceRequest(correlationID int32, topic string) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint16(body, uint16(APIProduce))
+	body = binary.BigEndian.AppendUint16(body, 9)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, kafkaCompactNullableString("client-a")...)
+	body = append(body, 0) // request header tagged fields
+	body = append(body, kafkaCompactNullableString("")...)
+	body = binary.BigEndian.AppendUint16(body, 1)    // required_acks
+	body = binary.BigEndian.AppendUint32(body, 1000) // timeout_ms
+	body = append(body, kafkaCompactArrayLen(1)...)
+	body = append(body, kafkaCompactString(topic)...)
 	body = append(body, []byte("record-payload")...) // parser must ignore trailing record data
 	return kafkaFrame(body)
 }
@@ -51,12 +97,43 @@ func produceResponse(correlationID int32, topic string, errorCode int16) []byte 
 	return kafkaFrame(body)
 }
 
+func flexibleProduceResponse(correlationID int32, topic string, errorCode int16) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, 0)                        // response header tagged fields
+	body = binary.BigEndian.AppendUint32(body, 0) // throttle_time_ms
+	body = append(body, kafkaCompactArrayLen(1)...)
+	body = append(body, kafkaCompactString(topic)...)
+	body = append(body, kafkaCompactArrayLen(1)...)
+	body = binary.BigEndian.AppendUint32(body, 0) // partition_index
+	body = binary.BigEndian.AppendUint16(body, uint16(errorCode))
+	body = append(body, []byte("record-payload")...) // parser must ignore trailing response data
+	return kafkaFrame(body)
+}
+
 func TestParseProduceRequest(t *testing.T) {
 	msg := ParseRequest(produceRequest(42, "orders.secret-tenant"))
 	if msg == nil {
 		t.Fatal("ParseRequest() = nil")
 	}
 	if msg.APIKey != APIProduce || msg.APIVersion != 2 || msg.CorrelationID != 42 ||
+		msg.Operation != "PRODUCE" || msg.Resource != "topic:orders.secret-tenant" ||
+		msg.Topic != "orders.secret-tenant" {
+		t.Fatalf("request = %+v", msg)
+	}
+	for _, forbidden := range []string{"record-payload", "client-a"} {
+		if strings.Contains(msg.Resource, forbidden) {
+			t.Fatalf("request resource leaked %q: %q", forbidden, msg.Resource)
+		}
+	}
+}
+
+func TestParseFlexibleProduceRequest(t *testing.T) {
+	msg := ParseRequest(flexibleProduceRequest(42, "orders.secret-tenant"))
+	if msg == nil {
+		t.Fatal("ParseRequest() = nil")
+	}
+	if msg.APIKey != APIProduce || msg.APIVersion != 9 || msg.CorrelationID != 42 ||
 		msg.Operation != "PRODUCE" || msg.Resource != "topic:orders.secret-tenant" ||
 		msg.Topic != "orders.secret-tenant" {
 		t.Fatalf("request = %+v", msg)
@@ -78,10 +155,30 @@ func TestParseProduceResponseOK(t *testing.T) {
 	}
 }
 
+func TestParseFlexibleProduceResponseOK(t *testing.T) {
+	msg := ParseResponseWithVersion(flexibleProduceResponse(77, "orders", 0), APIProduce, 9)
+	if msg == nil {
+		t.Fatal("ParseResponseWithVersion() = nil")
+	}
+	if msg.CorrelationID != 77 || msg.Status != "OK" || msg.StatusCode != 0 || msg.Error {
+		t.Fatalf("response = %+v", msg)
+	}
+}
+
 func TestParseProduceResponseError(t *testing.T) {
 	msg := ParseResponse(produceResponse(77, "orders", 3), APIProduce)
 	if msg == nil {
 		t.Fatal("ParseResponse() = nil")
+	}
+	if msg.CorrelationID != 77 || msg.Status != "ERROR_3" || msg.StatusCode != 3 || !msg.Error {
+		t.Fatalf("response = %+v", msg)
+	}
+}
+
+func TestParseFlexibleProduceResponseError(t *testing.T) {
+	msg := ParseResponseWithVersion(flexibleProduceResponse(77, "orders", 3), APIProduce, 9)
+	if msg == nil {
+		t.Fatal("ParseResponseWithVersion() = nil")
 	}
 	if msg.CorrelationID != 77 || msg.Status != "ERROR_3" || msg.StatusCode != 3 || !msg.Error {
 		t.Fatalf("response = %+v", msg)

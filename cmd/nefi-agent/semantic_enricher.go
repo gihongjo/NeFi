@@ -110,13 +110,14 @@ type semanticKafkaKey struct {
 }
 
 type semanticKafkaEntry struct {
-	apiKey    int16
-	operation string
-	resource  string
-	topic     string
-	truncated bool
-	timestamp uint64
-	expiresAt time.Time
+	apiKey     int16
+	apiVersion int16
+	operation  string
+	resource   string
+	topic      string
+	truncated  bool
+	timestamp  uint64
+	expiresAt  time.Time
 }
 
 type semanticCQLKey struct {
@@ -646,7 +647,7 @@ func (e *semanticEnricher) enrichKafka(ev *model.DataEvent, podName string) agen
 	if correlationID, ok := kafkaparse.ParseResponseCorrelationID(ev.Payload()); ok {
 		key := semanticKafkaKey{podName: podName, pid: ev.PID, fd: ev.FD, correlationID: correlationID}
 		if entry, found := e.popKafka(key); found {
-			resp := kafkaparse.ParseResponse(ev.Payload(), entry.apiKey)
+			resp := kafkaparse.ParseResponseWithVersion(ev.Payload(), entry.apiKey, entry.apiVersion)
 			if resp == nil {
 				return agentgrpc.EventMetadata{}
 			}
@@ -662,13 +663,14 @@ func (e *semanticEnricher) enrichKafkaRequest(ev *model.DataEvent, podName strin
 		return agentgrpc.EventMetadata{}
 	}
 	entry := semanticKafkaEntry{
-		apiKey:    req.APIKey,
-		operation: req.Operation,
-		resource:  req.Resource,
-		topic:     req.Topic,
-		truncated: req.Truncated,
-		timestamp: ev.TimestampNs,
-		expiresAt: time.Now().Add(semanticCacheTTL),
+		apiKey:     req.APIKey,
+		apiVersion: req.APIVersion,
+		operation:  req.Operation,
+		resource:   req.Resource,
+		topic:      req.Topic,
+		truncated:  req.Truncated,
+		timestamp:  ev.TimestampNs,
+		expiresAt:  time.Now().Add(semanticCacheTTL),
 	}
 	key := semanticKafkaKey{podName: podName, pid: ev.PID, fd: ev.FD, correlationID: req.CorrelationID}
 	e.setKafka(key, entry)

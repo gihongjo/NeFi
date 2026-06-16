@@ -18,6 +18,7 @@ const (
 	APIProduce  int16 = 0
 	APIFetch    int16 = 1
 	APIMetadata int16 = 3
+	APIVersions int16 = 18
 )
 
 type Request struct {
@@ -54,10 +55,23 @@ func ParseRequest(payload []byte) *Request {
 
 	operation := APIName(apiKey)
 	off := kafkaRequestMinLen
-	var okHeader bool
-	_, off, okHeader, truncated = readNullableString(frame, off, truncated)
-	if !okHeader {
-		return nil
+	if requestHeaderFlexible(apiKey, apiVersion) {
+		var okHeader bool
+		_, off, okHeader, truncated = readCompactNullableString(frame, off, truncated)
+		if !okHeader {
+			return nil
+		}
+		var okTags bool
+		off, okTags, truncated = skipTaggedFields(frame, off, truncated)
+		if !okTags {
+			return nil
+		}
+	} else {
+		var okHeader bool
+		_, off, okHeader, truncated = readNullableString(frame, off, truncated)
+		if !okHeader {
+			return nil
+		}
 	}
 
 	topic, topicTruncated := firstRequestTopic(apiKey, apiVersion, frame, off)
@@ -90,6 +104,13 @@ func ParseResponseCorrelationID(payload []byte) (int32, bool) {
 // ParseResponse returns metadata for a Kafka response frame. The request API key
 // is needed because Kafka response bodies are API-specific.
 func ParseResponse(payload []byte, apiKey int16) *Response {
+	return ParseResponseWithVersion(payload, apiKey, -1)
+}
+
+// ParseResponseWithVersion returns metadata for a Kafka response frame. The
+// request API version lets the parser account for flexible response headers and
+// compact body encodings without exposing record payloads.
+func ParseResponseWithVersion(payload []byte, apiKey int16, apiVersion int16) *Response {
 	frame, truncated, ok := frameBody(payload)
 	if !ok || len(frame) < kafkaResponseMinLen {
 		return nil
@@ -98,7 +119,15 @@ func ParseResponse(payload []byte, apiKey int16) *Response {
 	if correlationID < 0 {
 		return nil
 	}
-	statusCode, found, errorTruncated := responseErrorCode(apiKey, frame[4:])
+	bodyOff := kafkaResponseMinLen
+	if responseHeaderFlexible(apiKey, apiVersion) {
+		var okTags bool
+		bodyOff, okTags, truncated = skipTaggedFields(frame, bodyOff, truncated)
+		if !okTags {
+			return nil
+		}
+	}
+	statusCode, found, errorTruncated := responseErrorCode(apiKey, apiVersion, frame[bodyOff:])
 	truncated = truncated || errorTruncated
 	status := "OK"
 	isError := false
@@ -113,6 +142,25 @@ func ParseResponse(payload []byte, apiKey int16) *Response {
 		Error:         isError,
 		Truncated:     truncated,
 	}
+}
+
+func requestHeaderFlexible(apiKey int16, apiVersion int16) bool {
+	switch apiKey {
+	case APIProduce:
+		return apiVersion >= 9
+	case APIFetch:
+		return apiVersion >= 12
+	case APIMetadata:
+		return apiVersion >= 9
+	case APIVersions:
+		return apiVersion >= 3
+	default:
+		return false
+	}
+}
+
+func responseHeaderFlexible(apiKey int16, apiVersion int16) bool {
+	return requestHeaderFlexible(apiKey, apiVersion)
 }
 
 func frameBody(payload []byte) ([]byte, bool, bool) {
@@ -149,6 +197,9 @@ func firstRequestTopic(apiKey int16, apiVersion int16, frame []byte, off int) (s
 }
 
 func firstProduceTopic(apiVersion int16, frame []byte, off int) (string, bool) {
+	if apiVersion >= 9 {
+		return firstFlexibleProduceTopic(frame, off)
+	}
 	truncated := false
 	if apiVersion >= 3 {
 		_, next, ok, t := readNullableString(frame, off, false)
@@ -164,6 +215,32 @@ func firstProduceTopic(apiVersion int16, frame []byte, off int) (string, bool) {
 	off += 6 // required_acks INT16 + timeout_ms INT32
 	topic, t := firstTopicFromArray(frame, off)
 	return topic, truncated || t
+}
+
+func firstFlexibleProduceTopic(frame []byte, off int) (string, bool) {
+	truncated := false
+	_, off, ok, t := readCompactNullableString(frame, off, truncated)
+	truncated = truncated || t
+	if !ok {
+		return "", truncated
+	}
+	if off+6 > len(frame) {
+		return "", true
+	}
+	off += 6 // required_acks INT16 + timeout_ms INT32
+	topicCount, off, ok, t := readCompactArrayLength(frame, off, truncated)
+	truncated = truncated || t
+	if !ok {
+		return "", truncated
+	}
+	if topicCount <= 0 {
+		return "", truncated
+	}
+	topic, _, ok, t := readCompactString(frame, off, truncated)
+	if !ok {
+		return "", t
+	}
+	return topic, t
 }
 
 func firstFetchTopic(apiVersion int16, frame []byte, off int) (string, bool) {
@@ -202,9 +279,12 @@ func firstTopicFromArray(frame []byte, off int) (string, bool) {
 	return topic, truncated
 }
 
-func responseErrorCode(apiKey int16, body []byte) (int16, bool, bool) {
+func responseErrorCode(apiKey int16, apiVersion int16, body []byte) (int16, bool, bool) {
 	switch apiKey {
 	case APIProduce:
+		if apiVersion >= 9 {
+			return firstFlexibleTopicPartitionError(body)
+		}
 		return firstTopicPartitionError(body)
 	default:
 		return 0, false, false
@@ -235,6 +315,37 @@ func firstTopicPartitionError(body []byte) (int16, bool, bool) {
 	}
 	off += 4 // partition INT32
 	return int16(binary.BigEndian.Uint16(body[off : off+2])), true, false
+}
+
+func firstFlexibleTopicPartitionError(body []byte) (int16, bool, bool) {
+	if len(body) < 4 {
+		return 0, false, true
+	}
+	off := 4 // throttle_time_ms INT32
+	topicCount, next, ok, truncated := readCompactArrayLength(body, off, false)
+	if !ok {
+		return 0, false, truncated
+	}
+	off = next
+	if topicCount <= 0 {
+		return 0, false, truncated
+	}
+	_, off, ok, truncated = readCompactString(body, off, truncated)
+	if !ok {
+		return 0, false, truncated
+	}
+	partitionCount, off, ok, truncated := readCompactArrayLength(body, off, truncated)
+	if !ok {
+		return 0, false, truncated
+	}
+	if partitionCount <= 0 {
+		return 0, false, truncated
+	}
+	if off+6 > len(body) {
+		return 0, false, true
+	}
+	off += 4 // partition_index INT32
+	return int16(binary.BigEndian.Uint16(body[off : off+2])), true, truncated
 }
 
 func readInt32(buf []byte, off int) (int32, int, bool) {
@@ -276,6 +387,88 @@ func readString(buf []byte, off int, truncated bool) (string, int, bool, bool) {
 	}
 	value, capped := sanitizeKafkaTopic(buf[off : off+n])
 	return value, off + n, true, truncated || capped
+}
+
+func readCompactNullableString(buf []byte, off int, truncated bool) (string, int, bool, bool) {
+	n, off, ok := readUnsignedVarint(buf, off)
+	if !ok {
+		return "", off, false, true
+	}
+	if n == 0 {
+		return "", off, true, truncated
+	}
+	length := int(n - 1)
+	if off+length > len(buf) {
+		length = len(buf) - off
+		truncated = true
+	}
+	value, capped := sanitizeKafkaTopic(buf[off : off+length])
+	return value, off + length, true, truncated || capped
+}
+
+func readCompactString(buf []byte, off int, truncated bool) (string, int, bool, bool) {
+	value, next, ok, truncated := readCompactNullableString(buf, off, truncated)
+	if !ok || next == off+1 {
+		return "", next, false, truncated
+	}
+	return value, next, true, truncated
+}
+
+func readCompactArrayLength(buf []byte, off int, truncated bool) (int, int, bool, bool) {
+	n, next, ok := readUnsignedVarint(buf, off)
+	if !ok {
+		return 0, next, false, true
+	}
+	if n == 0 {
+		return -1, next, true, truncated
+	}
+	if n > 1_000_000 {
+		return 0, next, false, true
+	}
+	return int(n - 1), next, true, truncated
+}
+
+func skipTaggedFields(buf []byte, off int, truncated bool) (int, bool, bool) {
+	count, off, ok := readUnsignedVarint(buf, off)
+	if !ok {
+		return off, false, true
+	}
+	if count > 64 {
+		return off, false, true
+	}
+	for i := uint64(0); i < count; i++ {
+		_, next, ok := readUnsignedVarint(buf, off)
+		if !ok {
+			return next, false, true
+		}
+		off = next
+		size, next, ok := readUnsignedVarint(buf, off)
+		if !ok {
+			return next, false, true
+		}
+		off = next
+		if size > uint64(len(buf)-off) {
+			return len(buf), false, true
+		}
+		off += int(size)
+	}
+	return off, true, truncated
+}
+
+func readUnsignedVarint(buf []byte, off int) (uint64, int, bool) {
+	var value uint64
+	for shift := uint(0); shift < 35; shift += 7 {
+		if off >= len(buf) {
+			return 0, off, false
+		}
+		b := buf[off]
+		off++
+		value |= uint64(b&0x7f) << shift
+		if b&0x80 == 0 {
+			return value, off, true
+		}
+	}
+	return 0, off, false
 }
 
 func kafkaResource(operation string, topic string) string {
