@@ -1855,6 +1855,84 @@ func TestGetEdgeLatencyIncludesGenericSemanticSummary(t *testing.T) {
 	}
 }
 
+func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
+	cases := []struct {
+		bpfProtocol uint32
+		protocol    string
+		operation   string
+		resource    string
+		status      int32
+	}{
+		{uint32(model.ProtoPgSQL), model.SemanticProtocolPostgreSQL, "SELECT", "query:pg-fingerprint", 0},
+		{uint32(model.ProtoMySQL), model.SemanticProtocolMySQL, "SELECT", "query:mysql-fingerprint", 0},
+		{uint32(model.ProtoKafka), model.SemanticProtocolKafka, "PRODUCE", "topic:orders", 0},
+		{uint32(model.ProtoAMQP), model.SemanticProtocolAMQP, "PUBLISH", "routing:orders.created", 0},
+		{uint32(model.ProtoNATS), model.SemanticProtocolNATS, "PUBLISH", "subject:orders.created", 0},
+		{uint32(model.ProtoMongo), model.SemanticProtocolMongoDB, "FIND", "collection:orders", 0},
+		{uint32(model.ProtoCQL), model.SemanticProtocolCassandra, "SELECT", "query:cql-fingerprint", 0},
+	}
+	events := make([]*nefiv1.TraceEvent, 0, len(cases))
+	for i, tc := range cases {
+		events = append(events, &nefiv1.TraceEvent{
+			Protocol:           tc.bpfProtocol,
+			Namespace:          "ns",
+			PodName:            "client-abcdef123-abcde",
+			RemoteNs:           "ns",
+			RemotePod:          "server-abcdef123-abcde",
+			RemoteKind:         model.EndpointKindWorkload,
+			Direction:          1,
+			SemanticProtocol:   tc.protocol,
+			SemanticOperation:  tc.operation,
+			SemanticResource:   tc.resource,
+			SemanticStatusCode: tc.status,
+			SemanticStatus:     "OK",
+			SemanticResult:     uint32(model.SemanticResultSuccess),
+			LatencyNs:          uint64(i+1) * 1_000_000,
+		})
+	}
+	s := &fakeStore{events: events}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology/edge/latency?src=ns/client&dst=ns/server", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp edgeLatencyResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.MatchedEvents != len(cases) || resp.SampleCount != len(cases) {
+		t.Fatalf("summary counts = matched:%d samples:%d, want %d/%d", resp.MatchedEvents, resp.SampleCount, len(cases), len(cases))
+	}
+	if len(resp.Methods) != len(cases) {
+		t.Fatalf("methods = %+v, want %d expanded protocol summaries", resp.Methods, len(cases))
+	}
+
+	byProtocol := make(map[string]edgeMethodResponse, len(resp.Methods))
+	for _, method := range resp.Methods {
+		byProtocol[method.Protocol] = method
+	}
+	for _, tc := range cases {
+		got, ok := byProtocol[tc.protocol]
+		if !ok {
+			t.Fatalf("missing protocol summary %q in %+v", tc.protocol, resp.Methods)
+		}
+		if got.Method != tc.operation || got.Path != tc.resource {
+			t.Fatalf("%s identity = %+v, want %s/%s", tc.protocol, got, tc.operation, tc.resource)
+		}
+		if got.Total != 1 || got.Success != 1 || got.Error != 0 || got.SuccessRate != 100 {
+			t.Fatalf("%s counts = %+v", tc.protocol, got)
+		}
+		if len(got.StatusCounts) != 1 || got.StatusCounts[0].Status != tc.status || got.StatusCounts[0].Count != 1 {
+			t.Fatalf("%s status counts = %+v", tc.protocol, got.StatusCounts)
+		}
+	}
+}
+
 func TestGetEdgeLatencyUsesOwnerWorkloadResolver(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
 		{
