@@ -446,6 +446,34 @@ func TestSemanticEnricherRedisSkipsUnmatchedResponse(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherRedisMonitorIsIgnored(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoRedis,
+		503,
+		24,
+		1_000,
+		[]byte("*1\r\n$7\r\nMONITOR\r\n"),
+	)
+	reqMD := enricher.enrich(req, "redis-monitor-abc12-def34")
+	if reqMD.SemanticProtocol != "" || reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("monitor request metadata = %+v, want empty", reqMD)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoRedis,
+		503,
+		24,
+		2_000,
+		[]byte("+1700000000.000000 [0 10.0.0.1:12345] \"SET\" \"tenant:secret\" \"raw-value\"\r\n"),
+	)
+	respMD := enricher.enrich(resp, "redis-monitor-abc12-def34")
+	if respMD.SemanticProtocol != "" || respMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("monitor output metadata = %+v, want empty", respMD)
+	}
+}
+
 func TestSemanticEnricherPostgreSQLResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 

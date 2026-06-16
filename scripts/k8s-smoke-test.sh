@@ -268,9 +268,7 @@ def is_redis_edge(edge):
     src = edge.get("source", "")
     dst = edge.get("target", "")
     total = edge.get("total") or 0
-    redis_source = (
-        "redis-trafficgen" in src or "redis-monitor" in src
-    ) and "redis" in dst
+    redis_source = src == f"{demo_ns}/redis-trafficgen" and "redis" in dst
     return redis_source and total > 0 and has_semantic_summary(edge, "redis")
 
 

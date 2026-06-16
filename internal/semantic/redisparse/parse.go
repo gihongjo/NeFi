@@ -96,6 +96,9 @@ func parseArray(payload []byte) *Message {
 	}
 
 	command := normalizeCommand(items[0])
+	if isDisallowedCommand(command) {
+		return nil
+	}
 	if !isKnownCommand(command) {
 		return &Message{Response: &Response{Status: "ARRAY", Truncated: truncated}}
 	}
@@ -145,7 +148,7 @@ func parseInlineRequest(payload []byte) *Request {
 		return nil
 	}
 	command := normalizeCommand(fields[0])
-	if !isKnownCommand(command) {
+	if isDisallowedCommand(command) || !isKnownCommand(command) {
 		return nil
 	}
 	resource, keyCount, truncated := commandResource(command, fields[1:], len(fields)-1)
@@ -326,5 +329,14 @@ func isKnownCommand(command string) bool {
 		return true
 	default:
 		return commandHasKey(command)
+	}
+}
+
+func isDisallowedCommand(command string) bool {
+	switch command {
+	case "MONITOR":
+		return true
+	default:
+		return false
 	}
 }

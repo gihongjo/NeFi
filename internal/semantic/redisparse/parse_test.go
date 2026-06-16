@@ -97,3 +97,15 @@ func TestParseArrayResponseDoesNotBecomeUnknownCommand(t *testing.T) {
 		t.Fatalf("response = %+v", msg.Response)
 	}
 }
+
+func TestParseMonitorCommandIsIgnored(t *testing.T) {
+	tests := [][]byte{
+		[]byte("*1\r\n$7\r\nMONITOR\r\n"),
+		[]byte("MONITOR\r\n"),
+	}
+	for _, input := range tests {
+		if msg := Parse(input); msg != nil {
+			t.Fatalf("Parse(%q) = %+v, want nil", input, msg)
+		}
+	}
+}
