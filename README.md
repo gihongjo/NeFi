@@ -108,6 +108,8 @@ Post-MVP improvement candidates and priorities are tracked in [docs/improvement-
 
 Methods for discovering new post-MVP improvement candidates are tracked in [docs/improvement-discovery.ko.md](docs/improvement-discovery.ko.md) (Korean).
 
+Protocol expansion toward Pixie-like coverage is tracked in [docs/protocol-expansion-roadmap.ko.md](docs/protocol-expansion-roadmap.ko.md) (Korean).
+
 Security/privacy exposure criteria for API/UI/WebSocket access are tracked in [docs/security-privacy.ko.md](docs/security-privacy.ko.md) (Korean).
 
 Supported topology edge combinations are tracked in [docs/topology-edge-matrix.ko.md](docs/topology-edge-matrix.ko.md) (Korean).

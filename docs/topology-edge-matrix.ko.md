@@ -2,6 +2,8 @@
 
 이 문서는 `/api/v1/topology`가 지원해야 하는 edge 조합을 고정한다. 새 edge source, endpoint type, protocol, metric 필드를 추가할 때는 이 표와 `internal/server/api` topology test를 함께 갱신해야 한다.
 
+Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md)에서 관리한다. 새 protocol을 제품 기능으로 추가할 때는 이 문서의 Edge Matrix에 semantic edge, TCP fallback, 병합 edge, UI 표시 기준을 함께 추가한다.
+
 ## Endpoint Type
 
 | Type | ID 형식 | 설명 |

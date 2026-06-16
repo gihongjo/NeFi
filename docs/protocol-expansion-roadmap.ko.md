@@ -1,0 +1,224 @@
+# nefi protocol 확장 로드맵
+
+이 문서는 nefi가 현재 HTTP/gRPC/TCP 중심 topology에서 Pixie 수준의 protocol coverage로 확장하기 위해 필요한 기반 기능, protocol별 구현 항목, server/API/UI 시각화 변경, 검증 기준을 정리한다.
+
+기준 protocol 목록은 Pixie의 공식 지원 목록을 참고한다: HTTP, HTTP2/gRPC, DNS, Redis, MySQL, PostgreSQL, Kafka, AMQP, NATS, MongoDB, Cassandra. 참고 문서: [Pixie Data Sources](https://docs.px.dev/about-pixie/data-sources/).
+
+## 기본 방향
+
+nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic topology다.
+
+- raw payload, SQL 원문, message body, Redis value, Kafka payload, AMQP/NATS body, MongoDB document는 agent 밖으로 보내지 않는다.
+- protocol parser는 topology와 latency 판단에 필요한 구조화 metadata만 만든다.
+- metadata도 cardinality와 민감도 기준으로 제한한다. query name, key, topic, subject, table, collection 같은 값은 cap, redaction, fingerprint를 기본으로 한다.
+- 새 protocol은 canary에서 명시 flag로 켜고, drop/reserve failure와 CPU/memory 기준을 통과한 뒤 기본 활성화 여부를 결정한다.
+- TLS 위 protocol parsing은 plaintext protocol parser와 redaction 정책이 먼저 안정화된 뒤 별도 단계로 검토한다.
+
+## 현재 상태
+
+현재 `/api/v1/topology`의 protocol label은 세 가지다.
+
+| Protocol | 현재 의미 | Semantic metric |
+| --- | --- | --- |
+| `http` | HTTP/1.x request/response metadata | method, path, status, latency |
+| `grpc` | HTTP/2/gRPC 또는 Go gRPC uprobe metadata | gRPC path, status, latency |
+| `tcp` | established socket connection hint | 없음 |
+
+BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
+
+| 번호 | 이름 | 현재 제품 사용 상태 |
+| --- | --- | --- |
+| 1 | HTTP | semantic metric 사용 |
+| 2 | HTTP2 | gRPC semantic 보조 경로로 사용 |
+| 3 | MySQL | 감지 enum 존재, semantic pipeline 미연결 |
+| 4 | CQL | 감지 enum 존재, semantic pipeline 미연결 |
+| 5 | PgSQL | 감지 enum 존재, semantic pipeline 미연결 |
+| 6 | DNS | 감지 enum 존재, semantic pipeline 미연결 |
+| 7 | Redis | 감지 enum 존재, semantic pipeline 미연결 |
+| 8 | NATS | 감지 enum 존재, semantic pipeline 미연결 |
+| 9 | Mongo | 감지 enum 존재, semantic pipeline 미연결 |
+| 10 | Kafka | 감지 enum 존재, semantic pipeline 미연결 |
+| 12 | AMQP | 감지 enum 존재, semantic pipeline 미연결 |
+| 13 | TLS | uprobe 구현 존재, 기본 manifest off |
+| 14 | GRPC_HDR | Go gRPC uprobe semantic metric 사용 |
+
+현재 agent 이벤트 루프는 HTTP, HTTP2, TLS, GRPC header만 server로 보낸다. 따라서 새 protocol 확장은 BPF 감지 자체보다 agent-side metadata 승격, redaction, agent-server contract, server aggregation, UI 해석 모델을 함께 확장하는 작업이다.
+
+## 공통 기반 작업
+
+### Protocol registry
+
+protocol별 분산 상수를 줄이기 위해 registry를 둔다.
+
+| 필드 | 용도 |
+| --- | --- |
+| protocol id | BPF/model/proto numeric protocol 값 |
+| API label | topology `protocols[]`에 들어갈 소문자 label |
+| UI label | graph badge와 filter label |
+| category | `http`, `grpc`, `dns`, `cache`, `database`, `queue`, `document`, `tcp` |
+| parser | `internal/semantic/<protocol>parse` parser |
+| redaction policy | 원문 금지, segment masking, hash/fingerprint, allowlist 여부 |
+| cardinality cap | edge별 resource/operation key cap |
+| default enable | 기본 on/off, canary flag, 운영 승격 조건 |
+
+registry는 agent, server, UI가 같은 protocol label을 쓰게 하는 기준이다. UI-only label이나 server-only label을 따로 만들지 않는다.
+
+### Generic semantic metadata
+
+HTTP/gRPC 전용 필드와 별개로 non-HTTP protocol을 담을 공통 metadata를 설계한다.
+
+| 필드 | 의미 |
+| --- | --- |
+| `semantic_protocol` | `dns`, `redis`, `postgresql`, `mysql`, `kafka`, `amqp`, `nats`, `mongodb`, `cassandra` |
+| `operation` | command, SQL operation, Kafka API, DNS query type 등 |
+| `resource` | redacted query name, key shape, table, topic, queue, subject, collection 등 |
+| `status` | protocol status, response code, SQLSTATE, error code, rcode 등 |
+| `success` | protocol별 성공 여부 |
+| `latency_ns` | request-response correlation 결과 |
+| `attributes` | UI summary에 필요한 제한된 key-value metadata |
+| `truncated` | cardinality나 길이 제한으로 상세가 생략됐는지 |
+
+`TraceEvent`의 raw payload는 계속 비활성 기본값을 유지한다. parser 회귀 확인을 위한 debug payload 경로가 필요하더라도 canary/debug 전용으로 문서화하고 운영 기본 경로에는 넣지 않는다.
+
+### Parser와 correlation
+
+protocol parser는 payload 전체 보관이 아니라 request/response metadata를 만드는 데 집중한다.
+
+- parser 패키지는 `internal/semantic/<protocol>parse`로 분리한다.
+- parser 입력은 최대 캡처 바이트이며, truncated frame을 실패가 아닌 partial metadata로 처리할 수 있어야 한다.
+- request-response correlation key는 `(pid, fd)` 또는 protocol correlation id를 사용한다.
+- cache TTL, cleanup interval, max entries를 protocol별로 제한한다.
+- parser가 확신하지 못하는 frame은 semantic metric으로 승격하지 않고 TCP-only edge로 남긴다.
+
+### Server aggregation과 API
+
+server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protocol을 같은 semantic edge로 합친다.
+
+- topology edge의 `protocols[]`에 protocol label을 추가한다.
+- `total`, `success`, `error`, `success_rate`, `avg_latency_ms`, `semantic_count`, `method_count`는 protocol 공통 metric으로 유지한다.
+- method/path summary는 `operation/resource/status` summary로 확장한다.
+- 기존 HTTP/gRPC 클라이언트를 깨지 않도록 새 필드는 optional로 추가한다.
+- high-cardinality resource는 cap에 도달해도 edge aggregate는 전체 이벤트 기준으로 유지한다.
+
+### 보안과 프라이버시
+
+새 protocol은 [security-privacy.ko.md](security-privacy.ko.md)의 raw payload 금지 원칙을 따른다.
+
+- Redis key/value, SQL query, Kafka payload, AMQP/NATS body, MongoDB document, Cassandra CQL 원문은 저장/전송하지 않는다.
+- resource 값은 기본적으로 normalized, redacted, hashed, capped 중 하나로 처리한다.
+- UI/API/WebSocket/log에는 parser debug raw bytes를 노출하지 않는다.
+- 운영 이슈나 screenshot 공유 시 protocol-specific metadata가 tenant, account, token 값을 포함하지 않는지 확인한다.
+
+## 구현 순서
+
+우선순위는 Kubernetes topology 가치, 구현 난이도, 오버헤드, 프라이버시 리스크를 함께 본다.
+
+| 단계 | Protocol | 이유 | 기본 활성화 목표 |
+| --- | --- | --- | --- |
+| 1 | DNS | service discovery 흐름을 직접 보여주며 구현 대비 효과가 큼 | canary 검증 후 on 후보 |
+| 2 | Redis | 현재 demo에도 존재하지만 TCP-only로 보임 | canary 검증 후 on 후보 |
+| 3 | PostgreSQL, MySQL | 운영 환경에서 핵심 DB 의존성을 semantic edge로 승격 | 초기 off, 명시 enable |
+| 4 | Kafka | topic 기반 비동기 의존성 시각화 가치가 큼 | 초기 off, 명시 enable |
+| 5 | AMQP, NATS | queue/pub-sub topology 보강 | 초기 off, 명시 enable |
+| 6 | MongoDB, Cassandra | document/NoSQL/CQL workload 지원 | 초기 off, 명시 enable |
+
+## Protocol별 계획
+
+| Protocol | 수집 metadata | 금지 데이터 | Edge/시각화 | 주요 난이도 |
+| --- | --- | --- | --- | --- |
+| DNS | redacted query name, qtype, rcode, latency | full packet, raw domain list 무제한 저장 | workload -> DNS server edge detail에 query summary 표시. domain node는 후순위 | UDP/TCP DNS 처리, query cardinality |
+| Redis | command, redacted key shape, OK/ERR, latency | value, full key 원문, MONITOR payload | workload -> redis edge에 command summary 표시 | pipelining, RESP partial frame |
+| PostgreSQL | operation, normalized query fingerprint, optional table, SQLSTATE, latency | SQL 원문, bind value | workload -> database edge에 operation/fingerprint summary 표시 | startup/auth, prepared statement, response mapping |
+| MySQL | command, normalized query fingerprint, optional table, error code, latency | SQL 원문, bind value | PostgreSQL과 같은 SQL summary UI 사용 | packet split, prepared statement |
+| Kafka | api key, topic, producer/consumer 방향, error code, latency | record payload, key/value | workload -> broker edge 우선. topic virtual node는 후순위 | correlation id, batching, topic cardinality |
+| AMQP | publish/deliver, exchange, queue/routing key redacted, latency/error | message body, headers 원문 | workload -> broker edge와 queue/exchange summary | frame 분할, routing metadata 민감도 |
+| NATS | publish/subscribe/request, subject redacted, status, latency | message body | workload -> broker edge와 subject summary | subject cardinality, request-reply correlation |
+| MongoDB | command, database, collection, status/error, latency | document body, filter/update document | workload -> mongodb edge detail에 command summary | OP_MSG section parsing, compression |
+| Cassandra | operation, keyspace/table 추정, status/error, latency | CQL 원문, bind value | workload -> cassandra edge detail에 operation summary | binary frame, prepared statement |
+
+## TLS 확장
+
+TLS는 별도 protocol badge가 아니라 plaintext protocol parsing을 가능하게 하는 관측 경로다.
+
+- OpenSSL/GoTLS uprobe는 기본 off를 유지한다.
+- plaintext HTTP/gRPC 외 protocol parser가 안정화되기 전에는 TLS 위 DB/queue parsing을 켜지 않는다.
+- TLS uprobe enable은 workload allowlist와 canary node 제한을 필수로 둔다.
+- TLS 경로에서도 raw plaintext payload forwarding은 금지한다.
+- TLS overhead 검증은 protocol별 plaintext 검증과 별도 측정으로 분리한다.
+
+## UI 시각화 계획
+
+Topology UI는 현재 `semantic_metric`, `tcp_only`, `metadata_only` 구분을 유지한다.
+
+| UI 항목 | 확장 방향 |
+| --- | --- |
+| protocol badge | `HTTP`, `GRPC`, `DNS`, `REDIS`, `SQL`, `KAFKA`, `AMQP`, `NATS`, `MONGO`, `CQL`, `TCP` |
+| protocol filter | edge source filter와 별도로 protocol multi-select 또는 segmented filter 제공 |
+| edge detail | 공통 metric과 protocol-specific summary를 분리 |
+| latency panel | protocol별 operation/resource summary와 status distribution 표시 |
+| truncation 표시 | resource summary cap, sample cap, method/resource key cap을 명확히 표시 |
+| legend | semantic protocol edge, TCP-only edge, service backend edge를 계속 구분 |
+
+공통 detail:
+
+- total, success, error, success rate
+- avg/p50/p95/p99 latency
+- observed_by, observation_sources
+- semantic_count, tcp_hint_count
+- method/resource count와 truncation 상태
+
+protocol-specific detail:
+
+- DNS: qtype, rcode, redacted query summary
+- Redis: command, OK/ERR, key shape summary
+- SQL: operation, fingerprint, optional table, SQLSTATE/error code
+- Kafka: api key, topic, producer/consumer 방향, error code
+- AMQP/NATS: publish/consume, exchange/queue/subject summary
+- MongoDB/Cassandra: command/operation, database/keyspace, collection/table, status
+
+## Topology matrix 갱신 기준
+
+새 protocol을 구현할 때는 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)에 다음 행을 추가한다.
+
+- workload -> workload 또는 workload -> service semantic edge
+- semantic protocol + TCP hint 병합 edge
+- external/node/loopback endpoint와 결합되는 경우
+- protocol-specific summary가 없는 TCP-only fallback edge
+- service backend metadata edge와 혼동되지 않는 UI 표시 기준
+
+각 protocol 행은 source/target type, `kind`, `observed_by`, `protocols[]`, semantic metric 여부, TCP hint 병합 여부, 주요 검증 항목을 포함해야 한다.
+
+## Demo와 검증 계획
+
+protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 둔다.
+
+| 단계 | Demo workload | Smoke 기준 |
+| --- | --- | --- |
+| DNS | dnsutils 또는 busybox nslookup loop | DNS semantic edge와 rcode summary 표시 |
+| Redis | 기존 redis demo 확장 | Redis command summary와 TCP fallback 병합 |
+| PostgreSQL/MySQL | 경량 DB + client loop | SQL operation summary와 query 원문 미노출 |
+| Kafka | single broker + producer/consumer | topic summary와 broker edge 표시 |
+| AMQP/NATS | broker + pub/sub client | queue/subject summary 표시 |
+| MongoDB/Cassandra | 경량 server + client | command/operation summary 표시 |
+
+공통 검증:
+
+- parser unit test: 정상 frame, truncated frame, malformed payload, redaction.
+- agent test: protocol filter, metadata-only 전송, sender queue drop 없음.
+- server test: generic semantic aggregation, latency summary, method/resource cap.
+- UI test: protocol badge/filter/detail panel, truncation 표시.
+- Kubernetes smoke: protocol별 demo workload 추가 후 `make demo-test`, `make demo-overhead`, short soak.
+- 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory 비교.
+- system/CNI namespace exclusion 유지 확인.
+
+## 완료 기준
+
+각 protocol은 다음 조건을 모두 만족해야 완료로 본다.
+
+- raw payload 없이 topology semantic edge가 생성된다.
+- protocol-specific metadata가 redaction/cap 정책을 통과한다.
+- TCP-only fallback과 semantic edge 병합이 기존 UI 의미 구분을 깨지 않는다.
+- `/api/v1/topology`, `/api/v1/topology/edge/latency`, `/ws`에서 protocol label과 summary가 일관된다.
+- `make demo-overhead`와 short soak에서 drop/reserve failure delta가 0이다.
+- canary에서 CPU/memory budget을 초과하지 않는다.
+- 문서, topology edge matrix, troubleshooting, user guide가 같은 protocol 상태를 설명한다.

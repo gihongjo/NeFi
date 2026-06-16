@@ -112,6 +112,8 @@ MVP 이후 지속 개선 후보와 우선순위는 [docs/improvement-roadmap.ko.
 
 새 개선 후보를 찾는 절차는 [docs/improvement-discovery.ko.md](docs/improvement-discovery.ko.md)에 정리합니다.
 
+Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [docs/protocol-expansion-roadmap.ko.md](docs/protocol-expansion-roadmap.ko.md)에 정리합니다.
+
 Topology edge 조합과 기대 의미는 [docs/topology-edge-matrix.ko.md](docs/topology-edge-matrix.ko.md)에 고정합니다.
 
 - [ ] 영구 저장소 연동 (현재 서버 재시작 시 데이터 초기화)
