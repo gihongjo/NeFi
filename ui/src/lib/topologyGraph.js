@@ -1,3 +1,5 @@
+import { protocolGraphLabel, protocolLabelStyle } from './protocols.js';
+
 export function edgeObservedBy(edge) {
   return edge?.observed_by || ((edge?.total || 0) === 0 ? 'conn_hint' : 'metrics');
 }
@@ -38,8 +40,8 @@ export function edgeGraphLabel(edge) {
   const kind = edgeKind(edge || {});
   if (kind === 'service_backend') return 'BACKEND';
   if (kind === 'tcp_hint') return 'TCP';
-  const protocols = edgeProtocols(edge || {}).filter(p => p !== 'tcp').map(p => p.toUpperCase());
-  if (protocols.length > 0) return protocols.join('+');
+  const label = protocolGraphLabel(edgeProtocols(edge || {}));
+  if (label) return label;
   return 'METRIC';
 }
 
@@ -47,10 +49,7 @@ export function edgeLabelStyle(edge) {
   const kind = edgeKind(edge || {});
   if (kind === 'service_backend') return { color: '#fef3c7', bg: '#92400e' };
   if (kind === 'tcp_hint') return { color: '#e2e8f0', bg: '#475569' };
-  const protocols = edgeProtocols(edge || {});
-  if (protocols.includes('grpc')) return { color: '#dbeafe', bg: '#1d4ed8' };
-  if (protocols.includes('http')) return { color: '#dcfce7', bg: '#15803d' };
-  return { color: '#e2e8f0', bg: '#334155' };
+  return protocolLabelStyle(edgeProtocols(edge || {}));
 }
 
 export function edgeMetricState(edge) {

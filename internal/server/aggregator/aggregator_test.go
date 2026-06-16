@@ -292,6 +292,9 @@ func TestAggregator_ServiceRemoteEdge(t *testing.T) {
 	if edge.HTTPCount != 1 || edge.GRPCCount != 0 {
 		t.Fatalf("service edge protocols = http:%d grpc:%d, want http:1 grpc:0", edge.HTTPCount, edge.GRPCCount)
 	}
+	if edge.ProtocolCounts[model.SemanticProtocolHTTP] != 1 {
+		t.Fatalf("service edge protocol counts = %+v, want http:1", edge.ProtocolCounts)
+	}
 	if len(edge.MethodKeys) != 1 {
 		t.Fatalf("service edge method keys = %d, want 1", len(edge.MethodKeys))
 	}

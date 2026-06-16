@@ -1611,6 +1611,29 @@ func TestSortTopologyResponse(t *testing.T) {
 	}
 }
 
+func TestEdgeProtocolsFromCountsUsesRegistryOrder(t *testing.T) {
+	got := edgeProtocolsFromCounts(aggregator.EdgeCounts{
+		ProtocolCounts: map[string]int64{
+			model.SemanticProtocolKafka: 2,
+			model.SemanticProtocolDNS:   1,
+			"unknown":                   99,
+		},
+	})
+	want := []string{model.SemanticProtocolDNS, model.SemanticProtocolKafka}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("edgeProtocolsFromCounts = %+v, want %+v", got, want)
+	}
+
+	got = edgeProtocolsFromCounts(aggregator.EdgeCounts{
+		HTTPCount: 1,
+		GRPCCount: 1,
+	})
+	want = []string{edgeProtocolHTTP, edgeProtocolGRPC}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("edgeProtocolsFromCounts fallback = %+v, want %+v", got, want)
+	}
+}
+
 func TestGetEdgeLatencyIncludesMethodSummaries(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
 		{

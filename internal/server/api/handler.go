@@ -475,9 +475,9 @@ const (
 )
 
 const (
-	edgeProtocolHTTP = "http"
-	edgeProtocolGRPC = "grpc"
-	edgeProtocolTCP  = "tcp"
+	edgeProtocolHTTP = model.SemanticProtocolHTTP
+	edgeProtocolGRPC = model.SemanticProtocolGRPC
+	edgeProtocolTCP  = model.SemanticProtocolTCP
 )
 
 const (
@@ -726,12 +726,19 @@ func workloadEndpointID(namespace, workloadName string) string {
 }
 
 func edgeProtocolsFromCounts(ec aggregator.EdgeCounts) []string {
-	protocols := make([]string, 0, 2)
-	if ec.HTTPCount > 0 {
-		protocols = append(protocols, edgeProtocolHTTP)
+	protocols := make([]string, 0, len(ec.ProtocolCounts))
+	for _, protocol := range model.SemanticProtocolLabels() {
+		if ec.ProtocolCounts[protocol] > 0 {
+			protocols = append(protocols, protocol)
+		}
 	}
-	if ec.GRPCCount > 0 {
-		protocols = append(protocols, edgeProtocolGRPC)
+	if len(protocols) == 0 {
+		if ec.HTTPCount > 0 {
+			protocols = append(protocols, edgeProtocolHTTP)
+		}
+		if ec.GRPCCount > 0 {
+			protocols = append(protocols, edgeProtocolGRPC)
+		}
 	}
 	return protocols
 }

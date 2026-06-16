@@ -5,6 +5,7 @@
   import { settings } from '../lib/settings.svelte.js';
   import { THEMES } from '../lib/themes.js';
   import { nsFilter } from '../lib/ns.svelte.js';
+  import { protocolDisplayLabel } from '../lib/protocols.js';
   import {
     buildTopologyGraph,
     edgeHasMetricDetails,
@@ -359,7 +360,7 @@
 
   function edgeProtocolText(edge) {
     const protocols = edgeProtocols(edge);
-    return protocols.length ? protocols.map(p => p.toUpperCase()).join(' + ') : '—';
+    return protocols.length ? protocols.map(protocolDisplayLabel).join(' + ') : '—';
   }
 
   function edgeSourceText(edge) {
@@ -713,7 +714,7 @@
           {@const metricState = panelDisplay.metricState}
           <div class="edge-meta">
             {#each edgeProtocols(panel.edge) as protocol}
-              <span class="edge-chip proto">{protocol.toUpperCase()}</span>
+              <span class="edge-chip proto">{protocolDisplayLabel(protocol)}</span>
             {/each}
             {#each edgeSources(panel.edge) as source}
               <span class="edge-chip source">{observedLabel(source)}</span>

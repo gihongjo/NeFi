@@ -199,6 +199,52 @@ assert.equal(edgePanelDisplay(legacyBackend).showRelation, true);
 assert.equal(edgePanelDisplay(legacyBackend).showTrafficCounters, false);
 assert.equal(edgeTooltipDisplay(legacyBackend).showMetricAbsent, true);
 
+const futureProtocolGraph = buildTopologyGraph({
+  nodes: [
+    { id: 'nefi-demo/client', namespace: 'nefi-demo', display_name: 'client', type: 'workload' },
+    { id: 'kube-system/coredns', namespace: 'kube-system', display_name: 'coredns', type: 'workload' },
+    { id: 'nefi-demo/db-client', namespace: 'nefi-demo', display_name: 'db-client', type: 'workload' },
+    { id: 'nefi-demo/postgres', namespace: 'nefi-demo', display_name: 'postgres', type: 'workload' },
+  ],
+  edges: [
+    {
+      id: 'nefi-demo/client->kube-system/coredns',
+      source: 'nefi-demo/client',
+      target: 'kube-system/coredns',
+      source_type: 'workload',
+      target_type: 'workload',
+      kind: 'traffic_metric',
+      observed_by: 'metrics',
+      protocols: ['dns'],
+      has_semantic_metrics: true,
+      semantic_count: 3,
+      method_count: 1,
+      total: 3,
+      success_rate: 100,
+    },
+    {
+      id: 'nefi-demo/db-client->nefi-demo/postgres',
+      source: 'nefi-demo/db-client',
+      target: 'nefi-demo/postgres',
+      source_type: 'workload',
+      target_type: 'workload',
+      kind: 'traffic_metric',
+      observed_by: 'both',
+      protocols: ['postgresql', 'tcp'],
+      has_semantic_metrics: true,
+      semantic_count: 5,
+      tcp_hint_count: 1,
+      method_count: 2,
+      total: 5,
+      success_rate: 100,
+    },
+  ],
+});
+assert.equal(edge(futureProtocolGraph, 'nefi-demo/client->kube-system/coredns').label, 'DNS');
+assert.equal(edge(futureProtocolGraph, 'nefi-demo/client->kube-system/coredns').label_bg, '#0f766e');
+assert.equal(edge(futureProtocolGraph, 'nefi-demo/db-client->nefi-demo/postgres').label, 'SQL');
+assert.equal(edge(futureProtocolGraph, 'nefi-demo/db-client->nefi-demo/postgres').label_bg, '#6d28d9');
+
 const undefinedNamespace = graph({ namespaceFilter: undefined });
 assert.equal(undefinedNamespace.summary.edges, all.summary.edges);
 

@@ -277,6 +277,7 @@ type EdgeCounts struct {
 	DstType             string
 	HTTPCount           int64
 	GRPCCount           int64
+	ProtocolCounts      map[string]int64
 	MethodKeys          map[string]struct{}
 	MethodKeysTruncated bool
 }
@@ -442,7 +443,7 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 	switch {
 	case ev.HttpStatus != 0:
 		// HTTP/1.x 응답
-		protocol = "http"
+		protocol = model.SemanticProtocolHTTP
 		method = ev.HttpMethod
 		path = ev.HttpPath
 		isSuccess = ev.HttpStatus >= 200 && ev.HttpStatus < 400
@@ -450,7 +451,7 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 
 	case ev.GrpcStatus >= 0 && ev.GrpcPath != "":
 		// gRPC 응답 (GrpcStatus=-1 이면 아직 요청, 0+ 이면 응답)
-		protocol = "grpc"
+		protocol = model.SemanticProtocolGRPC
 		method = "gRPC"
 		path = ev.GrpcPath
 		isSuccess = ev.GrpcStatus == 0 // 0=OK
@@ -549,13 +550,24 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, protocol, meth
 		ec.LatencyCount++
 	}
 	switch protocol {
-	case "http":
+	case model.SemanticProtocolHTTP:
 		ec.HTTPCount++
-	case "grpc":
+	case model.SemanticProtocolGRPC:
 		ec.GRPCCount++
 	}
+	ec.addProtocol(protocol)
 	ec.addMethodKey(method, path)
 	eb.edges[ek] = ec
+}
+
+func (ec *EdgeCounts) addProtocol(protocol string) {
+	if protocol == "" {
+		return
+	}
+	if ec.ProtocolCounts == nil {
+		ec.ProtocolCounts = make(map[string]int64, 1)
+	}
+	ec.ProtocolCounts[protocol]++
 }
 
 func (ec *EdgeCounts) addMethodKey(method, path string) {
@@ -595,6 +607,19 @@ func mergeEdgeMethodKeys(dst map[string]struct{}, src map[string]struct{}) (map[
 		dst[key] = struct{}{}
 	}
 	return dst, truncated
+}
+
+func mergeProtocolCounts(dst map[string]int64, src map[string]int64) map[string]int64 {
+	if len(src) == 0 {
+		return dst
+	}
+	if dst == nil {
+		dst = make(map[string]int64, len(src))
+	}
+	for protocol, count := range src {
+		dst[protocol] += count
+	}
+	return dst
 }
 
 // tick은 매 1초마다 오래된 bucket을 제거하고 구독자에게 stats를 전파한다.
@@ -733,6 +758,7 @@ func (a *Aggregator) SnapshotEdges(windowSec int) map[EdgeKey]EdgeCounts {
 			m.LatencyCount += ec.LatencyCount
 			m.HTTPCount += ec.HTTPCount
 			m.GRPCCount += ec.GRPCCount
+			m.ProtocolCounts = mergeProtocolCounts(m.ProtocolCounts, ec.ProtocolCounts)
 			var mergeTruncated bool
 			m.MethodKeys, mergeTruncated = mergeEdgeMethodKeys(m.MethodKeys, ec.MethodKeys)
 			m.MethodKeysTruncated = m.MethodKeysTruncated || ec.MethodKeysTruncated || mergeTruncated
