@@ -229,8 +229,10 @@ def summarize_smoke(last):
             "grpc_latency_ok": bool(last.get("grpc_latency_ok")),
             "dns_edges": len(last.get("dns_edges") or []),
             "redis_edges": len(last.get("redis_edges") or []),
-            "sql_edges": len(last.get("sql_edges") or []),
-            "sql_latency_ok": bool(last.get("sql_latency_ok")),
+            "postgres_edges": len(last.get("postgres_edges") or []),
+            "postgres_latency_ok": bool(last.get("postgres_latency_ok")),
+            "mysql_edges": len(last.get("mysql_edges") or []),
+            "mysql_latency_ok": bool(last.get("mysql_latency_ok")),
             "external_ip_edges": len(last.get("external_ip_edges") or []),
             "node_edges": len(last.get("node_edges") or []),
             "service_edges": len(last.get("service_edges") or []),
@@ -244,7 +246,8 @@ def summarize_smoke(last):
         "sample_grpc_edge": summarize_edge((last.get("grpc_edges") or [None])[0]),
         "sample_dns_edge": summarize_edge((last.get("dns_edges") or [None])[0]),
         "sample_redis_edge": summarize_edge((last.get("redis_edges") or [None])[0]),
-        "sample_sql_edge": summarize_edge((last.get("sql_edges") or [None])[0]),
+        "sample_postgres_edge": summarize_edge((last.get("postgres_edges") or [None])[0]),
+        "sample_mysql_edge": summarize_edge((last.get("mysql_edges") or [None])[0]),
         "sample_external_ip_edge": summarize_edge((last.get("external_ip_edges") or [None])[0]),
         "sample_node_edge": summarize_edge((last.get("node_edges") or [None])[0]),
         "sample_service_edge": summarize_edge((last.get("service_edges") or [None])[0]),
@@ -252,8 +255,10 @@ def summarize_smoke(last):
         "sample_grpc_paths": unique_limited(last.get("sample_grpc_paths") or [], 5),
         "grpc_latency": last.get("grpc_latency"),
         "grpc_latency_error": last.get("grpc_latency_error"),
-        "sql_latency": last.get("sql_latency"),
-        "sql_latency_error": last.get("sql_latency_error"),
+        "postgres_latency": last.get("postgres_latency"),
+        "postgres_latency_error": last.get("postgres_latency_error"),
+        "mysql_latency": last.get("mysql_latency"),
+        "mysql_latency_error": last.get("mysql_latency_error"),
         "websocket_payload_error": last.get("websocket_payload_error"),
     }
 
@@ -292,7 +297,7 @@ def is_redis_edge(edge):
     return redis_source and total > 0 and has_semantic_summary(edge, "redis")
 
 
-def is_sql_edge(edge):
+def is_postgres_edge(edge):
     src = edge.get("source", "")
     dst = edge.get("target", "")
     total = edge.get("total") or 0
@@ -304,12 +309,24 @@ def is_sql_edge(edge):
     )
 
 
-def is_sql_latency_detail(detail):
+def is_mysql_edge(edge):
+    src = edge.get("source", "")
+    dst = edge.get("target", "")
+    total = edge.get("total") or 0
+    return (
+        src == f"{demo_ns}/mysql-trafficgen"
+        and "mysql" in dst
+        and total > 0
+        and has_semantic_summary(edge, "mysql")
+    )
+
+
+def is_sql_latency_detail(detail, protocol):
     if not detail or (detail.get("sample_count") or 0) <= 0:
         return False
     for method in detail.get("methods") or []:
         if (
-            method.get("protocol") == "postgresql"
+            method.get("protocol") == protocol
             and (method.get("total") or 0) > 0
             and (method.get("method") or "")
         ):
@@ -526,7 +543,8 @@ while time.time() < deadline:
     grpc_edges = [edge for edge in edges if is_grpc_edge(edge)]
     dns_edges = [edge for edge in edges if is_dns_edge(edge)]
     redis_edges = [edge for edge in edges if is_redis_edge(edge)]
-    sql_edges = [edge for edge in edges if is_sql_edge(edge)]
+    postgres_edges = [edge for edge in edges if is_postgres_edge(edge)]
+    mysql_edges = [edge for edge in edges if is_mysql_edge(edge)]
     allowed_dns_endpoint_ids = {
         edge.get("target", "")
         for edge in dns_edges
@@ -541,21 +559,30 @@ while time.time() < deadline:
     grpc_latency = None
     grpc_latency_ok = False
     grpc_latency_error = ""
-    sql_latency = None
-    sql_latency_ok = False
-    sql_latency_error = ""
+    postgres_latency = None
+    postgres_latency_ok = False
+    postgres_latency_error = ""
+    mysql_latency = None
+    mysql_latency_ok = False
+    mysql_latency_error = ""
     if grpc_edges:
         try:
             grpc_latency = fetch_edge_latency(grpc_edges[0])
             grpc_latency_ok = is_grpc_latency_detail(grpc_latency)
         except Exception as exc:
             grpc_latency_error = str(exc)
-    if sql_edges:
+    if postgres_edges:
         try:
-            sql_latency = fetch_edge_latency(sql_edges[0])
-            sql_latency_ok = is_sql_latency_detail(sql_latency)
+            postgres_latency = fetch_edge_latency(postgres_edges[0])
+            postgres_latency_ok = is_sql_latency_detail(postgres_latency, "postgresql")
         except Exception as exc:
-            sql_latency_error = str(exc)
+            postgres_latency_error = str(exc)
+    if mysql_edges:
+        try:
+            mysql_latency = fetch_edge_latency(mysql_edges[0])
+            mysql_latency_ok = is_sql_latency_detail(mysql_latency, "mysql")
+        except Exception as exc:
+            mysql_latency_error = str(exc)
 
     last = {
         "event_count": len(events),
@@ -569,10 +596,14 @@ while time.time() < deadline:
         "grpc_latency": summarize_grpc_latency(grpc_latency),
         "dns_edges": dns_edges[:5],
         "redis_edges": redis_edges[:5],
-        "sql_edges": sql_edges[:5],
-        "sql_latency_ok": sql_latency_ok,
-        "sql_latency_error": sql_latency_error,
-        "sql_latency": summarize_sql_latency(sql_latency),
+        "postgres_edges": postgres_edges[:5],
+        "postgres_latency_ok": postgres_latency_ok,
+        "postgres_latency_error": postgres_latency_error,
+        "postgres_latency": summarize_sql_latency(postgres_latency),
+        "mysql_edges": mysql_edges[:5],
+        "mysql_latency_ok": mysql_latency_ok,
+        "mysql_latency_error": mysql_latency_error,
+        "mysql_latency": summarize_sql_latency(mysql_latency),
         "external_ip_edges": external_ip_edges[:5],
         "node_edges": node_edges[:5],
         "service_edges": service_edges[:5],
@@ -595,7 +626,15 @@ while time.time() < deadline:
         and grpc_latency_ok
         and dns_edges
         and redis_edges
-        and (not expect_sql or (sql_edges and sql_latency_ok))
+        and (
+            not expect_sql
+            or (
+                postgres_edges
+                and postgres_latency_ok
+                and mysql_edges
+                and mysql_latency_ok
+            )
+        )
         and external_ip_edges
         and node_edges
         and service_edges
@@ -611,7 +650,7 @@ while time.time() < deadline:
 
     time.sleep(5)
 
-sql_expectation = ", PostgreSQL semantic edge and latency detail" if expect_sql else ""
+sql_expectation = ", PostgreSQL and MySQL semantic edges and latency details" if expect_sql else ""
 print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no unexpected namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)

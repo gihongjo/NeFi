@@ -112,3 +112,110 @@ spec:
             limits:
               cpu: 200m
               memory: 192Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  namespace: nefi-demo
+  labels:
+    app: mysql
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: docker.io/library/mysql@sha256:c36050afdca850f23cef85703f84c7531a5ae155a11b5ee1c60acb09937c4084
+          env:
+            - name: MYSQL_DATABASE
+              value: nefi
+            - name: MYSQL_USER
+              value: nefi
+            - name: MYSQL_PASSWORD
+              value: nefi-demo
+            - name: MYSQL_ROOT_PASSWORD
+              value: nefi-root
+          ports:
+            - containerPort: 3306
+              name: mysql
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - mysqladmin ping -h 127.0.0.1 -unefi -pnefi-demo --silent
+            initialDelaySeconds: 15
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: 800m
+              memory: 768Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: nefi-demo
+spec:
+  selector:
+    app: mysql
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: mysql-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql-trafficgen
+  template:
+    metadata:
+      labels:
+        app: mysql-trafficgen
+    spec:
+      containers:
+        - name: mysql-client
+          image: docker.io/library/mysql@sha256:c36050afdca850f23cef85703f84c7531a5ae155a11b5ee1c60acb09937c4084
+          env:
+            - name: MYSQL_PWD
+              value: nefi-demo
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              until mysqladmin ping -h mysql -unefi --silent >/dev/null 2>&1; do
+                sleep 1
+              done
+              while true; do
+                mysql -h mysql -unefi nefi \
+                  -e "CREATE TABLE IF NOT EXISTS demo_items (id integer primary key, note varchar(64));" >/dev/null || true
+                mysql -h mysql -unefi nefi \
+                  -e "INSERT INTO demo_items (id, note) VALUES (1, 'nefi') ON DUPLICATE KEY UPDATE note = VALUES(note);" >/dev/null || true
+                mysql -h mysql -unefi nefi \
+                  -e "SELECT id FROM demo_items WHERE id = 1;" >/dev/null || true
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi

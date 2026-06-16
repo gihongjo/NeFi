@@ -335,6 +335,8 @@ demo-sql-up:
 	$(KUBECTL) apply -f deploy/demo-sql-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/postgres --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/postgres-trafficgen --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mysql --timeout=240s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mysql-trafficgen --timeout=240s
 
 demo-sql-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_SQL=1 scripts/k8s-smoke-test.sh
@@ -450,9 +452,9 @@ help:
 	@echo "  make demo-overhead               Check agent drop/reserve-failure deltas"
 	@echo "  make demo-soak                   Run topology smoke, overhead, and restart soak checks"
 	@echo "  make demo-down                   Delete demo workloads"
-	@echo "  make demo-sql-up                 Apply optional PostgreSQL protocol demo workloads"
-	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL; requires demo-up and enable_sql_semantic=true"
-	@echo "  make demo-sql-down               Delete optional PostgreSQL protocol demo workloads"
+	@echo "  make demo-sql-up                 Apply optional PostgreSQL/MySQL protocol demo workloads"
+	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL/MySQL; requires demo-up and enable_sql_semantic=true"
+	@echo "  make demo-sql-down               Delete optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"
