@@ -301,7 +301,10 @@ assert.equal(protocolSummaryLabels(['dns']).section, 'Query / Name');
 assert.equal(protocolSummaryLabels(['redis']).countTitle, 'Commands');
 assert.equal(protocolSummaryLabels(['postgresql', 'tcp']).section, 'Operation / Fingerprint');
 assert.equal(protocolSummaryLabels(['kafka']).section, 'API / Topic');
+assert.equal(protocolSummaryLabels(['amqp']).section, 'Action / Exchange');
+assert.equal(protocolSummaryLabels(['nats']).section, 'Action / Subject');
 assert.equal(protocolSummaryLabels(['mongodb']).count, 'commands');
+assert.equal(protocolSummaryLabels(['cassandra', 'tcp']).cap, 'CQL operation/resource 상세 일부가 cap으로 생략됐습니다.');
 
 const undefinedNamespace = graph({ namespaceFilter: undefined });
 assert.equal(undefinedNamespace.summary.edges, all.summary.edges);
@@ -368,6 +371,9 @@ assert.deepEqual(protocolFilterOptions().map(protocol => protocol.id), [
 assert.equal(protocolSelectionMatches(['redis', 'tcp'], ['redis']), true);
 assert.equal(protocolSelectionMatches(['redis', 'tcp'], ['dns']), false);
 assert.equal(protocolSelectionMatches(['redis', 'tcp'], []), true);
+assert.equal(protocolSelectionMatches(['amqp'], ['amqp']), true);
+assert.equal(protocolSelectionMatches(['nats'], ['amqp']), false);
+assert.equal(protocolSelectionMatches(['mongodb', 'tcp'], ['cassandra', 'mongodb']), true);
 
 const tcpOnlyConnected = graph({
   namespaceFilter: 'nefi-demo',
