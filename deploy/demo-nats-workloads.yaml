@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nats
+  namespace: nefi-demo
+  labels:
+    app: nats
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nats
+  template:
+    metadata:
+      labels:
+        app: nats
+    spec:
+      containers:
+        - name: nats
+          image: docker.io/library/nats@sha256:b83efabe3e7def1e0a4a31ec6e078999bb17c80363f881df35edc70fcb6bb927
+          ports:
+            - containerPort: 4222
+              name: client
+          readinessProbe:
+            tcpSocket:
+              port: 4222
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 300m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats
+  namespace: nefi-demo
+spec:
+  selector:
+    app: nats
+  ports:
+    - name: nats
+      port: 4222
+      targetPort: 4222
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nats-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: nats-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nats-trafficgen
+  template:
+    metadata:
+      labels:
+        app: nats-trafficgen
+    spec:
+      containers:
+        - name: nats-publisher
+          image: docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                {
+                  printf 'CONNECT {}\r\n'
+                  sleep 0.1
+                  printf 'PING\r\n'
+                  sleep 0.1
+                  printf 'PUB nefi.demo 4\r\nping\r\n'
+                } | nc -w 2 nats 4222 >/dev/null 2>&1 || true
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi

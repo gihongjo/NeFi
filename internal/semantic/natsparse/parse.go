@@ -24,12 +24,24 @@ type Message struct {
 }
 
 // Parse returns metadata from a NATS protocol line. For PUB/MSG it only reads
-// the command line and never returns message body bytes.
+// command lines and never returns message body bytes.
 func Parse(payload []byte) *Message {
-	line, truncated := firstLine(payload)
-	if len(line) == 0 {
-		return nil
+	remaining := payload
+	for lineNo := 0; lineNo < 8 && len(remaining) > 0; lineNo++ {
+		line, rest, truncated := nextLine(remaining)
+		msg := parseLine(line, truncated)
+		if msg != nil {
+			return msg
+		}
+		if truncated {
+			return nil
+		}
+		remaining = rest
 	}
+	return nil
+}
+
+func parseLine(line []byte, truncated bool) *Message {
 	fields := strings.Fields(string(line))
 	if len(fields) == 0 {
 		return nil
@@ -108,14 +120,14 @@ func Attributes(msg *Message) map[string]string {
 	return attrs
 }
 
-func firstLine(payload []byte) ([]byte, bool) {
+func nextLine(payload []byte) ([]byte, []byte, bool) {
 	if len(payload) == 0 {
-		return nil, false
+		return nil, nil, false
 	}
 	if idx := bytes.Index(payload, []byte("\r\n")); idx >= 0 {
-		return payload[:idx], false
+		return payload[:idx], payload[idx+2:], false
 	}
-	return payload, true
+	return payload, nil, true
 }
 
 func sanitizeNATSField(raw []byte) (string, bool) {

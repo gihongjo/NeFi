@@ -19,6 +19,19 @@ func TestParsePUB(t *testing.T) {
 	}
 }
 
+func TestParseSkipsControlLinesBeforePUB(t *testing.T) {
+	msg := Parse([]byte("CONNECT {}\r\nPING\r\nPUB tenant.orders 14\r\nsecret-payload\r\n"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != "PUBLISH" || msg.Resource != "subject:tenant.orders" {
+		t.Fatalf("message = %+v", msg)
+	}
+	if strings.Contains(msg.Resource, "secret-payload") {
+		t.Fatalf("resource leaked payload: %q", msg.Resource)
+	}
+}
+
 func TestParseSUB(t *testing.T) {
 	msg := Parse([]byte("SUB tenant.orders workers sid-1\r\n"))
 	if msg == nil {
@@ -36,6 +49,16 @@ func TestParseSUB(t *testing.T) {
 
 func TestParseMSG(t *testing.T) {
 	msg := Parse([]byte("MSG tenant.orders sid-1 14\r\nsecret-payload\r\n"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != "MESSAGE" || msg.Resource != "subject:tenant.orders" {
+		t.Fatalf("message = %+v", msg)
+	}
+}
+
+func TestParseSkipsInfoBeforeMSG(t *testing.T) {
+	msg := Parse([]byte("INFO {\"server_id\":\"demo\"}\r\nMSG tenant.orders sid-1 14\r\nsecret-payload\r\n"))
 	if msg == nil {
 		t.Fatal("Parse() = nil")
 	}
