@@ -1,4 +1,4 @@
-import { protocolGraphLabel, protocolLabelStyle } from './protocols.js';
+import { protocolGraphLabel, protocolLabelStyle, protocolSelectionMatches } from './protocols.js';
 
 export function edgeObservedBy(edge) {
   return edge?.observed_by || ((edge?.total || 0) === 0 ? 'conn_hint' : 'metrics');
@@ -150,17 +150,6 @@ function shouldShowEdge(edge, options) {
   return options.showTrafficMetrics;
 }
 
-function normalizedProtocolFilter(protocolFilter) {
-  const values = Array.isArray(protocolFilter) ? protocolFilter : [];
-  const normalized = values.map(value => String(value || '').trim().toLowerCase()).filter(Boolean);
-  return normalized.length > 0 ? new Set(normalized) : null;
-}
-
-function edgeMatchesProtocolFilter(edge, protocolFilter) {
-  if (!protocolFilter) return true;
-  return edgeProtocols(edge).some(protocol => protocolFilter.has(String(protocol || '').toLowerCase()));
-}
-
 function ensureEndpointNode(nodeMap, allNodeMap, id, endpointType) {
   if (!nodeMap[id]) {
     nodeMap[id] = allNodeMap[id] || fallbackNode(id, endpointType);
@@ -178,7 +167,6 @@ export function buildTopologyGraph(data, options = {}) {
     ...options,
   };
   const filter = String(opts.namespaceFilter || '').trim().toLowerCase();
-  const protocolFilter = normalizedProtocolFilter(opts.protocolFilter);
   const allNodeMap = {};
   const nodeMap = {};
 
@@ -194,7 +182,7 @@ export function buildTopologyGraph(data, options = {}) {
 
   (data?.edges || []).forEach(e => {
     if (!shouldShowEdge(e, opts)) return;
-    if (!edgeMatchesProtocolFilter(e, protocolFilter)) return;
+    if (!protocolSelectionMatches(edgeProtocols(e), opts.protocolFilter)) return;
     if (filter) {
       const srcOk = !!nodeMap[e.source];
       const dstOk = !!nodeMap[e.target];

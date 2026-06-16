@@ -129,10 +129,15 @@ function normalizeProtocol(protocol) {
   return String(protocol || '').trim().toLowerCase();
 }
 
-export function primarySemanticProtocol(protocols) {
-  const normalized = (Array.isArray(protocols) ? protocols : [protocols])
+function normalizeProtocolList(protocols) {
+  return (Array.isArray(protocols) ? protocols : [protocols])
     .map(normalizeProtocol)
-    .filter(protocol => protocol && protocol !== 'tcp');
+    .filter(Boolean);
+}
+
+export function primarySemanticProtocol(protocols) {
+  const normalized = normalizeProtocolList(protocols)
+    .filter(protocol => protocol !== 'tcp');
   return PROTOCOL_PRIORITY.find(protocol => normalized.includes(protocol) && protocol !== 'tcp') || normalized[0] || '';
 }
 
@@ -162,6 +167,13 @@ export function protocolLabelStyle(protocols) {
 export function protocolSummaryLabels(protocols) {
   const protocol = primarySemanticProtocol(protocols);
   return SUMMARY_LABELS[protocol] || DEFAULT_SUMMARY_LABELS;
+}
+
+export function protocolSelectionMatches(protocols, selectedProtocols) {
+  const selected = normalizeProtocolList(selectedProtocols);
+  if (selected.length === 0) return true;
+  const observed = new Set(normalizeProtocolList(protocols));
+  return selected.some(protocol => observed.has(protocol));
 }
 
 export function protocolFilterOptions() {

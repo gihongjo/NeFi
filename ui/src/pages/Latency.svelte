@@ -2,14 +2,27 @@
   import { onMount, onDestroy } from 'svelte';
   import { fetchTopology, fetchEdgeLatency } from '../api/client.js';
   import { nsFilter } from '../lib/ns.svelte.js';
-  import { protocolDisplayLabel, protocolSummaryLabels } from '../lib/protocols.js';
+  import {
+    protocolDisplayLabel,
+    protocolFilterOptions,
+    protocolSelectionMatches,
+    protocolSummaryLabels,
+  } from '../lib/protocols.js';
+  import { edgeProtocols } from '../lib/topologyGraph.js';
 
-  let edges = $state([]);
+  let allEdges = $state([]);
+  let selectedProtocols = $state([]);
   let sortKey = $state('avg_latency_ms');
   let sortDir = $state(-1);
   let pollTimer = null;
   let selected = $state(null);
   let panel = $state({ loading: false, data: null });
+
+  const protocolOptions = protocolFilterOptions();
+
+  let edges = $derived(
+    allEdges.filter(edge => protocolSelectionMatches(edgeProtocols(edge), selectedProtocols))
+  );
 
   let sortedEdges = $derived(
     [...edges].sort((a, b) => sortDir * ((b[sortKey] ?? 0) - (a[sortKey] ?? 0)))
@@ -42,7 +55,7 @@
   async function load() {
     try {
       const data = await fetchTopology(5000, nsFilter.active);
-      edges = data.edges ?? [];
+      allEdges = data.edges ?? [];
     } catch (err) {
       console.error('latency fetch:', err);
     }
@@ -53,7 +66,7 @@
     const ns = nsFilter.active;
     if (ns !== prevNs) {
       prevNs = ns;
-      edges = [];
+      allEdges = [];
       selected = null;
       panel = { loading: false, data: null };
       load();
@@ -84,9 +97,38 @@
   function methodSummaryLabels(methods) {
     return protocolSummaryLabels((methods || []).map(m => m.protocol));
   }
+  function protocolChecked(protocol) {
+    return selectedProtocols.includes(protocol);
+  }
+  function toggleProtocol(protocol) {
+    if (selectedProtocols.includes(protocol)) {
+      selectedProtocols = selectedProtocols.filter(value => value !== protocol);
+      return;
+    }
+    selectedProtocols = [...selectedProtocols, protocol];
+  }
+  function clearProtocolFilter() {
+    selectedProtocols = [];
+  }
+  function edgeProtocolText(edge) {
+    const labels = [];
+    for (const protocol of edgeProtocols(edge)) {
+      const label = protocolDisplayLabel(protocol);
+      if (label && !labels.includes(label)) labels.push(label);
+    }
+    return labels.length > 0 ? labels.join('+') : '—';
+  }
   function fmtTime(sec) {
     return new Date(sec * 1000).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   }
+
+  $effect(() => {
+    const visibleIds = new Set(edges.map(edge => edge.id));
+    if (selected && !visibleIds.has(selected.id)) {
+      selected = null;
+      panel = { loading: false, data: null };
+    }
+  });
 
   // ── 시계열 차트 ──────────────────────────────────────────────
   const CHART = { w: 340, h: 130, pt: 14, pr: 12, pb: 28, pl: 44 };
@@ -122,6 +164,22 @@
     <button class="btn-refresh" onclick={load}>새로고침</button>
   </div>
 
+  <div class="filter-row" aria-label="프로토콜 필터">
+    {#each protocolOptions as protocol}
+      <label class:selected={protocolChecked(protocol.id)} title={`${protocol.label} edge만 표시합니다`}>
+        <input
+          type="checkbox"
+          checked={protocolChecked(protocol.id)}
+          onchange={() => toggleProtocol(protocol.id)}
+        />
+        {protocol.label}
+      </label>
+    {/each}
+    {#if selectedProtocols.length > 0}
+      <button class="filter-clear" onclick={clearProtocolFilter}>All</button>
+    {/if}
+  </div>
+
   <!-- 요약 카드 -->
   {#if edges.length > 0}
     {@const s = summary()}
@@ -149,14 +207,17 @@
   <div class="body">
     <!-- 테이블 -->
     <div class="table-wrap">
-      {#if edges.length === 0}
+      {#if allEdges.length === 0}
         <div class="empty">트래픽 데이터 없음 — 잠시 후 자동 갱신됩니다.</div>
+      {:else if edges.length === 0}
+        <div class="empty">선택한 프로토콜의 레이턴시 edge가 없습니다.</div>
       {:else}
         <table>
           <thead>
             <tr>
               <th class="left">출발</th>
               <th class="left">도착</th>
+              <th class="left">Protocol</th>
               <th onclick={() => toggleSort('total')}>요청 수{sortArrow('total')}</th>
               <th onclick={() => toggleSort('error')}>에러{sortArrow('error')}</th>
               <th onclick={() => toggleSort('success_rate')}>성공률{sortArrow('success_rate')}</th>
@@ -173,6 +234,7 @@
               >
                 <td class="left node-cell">{e.source}</td>
                 <td class="left node-cell">{e.target}</td>
+                <td class="left"><span class="protocol-cell">{edgeProtocolText(e)}</span></td>
                 <td>{(e.total ?? 0).toLocaleString()}</td>
                 <td class={e.error > 0 ? 'red' : 'muted'}>{(e.error ?? 0).toLocaleString()}</td>
                 <td class={rateCls}>{(e.success_rate ?? 0).toFixed(1)}%</td>
@@ -327,6 +389,53 @@
   }
   .btn-refresh:hover { background: #334155; }
 
+  .filter-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 10px 28px;
+    border-bottom: 1px solid #1e293b;
+    flex-shrink: 0;
+  }
+  .filter-row label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 4px 8px;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    background: #0f172a;
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 1.2;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .filter-row label.selected {
+    border-color: #6366f1;
+    background: #1e1b4b;
+    color: #c4b5fd;
+  }
+  .filter-row input[type="checkbox"] {
+    width: 13px;
+    height: 13px;
+    accent-color: #6366f1;
+    cursor: pointer;
+  }
+  .filter-clear {
+    min-height: 28px;
+    padding: 4px 9px;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    background: #1e293b;
+    color: #e2e8f0;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .filter-clear:hover { background: #334155; }
+
   /* 요약 카드 */
   .summary-row {
     display: flex;
@@ -395,6 +504,18 @@
     max-width: 220px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap;
     color: #a5b4fc;
+  }
+  .protocol-cell {
+    display: inline-flex;
+    align-items: center;
+    min-height: 20px;
+    padding: 1px 6px;
+    border: 1px solid #164e63;
+    border-radius: 4px;
+    color: #38bdf8;
+    font-size: 10px;
+    line-height: 1.3;
+    white-space: nowrap;
   }
   .green  { color: #4ade80; }
   .yellow { color: #facc15; }

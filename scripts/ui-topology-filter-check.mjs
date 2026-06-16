@@ -6,7 +6,11 @@ import {
   edgePanelDisplay,
   edgeTooltipDisplay,
 } from '../ui/src/lib/topologyGraph.js';
-import { protocolFilterOptions, protocolSummaryLabels } from '../ui/src/lib/protocols.js';
+import {
+  protocolFilterOptions,
+  protocolSelectionMatches,
+  protocolSummaryLabels,
+} from '../ui/src/lib/protocols.js';
 
 const data = {
   nodes: [
@@ -361,6 +365,9 @@ assert.deepEqual(protocolFilterOptions().map(protocol => protocol.id), [
   'cassandra',
   'tcp',
 ]);
+assert.equal(protocolSelectionMatches(['redis', 'tcp'], ['redis']), true);
+assert.equal(protocolSelectionMatches(['redis', 'tcp'], ['dns']), false);
+assert.equal(protocolSelectionMatches(['redis', 'tcp'], []), true);
 
 const tcpOnlyConnected = graph({
   namespaceFilter: 'nefi-demo',
