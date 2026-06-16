@@ -26,6 +26,34 @@ bash -n \
   scripts/k8s-overhead-check.sh \
   scripts/k8s-soak-test.sh
 
+echo "[ci] k8s scripts embedded Python compiles"
+python3 - <<'PY'
+from pathlib import Path
+
+scripts = [
+    "scripts/k8s-smoke-test.sh",
+    "scripts/k8s-owner-smoke-test.sh",
+    "scripts/k8s-overhead-check.sh",
+    "scripts/k8s-soak-test.sh",
+]
+
+for script in scripts:
+    text = Path(script).read_text(encoding="utf-8")
+    pos = 0
+    count = 0
+    while True:
+        start = text.find("<<'PY'\n", pos)
+        if start < 0:
+            break
+        start += len("<<'PY'\n")
+        end = text.find("\nPY\n", start)
+        if end < 0:
+            raise SystemExit(f"{script}: missing PY terminator")
+        count += 1
+        compile(text[start:end], f"{script}:embedded-python-{count}", "exec")
+        pos = end + len("\nPY\n")
+PY
+
 require_text() {
   local file="$1"
   local expected="$2"
