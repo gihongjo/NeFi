@@ -32,9 +32,11 @@ require_text scripts/ui-topology-screenshot-check.mjs "coloredPixels" "canvas no
 require_text scripts/ui-topology-screenshot-check.mjs "TCP-only" "TCP-only screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "service backend" "service backend screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "--single-process" "macOS sandbox screenshot fallback"
+require_text scripts/ci/test-protocol-registry-drift.sh "protocolFilterOptions" "Go/UI protocol registry drift check"
 
 node --check scripts/ui-topology-filter-check.mjs
 node --check scripts/ui-topology-screenshot-check.mjs
+scripts/ci/test-protocol-registry-drift.sh
 npm --prefix ui run test:topology
 npm --prefix ui run build
 
