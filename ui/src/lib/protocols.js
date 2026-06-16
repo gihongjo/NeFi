@@ -28,8 +28,97 @@ const PROTOCOL_PRIORITY = [
   'tcp',
 ];
 
+const SUMMARY_LABELS = {
+  http: {
+    count: 'methods',
+    countTitle: 'Methods',
+    section: 'Method / Path',
+    truncated: 'high-cardinality path 중 상위 method/path만 표시합니다.',
+    cap: 'method/path 상세 일부가 cap으로 생략됐습니다.',
+  },
+  grpc: {
+    count: 'methods',
+    countTitle: 'Methods',
+    section: 'Method / Path',
+    truncated: 'high-cardinality path 중 상위 method/path만 표시합니다.',
+    cap: 'method/path 상세 일부가 cap으로 생략됐습니다.',
+  },
+  dns: {
+    count: 'queries',
+    countTitle: 'Queries',
+    section: 'Query / Name',
+    truncated: 'high-cardinality DNS query 중 상위 query/name만 표시합니다.',
+    cap: 'DNS query/name 상세 일부가 cap으로 생략됐습니다.',
+  },
+  redis: {
+    count: 'commands',
+    countTitle: 'Commands',
+    section: 'Command / Key',
+    truncated: 'high-cardinality Redis key shape 중 상위 command/key만 표시합니다.',
+    cap: 'Redis command/key 상세 일부가 cap으로 생략됐습니다.',
+  },
+  postgresql: {
+    count: 'operations',
+    countTitle: 'Operations',
+    section: 'Operation / Fingerprint',
+    truncated: 'high-cardinality SQL fingerprint 중 상위 operation/resource만 표시합니다.',
+    cap: 'SQL operation/resource 상세 일부가 cap으로 생략됐습니다.',
+  },
+  mysql: {
+    count: 'operations',
+    countTitle: 'Operations',
+    section: 'Operation / Fingerprint',
+    truncated: 'high-cardinality SQL fingerprint 중 상위 operation/resource만 표시합니다.',
+    cap: 'SQL operation/resource 상세 일부가 cap으로 생략됐습니다.',
+  },
+  kafka: {
+    count: 'operations',
+    countTitle: 'Operations',
+    section: 'API / Topic',
+    truncated: 'high-cardinality Kafka topic 중 상위 API/topic만 표시합니다.',
+    cap: 'Kafka API/topic 상세 일부가 cap으로 생략됐습니다.',
+  },
+  amqp: {
+    count: 'operations',
+    countTitle: 'Operations',
+    section: 'Action / Exchange',
+    truncated: 'high-cardinality AMQP route 중 상위 action/resource만 표시합니다.',
+    cap: 'AMQP action/resource 상세 일부가 cap으로 생략됐습니다.',
+  },
+  nats: {
+    count: 'operations',
+    countTitle: 'Operations',
+    section: 'Action / Subject',
+    truncated: 'high-cardinality NATS subject 중 상위 action/subject만 표시합니다.',
+    cap: 'NATS action/subject 상세 일부가 cap으로 생략됐습니다.',
+  },
+  mongodb: {
+    count: 'commands',
+    countTitle: 'Commands',
+    section: 'Command / Collection',
+    truncated: 'high-cardinality MongoDB collection 중 상위 command/resource만 표시합니다.',
+    cap: 'MongoDB command/resource 상세 일부가 cap으로 생략됐습니다.',
+  },
+  cassandra: {
+    count: 'operations',
+    countTitle: 'Operations',
+    section: 'Operation / Fingerprint',
+    truncated: 'high-cardinality CQL fingerprint 중 상위 operation/resource만 표시합니다.',
+    cap: 'CQL operation/resource 상세 일부가 cap으로 생략됐습니다.',
+  },
+};
+
+const DEFAULT_SUMMARY_LABELS = SUMMARY_LABELS.http;
+
 function normalizeProtocol(protocol) {
   return String(protocol || '').trim().toLowerCase();
+}
+
+export function primarySemanticProtocol(protocols) {
+  const normalized = (Array.isArray(protocols) ? protocols : [protocols])
+    .map(normalizeProtocol)
+    .filter(protocol => protocol && protocol !== 'tcp');
+  return PROTOCOL_PRIORITY.find(protocol => normalized.includes(protocol) && protocol !== 'tcp') || normalized[0] || '';
 }
 
 export function protocolDisplayLabel(protocol) {
@@ -53,4 +142,9 @@ export function protocolLabelStyle(protocols) {
   const normalized = (protocols || []).map(normalizeProtocol).filter(Boolean);
   const selected = PROTOCOL_PRIORITY.find(protocol => normalized.includes(protocol));
   return PROTOCOLS[selected] || { color: '#e2e8f0', bg: '#334155' };
+}
+
+export function protocolSummaryLabels(protocols) {
+  const protocol = primarySemanticProtocol(protocols);
+  return SUMMARY_LABELS[protocol] || DEFAULT_SUMMARY_LABELS;
 }

@@ -6,6 +6,7 @@ import {
   edgePanelDisplay,
   edgeTooltipDisplay,
 } from '../ui/src/lib/topologyGraph.js';
+import { protocolSummaryLabels } from '../ui/src/lib/protocols.js';
 
 const data = {
   nodes: [
@@ -291,6 +292,12 @@ for (const [protocol, label, bg] of protocolCases) {
   assert.equal(got.metric_state, 'semantic_metric', protocol);
   assert.equal(got.has_metric_details, true, protocol);
 }
+assert.equal(protocolSummaryLabels(['http']).section, 'Method / Path');
+assert.equal(protocolSummaryLabels(['dns']).section, 'Query / Name');
+assert.equal(protocolSummaryLabels(['redis']).countTitle, 'Commands');
+assert.equal(protocolSummaryLabels(['postgresql', 'tcp']).section, 'Operation / Fingerprint');
+assert.equal(protocolSummaryLabels(['kafka']).section, 'API / Topic');
+assert.equal(protocolSummaryLabels(['mongodb']).count, 'commands');
 
 const undefinedNamespace = graph({ namespaceFilter: undefined });
 assert.equal(undefinedNamespace.summary.edges, all.summary.edges);

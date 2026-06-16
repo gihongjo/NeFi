@@ -5,7 +5,7 @@
   import { settings } from '../lib/settings.svelte.js';
   import { THEMES } from '../lib/themes.js';
   import { nsFilter } from '../lib/ns.svelte.js';
-  import { protocolDisplayLabel } from '../lib/protocols.js';
+  import { protocolDisplayLabel, protocolSummaryLabels } from '../lib/protocols.js';
   import {
     buildTopologyGraph,
     edgeHasMetricDetails,
@@ -114,6 +114,14 @@
 
   function methodCountText(edge) {
     return edgeMethodCountText(edge);
+  }
+
+  function edgeSummaryLabels(edge) {
+    return protocolSummaryLabels(edgeProtocols(edge));
+  }
+
+  function methodSummaryLabels(methods) {
+    return protocolSummaryLabels((methods || []).map(m => m.protocol));
   }
 
   function sampleCountText(data) {
@@ -418,10 +426,11 @@
       const pos = e.originalEvent;
       const observed = `<div><span class="lbl">관측</span> ${edgeSourceText(d)}</div>`;
       const protocols = `<div><span class="lbl">프로토콜</span> ${edgeProtocolText(d)}</div>`;
-      const counts = `<div><span class="lbl">카운트</span> semantic ${d.semantic_count || 0} / TCP ${d.tcp_hint_count || 0} / methods ${methodCountText(d)}</div>`;
+      const summaryLabels = edgeSummaryLabels(d);
+      const counts = `<div><span class="lbl">카운트</span> semantic ${d.semantic_count || 0} / TCP ${d.tcp_hint_count || 0} / ${summaryLabels.count} ${methodCountText(d)}</div>`;
       const tcpCount = `<div><span class="lbl">TCP hints</span> ${(d.tcp_hint_count || 0).toLocaleString()}</div>`;
       const methodCap = d.method_keys_truncated
-        ? `<div><span class="lbl">상세</span> method/path 일부 생략</div>`
+        ? `<div><span class="lbl">상세</span> ${summaryLabels.cap}</div>`
         : '';
       const lastSeen = d.last_seen
         ? `<div><span class="lbl">최근</span> ${fmtTime(d.last_seen)}</div>`
@@ -725,7 +734,7 @@
               <span class="edge-chip count">{panel.edge.semantic_count || 0} semantic</span>
             {/if}
             {#if panelDisplay.showMethodCount}
-              <span class="edge-chip count">{methodCountText(panel.edge)} methods</span>
+              <span class="edge-chip count">{methodCountText(panel.edge)} {edgeSummaryLabels(panel.edge).count}</span>
             {/if}
             {#if panelDisplay.showTCPHintCount}
               <span class="edge-chip count">{panel.edge.tcp_hint_count || 0} TCP</span>
@@ -751,7 +760,7 @@
               <div><span>Semantic</span><strong>{panel.edge.semantic_count || 0}</strong></div>
             {/if}
             {#if panelDisplay.showMethodCount}
-              <div><span>Methods</span><strong>{methodCountText(panel.edge)}</strong></div>
+              <div><span>{edgeSummaryLabels(panel.edge).countTitle}</span><strong>{methodCountText(panel.edge)}</strong></div>
             {/if}
             {#if panelDisplay.showTCPHintCount}
               <div><span>TCP hints</span><strong>{panel.edge.tcp_hint_count || 0}</strong></div>
@@ -761,7 +770,7 @@
             {/if}
           </div>
           {#if panelDisplay.showMethodTruncation}
-            <div class="edge-note">method/path 상세 일부가 cap으로 생략됐습니다. total, success, error는 전체 semantic event 기준입니다.</div>
+            <div class="edge-note">{edgeSummaryLabels(panel.edge).cap} total, success, error는 전체 semantic event 기준입니다.</div>
           {/if}
         {/if}
 
@@ -787,14 +796,15 @@
           </div>
 
           {#if d.samples_truncated}
-            <div class="edge-note">레이턴시 percentile은 최신 {d.sample_limit}개 sample 기준입니다. 매칭 이벤트 수와 method summary count는 스캔된 window 전체 기준입니다.</div>
+            <div class="edge-note">레이턴시 percentile은 최신 {d.sample_limit}개 sample 기준입니다. 매칭 이벤트 수와 summary count는 스캔된 window 전체 기준입니다.</div>
           {/if}
 
           {#if d.methods && d.methods.length > 0}
+            {@const summaryLabels = methodSummaryLabels(d.methods)}
             <div class="method-section">
-              <div class="chart-title">Method / Path{d.method_summaries_truncated ? ` · top ${d.method_summary_limit}/${d.method_summary_count}` : ''}</div>
+              <div class="chart-title">{summaryLabels.section}{d.method_summaries_truncated ? ` · top ${d.method_summary_limit}/${d.method_summary_count}` : ''}</div>
               {#if d.method_summaries_truncated}
-                <div class="edge-note">high-cardinality path 중 상위 method/path만 표시합니다.</div>
+                <div class="edge-note">{summaryLabels.truncated}</div>
               {/if}
               <div class="method-list">
                 {#each d.methods as m}

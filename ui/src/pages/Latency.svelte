@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { fetchTopology, fetchEdgeLatency } from '../api/client.js';
   import { nsFilter } from '../lib/ns.svelte.js';
-  import { protocolDisplayLabel } from '../lib/protocols.js';
+  import { protocolDisplayLabel, protocolSummaryLabels } from '../lib/protocols.js';
 
   let edges = $state([]);
   let sortKey = $state('avg_latency_ms');
@@ -80,6 +80,9 @@
     const counts = method?.status_counts ?? [];
     if (!counts.length) return '—';
     return counts.map(s => `${s.status}:${s.count}`).join(' ');
+  }
+  function methodSummaryLabels(methods) {
+    return protocolSummaryLabels((methods || []).map(m => m.protocol));
   }
   function fmtTime(sec) {
     return new Date(sec * 1000).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -225,8 +228,9 @@
           </div>
 
           {#if d.methods && d.methods.length > 0}
+            {@const summaryLabels = methodSummaryLabels(d.methods)}
             <div class="method-section">
-              <div class="chart-label">Method / Path</div>
+              <div class="chart-label">{summaryLabels.section}</div>
               <div class="method-list">
                 {#each d.methods as m}
                   <div class="method-row">
