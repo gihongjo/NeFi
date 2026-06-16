@@ -41,7 +41,7 @@ import (
 	agentmetrics "github.com/gihongjo/nefi/internal/agent/metrics"
 	agentpolicy "github.com/gihongjo/nefi/internal/agent/policy"
 	"github.com/gihongjo/nefi/internal/model"
-	"github.com/gihongjo/nefi/internal/server/http2parse"
+	"github.com/gihongjo/nefi/internal/semantic/http2parse"
 )
 
 // grpcStreamKey는 (pid, stream_id) 쌍으로 HTTP/2 스트림을 식별한다.
@@ -76,6 +76,13 @@ const (
 	telemetryInterval    = 10 * time.Second
 )
 
+const (
+	defaultAllowedPIDRefreshInterval = 10 * time.Second
+	defaultGRPCUprobeScanInterval    = 5 * time.Second
+	defaultConnScanInterval          = 30 * time.Second
+	defaultSenderQueueSize           = 512
+)
+
 var (
 	grpcStreamMu       sync.Mutex
 	grpcStreamCache    = make(map[grpcStreamKey]grpcStreamVal)
@@ -97,6 +104,9 @@ type agentConfig struct {
 	logEvents                    bool
 	logPayload                   bool
 	allowedPIDRefreshInterval    time.Duration
+	grpcUprobeScanInterval       time.Duration
+	connScanInterval             time.Duration
+	senderQueueSize              int
 	allowUnresolvedProcesses     bool
 }
 
@@ -117,10 +127,13 @@ func parseConfig() agentConfig {
 	flag.BoolVar(&cfg.enableOpenSSLUprobe, "enable-openssl-uprobe", false, "enable OpenSSL uprobes for allowed application workloads")
 	flag.BoolVar(&cfg.dangerouslyEnableGoTLSUprobe, "dangerously-enable-gotls-uprobe", false, "enable Go crypto/tls uprobes; experimental and disabled by default")
 	flag.BoolVar(&cfg.enableSocketSeed, "enable-socket-seed", false, "seed existing sockets for allowed application workloads")
-	flag.BoolVar(&cfg.sendPayload, "send-payload", false, "send captured payload to server for temporary server-side HTTP/HTTP2 parsing; disabled by default")
+	flag.BoolVar(&cfg.sendPayload, "send-payload", false, "send captured payload to server for temporary parser regression debugging; disabled by default")
 	flag.BoolVar(&cfg.logEvents, "log-events", false, "print captured event summaries to agent stdout")
 	flag.BoolVar(&cfg.logPayload, "log-payload", false, "print captured payload to agent stdout")
-	flag.DurationVar(&cfg.allowedPIDRefreshInterval, "allowed-pid-refresh-interval", 10*time.Second, "interval for reconciling the BPF allowed PID map")
+	flag.DurationVar(&cfg.allowedPIDRefreshInterval, "allowed-pid-refresh-interval", defaultAllowedPIDRefreshInterval, "interval for reconciling the BPF allowed PID/cgroup allowlist")
+	flag.DurationVar(&cfg.grpcUprobeScanInterval, "grpc-uprobe-scan-interval", defaultGRPCUprobeScanInterval, "interval for scanning opt-in processes for Go gRPC uprobes")
+	flag.DurationVar(&cfg.connScanInterval, "conn-scan-interval", defaultConnScanInterval, "interval for scanning established TCP connections and sending topology hints")
+	flag.IntVar(&cfg.senderQueueSize, "sender-queue-size", defaultSenderQueueSize, "bounded gRPC sender queue size; full queue drops events instead of blocking capture")
 	flag.BoolVar(&cfg.allowUnresolvedProcesses, "allow-unresolved-processes", false, "allow tracing processes that cannot be resolved to a Kubernetes pod")
 	flag.Parse()
 
@@ -128,7 +141,26 @@ func parseConfig() agentConfig {
 	cfg.excludeNamespaces = splitCSV(excludeNamespaces)
 	cfg.denyProcesses = splitCSV(denyProcesses)
 	cfg.grpcUprobeTargets = splitCSV(grpcUprobeTargets)
+	if err := validateAgentConfig(cfg); err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
+	}
 	return cfg
+}
+
+func validateAgentConfig(cfg agentConfig) error {
+	if cfg.allowedPIDRefreshInterval <= 0 {
+		return fmt.Errorf("--allowed-pid-refresh-interval must be > 0")
+	}
+	if cfg.grpcUprobeScanInterval <= 0 {
+		return fmt.Errorf("--grpc-uprobe-scan-interval must be > 0")
+	}
+	if cfg.connScanInterval <= 0 {
+		return fmt.Errorf("--conn-scan-interval must be > 0")
+	}
+	if cfg.senderQueueSize <= 0 {
+		return fmt.Errorf("--sender-queue-size must be > 0")
+	}
+	return nil
 }
 
 func splitCSV(s string) []string {
@@ -281,12 +313,13 @@ func main() {
 	selfPID := uint32(os.Getpid())
 	fmt.Printf("[*] PID=%d\n", selfPID)
 
-	if n, err := syncAllowedPIDs(loader, pidFilter, selfPID); err != nil {
-		log.Printf("[WARN] initial allowed PID sync failed: %v", err)
+	if snapshot, err := syncAllowedTargets(loader, pidFilter, selfPID); err != nil {
+		log.Printf("[WARN] initial allowed target sync failed: %v", err)
 	} else {
-		fmt.Printf("[+] BPF allowed PID map initialised: %d process(es)\n", n)
+		fmt.Printf("[+] BPF allowed targets initialised: %d process(es), %d cgroup(s)\n",
+			len(snapshot.pids), len(snapshot.cgroups))
 	}
-	go runAllowedPIDRefresh(loader, pidFilter, selfPID, cfg.allowedPIDRefreshInterval)
+	go runAllowedTargetRefresh(loader, pidFilter, selfPID, cfg.allowedPIDRefreshInterval)
 
 	if cfg.enableSocketSeed {
 		n := loader.SeedExistingSockets(pidFilter)
@@ -330,7 +363,12 @@ func main() {
 				fmt.Printf("[+] gRPC uprobe allowed PID map initialised: %d process(es)\n", n)
 			}
 			go runAllowedPIDRefresh(grpcLoader, grpcPIDFilter, selfPID, cfg.allowedPIDRefreshInterval)
-			grpcScanner := agentebpf.NewGRPCScanner(grpcLoader, 5*time.Second, grpcPIDFilter)
+			grpcScanner := agentebpf.NewGRPCScannerWithTargetResolver(
+				grpcLoader,
+				cfg.grpcUprobeScanInterval,
+				grpcPIDFilter,
+				grpcUprobeTargetResolver(resolver),
+			)
 			grpcScanner.Start()
 			defer grpcScanner.Stop()
 			fmt.Printf("[+] Go gRPC uprobe scanner active for opt-in key %s=true|enabled", grpcUprobeOptInKey)
@@ -350,19 +388,25 @@ func main() {
 		sender = agentgrpc.New(cfg.serverAddr, nodeName, agentgrpc.Options{
 			SendPayload: cfg.sendPayload,
 			Metrics:     metrics,
+			QueueSize:   cfg.senderQueueSize,
 		})
 		defer sender.Close()
 		fmt.Printf("[+] gRPC sender active → %s\n", cfg.serverAddr)
 	}
 	if sender != nil {
 		go runTelemetry(sender, metrics, resolver, loader, grpcLoader, telemetryInterval)
-		go runConnScanner(sender, resolver, pidFilter, selfPID)
-		fmt.Println("[+] TCP connection hints active (30 s scan interval)")
+		go runConnScanner(sender, resolver, pidFilter, selfPID, cfg.connScanInterval)
+		fmt.Printf("[+] TCP connection hints active (%s scan interval)\n", cfg.connScanInterval)
 		fmt.Printf("[+] Agent telemetry active (%s interval)\n", telemetryInterval)
 	}
 
 	fmt.Println("[*] Tracing socket I/O... Press Ctrl+C to stop.")
 	fmt.Println()
+
+	var semanticParser *semanticEnricher
+	if sender != nil {
+		semanticParser = newSemanticEnricher()
+	}
 
 	// grpcStreamCache 만료 항목 정리 — 30초마다
 	go func() {
@@ -490,7 +534,8 @@ func main() {
 
 		// nefi-server로 전송
 		if sender != nil {
-			sender.Send(event, namespace, podName, remoteNs, remotePodName, remoteKind)
+			semanticMetadata := semanticParser.enrich(event, podName)
+			sender.SendWithMetadata(event, namespace, podName, remoteNs, remotePodName, remoteKind, semanticMetadata)
 		}
 
 		// ProtoGRPCHeader는 stdout 출력 생략 (헤더 메타 이벤트)
@@ -530,6 +575,20 @@ type allowedPIDReplacer interface {
 	ReplaceAllowedPIDs(pids []uint32) error
 }
 
+type allowedCgroupReplacer interface {
+	ReplaceAllowedCgroups(cgroups []uint64) error
+}
+
+type allowedTargetReplacer interface {
+	allowedPIDReplacer
+	allowedCgroupReplacer
+}
+
+type allowedTargetSnapshot struct {
+	pids    []uint32
+	cgroups []uint64
+}
+
 func newPIDFilter(resolver *agentk8s.Resolver, targetPolicy *agentpolicy.Policy) agentebpf.PIDFilter {
 	return func(pid uint32, exePath, comm string) bool {
 		pod := resolver.Resolve(pid)
@@ -549,6 +608,17 @@ func syncAllowedPIDs(loader allowedPIDReplacer, filter agentebpf.PIDFilter, self
 	return len(pids), nil
 }
 
+func syncAllowedTargets(loader allowedTargetReplacer, filter agentebpf.PIDFilter, selfPID uint32) (allowedTargetSnapshot, error) {
+	snapshot := allowedTargets(filter, selfPID)
+	if err := loader.ReplaceAllowedPIDs(snapshot.pids); err != nil {
+		return allowedTargetSnapshot{}, err
+	}
+	if err := loader.ReplaceAllowedCgroups(snapshot.cgroups); err != nil {
+		return allowedTargetSnapshot{}, err
+	}
+	return snapshot, nil
+}
+
 func runAllowedPIDRefresh(loader allowedPIDReplacer, filter agentebpf.PIDFilter, selfPID uint32, interval time.Duration) {
 	if interval <= 0 {
 		interval = 10 * time.Second
@@ -558,6 +628,19 @@ func runAllowedPIDRefresh(loader allowedPIDReplacer, filter agentebpf.PIDFilter,
 	for range ticker.C {
 		if _, err := syncAllowedPIDs(loader, filter, selfPID); err != nil {
 			log.Printf("[WARN] allowed PID sync failed: %v", err)
+		}
+	}
+}
+
+func runAllowedTargetRefresh(loader allowedTargetReplacer, filter agentebpf.PIDFilter, selfPID uint32, interval time.Duration) {
+	if interval <= 0 {
+		interval = 10 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for range ticker.C {
+		if _, err := syncAllowedTargets(loader, filter, selfPID); err != nil {
+			log.Printf("[WARN] allowed target sync failed: %v", err)
 		}
 	}
 }
@@ -628,7 +711,40 @@ func buildAgentTelemetry(counters *agentmetrics.Counters, resolver *agentk8s.Res
 		GrpcUprobeAttached:          grpcAttachStats.Attached,
 		GrpcUprobeFailed:            grpcAttachStats.Failed,
 		GrpcUprobeRetryPending:      grpcAttachStats.RetryPending,
+		GrpcUprobeFailureReasons:    grpcAttachStats.FailureReasons,
+		GrpcUprobeTargets:           grpcUprobeTargetTelemetry(grpcAttachStats.Targets),
+		GrpcUprobeTargetsTruncated:  grpcAttachStats.TargetsTruncated,
 	}
+}
+
+func grpcUprobeTargetResolver(resolver podResolver) func(pid uint32) string {
+	return func(pid uint32) string {
+		if resolver == nil {
+			return ""
+		}
+		pod := resolver.Resolve(pid)
+		if pod == nil || pod.Namespace == "" || pod.PodName == "" {
+			return ""
+		}
+		return pod.Namespace + "/" + workloadNameForPod(pod.PodName)
+	}
+}
+
+func grpcUprobeTargetTelemetry(targets []agentebpf.GRPCAttachTargetStatus) []*nefiv1.GRPCUprobeTargetStatus {
+	if len(targets) == 0 {
+		return nil
+	}
+	out := make([]*nefiv1.GRPCUprobeTargetStatus, 0, len(targets))
+	for _, target := range targets {
+		out = append(out, &nefiv1.GRPCUprobeTargetStatus{
+			Target:        target.Target,
+			Status:        target.Status,
+			Reason:        target.Reason,
+			Attempts:      target.Attempts,
+			NextRetryUnix: target.NextRetryUnix,
+		})
+	}
+	return out
 }
 
 func allowedPIDs(filter agentebpf.PIDFilter, selfPID uint32) []uint32 {
@@ -650,7 +766,39 @@ func allowedPIDs(filter agentebpf.PIDFilter, selfPID uint32) []uint32 {
 	return out
 }
 
-func runConnScanner(sender *agentgrpc.Sender, resolver *agentk8s.Resolver, filter agentebpf.PIDFilter, selfPID uint32) {
+func allowedTargets(filter agentebpf.PIDFilter, selfPID uint32) allowedTargetSnapshot {
+	pids := agentebpf.HostPIDs()
+	out := allowedTargetSnapshot{
+		pids:    make([]uint32, 0, len(pids)),
+		cgroups: make([]uint64, 0, len(pids)),
+	}
+	seenCgroups := make(map[uint64]struct{})
+	for _, pid := range pids {
+		if pid == selfPID {
+			continue
+		}
+		exePath, comm, ok := agentebpf.ProcessInfoForPID(pid)
+		if !ok {
+			continue
+		}
+		if filter != nil && !filter(pid, exePath, comm) {
+			continue
+		}
+		out.pids = append(out.pids, pid)
+		if cgroupID, ok := agentebpf.CgroupIDForPID(pid); ok {
+			if _, exists := seenCgroups[cgroupID]; !exists {
+				seenCgroups[cgroupID] = struct{}{}
+				out.cgroups = append(out.cgroups, cgroupID)
+			}
+		}
+	}
+	return out
+}
+
+func runConnScanner(sender *agentgrpc.Sender, resolver *agentk8s.Resolver, filter agentebpf.PIDFilter, selfPID uint32, interval time.Duration) {
+	if interval <= 0 {
+		interval = defaultConnScanInterval
+	}
 	scan := func() {
 		for _, pid := range agentebpf.HostPIDs() {
 			if pid == selfPID {
@@ -709,7 +857,7 @@ func runConnScanner(sender *agentgrpc.Sender, resolver *agentk8s.Resolver, filte
 	}
 
 	scan()
-	ticker := time.NewTicker(30 * time.Second)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for range ticker.C {
 		scan()

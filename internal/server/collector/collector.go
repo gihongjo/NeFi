@@ -18,11 +18,12 @@ import (
 	"log"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/semantic/grpcparse"
+	"github.com/gihongjo/nefi/internal/semantic/http2parse"
+	"github.com/gihongjo/nefi/internal/semantic/httpparse"
 	"github.com/gihongjo/nefi/internal/server/agentstate"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	"github.com/gihongjo/nefi/internal/server/connstore"
-	"github.com/gihongjo/nefi/internal/server/http2parse"
-	"github.com/gihongjo/nefi/internal/server/httpparse"
 	"github.com/gihongjo/nefi/internal/server/store"
 	"google.golang.org/grpc/peer"
 )
@@ -88,17 +89,21 @@ func (s *Service) SendEvents(stream nefiv1.NefiCollector_SendEventsServer) error
 			received++
 			continue
 		}
-		s.enrichHTTP(event)
-		s.enrichGRPC(event)
-		s.enrichGRPCHeader(event)
-		s.enrichGRPCPeer(event)
-		event.Payload = nil
-		s.store.Add(event)
+		s.processTraceEvent(event)
 		received++
 	}
 
 	log.Printf("[collector] agent %s disconnected — received %d events", addr, received)
 	return stream.SendAndClose(&nefiv1.CollectSummary{Received: received})
+}
+
+func (s *Service) processTraceEvent(event *nefiv1.TraceEvent) {
+	s.enrichHTTP(event)
+	s.enrichGRPC(event)
+	s.enrichGRPCHeader(event)
+	s.enrichGRPCPeer(event)
+	event.Payload = nil
+	s.store.Add(event)
 }
 
 // enrichGRPCHeader는 Protocol=14 (Go gRPC uprobe) 이벤트를 처리한다.
@@ -116,7 +121,7 @@ func (s *Service) enrichGRPCHeader(event *nefiv1.TraceEvent) {
 		return
 	}
 
-	name, value := parseGRPCHeaderMsg(event.Payload)
+	name, value := grpcparse.ParseHeader(event.Payload)
 	if name == "" {
 		return
 	}
@@ -133,7 +138,7 @@ func (s *Service) enrichGRPCHeader(event *nefiv1.TraceEvent) {
 
 	case "grpc-status":
 		event.GrpcStreamId = streamID
-		event.GrpcStatus = parseGRPCStatusStr(value)
+		event.GrpcStatus = grpcparse.ParseStatus(value)
 		if path, reqTs, ok := s.tracker.popGRPCHdr(key); ok {
 			event.GrpcPath = path
 			if reqTs > 0 && event.TimestampNs >= reqTs {
@@ -141,35 +146,6 @@ func (s *Service) enrichGRPCHeader(event *nefiv1.TraceEvent) {
 			}
 		}
 	}
-}
-
-// parseGRPCHeaderMsg는 "name\0value\0..." 형식의 payload를 (name, value)로 파싱한다.
-func parseGRPCHeaderMsg(payload []byte) (name, value string) {
-	for i, b := range payload {
-		if b == 0 {
-			val := payload[i+1:]
-			for len(val) > 0 && val[len(val)-1] == 0 {
-				val = val[:len(val)-1]
-			}
-			return string(payload[:i]), string(val)
-		}
-	}
-	return string(payload), ""
-}
-
-// parseGRPCStatusStr는 grpc-status 값 문자열을 int32로 변환한다.
-func parseGRPCStatusStr(s string) int32 {
-	var status int32
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			break
-		}
-		status = status*10 + int32(c-'0')
-	}
-	if status < 0 || status > 17 {
-		return -1
-	}
-	return status
 }
 
 // enrichGRPC는 Protocol=2 (HTTP/2) 이벤트에서 gRPC 메타데이터를 파싱한다.

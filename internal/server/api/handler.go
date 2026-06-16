@@ -13,6 +13,7 @@ package api
 import (
 	"net"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -27,6 +28,7 @@ import (
 	serverk8s "github.com/gihongjo/nefi/internal/server/k8s"
 	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 	"github.com/gihongjo/nefi/internal/server/store"
+	"github.com/gihongjo/nefi/internal/workload"
 )
 
 // ---- Request / Response 타입 ----
@@ -87,31 +89,44 @@ type agentResponse struct {
 }
 
 type agentTelemetryResponse struct {
-	EventsRead                  uint64 `json:"events_read"`
-	EventsFiltered              uint64 `json:"events_filtered"`
-	EventsEnqueued              uint64 `json:"events_enqueued"`
-	EventsDropped               uint64 `json:"events_dropped"`
-	EventsSent                  uint64 `json:"events_sent"`
-	ConnHintsEnqueued           uint64 `json:"conn_hints_enqueued"`
-	ConnHintsDropped            uint64 `json:"conn_hints_dropped"`
-	ConnHintsSent               uint64 `json:"conn_hints_sent"`
-	TelemetryEnqueued           uint64 `json:"telemetry_enqueued"`
-	TelemetryDropped            uint64 `json:"telemetry_dropped"`
-	TelemetrySent               uint64 `json:"telemetry_sent"`
-	ResolverLastSuccessUnix     int64  `json:"resolver_last_success_unix,omitempty"`
-	ResolverLastError           string `json:"resolver_last_error,omitempty"`
-	CreatedAtUnix               int64  `json:"created_at_unix,omitempty"`
-	BPFMainEventsSubmitted      uint64 `json:"bpf_main_events_submitted"`
-	BPFMainRingbufReserveFailed uint64 `json:"bpf_main_ringbuf_reserve_failed"`
-	BPFGRPCEventsSubmitted      uint64 `json:"bpf_grpc_events_submitted"`
-	BPFGRPCRingbufReserveFailed uint64 `json:"bpf_grpc_ringbuf_reserve_failed"`
-	BPFSSLEventsSubmitted       uint64 `json:"bpf_ssl_events_submitted"`
-	BPFSSLRingbufReserveFailed  uint64 `json:"bpf_ssl_ringbuf_reserve_failed"`
-	BPFStatsLastError           string `json:"bpf_stats_last_error,omitempty"`
-	GRPCUprobeAttached          uint64 `json:"grpc_uprobe_attached"`
-	GRPCUprobeFailed            uint64 `json:"grpc_uprobe_failed"`
-	GRPCUprobeRetryPending      uint64 `json:"grpc_uprobe_retry_pending"`
+	EventsRead                  uint64                     `json:"events_read"`
+	EventsFiltered              uint64                     `json:"events_filtered"`
+	EventsEnqueued              uint64                     `json:"events_enqueued"`
+	EventsDropped               uint64                     `json:"events_dropped"`
+	EventsSent                  uint64                     `json:"events_sent"`
+	ConnHintsEnqueued           uint64                     `json:"conn_hints_enqueued"`
+	ConnHintsDropped            uint64                     `json:"conn_hints_dropped"`
+	ConnHintsSent               uint64                     `json:"conn_hints_sent"`
+	TelemetryEnqueued           uint64                     `json:"telemetry_enqueued"`
+	TelemetryDropped            uint64                     `json:"telemetry_dropped"`
+	TelemetrySent               uint64                     `json:"telemetry_sent"`
+	ResolverLastSuccessUnix     int64                      `json:"resolver_last_success_unix,omitempty"`
+	ResolverLastError           string                     `json:"resolver_last_error,omitempty"`
+	CreatedAtUnix               int64                      `json:"created_at_unix,omitempty"`
+	BPFMainEventsSubmitted      uint64                     `json:"bpf_main_events_submitted"`
+	BPFMainRingbufReserveFailed uint64                     `json:"bpf_main_ringbuf_reserve_failed"`
+	BPFGRPCEventsSubmitted      uint64                     `json:"bpf_grpc_events_submitted"`
+	BPFGRPCRingbufReserveFailed uint64                     `json:"bpf_grpc_ringbuf_reserve_failed"`
+	BPFSSLEventsSubmitted       uint64                     `json:"bpf_ssl_events_submitted"`
+	BPFSSLRingbufReserveFailed  uint64                     `json:"bpf_ssl_ringbuf_reserve_failed"`
+	BPFStatsLastError           string                     `json:"bpf_stats_last_error,omitempty"`
+	GRPCUprobeAttached          uint64                     `json:"grpc_uprobe_attached"`
+	GRPCUprobeFailed            uint64                     `json:"grpc_uprobe_failed"`
+	GRPCUprobeRetryPending      uint64                     `json:"grpc_uprobe_retry_pending"`
+	GRPCUprobeFailureReasons    map[string]uint64          `json:"grpc_uprobe_failure_reasons,omitempty"`
+	GRPCUprobeTargets           []grpcUprobeTargetResponse `json:"grpc_uprobe_targets,omitempty"`
+	GRPCUprobeTargetsTruncated  bool                       `json:"grpc_uprobe_targets_truncated,omitempty"`
 }
+
+type grpcUprobeTargetResponse struct {
+	Target        string `json:"target"`
+	Status        string `json:"status"`
+	Reason        string `json:"reason,omitempty"`
+	Attempts      uint64 `json:"attempts,omitempty"`
+	NextRetryUnix int64  `json:"next_retry_unix,omitempty"`
+}
+
+var procPathPattern = regexp.MustCompile(`/proc/[0-9]+(?:/root)?(?:/[^\s,"']*)?`)
 
 type eventResponse struct {
 	TimestampNs     uint64  `json:"ts"`
@@ -273,7 +288,9 @@ func telemetryResponse(t agentstate.Telemetry) *agentTelemetryResponse {
 		t.BPFGRPCEventsSubmitted == 0 && t.BPFGRPCRingbufReserveFailed == 0 &&
 		t.BPFSSLEventsSubmitted == 0 && t.BPFSSLRingbufReserveFailed == 0 &&
 		t.BPFStatsLastError == "" && t.GRPCUprobeAttached == 0 &&
-		t.GRPCUprobeFailed == 0 && t.GRPCUprobeRetryPending == 0 {
+		t.GRPCUprobeFailed == 0 && t.GRPCUprobeRetryPending == 0 &&
+		len(t.GRPCUprobeFailureReasons) == 0 && len(t.GRPCUprobeTargets) == 0 &&
+		!t.GRPCUprobeTargetsTruncated {
 		return nil
 	}
 	return &agentTelemetryResponse{
@@ -289,7 +306,7 @@ func telemetryResponse(t agentstate.Telemetry) *agentTelemetryResponse {
 		TelemetryDropped:            t.TelemetryDropped,
 		TelemetrySent:               t.TelemetrySent,
 		ResolverLastSuccessUnix:     t.ResolverLastSuccessUnix,
-		ResolverLastError:           t.ResolverLastError,
+		ResolverLastError:           redactDiagnosticString(t.ResolverLastError),
 		CreatedAtUnix:               t.CreatedAtUnix,
 		BPFMainEventsSubmitted:      t.BPFMainEventsSubmitted,
 		BPFMainRingbufReserveFailed: t.BPFMainRingbufReserveFailed,
@@ -297,11 +314,38 @@ func telemetryResponse(t agentstate.Telemetry) *agentTelemetryResponse {
 		BPFGRPCRingbufReserveFailed: t.BPFGRPCRingbufReserveFailed,
 		BPFSSLEventsSubmitted:       t.BPFSSLEventsSubmitted,
 		BPFSSLRingbufReserveFailed:  t.BPFSSLRingbufReserveFailed,
-		BPFStatsLastError:           t.BPFStatsLastError,
+		BPFStatsLastError:           redactDiagnosticString(t.BPFStatsLastError),
 		GRPCUprobeAttached:          t.GRPCUprobeAttached,
 		GRPCUprobeFailed:            t.GRPCUprobeFailed,
 		GRPCUprobeRetryPending:      t.GRPCUprobeRetryPending,
+		GRPCUprobeFailureReasons:    t.GRPCUprobeFailureReasons,
+		GRPCUprobeTargets:           grpcUprobeTargetResponses(t.GRPCUprobeTargets),
+		GRPCUprobeTargetsTruncated:  t.GRPCUprobeTargetsTruncated,
 	}
+}
+
+func grpcUprobeTargetResponses(in []agentstate.GRPCUprobeTargetStatus) []grpcUprobeTargetResponse {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]grpcUprobeTargetResponse, 0, len(in))
+	for _, status := range in {
+		out = append(out, grpcUprobeTargetResponse{
+			Target:        redactDiagnosticString(status.Target),
+			Status:        status.Status,
+			Reason:        redactDiagnosticString(status.Reason),
+			Attempts:      status.Attempts,
+			NextRetryUnix: status.NextRetryUnix,
+		})
+	}
+	return out
+}
+
+func redactDiagnosticString(value string) string {
+	if value == "" {
+		return ""
+	}
+	return procPathPattern.ReplaceAllString(value, "[redacted-proc-path]")
 }
 
 func unixOrZero(t time.Time) int64 {
@@ -380,35 +424,38 @@ type topoQuery struct {
 }
 
 type topoNode struct {
-	ID          string `json:"id"`
-	Namespace   string `json:"namespace"`
-	Workload    string `json:"workload"`
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name"`
-	Type        string `json:"type"`
+	ID           string `json:"id"`
+	Namespace    string `json:"namespace"`
+	Workload     string `json:"workload"`
+	Name         string `json:"name"`
+	DisplayName  string `json:"display_name"`
+	Type         string `json:"type"`
+	WorkloadKind string `json:"workload_kind,omitempty"`
 }
 
 type topoEdge struct {
-	ID                 string   `json:"id"`
-	Source             string   `json:"source"`
-	Target             string   `json:"target"`
-	SourceType         string   `json:"source_type"`
-	TargetType         string   `json:"target_type"`
-	Kind               string   `json:"kind"`
-	ObservedBy         string   `json:"observed_by"`
-	ObservationSources []string `json:"observation_sources,omitempty"`
-	Protocols          []string `json:"protocols,omitempty"`
-	ObservedOnly       bool     `json:"observed_only"`
-	HasSemanticMetrics bool     `json:"has_semantic_metrics"`
-	SemanticCount      int64    `json:"semantic_count"`
-	TCPHintCount       int64    `json:"tcp_hint_count"`
-	MethodCount        int      `json:"method_count"`
-	LastSeen           int64    `json:"last_seen,omitempty"`
-	Total              int64    `json:"total"`
-	Success            int64    `json:"success"`
-	Error              int64    `json:"error"`
-	SuccessRate        float64  `json:"success_rate"`
-	AvgLatencyMs       float64  `json:"avg_latency_ms"` // 평균 레이턴시 (ms), 0이면 미측정
+	ID                  string   `json:"id"`
+	Source              string   `json:"source"`
+	Target              string   `json:"target"`
+	SourceType          string   `json:"source_type"`
+	TargetType          string   `json:"target_type"`
+	Kind                string   `json:"kind"`
+	ObservedBy          string   `json:"observed_by"`
+	ObservationSources  []string `json:"observation_sources,omitempty"`
+	Protocols           []string `json:"protocols,omitempty"`
+	ObservedOnly        bool     `json:"observed_only"`
+	HasSemanticMetrics  bool     `json:"has_semantic_metrics"`
+	SemanticCount       int64    `json:"semantic_count"`
+	TCPHintCount        int64    `json:"tcp_hint_count"`
+	MethodCount         int      `json:"method_count"`
+	MethodKeyLimit      int      `json:"method_key_limit,omitempty"`
+	MethodKeysTruncated bool     `json:"method_keys_truncated,omitempty"`
+	LastSeen            int64    `json:"last_seen,omitempty"`
+	Total               int64    `json:"total"`
+	Success             int64    `json:"success"`
+	Error               int64    `json:"error"`
+	SuccessRate         float64  `json:"success_rate"`
+	AvgLatencyMs        float64  `json:"avg_latency_ms"` // 평균 레이턴시 (ms), 0이면 미측정
 }
 
 type topoResponse struct {
@@ -463,9 +510,11 @@ func (h *Handler) getTopology(c *gin.Context) {
 		if ev.PodName == "" {
 			continue
 		}
-		localID := aggregator.EndpointIDForKind(model.EndpointKindWorkload, ev.Namespace, ev.PodName)
-		if _, ok := nodeSet[localID]; !ok {
-			nodeSet[localID] = topoNodeFromID(localID, model.EndpointKindWorkload)
+		localID, workloadKind := h.workloadEndpoint(ev.Namespace, ev.PodName)
+		upsertTopoNodeWithWorkloadKind(nodeSet, localID, model.EndpointKindWorkload, workloadKind)
+		if ev.RemotePod != "" && aggregator.RemoteEndpointKind(ev) == model.EndpointKindWorkload {
+			remoteID, remoteWorkloadKind := h.workloadEndpoint(ev.RemoteNs, ev.RemotePod)
+			upsertTopoNodeWithWorkloadKind(nodeSet, remoteID, model.EndpointKindWorkload, remoteWorkloadKind)
 		}
 	}
 
@@ -512,35 +561,39 @@ func (h *Handler) getTopology(c *gin.Context) {
 			protocols = appendProtocol(protocols, edgeProtocolTCP)
 			tcpHintCount = 1
 			lastSeen = connEdge.LastSeen.Unix()
+			upsertTopoNodeWithWorkloadKind(nodeSet, connEdge.Key.Src, connEdge.SourceType, connEdge.SourceWorkloadKind)
+			upsertTopoNodeWithWorkloadKind(nodeSet, connEdge.Key.Dst, connEdge.TargetType, connEdge.TargetWorkloadKind)
 			delete(connEdges, id)
 		}
 		edges = append(edges, topoEdge{
-			ID:                 id,
-			Source:             ek.Src,
-			Target:             ek.Dst,
-			SourceType:         endpointTypeFromID(ek.Src, ec.SrcType),
-			TargetType:         endpointTypeFromID(ek.Dst, ec.DstType),
-			Kind:               edgeKindTrafficMetric,
-			ObservedBy:         observedBy,
-			ObservationSources: observationSources,
-			Protocols:          protocols,
-			ObservedOnly:       false,
-			HasSemanticMetrics: ec.Total > 0,
-			SemanticCount:      ec.Total,
-			TCPHintCount:       tcpHintCount,
-			MethodCount:        len(ec.MethodKeys),
-			LastSeen:           lastSeen,
-			Total:              ec.Total,
-			Success:            ec.Success,
-			Error:              ec.Error,
-			SuccessRate:        rate,
-			AvgLatencyMs:       avgLatencyMs,
+			ID:                  id,
+			Source:              ek.Src,
+			Target:              ek.Dst,
+			SourceType:          endpointTypeFromID(ek.Src, ec.SrcType),
+			TargetType:          endpointTypeFromID(ek.Dst, ec.DstType),
+			Kind:                edgeKindTrafficMetric,
+			ObservedBy:          observedBy,
+			ObservationSources:  observationSources,
+			Protocols:           protocols,
+			ObservedOnly:        false,
+			HasSemanticMetrics:  ec.Total > 0,
+			SemanticCount:       ec.Total,
+			TCPHintCount:        tcpHintCount,
+			MethodCount:         len(ec.MethodKeys),
+			MethodKeyLimit:      aggregator.EdgeMethodKeyLimit(),
+			MethodKeysTruncated: ec.MethodKeysTruncated,
+			LastSeen:            lastSeen,
+			Total:               ec.Total,
+			Success:             ec.Success,
+			Error:               ec.Error,
+			SuccessRate:         rate,
+			AvgLatencyMs:        avgLatencyMs,
 		})
 	}
 
 	for id, edge := range connEdges {
-		upsertTopoNode(nodeSet, edge.Key.Src, edge.SourceType)
-		upsertTopoNode(nodeSet, edge.Key.Dst, edge.TargetType)
+		upsertTopoNodeWithWorkloadKind(nodeSet, edge.Key.Src, edge.SourceType, edge.SourceWorkloadKind)
+		upsertTopoNodeWithWorkloadKind(nodeSet, edge.Key.Dst, edge.TargetType, edge.TargetWorkloadKind)
 		edges = append(edges, topoEdge{
 			ID:                 id,
 			Source:             edge.Key.Src,
@@ -610,6 +663,9 @@ func (h *Handler) serviceBackendEdges(namespace string, nodeSet map[string]topoN
 			backend.BackendNamespace,
 			backend.BackendPod,
 		)
+		if backend.BackendWorkload != "" {
+			workloadID = workloadEndpointID(backend.BackendNamespace, backend.BackendWorkload)
+		}
 		if serviceID == "" || workloadID == "" {
 			continue
 		}
@@ -623,7 +679,7 @@ func (h *Handler) serviceBackendEdges(namespace string, nodeSet map[string]topoN
 		seen[id] = struct{}{}
 
 		upsertTopoNode(nodeSet, serviceID, model.EndpointKindService)
-		upsertTopoNode(nodeSet, workloadID, model.EndpointKindWorkload)
+		upsertTopoNodeWithWorkloadKind(nodeSet, workloadID, model.EndpointKindWorkload, backend.BackendKind)
 		edges = append(edges, topoEdge{
 			ID:                 id,
 			Source:             serviceID,
@@ -637,6 +693,36 @@ func (h *Handler) serviceBackendEdges(namespace string, nodeSet map[string]topoN
 		})
 	}
 	return edges
+}
+
+func (h *Handler) workloadEndpointID(namespace, podName string) string {
+	id, _ := h.workloadEndpoint(namespace, podName)
+	return id
+}
+
+func (h *Handler) workloadEndpoint(namespace, podName string) (string, string) {
+	if h.pods != nil {
+		if resolver, ok := h.pods.(workload.Resolver); ok {
+			if identity, found := resolver.ResolveWorkload(namespace, podName); found && identity.Name != "" {
+				ns := identity.Namespace
+				if ns == "" {
+					ns = namespace
+				}
+				return workloadEndpointID(ns, identity.Name), identity.Kind
+			}
+		}
+	}
+	return aggregator.EndpointIDForKind(model.EndpointKindWorkload, namespace, podName), ""
+}
+
+func workloadEndpointID(namespace, workloadName string) string {
+	if workloadName == "" {
+		return ""
+	}
+	if namespace == "" {
+		return workloadName
+	}
+	return namespace + "/" + workloadName
 }
 
 func edgeProtocolsFromCounts(ec aggregator.EdgeCounts) []string {
@@ -663,16 +749,32 @@ func appendProtocol(protocols []string, protocol string) []string {
 }
 
 func upsertTopoNode(nodeSet map[string]topoNode, id, typ string) {
+	upsertTopoNodeWithWorkloadKind(nodeSet, id, typ, "")
+}
+
+func upsertTopoNodeWithWorkloadKind(nodeSet map[string]topoNode, id, typ, workloadKind string) {
 	if id == "" {
 		return
 	}
 	n, ok := nodeSet[id]
 	if !ok {
-		nodeSet[id] = topoNodeFromID(id, typ)
+		n = topoNodeFromID(id, typ)
+		if n.Type == model.EndpointKindWorkload && workloadKind != "" {
+			n.WorkloadKind = workloadKind
+		}
+		nodeSet[id] = n
 		return
 	}
+	changed := false
 	if typ != "" && n.Type != typ {
 		n.Type = typ
+		changed = true
+	}
+	if n.Type == model.EndpointKindWorkload && n.WorkloadKind == "" && workloadKind != "" {
+		n.WorkloadKind = workloadKind
+		changed = true
+	}
+	if changed {
 		nodeSet[id] = n
 	}
 }
@@ -746,6 +848,12 @@ func splitNodeID(id string) (ns, workload string) {
 
 // ---- Edge Latency ----
 
+const (
+	edgeLatencySampleLimit        = 1000
+	edgeLatencyScanLimit          = 10000
+	edgeLatencyMethodSummaryLimit = 8
+)
+
 type edgeLatencyQuery struct {
 	Src    string `form:"src" binding:"required"`
 	Dst    string `form:"dst" binding:"required"`
@@ -753,16 +861,25 @@ type edgeLatencyQuery struct {
 }
 
 type edgeLatencyResponse struct {
-	Src           string                       `json:"src"`
-	Dst           string                       `json:"dst"`
-	WindowSec     int                          `json:"window_sec"`
-	SampleCount   int                          `json:"sample_count"`   // LatencyNs>0인 샘플 수
-	MatchedEvents int                          `json:"matched_events"` // 엣지 매칭 이벤트 수 (latency 유무 무관)
-	AvgLatencyMs  float64                      `json:"avg_latency_ms"`
-	P95Ms         float64                      `json:"p95_ms"`
-	P99Ms         float64                      `json:"p99_ms"`
-	Methods       []edgeMethodResponse         `json:"methods,omitempty"`
-	Timeseries    []aggregator.TimeseriesPoint `json:"timeseries"`
+	Src                      string                       `json:"src"`
+	Dst                      string                       `json:"dst"`
+	WindowSec                int                          `json:"window_sec"`
+	SampleCount              int                          `json:"sample_count"` // 응답에 포함된 LatencyNs>0 샘플 수
+	SampleLimit              int                          `json:"sample_limit"`
+	TotalLatencySamples      int                          `json:"total_latency_samples"` // 스캔한 이벤트 중 LatencyNs>0인 전체 수
+	SamplesTruncated         bool                         `json:"samples_truncated"`
+	MatchedEvents            int                          `json:"matched_events"` // 엣지 매칭 이벤트 수 (latency 유무 무관)
+	ScannedEvents            int                          `json:"scanned_events"`
+	ScanLimit                int                          `json:"scan_limit"`
+	ScanLimited              bool                         `json:"scan_limited"`
+	AvgLatencyMs             float64                      `json:"avg_latency_ms"`
+	P95Ms                    float64                      `json:"p95_ms"`
+	P99Ms                    float64                      `json:"p99_ms"`
+	MethodSummaryCount       int                          `json:"method_summary_count"`
+	MethodSummaryLimit       int                          `json:"method_summary_limit"`
+	MethodSummariesTruncated bool                         `json:"method_summaries_truncated"`
+	Methods                  []edgeMethodResponse         `json:"methods,omitempty"`
+	Timeseries               []aggregator.TimeseriesPoint `json:"timeseries"`
 }
 
 type edgeMethodResponse struct {
@@ -799,13 +916,9 @@ type edgeMethodAccumulator struct {
 
 // GET /api/v1/topology/edge/latency?src=ns/wl-a&dst=ns/wl-b&window=300
 //
-// raw 이벤트에서 최대 maxEdgeSamples개를 최신 순으로 스캔해 P95/P99를 계산한다.
+// raw 이벤트는 scan limit까지 훑고, latency percentile은 최신 sample limit 안에서 계산한다.
 // 시계열 평균은 aggregator edgeBucket에서 가져온다.
 func (h *Handler) getEdgeLatency(c *gin.Context) {
-	const maxEdgeSamples = 1000
-	const scanLimit = 10000
-	const maxMethodSummaries = 8
-
 	var q edgeLatencyQuery
 	if err := c.ShouldBindQuery(&q); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -822,24 +935,35 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	// 이 엣지의 이벤트는 src ns(클라이언트)와 dst ns(서버) 양쪽에 존재한다.
 	// Recent(all)은 다른 namespace 이벤트에 묻혀버리므로, namespace별로 스캔 후 합친다.
 	var events []*nefiv1.TraceEvent
+	scanLimited := false
 	if srcNs == dstNs {
 		// 같은 namespace: 한 번만 스캔
-		events = h.store.RecentFiltered(scanLimit, srcNs)
+		events = h.store.RecentFiltered(edgeLatencyScanLimit, srcNs)
+		scanLimited = len(events) >= edgeLatencyScanLimit
 	} else {
 		// 다른 namespace: 각각 절반씩 스캔 후 합산
-		evSrc := h.store.RecentFiltered(scanLimit/2, srcNs)
-		evDst := h.store.RecentFiltered(scanLimit/2, dstNs)
+		evSrc := h.store.RecentFiltered(edgeLatencyScanLimit/2, srcNs)
+		evDst := h.store.RecentFiltered(edgeLatencyScanLimit/2, dstNs)
+		scanLimited = len(evSrc) >= edgeLatencyScanLimit/2 || len(evDst) >= edgeLatencyScanLimit/2
 		events = append(evSrc, evDst...)
 	}
 
-	// 최신 순으로 스캔 — 조기 종료
-	latencies := make([]float64, 0, maxEdgeSamples)
+	// 최신 순으로 스캔한다. latency sample은 cap까지 보관하지만, matched
+	// event와 method summary는 scan window 전체를 반영해 상세 생략과 aggregate
+	// 누락을 구분한다.
+	latencies := make([]float64, 0, edgeLatencySampleLimit)
 	matchedEvents := 0
+	totalLatencySamples := 0
+	samplesTruncated := false
 	methods := make(map[edgeMethodKey]edgeMethodAccumulator)
-	for i := len(events) - 1; i >= 0 && len(latencies) < maxEdgeSamples; i-- {
+	var resolver workload.Resolver
+	if h.pods != nil {
+		resolver, _ = h.pods.(workload.Resolver)
+	}
+	for i := len(events) - 1; i >= 0; i-- {
 		ev := events[i]
-		localID, _ := aggregator.LocalEndpointID(ev)
-		remoteID, _ := aggregator.RemoteEndpointID(ev)
+		localID, _ := aggregator.LocalEndpointIDWithResolver(ev, resolver)
+		remoteID, _ := aggregator.RemoteEndpointIDWithResolver(ev, resolver)
 
 		matched := false
 		if ev.Direction == 1 {
@@ -856,7 +980,12 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 		recordEdgeMethod(methods, ev)
 		// LatencyNs == 0이면 connTracker miss → 카운트만 하고 latency 샘플은 제외
 		if ev.LatencyNs > 0 {
-			latencies = append(latencies, float64(ev.LatencyNs)/1e6)
+			totalLatencySamples++
+			if len(latencies) < edgeLatencySampleLimit {
+				latencies = append(latencies, float64(ev.LatencyNs)/1e6)
+			} else {
+				samplesTruncated = true
+			}
 		}
 	}
 
@@ -872,18 +1001,28 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	}
 
 	ts := h.agg.SnapshotEdgeTimeseries(q.Src, q.Dst, q.Window)
+	methodSummaryCount := len(methods)
 
 	c.JSON(http.StatusOK, edgeLatencyResponse{
-		Src:           q.Src,
-		Dst:           q.Dst,
-		WindowSec:     q.Window,
-		SampleCount:   len(latencies),
-		MatchedEvents: matchedEvents,
-		AvgLatencyMs:  avg,
-		P95Ms:         p95,
-		P99Ms:         p99,
-		Methods:       edgeMethodResponses(methods, maxMethodSummaries),
-		Timeseries:    ts,
+		Src:                      q.Src,
+		Dst:                      q.Dst,
+		WindowSec:                q.Window,
+		SampleCount:              len(latencies),
+		SampleLimit:              edgeLatencySampleLimit,
+		TotalLatencySamples:      totalLatencySamples,
+		SamplesTruncated:         samplesTruncated,
+		MatchedEvents:            matchedEvents,
+		ScannedEvents:            len(events),
+		ScanLimit:                edgeLatencyScanLimit,
+		ScanLimited:              scanLimited,
+		AvgLatencyMs:             avg,
+		P95Ms:                    p95,
+		P99Ms:                    p99,
+		MethodSummaryCount:       methodSummaryCount,
+		MethodSummaryLimit:       edgeLatencyMethodSummaryLimit,
+		MethodSummariesTruncated: methodSummaryCount > edgeLatencyMethodSummaryLimit,
+		Methods:                  edgeMethodResponses(methods, edgeLatencyMethodSummaryLimit),
+		Timeseries:               ts,
 	})
 }
 

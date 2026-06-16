@@ -9,6 +9,11 @@ agent 설정:
 - `deploy/overlays/canary/agent-config-patch.yaml`
 - `deploy/overlays/prod/agent-config-patch.yaml`
 
+server 설정:
+
+- `deploy/overlays/canary/server-config-patch.yaml`
+- `deploy/overlays/prod/server-config-patch.yaml`
+
 agent/server resource:
 
 - `deploy/overlays/canary/agent-resources-patch.yaml`
@@ -61,6 +66,40 @@ data:
 - system/CNI namespace를 target으로 넣지 않는다.
 - target을 넓힌 뒤에는 `make demo-overhead` 또는 운영 equivalent로 `grpc_uprobe_failed`, `grpc_uprobe_retry_pending`, `bpf_grpc_ringbuf_reserve_failed`를 확인한다.
 - `enable_grpc_uprobe: "false"`로 바꾸면 gRPC method/status/latency 수집은 중단되고 TCP edge만 남는다.
+
+## 운영 튜닝 설정
+
+운영자가 workload 규모에 맞춰 조정할 수 있는 값은 manifest ConfigMap과 binary flag가 일치해야 한다. `make deploy-verify`는 렌더된 base/canary/prod manifest에 아래 설정과 args가 모두 있는지 확인한다.
+
+agent ConfigMap:
+
+| Key | Flag | 기본값 | 조정 기준 |
+| --- | --- | --- | --- |
+| `allowed_pid_refresh_interval` | `--allowed-pid-refresh-interval` | `10s` | 새 Pod 또는 short-lived child 반영이 늦으면 낮춘다. 너무 낮추면 `/proc` scan 부담이 늘 수 있다. |
+| `grpc_uprobe_scan_interval` | `--grpc-uprobe-scan-interval` | `5s` | opt-in gRPC workload가 많아 scanner CPU가 보이면 늘린다. 늘리면 attach 반영이 늦어진다. |
+| `conn_scan_interval` | `--conn-scan-interval` | `30s` | TCP-only edge freshness와 scan 부담의 균형값이다. 늘리면 TCP hint edge 갱신이 늦어진다. |
+| `sender_queue_size` | `--sender-queue-size` | `512` | server 연결 지연이나 순간 burst에서 drop을 줄이고 싶으면 늘린다. 늘리면 agent memory 사용량이 증가한다. |
+
+server ConfigMap:
+
+| Key | Flag | 기본값 | 조정 기준 |
+| --- | --- | --- | --- |
+| `store_capacity` | `--capacity` | `10000` | 최근 event history를 더 오래 유지하려면 늘린다. 늘리면 server memory 사용량이 증가한다. |
+| `conn_hint_ttl` | `--conn-hint-ttl` | `90s` | TCP-only edge를 더 오래 유지하려면 늘린다. 너무 길면 사라진 연결이 topology에 오래 남는다. |
+
+고정값:
+
+- agent gRPC remote cache TTL: 30초
+- server HTTP/gRPC correlation cache TTL: 30초
+- SSL/TLS uprobe scanner interval: 5초, 기능이 켜진 경우에만 동작
+- BPF map size와 내부 parser cap: 별도 설계 없이 운영 ConfigMap으로 노출하지 않는다.
+
+설정 변경 원칙:
+
+- canary overlay에서 먼저 변경하고 `make deploy-verify`, `make deploy-diff-canary`, `make deploy-canary`를 실행한다.
+- 변경 후 `make demo-overhead`로 drop/reserve failure와 CPU/memory budget을 확인한다.
+- 운영 규모 변경이면 `make demo-soak` 또는 같은 기준의 운영 soak를 수행한다.
+- 값은 양수 duration 또는 양수 integer여야 한다. binary startup validation과 deploy verifier가 잘못된 값을 거부한다.
 
 ## Resource 설정
 

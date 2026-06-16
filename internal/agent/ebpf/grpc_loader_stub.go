@@ -31,6 +31,10 @@ func NewGRPCScanner(_ *GRPCLoader, _ time.Duration, _ PIDFilter) *GRPCScanner {
 	return &GRPCScanner{}
 }
 
+func NewGRPCScannerWithTargetResolver(_ *GRPCLoader, _ time.Duration, _ PIDFilter, _ func(pid uint32) string) *GRPCScanner {
+	return &GRPCScanner{}
+}
+
 // Start is a no-op.
 func (s *GRPCScanner) Start() {}
 

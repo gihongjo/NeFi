@@ -19,9 +19,10 @@ origin_dir="$tmp_dir/origin.git"
 mkdir -p "$repo_dir" "$fakebin"
 
 while IFS= read -r -d '' file; do
+  [[ -e "$ROOT_DIR/$file" ]] || continue
   mkdir -p "$repo_dir/$(dirname "$file")"
   cp -p "$ROOT_DIR/$file" "$repo_dir/$file"
-done < <(git ls-files -z)
+done < <(git ls-files -z --cached --others --exclude-standard)
 
 (
   cd "$repo_dir"

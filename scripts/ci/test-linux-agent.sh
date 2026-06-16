@@ -25,5 +25,13 @@ docker run --rm \
     ./internal/agent/ebpf \
     ./internal/agent/grpc \
     ./internal/agent/k8s \
+    ./internal/server/aggregator \
+    ./internal/server/app \
+    ./internal/server/connstore \
     ./internal/server/collector \
-    ./internal/server/api
+    ./internal/server/api \
+    ./internal/server/k8s \
+    ./internal/semantic/grpcparse \
+    ./internal/semantic/http2parse \
+    ./internal/semantic/httpparse \
+    ./internal/workload

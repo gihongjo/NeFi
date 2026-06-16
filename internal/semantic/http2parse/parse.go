@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"encoding/binary"
 
+	"github.com/gihongjo/nefi/internal/semantic/grpcparse"
 	"golang.org/x/net/http2/hpack"
 )
 
@@ -32,12 +33,12 @@ const (
 	frameTypeHeaders  = 0x01
 	frameTypeSettings = 0x04
 
-	flagEndStream = 0x01
+	flagEndStream  = 0x01
 	flagEndHeaders = 0x04
-	flagPadded    = 0x08
-	flagPriority  = 0x20
+	flagPadded     = 0x08
+	flagPriority   = 0x20
 
-	grpcStatusUnknown = -1
+	grpcStatusUnknown = grpcparse.StatusUnknown
 )
 
 // Frame은 HTTP/2 프레임 헤더를 나타낸다.
@@ -186,15 +187,8 @@ func parseHeadersFrame(f Frame, payload []byte, decoder *hpack.Decoder) *Result 
 		case ":status":
 			// HTTP/2 :status — gRPC는 항상 200이므로 별도 처리 불필요
 		case "grpc-status":
-			status := int32(0)
-			for _, c := range hf.Value {
-				if c < '0' || c > '9' {
-					break
-				}
-				status = status*10 + int32(c-'0')
-			}
 			// gRPC 상태 코드는 0~17 범위. 그 외는 HPACK 디코딩 오류로 간주하고 무시.
-			if status >= 0 && status <= 17 {
+			if status := grpcparse.ParseStatus(hf.Value); status != grpcparse.StatusUnknown {
 				r.GRPCStatus = status
 			}
 		}

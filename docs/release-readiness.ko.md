@@ -23,18 +23,21 @@
 
 통과:
 
-- `go test ./...`
+- `scripts/ci/test-go.sh`
 - `npm --prefix ui run build`
 - `scripts/ci/verify-deploy.sh`
-- `scripts/ci/test-arm64-compile.sh`
+- `scripts/ci/test-linux-compile.sh`
 - `scripts/ci/test-linux-agent.sh`
 - `scripts/ci/verify-generated-ebpf.sh`
 - `npm --prefix ui run test:topology`
 - `npm --prefix ui audit --audit-level=moderate`
+- `make ci-ui-topology`
 - `make ci-ui-audit`
 - `make ci-deploy-policy`
 - `make ci-release-scripts`
 - `make ci-k8s-check-scripts`
+- `make ci-roadmap`
+- `make ci-security-privacy`
 - `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`
 - `make release-status RELEASE_VERSION=v0.1.0-mvp.1`
 - `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`
@@ -48,7 +51,7 @@
 - gRPC header scan loop는 Linux 5.8+ bounded loop verifier 전제에 맞춰 unroll 강제를 제거했고, `scripts/ci/verify-generated-ebpf.sh`에서 generated artifact diff 검증이 통과한다.
 - `cytoscape-dagre` 업데이트로 `dagre/graphlib/lodash` tree가 제거됐고, UI dependency audit은 0건이다.
 - `release-pin`은 현재 manifest pin으로 idempotent 실행이 통과했고, `:latest` tag 입력은 의도대로 거부했다.
-- `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`는 clean worktree, release version 형식, local/remote tag 충돌, image tag 산출, Go/UI/audit/deploy render와 deploy policy regression, Kubernetes check script validation, Linux/arm64, generated eBPF diff, local agent/server image build를 모두 검증한다.
+- `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`는 clean worktree, release version 형식, local/remote tag 충돌, image tag 산출, Go/UI/audit/deploy render와 deploy policy regression, Kubernetes check script validation, Linux amd64/arm64 compile-only, Docker Linux agent test, generated eBPF diff, local agent/server image build를 모두 검증한다.
 - 현재 `release-preflight`의 기본 `RUN_CHECKS=1` 경로에는 release helper tests와 Kubernetes smoke/overhead/soak script validation도 포함된다.
 - 현재 release helper는 빠른 로컬 preflight에서는 원격 tag 확인을 기본 비활성화하고, tag 직전 `release-gate`에서는 원격 tag 충돌 확인을 기본 활성화한다. 기본 조회 timeout은 15초다.
 - 현재 `release-status`/`release-gate`는 server/agent image tag의 source sha 일치, image source commit이 release manifest commit의 ancestor인지, image source 이후 변경이 release manifest 또는 release 문서에 한정되는지도 확인한다.
@@ -59,6 +62,8 @@
 - `.dockerignore` 추가 후 Docker build context가 크게 줄었다. 최근 full local image build 기준 agent context는 약 1.45MB, server context는 약 11.85kB다.
 - Docker image build는 Go build cache mount를 사용하고, Go module cache는 `agent-build-base`/server build layer에 남긴다.
 - Linux container package test와 generated eBPF 재생성은 host temp/cache mount를 사용해 Docker overlay `/tmp` 공간 부족을 회피한다.
+- 로컬 디스크 여유가 낮으면 Go package build 병렬도를 줄여 `GO_TEST_PARALLELISM=1 scripts/ci/test-go.sh`, `GO_TEST_PARALLELISM=1 make ci-security-privacy`, `GO_TEST_PARALLELISM=1 scripts/ci/test-linux-compile.sh` 순서로 실행한다. 무거운 검증을 동시에 실행하지 않는다.
+- 로컬 Docker build 검증 후에는 필요 시 `docker builder prune -af`, `docker volume prune -f`, `docker image prune -f`로 build cache, unused volume, dangling image를 정리한다. tag가 붙은 release/demo image는 `docker image prune -f`로는 지워지지 않는다.
 - 현재 soak 기준은 topology smoke, restart delta 0, drop/reserve failure delta 0, gRPC failed/retry 0을 포함한다.
 - 정식 release 전에는 release image를 배포한 상태에서 30분 soak를 다시 수행한다.
 

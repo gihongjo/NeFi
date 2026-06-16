@@ -95,6 +95,19 @@ func TestParse_GRPCError(t *testing.T) {
 	}
 }
 
+func TestParse_InvalidGRPCStatusIgnored(t *testing.T) {
+	for _, value := range []string{"", "ok", "0x", "18"} {
+		payload := buildHeadersFrame(3, flagEndStream|flagEndHeaders, []hpack.HeaderField{
+			{Name: "grpc-status", Value: value},
+		})
+
+		results, _ := Parse(payload, newDecoder())
+		if len(results) != 0 {
+			t.Fatalf("grpc-status %q produced %d result(s), want 0", value, len(results))
+		}
+	}
+}
+
 func TestParse_MultipleFrames(t *testing.T) {
 	decoder := newDecoder()
 	f1 := buildHeadersFrame(1, flagEndHeaders, []hpack.HeaderField{

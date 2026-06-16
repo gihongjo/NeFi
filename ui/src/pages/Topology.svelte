@@ -7,10 +7,14 @@
   import { nsFilter } from '../lib/ns.svelte.js';
   import {
     buildTopologyGraph,
+    edgeHasMetricDetails,
     edgeKind,
+    edgeMethodCountText,
+    edgeMetricState,
     edgeObservedBy,
-    edgeObservedOnly,
+    edgePanelDisplay,
     edgeProtocols,
+    edgeTooltipDisplay,
     emptyTopologySummary,
   } from '../lib/topologyGraph.js';
 
@@ -107,6 +111,17 @@
     return counts.map(s => `${s.status}:${s.count}`).join(' ');
   }
 
+  function methodCountText(edge) {
+    return edgeMethodCountText(edge);
+  }
+
+  function sampleCountText(data) {
+    const count = data?.sample_count || 0;
+    if (!data?.samples_truncated) return `${count}`;
+    const total = data?.total_latency_samples || count;
+    return `${count}/${total}`;
+  }
+
   // ── 엣지 레이턴시 패널 열기 ───────────────────────────────────
   async function openEdgePanel(src, dst, edge = null) {
     const shouldFetchLatency = edgeCanFetchLatency(edge);
@@ -119,6 +134,25 @@
     } catch {
       panel = { ...panel, loading: false };
     }
+  }
+
+  function topologyTestHookEnabled() {
+    return typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('__nefi_test');
+  }
+
+  function publishTopologyTestHook() {
+    if (!topologyTestHookEnabled()) return;
+    window.__nefiTopologyTest = {
+      summary: () => visibleSummary,
+      selectEdge: (id) => {
+        const edge = cy?.getElementById(id);
+        if (!edge || edge.empty()) return false;
+        edge.select();
+        const d = edge.data();
+        openEdgePanel(d.source, d.target, d);
+        return true;
+      },
+    };
   }
 
   // ── 레이아웃 실행 ──────────────────────────────────────────────
@@ -239,7 +273,7 @@
         },
       },
       {
-        selector: 'edge[observed_by = "conn_hint"]',
+        selector: 'edge[metric_state = "tcp_only"]',
         style: {
           'line-style':           'dashed',
           'opacity':              0.62,
@@ -250,7 +284,7 @@
         style: {
           'line-style':           'dotted',
           'width':                Math.max(1, g.edgeWidth - 1),
-          'opacity':              0.5,
+          'opacity':              0.48,
         },
       },
       {
@@ -274,9 +308,7 @@
 
   function edgeCanFetchLatency(edge) {
     if (!edge) return false;
-    if (edgeKind(edge) === 'service_backend') return false;
-    if (edgeObservedOnly(edge)) return false;
-    return !!edge.has_semantic_metrics || (edge.total || 0) > 0;
+    return edgeHasMetricDetails(edge);
   }
 
   function edgeKindLabel(edge) {
@@ -288,20 +320,27 @@
 
   function edgeStateTitle(edge) {
     const kind = edgeKind(edge || {});
-    if (kind === 'service_backend') return 'Service backend inferred';
-    if (kind === 'tcp_hint') return 'TCP connection observed';
+    if (kind === 'service_backend') return 'Service backend metadata';
+    if (kind === 'tcp_hint') return 'TCP connection only';
     return 'No latency samples';
   }
 
   function edgeStateDescription(edge) {
     const kind = edgeKind(edge || {});
     if (kind === 'service_backend') {
-      return 'Kubernetes Service selector와 관측된 backend workload를 연결한 metadata edge입니다. 요청 수나 레이턴시 metric은 아닙니다.';
+      return 'Service selector와 backend workload 관계입니다. 요청 수, 성공률, 레이턴시는 없습니다.';
     }
     if (kind === 'tcp_hint') {
-      return 'ESTABLISHED socket에서 확인한 TCP 연결입니다. HTTP/gRPC method, status, latency metric은 아직 없습니다.';
+      return 'ESTABLISHED socket에서 확인한 연결입니다. HTTP/gRPC method, status, latency는 없습니다.';
     }
     return 'Semantic event는 있으나 현재 window에서 latency sample이 없습니다.';
+  }
+
+  function edgeMetricStateLabel(edge) {
+    const state = edgeMetricState(edge || {});
+    if (state === 'metadata_only') return 'metadata only';
+    if (state === 'tcp_only') return 'TCP only';
+    return 'metrics';
   }
 
   function observedLabel(value) {
@@ -362,9 +401,12 @@
     cy.on('mouseover', 'node', (e) => {
       const d = e.target.data();
       const pos = e.originalEvent;
+      const kind = d.workload_kind
+        ? `<div><span class="lbl">Kind</span> ${d.workload_kind}</div>`
+        : '';
       tooltip = {
         visible: true,
-        html: `<div><span class="lbl">Type</span> ${endpointTypeLabel(d.type)}</div><div><span class="lbl">Name</span> ${d.label}</div><div><span class="lbl">Namespace</span> ${d.namespace || '—'}</div>`,
+        html: `<div><span class="lbl">Type</span> ${endpointTypeLabel(d.type)}</div>${kind}<div><span class="lbl">Name</span> ${d.label}</div><div><span class="lbl">Namespace</span> ${d.namespace || '—'}</div>`,
         x: pos.clientX + 14,
         y: pos.clientY + 14,
       };
@@ -375,21 +417,40 @@
       const pos = e.originalEvent;
       const observed = `<div><span class="lbl">관측</span> ${edgeSourceText(d)}</div>`;
       const protocols = `<div><span class="lbl">프로토콜</span> ${edgeProtocolText(d)}</div>`;
-      const counts = `<div><span class="lbl">카운트</span> semantic ${d.semantic_count || 0} / TCP ${d.tcp_hint_count || 0} / methods ${d.method_count || 0}</div>`;
+      const counts = `<div><span class="lbl">카운트</span> semantic ${d.semantic_count || 0} / TCP ${d.tcp_hint_count || 0} / methods ${methodCountText(d)}</div>`;
+      const tcpCount = `<div><span class="lbl">TCP hints</span> ${(d.tcp_hint_count || 0).toLocaleString()}</div>`;
+      const methodCap = d.method_keys_truncated
+        ? `<div><span class="lbl">상세</span> method/path 일부 생략</div>`
+        : '';
       const lastSeen = d.last_seen
         ? `<div><span class="lbl">최근</span> ${fmtTime(d.last_seen)}</div>`
         : '';
-      if (d.observed_only) {
-        const state = d.kind === 'service_backend' ? 'Service selector backend' : 'TCP 연결만 관측';
+      const tooltipDisplay = edgeTooltipDisplay(d);
+      if (tooltipDisplay.metricState === 'metadata_only') {
         tooltip = {
           visible: true,
           html: `
             <div><span class="lbl">경로</span> ${d.source} → ${d.target}</div>
             ${observed}
-            ${protocols}
-            <div><span class="lbl">상태</span> ${state}</div>
-            ${counts}
-            ${lastSeen}
+            <div><span class="lbl">의미</span> ${tooltipDisplay.meaning}</div>
+            <div><span class="lbl">Metric</span> 없음</div>
+          `,
+          x: pos.clientX + 14,
+          y: pos.clientY + 14,
+        };
+        return;
+      }
+      if (tooltipDisplay.metricState === 'tcp_only') {
+        tooltip = {
+          visible: true,
+          html: `
+            <div><span class="lbl">경로</span> ${d.source} → ${d.target}</div>
+            ${observed}
+            ${tooltipDisplay.showProtocol ? protocols : ''}
+            <div><span class="lbl">의미</span> ${tooltipDisplay.meaning}</div>
+            ${tooltipDisplay.showTCPHintCount ? tcpCount : ''}
+            ${tooltipDisplay.showMetricAbsent ? '<div><span class="lbl">Metric</span> 없음</div>' : ''}
+            ${tooltipDisplay.showLastSeen ? lastSeen : ''}
           `,
           x: pos.clientX + 14,
           y: pos.clientY + 14,
@@ -410,9 +471,10 @@
           <div><span class="lbl">성공</span> <span class="green">${(d.success || 0).toLocaleString()}</span></div>
           <div><span class="lbl">에러</span> <span class="red">${(d.error || 0).toLocaleString()}</span></div>
           <div><span class="lbl">성공률</span> <span class="${cls}">${(d.success_rate || 0).toFixed(1)}%</span></div>
-          ${counts}
+          ${tooltipDisplay.showCounts ? counts : ''}
+          ${tooltipDisplay.showMethodTruncation ? methodCap : ''}
           ${latency}
-          ${lastSeen}
+          ${tooltipDisplay.showLastSeen ? lastSeen : ''}
         `,
         x: pos.clientX + 14,
         y: pos.clientY + 14,
@@ -441,6 +503,8 @@
         panel = { ...panel, visible: false };
       }
     });
+
+    publishTopologyTestHook();
   }
 
   // ── 데이터 갱신 (노드 위치 유지) ──────────────────────────────
@@ -470,6 +534,7 @@
     if (addedIds.length > 0) {
       cy.layout(DAGRE_LAYOUT).run();
     }
+    publishTopologyTestHook();
   }
 
   $effect(() => {
@@ -529,6 +594,7 @@
     clearInterval(autoLayoutTimer);
     clearInterval(countdownTimer);
     cy?.destroy();
+    if (topologyTestHookEnabled()) delete window.__nefiTopologyTest;
   });
 </script>
 
@@ -582,7 +648,7 @@
       </label>
       <label class="toggle-label" title="TCP 연결 힌트만 있는 엣지를 표시합니다">
         <input type="checkbox" bind:checked={showTcpHints} />
-        TCP hints
+        TCP-only
       </label>
       <label class="toggle-label" title="관측된 Service와 selector backend 관계를 표시합니다">
         <input type="checkbox" bind:checked={showServiceBackends} />
@@ -594,12 +660,12 @@
       </label>
     </div>
 
-    <div class="graph-summary" aria-label="표시 중인 토폴로지 요약">
+    <div class="graph-summary" aria-label="표시 중인 토폴로지 요약" data-testid="topology-summary">
       <span><strong>{visibleSummary.nodes}</strong> nodes</span>
       <span><strong>{visibleSummary.edges}</strong> edges</span>
       <span><strong>{visibleSummary.trafficMetricEdges}</strong> metrics</span>
-      <span><strong>{visibleSummary.tcpHintEdges}</strong> TCP</span>
-      <span><strong>{visibleSummary.serviceBackendEdges}</strong> backend</span>
+      <span><strong>{visibleSummary.tcpOnlyEdges}</strong> TCP-only</span>
+      <span><strong>{visibleSummary.serviceBackendEdges}</strong> service backend</span>
       {#if showConnectedOnly && visibleSummary.hiddenNodes > 0}
         <span><strong>{visibleSummary.hiddenNodes}</strong> hidden</span>
       {/if}
@@ -635,7 +701,7 @@
     {/if}
 
     {#if panel.visible}
-      <div class="edge-panel">
+      <div class="edge-panel" data-testid="topology-edge-panel">
         <button class="panel-close" onclick={() => { cy?.$(':selected').unselect(); panel = { ...panel, visible: false }; }}>✕</button>
         <div class="panel-title">
           <span class="node-id">{panel.src}</span>
@@ -643,6 +709,8 @@
           <span class="node-id">{panel.dst}</span>
         </div>
         {#if panel.edge}
+          {@const panelDisplay = edgePanelDisplay(panel.edge)}
+          {@const metricState = panelDisplay.metricState}
           <div class="edge-meta">
             {#each edgeProtocols(panel.edge) as protocol}
               <span class="edge-chip proto">{protocol.toUpperCase()}</span>
@@ -651,22 +719,49 @@
               <span class="edge-chip source">{observedLabel(source)}</span>
             {/each}
             <span class="edge-chip kind">{edgeKindLabel(panel.edge)}</span>
-            <span class="edge-chip count">{panel.edge.semantic_count || 0} semantic</span>
-            <span class="edge-chip count">{panel.edge.method_count || 0} methods</span>
-            {#if (panel.edge.tcp_hint_count || 0) > 0}
-              <span class="edge-chip count">{panel.edge.tcp_hint_count} TCP</span>
+            <span class={`edge-chip metric-state ${metricState}`}>{edgeMetricStateLabel(panel.edge)}</span>
+            {#if panelDisplay.showSemanticCount}
+              <span class="edge-chip count">{panel.edge.semantic_count || 0} semantic</span>
+            {/if}
+            {#if panelDisplay.showMethodCount}
+              <span class="edge-chip count">{methodCountText(panel.edge)} methods</span>
+            {/if}
+            {#if panelDisplay.showTCPHintCount}
+              <span class="edge-chip count">{panel.edge.tcp_hint_count || 0} TCP</span>
             {/if}
           </div>
           <div class="edge-detail-grid">
             <div><span>Source</span><strong>{endpointTypeLabel(panel.edge.source_type)}</strong></div>
             <div><span>Target</span><strong>{endpointTypeLabel(panel.edge.target_type)}</strong></div>
-            <div><span>Protocol</span><strong>{edgeProtocolText(panel.edge)}</strong></div>
             <div><span>Observed</span><strong>{edgeSourceText(panel.edge)}</strong></div>
-            <div><span>Semantic</span><strong>{panel.edge.semantic_count || 0}</strong></div>
-            <div><span>TCP hints</span><strong>{panel.edge.tcp_hint_count || 0}</strong></div>
-            <div><span>Methods</span><strong>{panel.edge.method_count || 0}</strong></div>
-            <div><span>Last seen</span><strong>{panel.edge.last_seen ? fmtTime(panel.edge.last_seen) : '—'}</strong></div>
+            {#if panelDisplay.showRelation}
+              <div><span>Relation</span><strong>selector backend</strong></div>
+            {/if}
+            {#if panelDisplay.showProtocol}
+              <div><span>Protocol</span><strong>{edgeProtocolText(panel.edge)}</strong></div>
+            {/if}
+            {#if panelDisplay.showTrafficCounters}
+              <div><span>Total</span><strong>{panel.edge.total || 0}</strong></div>
+              <div><span>Success</span><strong>{panel.edge.success || 0}</strong></div>
+              <div><span>Error</span><strong>{panel.edge.error || 0}</strong></div>
+              <div><span>Success rate</span><strong>{(panel.edge.success_rate || 0).toFixed(1)}%</strong></div>
+            {/if}
+            {#if panelDisplay.showSemanticCount}
+              <div><span>Semantic</span><strong>{panel.edge.semantic_count || 0}</strong></div>
+            {/if}
+            {#if panelDisplay.showMethodCount}
+              <div><span>Methods</span><strong>{methodCountText(panel.edge)}</strong></div>
+            {/if}
+            {#if panelDisplay.showTCPHintCount}
+              <div><span>TCP hints</span><strong>{panel.edge.tcp_hint_count || 0}</strong></div>
+            {/if}
+            {#if panelDisplay.showLastSeen}
+              <div><span>Last seen</span><strong>{panel.edge.last_seen ? fmtTime(panel.edge.last_seen) : '—'}</strong></div>
+            {/if}
           </div>
+          {#if panelDisplay.showMethodTruncation}
+            <div class="edge-note">method/path 상세 일부가 cap으로 생략됐습니다. total, success, error는 전체 semantic event 기준입니다.</div>
+          {/if}
         {/if}
 
         {#if panel.loading}
@@ -686,13 +781,20 @@
             <div class="stat"><span class="lbl">평균</span><span class="val">{d.avg_latency_ms > 0 ? fmtMs(d.avg_latency_ms) + ' ms' : '—'}</span></div>
             <div class="stat"><span class="lbl">P95</span><span class="val {d.p95_ms > 200 ? 'red' : d.p95_ms > 50 ? 'yellow' : 'green'}">{d.p95_ms > 0 ? fmtMs(d.p95_ms) + ' ms' : '—'}</span></div>
             <div class="stat"><span class="lbl">P99</span><span class="val {d.p99_ms > 200 ? 'red' : d.p99_ms > 50 ? 'yellow' : 'green'}">{d.p99_ms > 0 ? fmtMs(d.p99_ms) + ' ms' : '—'}</span></div>
-            <div class="stat"><span class="lbl">샘플</span><span class="val muted">{d.sample_count}</span></div>
+            <div class="stat"><span class="lbl">샘플</span><span class="val muted">{sampleCountText(d)}</span></div>
             <div class="stat"><span class="lbl">매칭</span><span class="val muted">{d.matched_events}</span></div>
           </div>
 
+          {#if d.samples_truncated}
+            <div class="edge-note">레이턴시 percentile은 최신 {d.sample_limit}개 sample 기준입니다. 매칭 이벤트 수와 method summary count는 스캔된 window 전체 기준입니다.</div>
+          {/if}
+
           {#if d.methods && d.methods.length > 0}
             <div class="method-section">
-              <div class="chart-title">Method / Path</div>
+              <div class="chart-title">Method / Path{d.method_summaries_truncated ? ` · top ${d.method_summary_limit}/${d.method_summary_count}` : ''}</div>
+              {#if d.method_summaries_truncated}
+                <div class="edge-note">high-cardinality path 중 상위 method/path만 표시합니다.</div>
+              {/if}
               <div class="method-list">
                 {#each d.methods as m}
                   <div class="method-row">
@@ -746,7 +848,7 @@
     <span><span class="dot" style="background:#4ade80"></span>성공률 ≥ 95%</span>
     <span><span class="dot" style="background:#facc15"></span>성공률 80~95%</span>
     <span><span class="dot" style="background:#f87171"></span>성공률 &lt; 80%</span>
-    <span><span class="dash"></span>TCP hint only</span>
+    <span><span class="dash"></span>TCP-only</span>
     <span><span class="backend-dash"></span>service backend</span>
     <span><span class="node-key workload"></span>workload</span>
     <span><span class="node-key node"></span>node</span>
@@ -1053,6 +1155,21 @@
     border: 1px solid #334155;
     background: #111827;
   }
+  .edge-chip.metric-state.semantic_metric {
+    color: #bbf7d0;
+    border: 1px solid #166534;
+    background: #052e16;
+  }
+  .edge-chip.metric-state.tcp_only {
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    background: #111827;
+  }
+  .edge-chip.metric-state.metadata_only {
+    color: #fef3c7;
+    border: 1px solid #92400e;
+    background: #2b1d07;
+  }
 
   .edge-detail-grid {
     display: grid;
@@ -1100,6 +1217,17 @@
   .edge-state-desc {
     font-size: 12px;
     line-height: 1.55;
+  }
+
+  .edge-note {
+    border: 1px solid #334155;
+    border-radius: 6px;
+    background: #111827;
+    color: #94a3b8;
+    font-size: 11px;
+    line-height: 1.45;
+    padding: 8px 9px;
+    margin: -2px 0 12px;
   }
 
   .stat-row {
@@ -1235,7 +1363,7 @@
     display: inline-block;
     width: 18px;
     height: 0;
-    border-top: 2px dotted #64748b;
+    border-top: 2px dotted #f59e0b;
     margin-right: 4px;
     vertical-align: middle;
   }

@@ -4,6 +4,15 @@ metadata:
   name: nefi
 ---
 apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nefi-server-config
+  namespace: nefi
+data:
+  store_capacity: "10000"
+  conn_hint_ttl: 90s
+---
+apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: nefi-server
@@ -16,6 +25,9 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["pods", "services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
     verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -70,6 +82,8 @@ spec:
           args:
             - --grpc-addr=:9090
             - --http-addr=:8080
+            - --capacity=$(NEFI_STORE_CAPACITY)
+            - --conn-hint-ttl=$(NEFI_CONN_HINT_TTL)
           ports:
             - containerPort: 9090
               name: grpc
@@ -88,3 +102,14 @@ spec:
             limits:
               cpu: 500m
               memory: 256Mi
+          env:
+            - name: NEFI_STORE_CAPACITY
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-server-config
+                  key: store_capacity
+            - name: NEFI_CONN_HINT_TTL
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-server-config
+                  key: conn_hint_ttl

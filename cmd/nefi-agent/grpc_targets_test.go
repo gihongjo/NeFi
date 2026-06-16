@@ -76,6 +76,19 @@ func TestGRPCUprobePIDFilterAllowsAnnotationOptIn(t *testing.T) {
 	}
 }
 
+func TestGRPCUprobeTargetResolverUsesWorkloadName(t *testing.T) {
+	resolve := grpcUprobeTargetResolver(stubPodResolver{
+		101: &agentk8s.PodInfo{Namespace: "nefi-demo", PodName: "grpcbin-fb6747c95-lzwmd"},
+	})
+
+	if got := resolve(101); got != "nefi-demo/grpcbin" {
+		t.Fatalf("target = %q, want nefi-demo/grpcbin", got)
+	}
+	if got := resolve(102); got != "" {
+		t.Fatalf("unknown target = %q, want empty", got)
+	}
+}
+
 func TestGRPCUprobePIDFilterAllowsLabelOptIn(t *testing.T) {
 	filter := newGRPCUprobePIDFilter(stubPodResolver{
 		101: &agentk8s.PodInfo{

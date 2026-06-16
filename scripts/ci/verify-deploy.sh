@@ -8,6 +8,7 @@ KUBECTL="${KUBECTL:-kubectl}"
 AGENT_IMAGE="${AGENT_IMAGE:-}"
 SERVER_IMAGE="${SERVER_IMAGE:-}"
 DEMO_WORKLOADS_FILE="${DEMO_WORKLOADS_FILE:-deploy/demo-workloads.yaml}"
+OWNER_DEMO_WORKLOADS_FILE="${OWNER_DEMO_WORKLOADS_FILE:-deploy/demo-owner-workloads.yaml}"
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -84,6 +85,26 @@ require_csv_value() {
 
   if ! csv_contains "$csv" "$expected"; then
     echo "[ci] missing ${reason}: ${expected}" >&2
+    return 1
+  fi
+}
+
+require_positive_int() {
+  local value="$1"
+  local reason="$2"
+
+  if [[ ! "$value" =~ ^[1-9][0-9]*$ ]]; then
+    echo "[ci] ${reason} must be a positive integer, got: ${value:-<empty>}" >&2
+    return 1
+  fi
+}
+
+require_duration() {
+  local value="$1"
+  local reason="$2"
+
+  if [[ -z "$value" || "$value" =~ ^0+([a-zA-Zµ]+)?$ || "$value" == -* ]]; then
+    echo "[ci] ${reason} must be a positive duration, got: ${value:-<empty>}" >&2
     return 1
   fi
 }
@@ -193,27 +214,43 @@ require_agent_settings() {
   local exclude_namespaces
   local deny_processes
   local grpc_uprobe_targets
+  local allowed_pid_refresh_interval
+  local grpc_uprobe_scan_interval
+  local conn_scan_interval
+  local sender_queue_size
 
   require_text "$file" "name: nefi-agent-config" "agent settings ConfigMap"
   require_text "$file" "trace_scope:" "agent trace scope setting"
   require_text "$file" "exclude_namespaces:" "agent namespace exclude setting"
   require_text "$file" "deny_processes:" "agent process deny setting"
   require_text "$file" "allowed_pid_refresh_interval:" "agent PID refresh setting"
+  require_text "$file" "grpc_uprobe_scan_interval:" "agent gRPC uprobe scan interval setting"
+  require_text "$file" "conn_scan_interval:" "agent connection scan interval setting"
+  require_text "$file" "sender_queue_size:" "agent sender queue size setting"
   require_text "$file" "enable_grpc_uprobe:" "agent gRPC uprobe enable setting"
   require_text "$file" "grpc_uprobe_targets:" "agent gRPC uprobe target setting"
   require_text "$file" '--trace-scope=$(NEFI_TRACE_SCOPE)' "agent trace scope arg"
   require_text "$file" '--exclude-namespaces=$(NEFI_EXCLUDE_NAMESPACES)' "agent namespace exclude arg"
   require_text "$file" '--deny-processes=$(NEFI_DENY_PROCESSES)' "agent process deny arg"
   require_text "$file" '--allowed-pid-refresh-interval=$(NEFI_ALLOWED_PID_REFRESH_INTERVAL)' "agent PID refresh arg"
+  require_text "$file" '--grpc-uprobe-scan-interval=$(NEFI_GRPC_UPROBE_SCAN_INTERVAL)' "agent gRPC uprobe scan interval arg"
+  require_text "$file" '--conn-scan-interval=$(NEFI_CONN_SCAN_INTERVAL)' "agent connection scan interval arg"
+  require_text "$file" '--sender-queue-size=$(NEFI_SENDER_QUEUE_SIZE)' "agent sender queue size arg"
   require_text "$file" '--enable-grpc-uprobe=$(NEFI_ENABLE_GRPC_UPROBE)' "agent gRPC uprobe enable arg"
   require_text "$file" '--grpc-uprobe-targets=$(NEFI_GRPC_UPROBE_TARGETS)' "agent gRPC uprobe target arg"
   require_text "$file" '--enable-openssl-uprobe=false' "agent OpenSSL uprobe disabled arg"
   require_text "$file" '--dangerously-enable-gotls-uprobe=false' "agent Go TLS uprobe disabled arg"
+  require_text "$file" '--log-payload=false' "agent payload logging disabled arg"
+  reject_text "$file" '--send-payload' "agent raw payload forwarding arg"
 
   trace_scope="$(extract_config_value "$file" trace_scope)"
   exclude_namespaces="$(extract_config_value "$file" exclude_namespaces)"
   deny_processes="$(extract_config_value "$file" deny_processes)"
   grpc_uprobe_targets="$(extract_config_value "$file" grpc_uprobe_targets)"
+  allowed_pid_refresh_interval="$(extract_config_value "$file" allowed_pid_refresh_interval)"
+  grpc_uprobe_scan_interval="$(extract_config_value "$file" grpc_uprobe_scan_interval)"
+  conn_scan_interval="$(extract_config_value "$file" conn_scan_interval)"
+  sender_queue_size="$(extract_config_value "$file" sender_queue_size)"
 
   if [[ "$trace_scope" != "all-app-namespaces" ]]; then
     echo "[ci] trace_scope must remain all-app-namespaces for MVP topology coverage, got: ${trace_scope}" >&2
@@ -226,7 +263,28 @@ require_agent_settings() {
   for process in calico\* kubelet containerd containerd-shim\* dockerd etcd kube-proxy coredns kube-apiserver kube-controller-manager kube-scheduler; do
     require_csv_value "$deny_processes" "$process" "denied process"
   done
+  require_duration "$allowed_pid_refresh_interval" "allowed_pid_refresh_interval"
+  require_duration "$grpc_uprobe_scan_interval" "grpc_uprobe_scan_interval"
+  require_duration "$conn_scan_interval" "conn_scan_interval"
+  require_positive_int "$sender_queue_size" "sender_queue_size"
   reject_system_grpc_targets "$grpc_uprobe_targets"
+}
+
+require_server_settings() {
+  local file="$1"
+  local store_capacity
+  local conn_hint_ttl
+
+  require_text "$file" "name: nefi-server-config" "server settings ConfigMap"
+  require_text "$file" "store_capacity:" "server store capacity setting"
+  require_text "$file" "conn_hint_ttl:" "server connection hint TTL setting"
+  require_text "$file" '--capacity=$(NEFI_STORE_CAPACITY)' "server store capacity arg"
+  require_text "$file" '--conn-hint-ttl=$(NEFI_CONN_HINT_TTL)' "server connection hint TTL arg"
+
+  store_capacity="$(extract_config_value "$file" store_capacity)"
+  conn_hint_ttl="$(extract_config_value "$file" conn_hint_ttl)"
+  require_positive_int "$store_capacity" "store_capacity"
+  require_duration "$conn_hint_ttl" "conn_hint_ttl"
 }
 
 base_render="$tmp_dir/base.yaml"
@@ -254,6 +312,9 @@ for file in "$base_render" "$canary_render" "$prod_render"; do
   require_text "$file" "image: ${AGENT_IMAGE}" "agent image pin"
   require_text "$file" "image: ${SERVER_IMAGE}" "server image pin"
   require_agent_settings "$file"
+  require_server_settings "$file"
+  reject_text "$file" "type: LoadBalancer" "public LoadBalancer service exposure"
+  reject_text "$file" "type: NodePort" "public NodePort service exposure"
   client_dry_run "$file"
   server_dry_run "$file"
 done
@@ -264,5 +325,9 @@ reject_text "$prod_render" "nefi-agent: enabled" "prod node selector"
 require_digest_manifest_images "$DEMO_WORKLOADS_FILE" "demo workloads"
 client_dry_run "$DEMO_WORKLOADS_FILE"
 server_dry_run "$DEMO_WORKLOADS_FILE"
+
+require_digest_manifest_images "$OWNER_DEMO_WORKLOADS_FILE" "owner demo workloads"
+client_dry_run "$OWNER_DEMO_WORKLOADS_FILE"
+server_dry_run "$OWNER_DEMO_WORKLOADS_FILE"
 
 echo "[ci] deploy manifests are reproducible"

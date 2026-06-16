@@ -54,6 +54,25 @@
       + (t?.bpf_ssl_ringbuf_reserve_failed || 0);
   }
 
+  function grpcFailureReasonText(t) {
+    const reasons = t?.grpc_uprobe_failure_reasons || {};
+    const parts = Object.keys(reasons)
+      .sort()
+      .map(k => `${k}:${reasons[k]}`);
+    return parts.length ? ` reasons=${parts.join(',')}` : '';
+  }
+
+  function grpcTargetText(t) {
+    const targets = t?.grpc_uprobe_targets || [];
+    if (!targets.length) return '';
+    const values = targets.map(target => {
+      const reason = target.reason ? `/${target.reason}` : '';
+      return `${target.target || 'unknown'}:${target.status || 'unknown'}${reason}`;
+    });
+    const suffix = t?.grpc_uprobe_targets_truncated ? ',...' : '';
+    return ` targets=${values.join(',')}${suffix}`;
+  }
+
   function titleText() {
     if (!loaded) return 'Agent 상태 확인 중';
     if (agents.length === 0) return '연결된 agent 없음';
@@ -65,7 +84,7 @@
       const bpfError = t.bpf_stats_last_error ? ` bpf_error=${t.bpf_stats_last_error}` : '';
       const bpfByLoader = `main=${t.bpf_main_events_submitted || 0}/${t.bpf_main_ringbuf_reserve_failed || 0} grpc=${t.bpf_grpc_events_submitted || 0}/${t.bpf_grpc_ringbuf_reserve_failed || 0} ssl=${t.bpf_ssl_events_submitted || 0}/${t.bpf_ssl_ringbuf_reserve_failed || 0}`;
       const grpcAttach = `grpc_attach=${t.grpc_uprobe_attached || 0}/${t.grpc_uprobe_failed || 0}/${t.grpc_uprobe_retry_pending || 0}`;
-      return `${base} read=${t.events_read || 0} sent=${t.events_sent || 0} user_drop=${t.events_dropped || 0} hints=${t.conn_hints_sent || 0}/${t.conn_hints_dropped || 0} bpf=${bpfSubmitted(t)}/${bpfReserveFailed(t)} (${bpfByLoader}) ${grpcAttach}${resolver}${bpfError}`;
+      return `${base} read=${t.events_read || 0} sent=${t.events_sent || 0} user_drop=${t.events_dropped || 0} hints=${t.conn_hints_sent || 0}/${t.conn_hints_dropped || 0} bpf=${bpfSubmitted(t)}/${bpfReserveFailed(t)} (${bpfByLoader}) ${grpcAttach}${grpcFailureReasonText(t)}${grpcTargetText(t)}${resolver}${bpfError}`;
     });
     if (server) {
       lines.push(`server store_drops=${server.store_subscriber_drops || 0} hub_drops=${server.hub_client_drops || 0}`);

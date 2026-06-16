@@ -27,9 +27,15 @@ func (l *Loader) EventStatsMap() *ciliumebpf.Map { return nil }
 
 func (l *Loader) AllowedPidsMap() *ciliumebpf.Map { return nil }
 
+func (l *Loader) AllowedCgroupsMap() *ciliumebpf.Map { return nil }
+
 func (l *Loader) BPFStats() (BPFStatsSnapshot, error) { return BPFStatsSnapshot{}, nil }
 
 func (l *Loader) ReplaceAllowedPIDs(_ []uint32) error {
+	return errors.New("eBPF loader is Linux-only")
+}
+
+func (l *Loader) ReplaceAllowedCgroups(_ []uint64) error {
 	return errors.New("eBPF loader is Linux-only")
 }
 

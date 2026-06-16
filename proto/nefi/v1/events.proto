@@ -27,16 +27,20 @@ message TraceEvent {
 
   bytes  payload       = 16; // raw captured bytes (up to MaxMsgSize)
 
-  // HTTP-parsed metadata (populated by server collector; empty for non-HTTP)
+  // HTTP-parsed metadata. The agent normally populates this before sending the
+  // event; the server collector may fill or normalize it in compatibility paths.
   string http_method   = 17; // GET, POST, PUT, DELETE, ...
   string http_path     = 18; // /api/users/123
   int32  http_status   = 19; // 200, 404, 500, ... (0 = request or unknown)
   string http_content_type = 20; // application/json, text/html, ...
 
-  // Latency (populated by server collector for HTTP/gRPC response events)
+  // Latency for correlated HTTP/gRPC response events. The agent normally
+  // populates this before sending; the server collector may fill it in
+  // compatibility paths.
   uint64 latency_ns = 21; // request → response latency in nanoseconds (0 = unknown)
 
-  // gRPC metadata (populated by server collector; empty for non-gRPC)
+  // gRPC metadata. The agent normally populates this before sending the event;
+  // the server collector may fill or normalize it in compatibility paths.
   string grpc_path      = 22; // /package.Service/Method
   int32  grpc_status    = 23; // 0=OK, 2=UNKNOWN, ... (-1 = request, not yet responded)
   uint32 grpc_stream_id = 24; // HTTP/2 stream ID
@@ -82,4 +86,18 @@ message AgentTelemetry {
   uint64 grpc_uprobe_attached            = 22;
   uint64 grpc_uprobe_failed              = 23;
   uint64 grpc_uprobe_retry_pending       = 24;
+  map<string, uint64> grpc_uprobe_failure_reasons = 25;
+  repeated GRPCUprobeTargetStatus grpc_uprobe_targets = 26;
+  bool grpc_uprobe_targets_truncated = 27;
+}
+
+message GRPCUprobeTargetStatus {
+  // target is namespace/workload when Kubernetes metadata is available.
+  // It deliberately avoids exposing /proc or host filesystem paths.
+  string target = 1;
+  // status values: attached, failed, retry_pending.
+  string status = 2;
+  string reason = 3;
+  uint64 attempts = 4;
+  int64 next_retry_unix = 5;
 }

@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nefi-server-config
+  namespace: nefi
+data:
+  store_capacity: "10000"
+  conn_hint_ttl: 90s

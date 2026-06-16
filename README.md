@@ -66,7 +66,7 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
 
 ## Status
 
-> **MVP candidate** — core topology, demo, overhead, UI, deployment, and troubleshooting flows are implemented and verified locally. The remaining release-cut work is to push immutable release images, pin manifests to those images, run release-image smoke/soak tests, and create the Git tag. APIs and data formats may still change before v1.0.
+> **MVP release `v0.1.0-mvp.1`** — core topology, demo, overhead, UI, deployment, and troubleshooting flows are implemented and have passed canary/prod smoke, overhead, 30-minute soak, and release-gate validation. APIs and data formats may still change before v1.0.
 
 ### Done
 
@@ -104,14 +104,22 @@ metadata without requiring a detail-panel lookup.
 
 The detailed MVP roadmap is tracked in [MVP_ROADMAP.ko.md](MVP_ROADMAP.ko.md).
 
+Post-MVP improvement candidates and priorities are tracked in [docs/improvement-roadmap.ko.md](docs/improvement-roadmap.ko.md) (Korean).
+
+Methods for discovering new post-MVP improvement candidates are tracked in [docs/improvement-discovery.ko.md](docs/improvement-discovery.ko.md) (Korean).
+
+Security/privacy exposure criteria for API/UI/WebSocket access are tracked in [docs/security-privacy.ko.md](docs/security-privacy.ko.md) (Korean).
+
+Supported topology edge combinations are tracked in [docs/topology-edge-matrix.ko.md](docs/topology-edge-matrix.ko.md) (Korean).
+
 - [ ] Persistent storage (server restart currently loses all data)
 - [ ] Alerting — configurable thresholds on success rate or latency
 - [ ] Multi-cluster support
 - [ ] Dashboard authentication
 - [ ] Helm chart (post-MVP; Kustomize is the MVP install path)
 
-MVP release readiness, remaining blockers, and the current live/manifest image
-state are tracked in [docs/release-readiness.ko.md](docs/release-readiness.ko.md).
+MVP release readiness, current live/manifest image state, and next hardening
+items are tracked in [docs/release-readiness.ko.md](docs/release-readiness.ko.md).
 
 ---
 
@@ -132,7 +140,7 @@ state are tracked in [docs/release-readiness.ko.md](docs/release-readiness.ko.md
 
 The default observation scope is all application namespaces. System/CNI namespaces such as `kube-system`, `nefi`, `calico-system`, and `tigera-operator`, plus core processes such as `calico*`, `kubelet`, and `containerd*`, are excluded by default. gRPC method/status/latency collection is not attached globally; it requires `nefi.io/grpc-uprobe=enabled` on the workload or an explicit target allowlist.
 
-Raw payload forwarding is disabled by default in the agent binary. The Kubernetes manifests enable `--send-payload=true` explicitly because the current MVP still performs HTTP/HTTP2/gRPC semantic parsing in `nefi-server`; this should move agent-side before broader production hardening.
+Raw payload forwarding is disabled by default in both the agent binary and the Kubernetes manifests. The agent derives HTTP/HTTP2/gRPC semantic metadata as structured fields before sending events to the server; `--send-payload=true` is reserved for temporary parser regression debugging.
 
 The recommended deployment path is the kustomize overlays. The MVP does not ship a Helm chart; Helm should be added post-MVP if `values.yaml`-driven installs become a release requirement.
 
@@ -215,6 +223,10 @@ make agent-deploy-image AGENT_IMAGE=<registry>/nefi-agent:<tag>
 make demo-up
 make demo-test
 ```
+
+`server-deploy-image` and `agent-deploy-image` only update the image on existing
+live resources. They do not apply manifests or change the current canary/prod
+agent scope; use `deploy-canary` or `deploy-prod` for scope changes.
 
 Run `make help` to see all available targets.
 

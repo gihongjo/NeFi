@@ -114,6 +114,8 @@ failed/retry pending:
 
 ```bash
 curl -fsS http://127.0.0.1:18081/api/v1/agents
+curl -fsS http://127.0.0.1:18081/api/v1/agents \
+  | jq '.agents[] | {node:.node_name, grpc:.telemetry.grpc_uprobe_targets, reasons:.telemetry.grpc_uprobe_failure_reasons}'
 kubectl -n nefi logs -l app=nefi-agent --tail=300 --max-log-requests=20 | grep -E 'GRPC|grpc'
 ```
 
@@ -126,7 +128,11 @@ kubectl -n nefi logs -l app=nefi-agent --tail=300 --max-log-requests=20 | grep -
 문제가 있으면:
 
 - target binary가 Go gRPC binary인지 확인한다.
-- stripped binary, symbol mismatch, 짧게 떴다 사라지는 Pod, `/proc/<pid>/root/...` 접근 실패 가능성을 본다.
+- `grpc_uprobe_failure_reasons.stripped_binary > 0`: target image의 Go symbol table이 제거되어 offset 계산이 불가능하다.
+- `grpc_uprobe_failure_reasons.symbol_not_found > 0`: gRPC transport symbol 이름이 현재 빌드와 맞지 않는다. Go gRPC 버전과 컴파일 옵션을 확인한다.
+- `grpc_uprobe_failure_reasons.permission_denied > 0`: agent 권한, `hostPID`, `privileged`, node 보안 정책을 확인한다.
+- `grpc_uprobe_failure_reasons.file_missing > 0`: 스캔 중 process가 사라진 경우다. short-lived Pod이면 stale state가 다음 scan에서 정리되는지 확인한다.
+- `grpc_uprobe_targets[]`는 `/proc` path 대신 `namespace/workload`, `status`, `reason`, `attempts`, `next_retry_unix`만 노출한다. 실제 path가 필요하면 agent 로그의 `[GRPC] attach skipped` 또는 `[GRPC] attach failed`를 확인한다.
 - allowlist를 줄이고 canary에서 다시 `make demo-overhead`를 실행한다.
 
 ## 5. Topology Edge가 없을 때
@@ -205,3 +211,43 @@ make demo-overhead
 - workload -> service edge와 service -> backend edge가 보인다.
 - non-demo namespace endpoint가 demo topology에 섞이지 않는다.
 - drop/reserve failure delta가 0이다.
+
+## 8. 로컬/CI 디스크 부족
+
+증상:
+
+- `no space left on device`가 Go compile, Linux cross compile, Docker build, Playwright screenshot 검증 중 발생한다.
+- `df -h` 기준 host 여유 공간이 몇 GiB 이하로 떨어진다.
+- `docker system df`에서 build cache나 dangling image가 크게 보인다.
+
+확인:
+
+```bash
+df -h . /private/tmp
+docker system df
+du -sh . ui/node_modules ui/node_modules/playwright-core/.local-browsers web/dist 2>/dev/null || true
+```
+
+낮은 디스크 여유에서 검증할 때:
+
+```bash
+GO_TEST_PARALLELISM=1 scripts/ci/test-go.sh
+GO_TEST_PARALLELISM=1 make ci-security-privacy
+GO_TEST_PARALLELISM=1 scripts/ci/test-linux-compile.sh
+```
+
+정리:
+
+```bash
+docker builder prune -af
+docker volume prune -f
+docker image prune -f
+PLAYWRIGHT_BROWSERS_PATH=0 npm --prefix ui exec -- playwright uninstall --all
+```
+
+주의:
+
+- `docker builder prune -af`는 build cache만 지운다. 다음 image build는 느려질 수 있다.
+- `docker image prune -f`는 dangling image만 지우며 tag가 붙은 release/demo image는 유지한다.
+- Playwright browser cache를 지우면 다음 `make ui-topology-screenshot`에서 browser를 다시 설치한다.
+- UI edge semantics만 확인할 때는 browser runtime이 필요 없는 `make ci-ui-topology`를 먼저 사용한다.

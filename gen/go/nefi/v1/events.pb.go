@@ -41,14 +41,18 @@ type TraceEvent struct {
 	RemoteNs    string                 `protobuf:"bytes,14,opt,name=remote_ns,json=remoteNs,proto3" json:"remote_ns,omitempty"`        // remote pod namespace (empty if unknown)
 	RemotePod   string                 `protobuf:"bytes,15,opt,name=remote_pod,json=remotePod,proto3" json:"remote_pod,omitempty"`     // remote pod name (empty if unknown)
 	Payload     []byte                 `protobuf:"bytes,16,opt,name=payload,proto3" json:"payload,omitempty"`                          // raw captured bytes (up to MaxMsgSize)
-	// HTTP-parsed metadata (populated by server collector; empty for non-HTTP)
+	// HTTP-parsed metadata. The agent normally populates this before sending the
+	// event; the server collector may fill or normalize it in compatibility paths.
 	HttpMethod      string `protobuf:"bytes,17,opt,name=http_method,json=httpMethod,proto3" json:"http_method,omitempty"`                  // GET, POST, PUT, DELETE, ...
 	HttpPath        string `protobuf:"bytes,18,opt,name=http_path,json=httpPath,proto3" json:"http_path,omitempty"`                        // /api/users/123
 	HttpStatus      int32  `protobuf:"varint,19,opt,name=http_status,json=httpStatus,proto3" json:"http_status,omitempty"`                 // 200, 404, 500, ... (0 = request or unknown)
 	HttpContentType string `protobuf:"bytes,20,opt,name=http_content_type,json=httpContentType,proto3" json:"http_content_type,omitempty"` // application/json, text/html, ...
-	// Latency (populated by server collector for HTTP/gRPC response events)
+	// Latency for correlated HTTP/gRPC response events. The agent normally
+	// populates this before sending; the server collector may fill it in
+	// compatibility paths.
 	LatencyNs uint64 `protobuf:"varint,21,opt,name=latency_ns,json=latencyNs,proto3" json:"latency_ns,omitempty"` // request → response latency in nanoseconds (0 = unknown)
-	// gRPC metadata (populated by server collector; empty for non-gRPC)
+	// gRPC metadata. The agent normally populates this before sending the event;
+	// the server collector may fill or normalize it in compatibility paths.
 	GrpcPath     string `protobuf:"bytes,22,opt,name=grpc_path,json=grpcPath,proto3" json:"grpc_path,omitempty"`                // /package.Service/Method
 	GrpcStatus   int32  `protobuf:"varint,23,opt,name=grpc_status,json=grpcStatus,proto3" json:"grpc_status,omitempty"`         // 0=OK, 2=UNKNOWN, ... (-1 = request, not yet responded)
 	GrpcStreamId uint32 `protobuf:"varint,24,opt,name=grpc_stream_id,json=grpcStreamId,proto3" json:"grpc_stream_id,omitempty"` // HTTP/2 stream ID
@@ -292,31 +296,34 @@ func (x *TraceEvent) GetAgentTelemetry() *AgentTelemetry {
 }
 
 type AgentTelemetry struct {
-	state                       protoimpl.MessageState `protogen:"open.v1"`
-	EventsRead                  uint64                 `protobuf:"varint,1,opt,name=events_read,json=eventsRead,proto3" json:"events_read,omitempty"`
-	EventsFiltered              uint64                 `protobuf:"varint,2,opt,name=events_filtered,json=eventsFiltered,proto3" json:"events_filtered,omitempty"`
-	EventsEnqueued              uint64                 `protobuf:"varint,3,opt,name=events_enqueued,json=eventsEnqueued,proto3" json:"events_enqueued,omitempty"`
-	EventsDropped               uint64                 `protobuf:"varint,4,opt,name=events_dropped,json=eventsDropped,proto3" json:"events_dropped,omitempty"`
-	EventsSent                  uint64                 `protobuf:"varint,5,opt,name=events_sent,json=eventsSent,proto3" json:"events_sent,omitempty"`
-	ConnHintsEnqueued           uint64                 `protobuf:"varint,6,opt,name=conn_hints_enqueued,json=connHintsEnqueued,proto3" json:"conn_hints_enqueued,omitempty"`
-	ConnHintsDropped            uint64                 `protobuf:"varint,7,opt,name=conn_hints_dropped,json=connHintsDropped,proto3" json:"conn_hints_dropped,omitempty"`
-	ConnHintsSent               uint64                 `protobuf:"varint,8,opt,name=conn_hints_sent,json=connHintsSent,proto3" json:"conn_hints_sent,omitempty"`
-	TelemetryEnqueued           uint64                 `protobuf:"varint,9,opt,name=telemetry_enqueued,json=telemetryEnqueued,proto3" json:"telemetry_enqueued,omitempty"`
-	TelemetryDropped            uint64                 `protobuf:"varint,10,opt,name=telemetry_dropped,json=telemetryDropped,proto3" json:"telemetry_dropped,omitempty"`
-	TelemetrySent               uint64                 `protobuf:"varint,11,opt,name=telemetry_sent,json=telemetrySent,proto3" json:"telemetry_sent,omitempty"`
-	ResolverLastSuccessUnix     int64                  `protobuf:"varint,12,opt,name=resolver_last_success_unix,json=resolverLastSuccessUnix,proto3" json:"resolver_last_success_unix,omitempty"`
-	ResolverLastError           string                 `protobuf:"bytes,13,opt,name=resolver_last_error,json=resolverLastError,proto3" json:"resolver_last_error,omitempty"`
-	CreatedAtUnix               int64                  `protobuf:"varint,14,opt,name=created_at_unix,json=createdAtUnix,proto3" json:"created_at_unix,omitempty"`
-	BpfMainEventsSubmitted      uint64                 `protobuf:"varint,15,opt,name=bpf_main_events_submitted,json=bpfMainEventsSubmitted,proto3" json:"bpf_main_events_submitted,omitempty"`
-	BpfMainRingbufReserveFailed uint64                 `protobuf:"varint,16,opt,name=bpf_main_ringbuf_reserve_failed,json=bpfMainRingbufReserveFailed,proto3" json:"bpf_main_ringbuf_reserve_failed,omitempty"`
-	BpfGrpcEventsSubmitted      uint64                 `protobuf:"varint,17,opt,name=bpf_grpc_events_submitted,json=bpfGrpcEventsSubmitted,proto3" json:"bpf_grpc_events_submitted,omitempty"`
-	BpfGrpcRingbufReserveFailed uint64                 `protobuf:"varint,18,opt,name=bpf_grpc_ringbuf_reserve_failed,json=bpfGrpcRingbufReserveFailed,proto3" json:"bpf_grpc_ringbuf_reserve_failed,omitempty"`
-	BpfSslEventsSubmitted       uint64                 `protobuf:"varint,19,opt,name=bpf_ssl_events_submitted,json=bpfSslEventsSubmitted,proto3" json:"bpf_ssl_events_submitted,omitempty"`
-	BpfSslRingbufReserveFailed  uint64                 `protobuf:"varint,20,opt,name=bpf_ssl_ringbuf_reserve_failed,json=bpfSslRingbufReserveFailed,proto3" json:"bpf_ssl_ringbuf_reserve_failed,omitempty"`
-	BpfStatsLastError           string                 `protobuf:"bytes,21,opt,name=bpf_stats_last_error,json=bpfStatsLastError,proto3" json:"bpf_stats_last_error,omitempty"`
-	GrpcUprobeAttached          uint64                 `protobuf:"varint,22,opt,name=grpc_uprobe_attached,json=grpcUprobeAttached,proto3" json:"grpc_uprobe_attached,omitempty"`
-	GrpcUprobeFailed            uint64                 `protobuf:"varint,23,opt,name=grpc_uprobe_failed,json=grpcUprobeFailed,proto3" json:"grpc_uprobe_failed,omitempty"`
-	GrpcUprobeRetryPending      uint64                 `protobuf:"varint,24,opt,name=grpc_uprobe_retry_pending,json=grpcUprobeRetryPending,proto3" json:"grpc_uprobe_retry_pending,omitempty"`
+	state                       protoimpl.MessageState    `protogen:"open.v1"`
+	EventsRead                  uint64                    `protobuf:"varint,1,opt,name=events_read,json=eventsRead,proto3" json:"events_read,omitempty"`
+	EventsFiltered              uint64                    `protobuf:"varint,2,opt,name=events_filtered,json=eventsFiltered,proto3" json:"events_filtered,omitempty"`
+	EventsEnqueued              uint64                    `protobuf:"varint,3,opt,name=events_enqueued,json=eventsEnqueued,proto3" json:"events_enqueued,omitempty"`
+	EventsDropped               uint64                    `protobuf:"varint,4,opt,name=events_dropped,json=eventsDropped,proto3" json:"events_dropped,omitempty"`
+	EventsSent                  uint64                    `protobuf:"varint,5,opt,name=events_sent,json=eventsSent,proto3" json:"events_sent,omitempty"`
+	ConnHintsEnqueued           uint64                    `protobuf:"varint,6,opt,name=conn_hints_enqueued,json=connHintsEnqueued,proto3" json:"conn_hints_enqueued,omitempty"`
+	ConnHintsDropped            uint64                    `protobuf:"varint,7,opt,name=conn_hints_dropped,json=connHintsDropped,proto3" json:"conn_hints_dropped,omitempty"`
+	ConnHintsSent               uint64                    `protobuf:"varint,8,opt,name=conn_hints_sent,json=connHintsSent,proto3" json:"conn_hints_sent,omitempty"`
+	TelemetryEnqueued           uint64                    `protobuf:"varint,9,opt,name=telemetry_enqueued,json=telemetryEnqueued,proto3" json:"telemetry_enqueued,omitempty"`
+	TelemetryDropped            uint64                    `protobuf:"varint,10,opt,name=telemetry_dropped,json=telemetryDropped,proto3" json:"telemetry_dropped,omitempty"`
+	TelemetrySent               uint64                    `protobuf:"varint,11,opt,name=telemetry_sent,json=telemetrySent,proto3" json:"telemetry_sent,omitempty"`
+	ResolverLastSuccessUnix     int64                     `protobuf:"varint,12,opt,name=resolver_last_success_unix,json=resolverLastSuccessUnix,proto3" json:"resolver_last_success_unix,omitempty"`
+	ResolverLastError           string                    `protobuf:"bytes,13,opt,name=resolver_last_error,json=resolverLastError,proto3" json:"resolver_last_error,omitempty"`
+	CreatedAtUnix               int64                     `protobuf:"varint,14,opt,name=created_at_unix,json=createdAtUnix,proto3" json:"created_at_unix,omitempty"`
+	BpfMainEventsSubmitted      uint64                    `protobuf:"varint,15,opt,name=bpf_main_events_submitted,json=bpfMainEventsSubmitted,proto3" json:"bpf_main_events_submitted,omitempty"`
+	BpfMainRingbufReserveFailed uint64                    `protobuf:"varint,16,opt,name=bpf_main_ringbuf_reserve_failed,json=bpfMainRingbufReserveFailed,proto3" json:"bpf_main_ringbuf_reserve_failed,omitempty"`
+	BpfGrpcEventsSubmitted      uint64                    `protobuf:"varint,17,opt,name=bpf_grpc_events_submitted,json=bpfGrpcEventsSubmitted,proto3" json:"bpf_grpc_events_submitted,omitempty"`
+	BpfGrpcRingbufReserveFailed uint64                    `protobuf:"varint,18,opt,name=bpf_grpc_ringbuf_reserve_failed,json=bpfGrpcRingbufReserveFailed,proto3" json:"bpf_grpc_ringbuf_reserve_failed,omitempty"`
+	BpfSslEventsSubmitted       uint64                    `protobuf:"varint,19,opt,name=bpf_ssl_events_submitted,json=bpfSslEventsSubmitted,proto3" json:"bpf_ssl_events_submitted,omitempty"`
+	BpfSslRingbufReserveFailed  uint64                    `protobuf:"varint,20,opt,name=bpf_ssl_ringbuf_reserve_failed,json=bpfSslRingbufReserveFailed,proto3" json:"bpf_ssl_ringbuf_reserve_failed,omitempty"`
+	BpfStatsLastError           string                    `protobuf:"bytes,21,opt,name=bpf_stats_last_error,json=bpfStatsLastError,proto3" json:"bpf_stats_last_error,omitempty"`
+	GrpcUprobeAttached          uint64                    `protobuf:"varint,22,opt,name=grpc_uprobe_attached,json=grpcUprobeAttached,proto3" json:"grpc_uprobe_attached,omitempty"`
+	GrpcUprobeFailed            uint64                    `protobuf:"varint,23,opt,name=grpc_uprobe_failed,json=grpcUprobeFailed,proto3" json:"grpc_uprobe_failed,omitempty"`
+	GrpcUprobeRetryPending      uint64                    `protobuf:"varint,24,opt,name=grpc_uprobe_retry_pending,json=grpcUprobeRetryPending,proto3" json:"grpc_uprobe_retry_pending,omitempty"`
+	GrpcUprobeFailureReasons    map[string]uint64         `protobuf:"bytes,25,rep,name=grpc_uprobe_failure_reasons,json=grpcUprobeFailureReasons,proto3" json:"grpc_uprobe_failure_reasons,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	GrpcUprobeTargets           []*GRPCUprobeTargetStatus `protobuf:"bytes,26,rep,name=grpc_uprobe_targets,json=grpcUprobeTargets,proto3" json:"grpc_uprobe_targets,omitempty"`
+	GrpcUprobeTargetsTruncated  bool                      `protobuf:"varint,27,opt,name=grpc_uprobe_targets_truncated,json=grpcUprobeTargetsTruncated,proto3" json:"grpc_uprobe_targets_truncated,omitempty"`
 	unknownFields               protoimpl.UnknownFields
 	sizeCache                   protoimpl.SizeCache
 }
@@ -519,6 +526,106 @@ func (x *AgentTelemetry) GetGrpcUprobeRetryPending() uint64 {
 	return 0
 }
 
+func (x *AgentTelemetry) GetGrpcUprobeFailureReasons() map[string]uint64 {
+	if x != nil {
+		return x.GrpcUprobeFailureReasons
+	}
+	return nil
+}
+
+func (x *AgentTelemetry) GetGrpcUprobeTargets() []*GRPCUprobeTargetStatus {
+	if x != nil {
+		return x.GrpcUprobeTargets
+	}
+	return nil
+}
+
+func (x *AgentTelemetry) GetGrpcUprobeTargetsTruncated() bool {
+	if x != nil {
+		return x.GrpcUprobeTargetsTruncated
+	}
+	return false
+}
+
+type GRPCUprobeTargetStatus struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// target is namespace/workload when Kubernetes metadata is available.
+	// It deliberately avoids exposing /proc or host filesystem paths.
+	Target string `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	// status values: attached, failed, retry_pending.
+	Status        string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	Attempts      uint64 `protobuf:"varint,4,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	NextRetryUnix int64  `protobuf:"varint,5,opt,name=next_retry_unix,json=nextRetryUnix,proto3" json:"next_retry_unix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GRPCUprobeTargetStatus) Reset() {
+	*x = GRPCUprobeTargetStatus{}
+	mi := &file_nefi_v1_events_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GRPCUprobeTargetStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GRPCUprobeTargetStatus) ProtoMessage() {}
+
+func (x *GRPCUprobeTargetStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_nefi_v1_events_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GRPCUprobeTargetStatus.ProtoReflect.Descriptor instead.
+func (*GRPCUprobeTargetStatus) Descriptor() ([]byte, []int) {
+	return file_nefi_v1_events_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *GRPCUprobeTargetStatus) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *GRPCUprobeTargetStatus) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *GRPCUprobeTargetStatus) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *GRPCUprobeTargetStatus) GetAttempts() uint64 {
+	if x != nil {
+		return x.Attempts
+	}
+	return 0
+}
+
+func (x *GRPCUprobeTargetStatus) GetNextRetryUnix() int64 {
+	if x != nil {
+		return x.NextRetryUnix
+	}
+	return 0
+}
+
 var File_nefi_v1_events_proto protoreflect.FileDescriptor
 
 const file_nefi_v1_events_proto_rawDesc = "" +
@@ -562,7 +669,7 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"\fis_conn_hint\x18\x1e \x01(\bR\n" +
 	"isConnHint\x12%\n" +
 	"\x0econn_direction\x18! \x01(\rR\rconnDirection\x12@\n" +
-	"\x0fagent_telemetry\x18\" \x01(\v2\x17.nefi.v1.AgentTelemetryR\x0eagentTelemetryJ\x04\b\x1f\x10 J\x04\b \x10!\"\xb4\t\n" +
+	"\x0fagent_telemetry\x18\" \x01(\v2\x17.nefi.v1.AgentTelemetryR\x0eagentTelemetryJ\x04\b\x1f\x10 J\x04\b \x10!\"\x8b\f\n" +
 	"\x0eAgentTelemetry\x12\x1f\n" +
 	"\vevents_read\x18\x01 \x01(\x04R\n" +
 	"eventsRead\x12'\n" +
@@ -590,7 +697,19 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"\x14bpf_stats_last_error\x18\x15 \x01(\tR\x11bpfStatsLastError\x120\n" +
 	"\x14grpc_uprobe_attached\x18\x16 \x01(\x04R\x12grpcUprobeAttached\x12,\n" +
 	"\x12grpc_uprobe_failed\x18\x17 \x01(\x04R\x10grpcUprobeFailed\x129\n" +
-	"\x19grpc_uprobe_retry_pending\x18\x18 \x01(\x04R\x16grpcUprobeRetryPendingB/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
+	"\x19grpc_uprobe_retry_pending\x18\x18 \x01(\x04R\x16grpcUprobeRetryPending\x12t\n" +
+	"\x1bgrpc_uprobe_failure_reasons\x18\x19 \x03(\v25.nefi.v1.AgentTelemetry.GrpcUprobeFailureReasonsEntryR\x18grpcUprobeFailureReasons\x12O\n" +
+	"\x13grpc_uprobe_targets\x18\x1a \x03(\v2\x1f.nefi.v1.GRPCUprobeTargetStatusR\x11grpcUprobeTargets\x12A\n" +
+	"\x1dgrpc_uprobe_targets_truncated\x18\x1b \x01(\bR\x1agrpcUprobeTargetsTruncated\x1aK\n" +
+	"\x1dGrpcUprobeFailureReasonsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\"\xa4\x01\n" +
+	"\x16GRPCUprobeTargetStatus\x12\x16\n" +
+	"\x06target\x18\x01 \x01(\tR\x06target\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x1a\n" +
+	"\battempts\x18\x04 \x01(\x04R\battempts\x12&\n" +
+	"\x0fnext_retry_unix\x18\x05 \x01(\x03R\rnextRetryUnixB/Z-github.com/gihongjo/nefi/proto/nefi/v1;nefiv1b\x06proto3"
 
 var (
 	file_nefi_v1_events_proto_rawDescOnce sync.Once
@@ -604,18 +723,22 @@ func file_nefi_v1_events_proto_rawDescGZIP() []byte {
 	return file_nefi_v1_events_proto_rawDescData
 }
 
-var file_nefi_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_nefi_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_nefi_v1_events_proto_goTypes = []any{
-	(*TraceEvent)(nil),     // 0: nefi.v1.TraceEvent
-	(*AgentTelemetry)(nil), // 1: nefi.v1.AgentTelemetry
+	(*TraceEvent)(nil),             // 0: nefi.v1.TraceEvent
+	(*AgentTelemetry)(nil),         // 1: nefi.v1.AgentTelemetry
+	(*GRPCUprobeTargetStatus)(nil), // 2: nefi.v1.GRPCUprobeTargetStatus
+	nil,                            // 3: nefi.v1.AgentTelemetry.GrpcUprobeFailureReasonsEntry
 }
 var file_nefi_v1_events_proto_depIdxs = []int32{
 	1, // 0: nefi.v1.TraceEvent.agent_telemetry:type_name -> nefi.v1.AgentTelemetry
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	3, // 1: nefi.v1.AgentTelemetry.grpc_uprobe_failure_reasons:type_name -> nefi.v1.AgentTelemetry.GrpcUprobeFailureReasonsEntry
+	2, // 2: nefi.v1.AgentTelemetry.grpc_uprobe_targets:type_name -> nefi.v1.GRPCUprobeTargetStatus
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_nefi_v1_events_proto_init() }
@@ -629,7 +752,7 @@ func file_nefi_v1_events_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nefi_v1_events_proto_rawDesc), len(file_nefi_v1_events_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

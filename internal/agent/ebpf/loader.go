@@ -89,6 +89,8 @@ func (l *Loader) attach() error {
 	// bpf2go generates program fields named in PascalCase from C function names.
 	// e.g. tp_sys_enter_connect -> TpSysEnterConnect
 	entries := []entry{
+		{"sched", "sched_process_fork", l.objs.TpSchedProcessFork},
+		{"sched", "sched_process_exit", l.objs.TpSchedProcessExit},
 		{"syscalls", "sys_enter_connect", l.objs.TpSysEnterConnect},
 		{"syscalls", "sys_enter_accept4", l.objs.TpSysEnterAccept4},
 		{"syscalls", "sys_exit_accept4", l.objs.TpSysExitAccept4},
@@ -100,11 +102,16 @@ func (l *Loader) attach() error {
 		{"syscalls", "sys_exit_read", l.objs.TpSysExitRead},
 		{"syscalls", "sys_enter_sendto", l.objs.TpSysEnterSendto},
 		{"syscalls", "sys_exit_sendto", l.objs.TpSysExitSendto},
+		{"syscalls", "sys_enter_sendmsg", l.objs.TpSysEnterSendmsg},
+		{"syscalls", "sys_exit_sendmsg", l.objs.TpSysExitSendmsg},
 		{"syscalls", "sys_enter_recvfrom", l.objs.TpSysEnterRecvfrom},
 		{"syscalls", "sys_exit_recvfrom", l.objs.TpSysExitRecvfrom},
 		// recvmsg: Java NIO (Tomcat/Spring Boot) may use this instead of read()
 		{"syscalls", "sys_enter_recvmsg", l.objs.TpSysEnterRecvmsg},
 		{"syscalls", "sys_exit_recvmsg", l.objs.TpSysExitRecvmsg},
+		// writev: scatter-gather write used by libcurl and some runtimes
+		{"syscalls", "sys_enter_writev", l.objs.TpSysEnterWritev},
+		{"syscalls", "sys_exit_writev", l.objs.TpSysExitWritev},
 		// readv: scatter-gather read used by some Java NIO implementations
 		{"syscalls", "sys_enter_readv", l.objs.TpSysEnterReadv},
 		{"syscalls", "sys_exit_readv", l.objs.TpSysExitReadv},
@@ -159,6 +166,11 @@ func (l *Loader) AllowedPidsMap() *ciliumebpf.Map {
 	return l.objs.AllowedPids
 }
 
+// AllowedCgroupsMap returns the main tracepoint cgroup allowlist map.
+func (l *Loader) AllowedCgroupsMap() *ciliumebpf.Map {
+	return l.objs.AllowedCgroups
+}
+
 // BPFStats returns aggregated counters from the shared BPF stats map.
 func (l *Loader) BPFStats() (BPFStatsSnapshot, error) {
 	if l == nil {
@@ -197,9 +209,44 @@ func replaceAllowedPIDs(m *ciliumebpf.Map, pids []uint32) error {
 	return nil
 }
 
+func replaceAllowedCgroups(m *ciliumebpf.Map, cgroups []uint64) error {
+	allowed := make(map[uint64]struct{}, len(cgroups))
+	for _, cgroup := range cgroups {
+		allowed[cgroup] = struct{}{}
+	}
+
+	iter := m.Iterate()
+	var key uint64
+	var value uint8
+	for iter.Next(&key, &value) {
+		if _, ok := allowed[key]; ok {
+			continue
+		}
+		if err := m.Delete(key); err != nil {
+			return fmt.Errorf("deleting stale allowed cgroup %d: %w", key, err)
+		}
+	}
+	if err := iter.Err(); err != nil {
+		return fmt.Errorf("iterating allowed cgroups: %w", err)
+	}
+
+	value = 1
+	for cgroup := range allowed {
+		if err := m.Put(cgroup, value); err != nil {
+			return fmt.Errorf("allowing cgroup %d: %w", cgroup, err)
+		}
+	}
+	return nil
+}
+
 // ReplaceAllowedPIDs atomically reconciles the BPF PID allowlist with pids.
 func (l *Loader) ReplaceAllowedPIDs(pids []uint32) error {
 	return replaceAllowedPIDs(l.objs.AllowedPids, pids)
+}
+
+// ReplaceAllowedCgroups atomically reconciles the BPF cgroup allowlist.
+func (l *Loader) ReplaceAllowedCgroups(cgroups []uint64) error {
+	return replaceAllowedCgroups(l.objs.AllowedCgroups, cgroups)
 }
 
 // Close releases all BPF resources.

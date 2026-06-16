@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
+require_text() {
+  local file="$1"
+  local pattern="$2"
+  local description="$3"
+  if ! grep -Fq -- "$pattern" "$file"; then
+    echo "[ci] missing ${description}: ${pattern} in ${file}" >&2
+    exit 1
+  fi
+}
+
+require_text ui/src/lib/topologyGraph.js "metric_state" "edge metric state graph field"
+require_text ui/src/lib/topologyGraph.js "metadata_only" "metadata-only edge state"
+require_text ui/src/lib/topologyGraph.js "tcp_only" "TCP-only edge state"
+require_text ui/src/lib/topologyGraph.js "semantic_metric" "semantic metric edge state"
+require_text ui/src/lib/topologyGraph.js "service_backend" "service backend edge classification"
+
+require_text ui/src/pages/Topology.svelte "TCP-only" "TCP-only UI label"
+require_text ui/src/pages/Topology.svelte "service backend" "service backend UI label"
+require_text ui/src/pages/Topology.svelte "topology-edge-panel" "edge detail panel test hook"
+
+require_text scripts/ui-topology-filter-check.mjs "observed_by: 'service_backend'" "service backend fallback fixture"
+require_text scripts/ui-topology-filter-check.mjs "metric_state, 'metadata_only'" "metadata-only assertion"
+require_text scripts/ui-topology-filter-check.mjs "tcpOnlyEdges" "TCP-only summary assertion"
+
+require_text scripts/ui-topology-screenshot-check.mjs "coloredPixels" "canvas nonblank screenshot assertion"
+require_text scripts/ui-topology-screenshot-check.mjs "TCP-only" "TCP-only screenshot assertion"
+require_text scripts/ui-topology-screenshot-check.mjs "service backend" "service backend screenshot assertion"
+require_text scripts/ui-topology-screenshot-check.mjs "--single-process" "macOS sandbox screenshot fallback"
+
+node --check scripts/ui-topology-filter-check.mjs
+node --check scripts/ui-topology-screenshot-check.mjs
+npm --prefix ui run test:topology
+npm --prefix ui run build
+
+echo "[ci] ui topology PASS"

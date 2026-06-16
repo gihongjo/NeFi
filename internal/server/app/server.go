@@ -25,6 +25,7 @@ import (
 	serverk8s "github.com/gihongjo/nefi/internal/server/k8s"
 	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 	"github.com/gihongjo/nefi/internal/server/store"
+	"github.com/gihongjo/nefi/internal/workload"
 	"github.com/gihongjo/nefi/web"
 )
 
@@ -33,6 +34,7 @@ type Config struct {
 	GRPCAddr       string
 	HTTPAddr       string
 	Capacity       int
+	ConnHintTTL    time.Duration
 	AllowedOrigins []string
 }
 
@@ -53,17 +55,19 @@ func New(cfg Config) (*Server, error) {
 
 	metrics := servermetrics.New()
 	s := store.New(cfg.Capacity, metrics)
-	cs := connstore.New(connstore.DefaultTTL)
 	agents := agentstate.New()
-	agg := aggregator.New(s)
-	h := hub.New(s, agg, cfg.AllowedOrigins, metrics)
 	var k8sLister api.PodLister
+	var workloadResolver workload.Resolver
 	if pl, err := serverk8s.New(); err != nil {
 		log.Printf("[k8s] metadata lister disabled: %v", err)
 	} else {
 		log.Printf("[+] Kubernetes metadata lister active")
 		k8sLister = pl
+		workloadResolver = pl
 	}
+	cs := connstore.NewWithResolver(cfg.ConnHintTTL, workloadResolver)
+	agg := aggregator.NewWithResolver(s, workloadResolver)
+	h := hub.New(s, agg, cfg.AllowedOrigins, metrics)
 
 	grpcLis, err := net.Listen("tcp", cfg.GRPCAddr)
 	if err != nil {

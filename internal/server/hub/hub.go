@@ -209,7 +209,9 @@ func (h *Hub) broadcast(data []byte) {
 		case c.send <- data:
 		default:
 			// 클라이언트가 느리면 drop
-			h.metrics.IncHubClientDrops()
+			if h.metrics != nil {
+				h.metrics.IncHubClientDrops()
+			}
 		}
 	}
 	h.mu.Unlock()

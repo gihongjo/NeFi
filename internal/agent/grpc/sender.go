@@ -42,6 +42,20 @@ type Sender struct {
 type Options struct {
 	SendPayload bool
 	Metrics     *agentmetrics.Counters
+	QueueSize   int
+}
+
+// EventMetadata contains application-level metadata derived agent-side from
+// captured payloads. It lets the agent avoid forwarding raw payload bytes.
+type EventMetadata struct {
+	HTTPMethod      string
+	HTTPPath        string
+	HTTPStatus      int32
+	HTTPContentType string
+	GRPCPath        string
+	GRPCStatus      int32
+	GRPCStreamID    uint32
+	LatencyNs       uint64
 }
 
 // New는 Sender를 생성하고 백그라운드 전송 고루틴을 시작한다.
@@ -51,7 +65,7 @@ func New(serverAddr, nodeName string, opts Options) *Sender {
 	s := &Sender{
 		serverAddr:  serverAddr,
 		nodeName:    nodeName,
-		ch:          make(chan *nefiv1.TraceEvent, sendChanSize),
+		ch:          make(chan *nefiv1.TraceEvent, queueSize(opts)),
 		done:        make(chan struct{}),
 		sendPayload: opts.SendPayload,
 		metrics:     opts.Metrics,
@@ -60,26 +74,47 @@ func New(serverAddr, nodeName string, opts Options) *Sender {
 	return s
 }
 
+func queueSize(opts Options) int {
+	if opts.QueueSize <= 0 {
+		return sendChanSize
+	}
+	return opts.QueueSize
+}
+
 // Send는 DataEvent를 TraceEvent로 변환해 전송 큐에 넣는다.
 // 큐가 가득 차면 이벤트를 drop한다 (캡처 루프 블로킹 방지).
 func (s *Sender) Send(ev *model.DataEvent, namespace, podName, remoteNs, remotePod, remoteKind string) {
+	s.SendWithMetadata(ev, namespace, podName, remoteNs, remotePod, remoteKind, EventMetadata{})
+}
+
+// SendWithMetadata is Send plus pre-parsed semantic metadata. Payload bytes are
+// still controlled only by Options.SendPayload.
+func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remoteNs, remotePod, remoteKind string, metadata EventMetadata) {
 	proto := &nefiv1.TraceEvent{
-		TimestampNs: ev.TimestampNs,
-		Pid:         ev.PID,
-		Fd:          ev.FD,
-		MsgSize:     ev.MsgSize,
-		Direction:   uint32(ev.Direction),
-		Protocol:    uint32(ev.Protocol),
-		MsgType:     uint32(ev.MsgType),
-		Comm:        ev.CommString(),
-		Namespace:   namespace,
-		PodName:     podName,
-		NodeName:    s.nodeName,
-		RemoteIp:    ev.RemoteIP,
-		RemotePort:  uint32(ev.RemotePort),
-		RemoteNs:    remoteNs,
-		RemotePod:   remotePod,
-		RemoteKind:  remoteKind,
+		TimestampNs:     ev.TimestampNs,
+		Pid:             ev.PID,
+		Fd:              ev.FD,
+		MsgSize:         ev.MsgSize,
+		Direction:       uint32(ev.Direction),
+		Protocol:        uint32(ev.Protocol),
+		MsgType:         uint32(ev.MsgType),
+		Comm:            ev.CommString(),
+		Namespace:       namespace,
+		PodName:         podName,
+		NodeName:        s.nodeName,
+		RemoteIp:        ev.RemoteIP,
+		RemotePort:      uint32(ev.RemotePort),
+		RemoteNs:        remoteNs,
+		RemotePod:       remotePod,
+		RemoteKind:      remoteKind,
+		HttpMethod:      metadata.HTTPMethod,
+		HttpPath:        metadata.HTTPPath,
+		HttpStatus:      metadata.HTTPStatus,
+		HttpContentType: metadata.HTTPContentType,
+		GrpcPath:        metadata.GRPCPath,
+		GrpcStatus:      metadata.GRPCStatus,
+		GrpcStreamId:    metadata.GRPCStreamID,
+		LatencyNs:       metadata.LatencyNs,
 	}
 	if s.sendPayload {
 		proto.Payload = ev.Payload()

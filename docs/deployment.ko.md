@@ -8,6 +8,7 @@
 - gRPC uprobe는 opt-in workload에만 붙인다.
 - live diff를 먼저 보고, 의도한 image tag와 node selector 변화인지 확인한 뒤 apply한다.
 - canary 검증에서 event drop, BPF ringbuf reserve failure, gRPC attach failure/retry, system/CNI restart 증가가 있으면 prod로 확장하지 않는다.
+- API/UI/WebSocket을 port-forward 밖으로 노출하기 전에는 [security-privacy.ko.md](security-privacy.ko.md)의 접근 경로와 민감정보 노출 기준을 확인한다.
 
 ## 1. 사전 확인
 
@@ -41,6 +42,11 @@ kubectl -n nefi get pod -l app=nefi-agent -o wide
 - `nefi-agent` DaemonSet에 `nodeSelector: nefi-agent: enabled`가 적용된다.
 - server/agent image가 배포하려는 tag로 변경된다.
 - 그 외 securityContext, hostPID, hostNetwork, namespace exclude, gRPC allowlist 정책이 의도 없이 바뀌지 않는다.
+
+검증된 새 image만 교체할 때는 `make server-deploy-image`와 `make agent-deploy-image`를
+사용할 수 있다. 이 target들은 현재 canary 범위를 유지하고 image만 rollout하므로,
+canary/prod 범위 변경이 필요하면 반드시 `make deploy-diff-*`와 `make deploy-*`를
+사용한다.
 
 ## 3. Canary 검증
 
@@ -80,6 +86,11 @@ kubectl -n nefi get pod -l app=nefi-agent -o wide
 - canary용 `nodeSelector: nefi-agent: enabled`가 제거된다.
 - server/agent image가 검증된 tag로 유지된다.
 - system/CNI 제외와 gRPC opt-in 정책이 유지된다.
+
+prod 확장 이후 image만 교체하는 경우에도 `make agent-deploy-image`는 prod의
+nodeSelector 제거 상태를 보존해야 한다. agent가 다시 1개 노드로 줄어들면
+`kubectl -n nefi get daemonset nefi-agent -o wide`로 nodeSelector를 확인하고,
+`make deploy-prod`로 prod 범위를 복구한다.
 
 prod 적용 후 다시 실행한다.
 

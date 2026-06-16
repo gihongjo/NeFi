@@ -1,0 +1,293 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nefi-owner-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-owner-demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: owner-target
+  namespace: nefi-owner-demo
+  labels:
+    app: owner-target
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: owner-target
+  template:
+    metadata:
+      labels:
+        app: owner-target
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: owner-target
+          image: registry.k8s.io/e2e-test-images/agnhost@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
+          args: ["netexec", "--http-port=8080"]
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: owner-target
+  namespace: nefi-owner-demo
+spec:
+  selector:
+    app: owner-target
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: owner-deploy
+  namespace: nefi-owner-demo
+  labels:
+    app: owner-deploy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: owner-deploy
+  template:
+    metadata:
+      labels:
+        app: owner-deploy
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: curl
+          image: docker.io/curlimages/curl@sha256:d43bdb28bae0be0998f3be83199bfb2b81e0a30b034b6d7586ce7e05de34c3fd
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                curl -fsS --max-time 2 "http://owner-target:8080/echo?src=deploy" >/dev/null || true
+                curl -fsS --max-time 2 "http://owner-job:8080/echo?src=deploy-job" >/dev/null || true
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 24Mi
+            limits:
+              cpu: 50m
+              memory: 96Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: owner-stateful
+  namespace: nefi-owner-demo
+spec:
+  clusterIP: None
+  selector:
+    app: owner-stateful
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: owner-stateful
+  namespace: nefi-owner-demo
+  labels:
+    app: owner-stateful
+spec:
+  serviceName: owner-stateful
+  replicas: 1
+  selector:
+    matchLabels:
+      app: owner-stateful
+  template:
+    metadata:
+      labels:
+        app: owner-stateful
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: curl
+          image: docker.io/curlimages/curl@sha256:d43bdb28bae0be0998f3be83199bfb2b81e0a30b034b6d7586ce7e05de34c3fd
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                curl -fsS --max-time 2 "http://owner-target:8080/echo?src=stateful" >/dev/null || true
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 24Mi
+            limits:
+              cpu: 50m
+              memory: 96Mi
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: owner-daemon
+  namespace: nefi-owner-demo
+  labels:
+    app: owner-daemon
+spec:
+  selector:
+    matchLabels:
+      app: owner-daemon
+  template:
+    metadata:
+      labels:
+        app: owner-daemon
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: curl
+          image: docker.io/curlimages/curl@sha256:d43bdb28bae0be0998f3be83199bfb2b81e0a30b034b6d7586ce7e05de34c3fd
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                curl -fsS --max-time 2 "http://owner-target:8080/echo?src=daemon" >/dev/null || true
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 24Mi
+            limits:
+              cpu: 50m
+              memory: 96Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: owner-job
+  namespace: nefi-owner-demo
+  labels:
+    app: owner-job
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: owner-job
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: owner-job
+          image: registry.k8s.io/e2e-test-images/agnhost@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
+          args: ["netexec", "--http-port=8080"]
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: owner-job
+  namespace: nefi-owner-demo
+spec:
+  selector:
+    app: owner-job
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: owner-standalone
+  namespace: nefi-owner-demo
+  labels:
+    app: owner-standalone
+spec:
+  restartPolicy: Always
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: curl
+      image: docker.io/curlimages/curl@sha256:d43bdb28bae0be0998f3be83199bfb2b81e0a30b034b6d7586ce7e05de34c3fd
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          while true; do
+            curl -fsS --max-time 2 "http://owner-target:8080/echo?src=standalone" >/dev/null || true
+            sleep 2
+          done
+      resources:
+        requests:
+          cpu: 5m
+          memory: 24Mi
+        limits:
+          cpu: 50m
+          memory: 96Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: owner-shortjob
+  namespace: nefi-owner-demo
+  labels:
+    app: owner-shortjob
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: owner-shortjob
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: curl
+          image: docker.io/curlimages/curl@sha256:d43bdb28bae0be0998f3be83199bfb2b81e0a30b034b6d7586ce7e05de34c3fd
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                curl -fsS --max-time 2 "http://owner-target:8080/echo?src=shortjob" >/dev/null || true
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 24Mi
+            limits:
+              cpu: 50m
+              memory: 96Mi

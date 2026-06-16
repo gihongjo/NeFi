@@ -7,10 +7,12 @@
     "dev": "vite",
     "build": "vite build",
     "test:topology": "node ../scripts/ui-topology-filter-check.mjs",
+    "test:topology:screenshot": "node ../scripts/ui-topology-screenshot-check.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "playwright": "^1.61.0",
     "svelte": "^5.56.3",
     "vite": "^6.4.3"
   },

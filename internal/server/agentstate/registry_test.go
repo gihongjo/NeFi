@@ -91,6 +91,19 @@ func TestRegistryRecordsTelemetry(t *testing.T) {
 		GrpcUprobeAttached:          3,
 		GrpcUprobeFailed:            1,
 		GrpcUprobeRetryPending:      1,
+		GrpcUprobeFailureReasons: map[string]uint64{
+			"stripped_binary": 1,
+		},
+		GrpcUprobeTargets: []*nefiv1.GRPCUprobeTargetStatus{
+			{
+				Target:        "nefi-demo/grpcbin",
+				Status:        "retry_pending",
+				Reason:        "stripped_binary",
+				Attempts:      2,
+				NextRetryUnix: 999,
+			},
+		},
+		GrpcUprobeTargetsTruncated: true,
 	})
 
 	agents := r.Snapshot()
@@ -117,6 +130,19 @@ func TestRegistryRecordsTelemetry(t *testing.T) {
 	}
 	if agents[0].Telemetry.GRPCUprobeAttached != 3 || agents[0].Telemetry.GRPCUprobeFailed != 1 || agents[0].Telemetry.GRPCUprobeRetryPending != 1 {
 		t.Fatalf("grpc attach telemetry: %#v", agents[0].Telemetry)
+	}
+	if agents[0].Telemetry.GRPCUprobeFailureReasons["stripped_binary"] != 1 {
+		t.Fatalf("grpc failure reasons: %#v", agents[0].Telemetry.GRPCUprobeFailureReasons)
+	}
+	if len(agents[0].Telemetry.GRPCUprobeTargets) != 1 {
+		t.Fatalf("grpc target status count = %d, want 1", len(agents[0].Telemetry.GRPCUprobeTargets))
+	}
+	target := agents[0].Telemetry.GRPCUprobeTargets[0]
+	if target.Target != "nefi-demo/grpcbin" || target.Status != "retry_pending" || target.Reason != "stripped_binary" || target.Attempts != 2 || target.NextRetryUnix != 999 {
+		t.Fatalf("grpc target status: %#v", target)
+	}
+	if !agents[0].Telemetry.GRPCUprobeTargetsTruncated {
+		t.Fatalf("grpc target status should preserve truncated flag")
 	}
 }
 

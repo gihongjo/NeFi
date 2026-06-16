@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,6 +67,7 @@ var _ store.Store = (*fakeStore)(nil)
 type fakePodLister struct {
 	namespaces []string
 	backends   []serverk8s.ServiceBackend
+	workloads  map[string]serverk8s.WorkloadIdentity
 }
 
 func (f *fakePodLister) ListNamespaces() []string {
@@ -82,6 +85,11 @@ func (f *fakePodLister) ListServiceBackends(namespace string) []serverk8s.Servic
 		}
 	}
 	return out
+}
+
+func (f *fakePodLister) ResolveWorkload(namespace, podName string) (serverk8s.WorkloadIdentity, bool) {
+	identity, ok := f.workloads[namespace+"/"+podName]
+	return identity, ok
 }
 
 type fakeAgentLister struct {
@@ -102,6 +110,14 @@ func newRouter(s store.Store) *gin.Engine {
 
 func newRouterWithMetadata(s store.Store, pods PodLister) *gin.Engine {
 	agg := aggregator.New(s)
+	h := New(s, agg, nil, pods)
+	r := gin.New()
+	h.Register(r)
+	return r
+}
+
+func newRouterWithResolvedMetadata(s store.Store, pods *fakePodLister) *gin.Engine {
+	agg := aggregator.NewWithResolver(s, pods)
 	h := New(s, agg, nil, pods)
 	r := gin.New()
 	h.Register(r)
@@ -220,6 +236,19 @@ func TestGetAgentsIncludesTelemetryAndServerMetrics(t *testing.T) {
 				GRPCUprobeAttached:          3,
 				GRPCUprobeFailed:            1,
 				GRPCUprobeRetryPending:      1,
+				GRPCUprobeFailureReasons: map[string]uint64{
+					"stripped_binary": 1,
+				},
+				GRPCUprobeTargets: []agentstate.GRPCUprobeTargetStatus{
+					{
+						Target:        "nefi-demo/grpcbin",
+						Status:        "retry_pending",
+						Reason:        "stripped_binary",
+						Attempts:      2,
+						NextRetryUnix: 999,
+					},
+				},
+				GRPCUprobeTargetsTruncated: true,
 			},
 		},
 	}}, metrics)
@@ -263,6 +292,57 @@ func TestGetAgentsIncludesTelemetryAndServerMetrics(t *testing.T) {
 	}
 	if agent.Telemetry.GRPCUprobeAttached != 3 || agent.Telemetry.GRPCUprobeFailed != 1 || agent.Telemetry.GRPCUprobeRetryPending != 1 {
 		t.Fatalf("grpc attach telemetry: %#v", agent.Telemetry)
+	}
+	if agent.Telemetry.GRPCUprobeFailureReasons["stripped_binary"] != 1 {
+		t.Fatalf("grpc failure reasons: %#v", agent.Telemetry.GRPCUprobeFailureReasons)
+	}
+	if len(agent.Telemetry.GRPCUprobeTargets) != 1 {
+		t.Fatalf("grpc targets = %#v", agent.Telemetry.GRPCUprobeTargets)
+	}
+	if got := agent.Telemetry.GRPCUprobeTargets[0]; got.Target != "nefi-demo/grpcbin" || got.Status != "retry_pending" || got.Reason != "stripped_binary" || got.Attempts != 2 || got.NextRetryUnix != 999 {
+		t.Fatalf("grpc target status: %#v", got)
+	}
+	if !agent.Telemetry.GRPCUprobeTargetsTruncated {
+		t.Fatalf("grpc target truncated flag should be true")
+	}
+}
+
+func TestGetAgentsRedactsProcPathsFromTelemetryDiagnostics(t *testing.T) {
+	r := newRouterWithAgents(&fakeStore{}, fakeAgentLister{agents: []agentstate.Status{
+		{
+			ID:             "stream-1",
+			NodeName:       "node-a",
+			Connected:      true,
+			TelemetryCount: 1,
+			Telemetry: agentstate.Telemetry{
+				ResolverLastError: "stat /proc/123/root/bin/grpcbin: permission denied",
+				BPFStatsLastError: "open /proc/456/maps: no such file",
+				GRPCUprobeTargets: []agentstate.GRPCUprobeTargetStatus{
+					{
+						Target: "/proc/789/root/usr/bin/grpcbin",
+						Status: "failed",
+						Reason: "symbol lookup failed for /proc/789/root/usr/bin/grpcbin",
+					},
+				},
+			},
+		},
+	}})
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/agents", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+	body := w.Body.String()
+	for _, forbidden := range []string{"/proc/123", "/proc/456", "/proc/789", "root/bin/grpcbin", "root/usr/bin/grpcbin"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("response leaked proc path fragment %q: %s", forbidden, body)
+		}
+	}
+	if got := strings.Count(body, "[redacted-proc-path]"); got < 3 {
+		t.Fatalf("redacted proc path count = %d, want at least 3 in %s", got, body)
 	}
 }
 
@@ -308,6 +388,48 @@ func TestGetEvents_GRPCFields(t *testing.T) {
 	}
 	if ev.LatencyMs < 4.9 || ev.LatencyMs > 5.1 {
 		t.Errorf("latency_ms: got %.2f, want ~5.0", ev.LatencyMs)
+	}
+}
+
+func TestGetEventsDoesNotExposePayload(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "default",
+			PodName:    "client-abc12-def34",
+			HttpMethod: "GET",
+			HttpPath:   "/api",
+			HttpStatus: 200,
+			Payload:    []byte("GET /secret HTTP/1.1\r\nAuthorization: bearer-token\r\n\r\n"),
+		},
+	}}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/events?limit=10", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var raw map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("unmarshal raw response: %v", err)
+	}
+	events, ok := raw["events"].([]any)
+	if !ok || len(events) != 1 {
+		t.Fatalf("events: got %#v", raw["events"])
+	}
+	event, ok := events[0].(map[string]any)
+	if !ok {
+		t.Fatalf("event: got %#v", events[0])
+	}
+	if _, ok := event["payload"]; ok {
+		t.Fatalf("payload field should not be exposed: %#v", event)
+	}
+	if strings.Contains(w.Body.String(), "bearer-token") {
+		t.Fatalf("payload bytes leaked in response body: %s", w.Body.String())
 	}
 }
 
@@ -453,6 +575,54 @@ func TestGetTopology_EdgeJSONIncludesObservationSummary(t *testing.T) {
 	}
 	if protocols, ok := edge["protocols"].([]any); !ok || len(protocols) != 1 || protocols[0] != edgeProtocolGRPC {
 		t.Fatalf("edge protocols JSON = %#v", edge["protocols"])
+	}
+}
+
+func TestGetTopology_EdgeMethodKeyCapMetadata(t *testing.T) {
+	events := make([]*nefiv1.TraceEvent, 0, aggregator.EdgeMethodKeyLimit()+16)
+	for i := 0; i < aggregator.EdgeMethodKeyLimit()+16; i++ {
+		events = append(events, &nefiv1.TraceEvent{
+			Protocol:   1,
+			Namespace:  "default",
+			PodName:    "api-abcdef123-abcde",
+			RemoteNs:   "default",
+			RemotePod:  "client-abcdef123-abcde",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/item/" + strconv.Itoa(i),
+			HttpStatus: 200,
+		})
+	}
+	s := &fakeStore{events: events}
+
+	r := newRouter(s)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Edges) != 1 {
+		t.Fatalf("edges = %d, want 1: %+v", len(resp.Edges), resp.Edges)
+	}
+	edge := resp.Edges[0]
+	if edge.Total != int64(aggregator.EdgeMethodKeyLimit()+16) {
+		t.Fatalf("edge total = %d, want %d", edge.Total, aggregator.EdgeMethodKeyLimit()+16)
+	}
+	if edge.MethodCount != aggregator.EdgeMethodKeyLimit() {
+		t.Fatalf("method_count = %d, want limit %d", edge.MethodCount, aggregator.EdgeMethodKeyLimit())
+	}
+	if edge.MethodKeyLimit != aggregator.EdgeMethodKeyLimit() {
+		t.Fatalf("method_key_limit = %d, want %d", edge.MethodKeyLimit, aggregator.EdgeMethodKeyLimit())
+	}
+	if !edge.MethodKeysTruncated {
+		t.Fatalf("method_keys_truncated should be true")
 	}
 }
 
@@ -837,6 +1007,308 @@ func TestGetTopology_ServiceBackendEdge(t *testing.T) {
 	}
 }
 
+func TestGetTopology_ServiceBackendUsesOwnerWorkloadIdentity(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "batch",
+			PodName:    "trafficgen-75d74bccd4-fq85g",
+			RemoteNs:   "batch",
+			RemotePod:  "report",
+			RemoteKind: model.EndpointKindService,
+			Direction:  1,
+			HttpMethod: "GET",
+			HttpPath:   "/run",
+			HttpStatus: 200,
+		},
+	}}
+	pods := &fakePodLister{backends: []serverk8s.ServiceBackend{
+		{
+			ServiceNamespace: "batch",
+			ServiceName:      "report",
+			BackendNamespace: "batch",
+			BackendPod:       "report-28793654-abcde",
+			BackendWorkload:  "report-28793654",
+			BackendKind:      "Job",
+		},
+	}}
+
+	r := newRouterWithMetadata(s, pods)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	edge := findTopoEdge(resp.Edges, "service/batch/report", "batch/report-28793654", edgeKindServiceBackend)
+	if edge == nil {
+		t.Fatalf("owner-based service backend edge not found: %+v", resp.Edges)
+	}
+	if wrong := findTopoEdge(resp.Edges, "service/batch/report", "batch/report", edgeKindServiceBackend); wrong != nil {
+		t.Fatalf("backend edge used heuristic workload target: %+v", *wrong)
+	}
+}
+
+func TestGetTopology_TrafficMetricUsesOwnerWorkloadResolver(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "batch",
+			PodName:    "report-28793654-abcde",
+			RemoteNs:   "batch",
+			RemotePod:  "caller-28793654-f00ba",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/run",
+			HttpStatus: 200,
+		},
+	}}
+	pods := &fakePodLister{workloads: map[string]serverk8s.WorkloadIdentity{
+		"batch/report-28793654-abcde": {
+			Namespace: "batch",
+			Name:      "report-28793654",
+			Kind:      "Job",
+		},
+		"batch/caller-28793654-f00ba": {
+			Namespace: "batch",
+			Name:      "caller-28793654",
+			Kind:      "Job",
+		},
+	}}
+
+	r := newRouterWithResolvedMetadata(s, pods)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	edge := findTopoEdge(resp.Edges, "batch/caller-28793654", "batch/report-28793654", edgeKindTrafficMetric)
+	if edge == nil {
+		t.Fatalf("owner-based traffic edge not found: %+v", resp.Edges)
+	}
+	if wrong := findTopoEdge(resp.Edges, "batch/caller", "batch/report", edgeKindTrafficMetric); wrong != nil {
+		t.Fatalf("traffic edge used heuristic workload endpoints: %+v", *wrong)
+	}
+}
+
+func TestGetTopology_OwnerWorkloadIdentityGoldenMatrix(t *testing.T) {
+	const ns = "owners"
+	pods := &fakePodLister{
+		workloads: map[string]serverk8s.WorkloadIdentity{
+			ns + "/api-66ddd45bbd-sz2bm": {
+				Namespace: ns,
+				Name:      "api",
+				Kind:      "Deployment",
+			},
+			ns + "/web-66ddd45bbd-l9zzq": {
+				Namespace: ns,
+				Name:      "web",
+				Kind:      "Deployment",
+			},
+			ns + "/db-0": {
+				Namespace: ns,
+				Name:      "db",
+				Kind:      "StatefulSet",
+			},
+			ns + "/report-28793654-abcde": {
+				Namespace: ns,
+				Name:      "report-28793654",
+				Kind:      "Job",
+			},
+			ns + "/node-agent-b72qm": {
+				Namespace: ns,
+				Name:      "node-agent",
+				Kind:      "DaemonSet",
+			},
+			ns + "/worker-1": {
+				Namespace: ns,
+				Name:      "worker-1",
+				Kind:      "Pod",
+			},
+		},
+		backends: []serverk8s.ServiceBackend{
+			{
+				ServiceNamespace: ns,
+				ServiceName:      "api",
+				BackendNamespace: ns,
+				BackendPod:       "api-66ddd45bbd-sz2bm",
+				BackendWorkload:  "api",
+				BackendKind:      "Deployment",
+			},
+		},
+	}
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  ns,
+			PodName:    "api-66ddd45bbd-sz2bm",
+			RemoteNs:   ns,
+			RemotePod:  "web-66ddd45bbd-l9zzq",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/api",
+			HttpStatus: 200,
+		},
+		{
+			Protocol:   1,
+			Namespace:  ns,
+			PodName:    "db-0",
+			RemoteNs:   ns,
+			RemotePod:  "report-28793654-abcde",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/query",
+			HttpStatus: 200,
+		},
+		{
+			Protocol:   1,
+			Namespace:  ns,
+			PodName:    "web-66ddd45bbd-l9zzq",
+			RemoteNs:   ns,
+			RemotePod:  "api",
+			RemoteKind: model.EndpointKindService,
+			Direction:  1,
+			HttpMethod: "GET",
+			HttpPath:   "/api",
+			HttpStatus: 200,
+		},
+		{
+			Namespace: ns,
+			PodName:   "worker-1",
+		},
+	}}
+	conns := connstore.NewWithResolver(time.Minute, pods)
+	conns.AddHint(&nefiv1.TraceEvent{
+		IsConnHint:    true,
+		Namespace:     ns,
+		PodName:       "node-agent-b72qm",
+		RemoteNs:      ns,
+		RemotePod:     "worker-1",
+		ConnDirection: connstore.DirectionLocalToRemote,
+	})
+	agg := aggregator.NewWithResolver(s, pods)
+	h := New(s, agg, conns, pods)
+	r := gin.New()
+	h.Register(r)
+	time.Sleep(50 * time.Millisecond)
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology?namespace="+ns, nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	requiredEdges := []struct {
+		source string
+		target string
+		kind   string
+	}{
+		{source: ns + "/web", target: ns + "/api", kind: edgeKindTrafficMetric},
+		{source: ns + "/report-28793654", target: ns + "/db", kind: edgeKindTrafficMetric},
+		{source: ns + "/node-agent", target: ns + "/worker-1", kind: edgeKindTCPHint},
+		{source: "service/" + ns + "/api", target: ns + "/api", kind: edgeKindServiceBackend},
+	}
+	for _, want := range requiredEdges {
+		if edge := findTopoEdge(resp.Edges, want.source, want.target, want.kind); edge == nil {
+			t.Fatalf("edge %s -> %s kind %s not found: %+v", want.source, want.target, want.kind, resp.Edges)
+		}
+	}
+
+	requiredNodes := []struct {
+		id   string
+		kind string
+	}{
+		{id: ns + "/api", kind: "Deployment"},
+		{id: ns + "/web", kind: "Deployment"},
+		{id: ns + "/db", kind: "StatefulSet"},
+		{id: ns + "/report-28793654", kind: "Job"},
+		{id: ns + "/node-agent", kind: "DaemonSet"},
+		{id: ns + "/worker-1", kind: "Pod"},
+	}
+	for _, want := range requiredNodes {
+		node := findTopoNode(resp.Nodes, want.id)
+		if node == nil {
+			t.Fatalf("node %s not found: %+v", want.id, resp.Nodes)
+		}
+		if node.WorkloadKind != want.kind {
+			t.Fatalf("node %s workload_kind = %q, want %q; node=%+v", want.id, node.WorkloadKind, want.kind, *node)
+		}
+	}
+	for _, id := range []string{ns + "/report", ns + "/node-agent-b72qm", ns + "/worker"} {
+		if node := findTopoNode(resp.Nodes, id); node != nil {
+			t.Fatalf("heuristic fallback node leaked into owner-resolved topology: %+v", *node)
+		}
+	}
+	if wrong := findTopoEdge(resp.Edges, ns+"/report", ns+"/db", edgeKindTrafficMetric); wrong != nil {
+		t.Fatalf("job edge used heuristic workload source: %+v", *wrong)
+	}
+	if wrong := findTopoEdge(resp.Edges, ns+"/node-agent-b72qm", ns+"/worker", edgeKindTCPHint); wrong != nil {
+		t.Fatalf("tcp hint edge used heuristic workload endpoints: %+v", *wrong)
+	}
+}
+
+func TestGetTopology_RecentPodNodeUsesOwnerResolver(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Namespace: "jobs",
+			PodName:   "worker-1",
+		},
+	}}
+	pods := &fakePodLister{workloads: map[string]serverk8s.WorkloadIdentity{
+		"jobs/worker-1": {
+			Namespace: "jobs",
+			Name:      "worker-1",
+			Kind:      "Pod",
+		},
+	}}
+
+	r := newRouterWithMetadata(s, pods)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if node := findTopoNode(resp.Nodes, "jobs/worker-1"); node == nil {
+		t.Fatalf("owner-resolved standalone pod node not found: %+v", resp.Nodes)
+	} else if node.WorkloadKind != "Pod" {
+		t.Fatalf("standalone pod workload_kind = %q, want Pod", node.WorkloadKind)
+	}
+	if node := findTopoNode(resp.Nodes, "jobs/worker"); node != nil {
+		t.Fatalf("standalone pod was folded by heuristic: %+v", *node)
+	}
+}
+
+func findTopoEdge(edges []topoEdge, source, target, kind string) *topoEdge {
+	for i := range edges {
+		if edges[i].Source == source && edges[i].Target == target && edges[i].Kind == kind {
+			return &edges[i]
+		}
+	}
+	return nil
+}
+
+func findTopoNode(nodes []topoNode, id string) *topoNode {
+	for i := range nodes {
+		if nodes[i].ID == id {
+			return &nodes[i]
+		}
+	}
+	return nil
+}
+
 func TestGetTopology_ServiceBackendEdgeRequiresObservedService(t *testing.T) {
 	s := &fakeStore{}
 	pods := &fakePodLister{backends: []serverk8s.ServiceBackend{
@@ -859,6 +1331,252 @@ func TestGetTopology_ServiceBackendEdgeRequiresObservedService(t *testing.T) {
 	}
 	if len(resp.Edges) != 0 || len(resp.Nodes) != 0 {
 		t.Fatalf("metadata-only service should not appear: nodes=%+v edges=%+v", resp.Nodes, resp.Edges)
+	}
+}
+
+func TestGetTopology_EdgeMatrix(t *testing.T) {
+	const ns = "matrix"
+	externalIP := uint32(8<<24 | 8<<16 | 8<<8 | 8)
+	loopbackIP := uint32(127<<24 | 1)
+
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  ns,
+			PodName:    "api-12345678a-a1b2c",
+			RemoteNs:   ns,
+			RemotePod:  "web-12345678a-a1b2c",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/ready",
+			HttpStatus: 200,
+			LatencyNs:  10_000_000,
+		},
+		{
+			Protocol:     2,
+			Namespace:    ns,
+			PodName:      "grpcbin-12345678a-a1b2c",
+			RemoteNs:     ns,
+			RemotePod:    "grpc-client-12345678a-a1b2c",
+			Direction:    0,
+			GrpcPath:     "/pkg.Service/Call",
+			GrpcStatus:   0,
+			GrpcStreamId: 1,
+			LatencyNs:    5_000_000,
+		},
+		{
+			Protocol:   1,
+			Namespace:  ns,
+			PodName:    "web-12345678a-a1b2c",
+			RemoteNs:   ns,
+			RemotePod:  "checkout",
+			RemoteKind: model.EndpointKindService,
+			Direction:  1,
+			HttpMethod: "POST",
+			HttpPath:   "/checkout",
+			HttpStatus: 201,
+			LatencyNs:  20_000_000,
+		},
+	}}
+	conns := connstore.New(time.Minute)
+	for _, hint := range []*nefiv1.TraceEvent{
+		{
+			IsConnHint:    true,
+			Namespace:     ns,
+			PodName:       "web-12345678a-a1b2c",
+			RemoteNs:      ns,
+			RemotePod:     "api-12345678a-a1b2c",
+			ConnDirection: connstore.DirectionLocalToRemote,
+		},
+		{
+			IsConnHint:    true,
+			Namespace:     ns,
+			PodName:       "redis-monitor-12345678a-a1b2c",
+			RemoteNs:      ns,
+			RemotePod:     "redis-12345678a-a1b2c",
+			ConnDirection: connstore.DirectionLocalToRemote,
+		},
+		{
+			IsConnHint:    true,
+			Namespace:     ns,
+			PodName:       "external-client-12345678a-a1b2c",
+			RemoteIp:      externalIP,
+			ConnDirection: connstore.DirectionLocalToRemote,
+		},
+		{
+			IsConnHint:    true,
+			Namespace:     ns,
+			PodName:       "loopback-client-12345678a-a1b2c",
+			RemoteIp:      loopbackIP,
+			ConnDirection: connstore.DirectionLocalToRemote,
+		},
+	} {
+		conns.AddHint(hint)
+	}
+	pods := &fakePodLister{backends: []serverk8s.ServiceBackend{
+		{
+			ServiceNamespace: ns,
+			ServiceName:      "checkout",
+			BackendNamespace: ns,
+			BackendPod:       "checkout-12345678a-a1b2c",
+		},
+	}}
+
+	r := newRouterWithConnsAndMetadata(s, conns, pods)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology?namespace="+ns, nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	edges := make(map[string]topoEdge, len(resp.Edges))
+	for _, edge := range resp.Edges {
+		edges[edge.ID+"|"+edge.Kind] = edge
+	}
+
+	tests := []struct {
+		name               string
+		id                 string
+		kind               string
+		sourceType         string
+		targetType         string
+		observedBy         string
+		protocols          []string
+		observationSources []string
+		hasSemantic        bool
+		semanticCount      int64
+		tcpHintCount       int64
+		methodCount        int
+		observedOnly       bool
+		total              int64
+	}{
+		{
+			name:               "merged HTTP semantic and TCP hint workload edge",
+			id:                 ns + "/web->" + ns + "/api",
+			kind:               edgeKindTrafficMetric,
+			sourceType:         model.EndpointKindWorkload,
+			targetType:         model.EndpointKindWorkload,
+			observedBy:         edgeObservedByBoth,
+			protocols:          []string{edgeProtocolHTTP, edgeProtocolTCP},
+			observationSources: []string{edgeObservedByMetrics, edgeObservedByConnHint},
+			hasSemantic:        true,
+			semanticCount:      1,
+			tcpHintCount:       1,
+			methodCount:        1,
+			total:              1,
+		},
+		{
+			name:               "gRPC semantic workload edge",
+			id:                 ns + "/grpc-client->" + ns + "/grpcbin",
+			kind:               edgeKindTrafficMetric,
+			sourceType:         model.EndpointKindWorkload,
+			targetType:         model.EndpointKindWorkload,
+			observedBy:         edgeObservedByMetrics,
+			protocols:          []string{edgeProtocolGRPC},
+			observationSources: []string{edgeObservedByMetrics},
+			hasSemantic:        true,
+			semanticCount:      1,
+			methodCount:        1,
+			total:              1,
+		},
+		{
+			name:               "service semantic edge",
+			id:                 ns + "/web->service/" + ns + "/checkout",
+			kind:               edgeKindTrafficMetric,
+			sourceType:         model.EndpointKindWorkload,
+			targetType:         model.EndpointKindService,
+			observedBy:         edgeObservedByMetrics,
+			protocols:          []string{edgeProtocolHTTP},
+			observationSources: []string{edgeObservedByMetrics},
+			hasSemantic:        true,
+			semanticCount:      1,
+			methodCount:        1,
+			total:              1,
+		},
+		{
+			name:               "TCP-only workload edge",
+			id:                 ns + "/redis-monitor->" + ns + "/redis",
+			kind:               edgeKindTCPHint,
+			sourceType:         model.EndpointKindWorkload,
+			targetType:         model.EndpointKindWorkload,
+			observedBy:         edgeObservedByConnHint,
+			protocols:          []string{edgeProtocolTCP},
+			observationSources: []string{edgeObservedByConnHint},
+			tcpHintCount:       1,
+			observedOnly:       true,
+		},
+		{
+			name:               "external IP TCP hint edge",
+			id:                 ns + "/external-client->8.8.8.8",
+			kind:               edgeKindTCPHint,
+			sourceType:         model.EndpointKindWorkload,
+			targetType:         model.EndpointKindExternalIP,
+			observedBy:         edgeObservedByConnHint,
+			protocols:          []string{edgeProtocolTCP},
+			observationSources: []string{edgeObservedByConnHint},
+			tcpHintCount:       1,
+			observedOnly:       true,
+		},
+		{
+			name:               "loopback TCP hint edge",
+			id:                 ns + "/loopback-client->127.0.0.1",
+			kind:               edgeKindTCPHint,
+			sourceType:         model.EndpointKindWorkload,
+			targetType:         model.EndpointKindLoopback,
+			observedBy:         edgeObservedByConnHint,
+			protocols:          []string{edgeProtocolTCP},
+			observationSources: []string{edgeObservedByConnHint},
+			tcpHintCount:       1,
+			observedOnly:       true,
+		},
+		{
+			name:               "service backend metadata edge",
+			id:                 "service/" + ns + "/checkout->" + ns + "/checkout",
+			kind:               edgeKindServiceBackend,
+			sourceType:         model.EndpointKindService,
+			targetType:         model.EndpointKindWorkload,
+			observedBy:         edgeObservedByBackend,
+			observationSources: []string{edgeObservedByBackend},
+			observedOnly:       true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			edge, ok := edges[tc.id+"|"+tc.kind]
+			if !ok {
+				t.Fatalf("edge %s kind %s not found in %+v", tc.id, tc.kind, resp.Edges)
+			}
+			if edge.SourceType != tc.sourceType || edge.TargetType != tc.targetType {
+				t.Fatalf("endpoint types = %s -> %s, want %s -> %s",
+					edge.SourceType, edge.TargetType, tc.sourceType, tc.targetType)
+			}
+			if edge.ObservedBy != tc.observedBy || edge.ObservedOnly != tc.observedOnly {
+				t.Fatalf("observation = %s/%v, want %s/%v",
+					edge.ObservedBy, edge.ObservedOnly, tc.observedBy, tc.observedOnly)
+			}
+			if !reflect.DeepEqual(edge.Protocols, tc.protocols) {
+				t.Fatalf("protocols = %+v, want %+v", edge.Protocols, tc.protocols)
+			}
+			if !reflect.DeepEqual(edge.ObservationSources, tc.observationSources) {
+				t.Fatalf("observation_sources = %+v, want %+v", edge.ObservationSources, tc.observationSources)
+			}
+			if edge.HasSemanticMetrics != tc.hasSemantic ||
+				edge.SemanticCount != tc.semanticCount ||
+				edge.TCPHintCount != tc.tcpHintCount ||
+				edge.MethodCount != tc.methodCount ||
+				edge.Total != tc.total {
+				t.Fatalf("summary = semantic:%v semantic_count:%d tcp_hint_count:%d method_count:%d total:%d, want semantic:%v semantic_count:%d tcp_hint_count:%d method_count:%d total:%d",
+					edge.HasSemanticMetrics, edge.SemanticCount, edge.TCPHintCount, edge.MethodCount, edge.Total,
+					tc.hasSemantic, tc.semanticCount, tc.tcpHintCount, tc.methodCount, tc.total)
+			}
+		})
 	}
 }
 
@@ -988,6 +1706,116 @@ func TestGetEdgeLatencyIncludesMethodSummaries(t *testing.T) {
 	}
 	if len(grpcSummary.StatusCounts) != 1 || grpcSummary.StatusCounts[0].Status != 0 {
 		t.Fatalf("grpc status counts = %+v", grpcSummary.StatusCounts)
+	}
+}
+
+func TestGetEdgeLatencyUsesOwnerWorkloadResolver(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "batch",
+			PodName:    "report-28793654-abcde",
+			RemoteNs:   "batch",
+			RemotePod:  "caller-28793654-f00ba",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/run",
+			HttpStatus: 200,
+			LatencyNs:  12_000_000,
+		},
+	}}
+	pods := &fakePodLister{workloads: map[string]serverk8s.WorkloadIdentity{
+		"batch/report-28793654-abcde": {
+			Namespace: "batch",
+			Name:      "report-28793654",
+			Kind:      "Job",
+		},
+		"batch/caller-28793654-f00ba": {
+			Namespace: "batch",
+			Name:      "caller-28793654",
+			Kind:      "Job",
+		},
+	}}
+
+	r := newRouterWithResolvedMetadata(s, pods)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology/edge/latency?src=batch/caller-28793654&dst=batch/report-28793654", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp edgeLatencyResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.MatchedEvents != 1 || resp.SampleCount != 1 {
+		t.Fatalf("latency match = matched:%d samples:%d, want 1/1", resp.MatchedEvents, resp.SampleCount)
+	}
+	if resp.AvgLatencyMs != 12 {
+		t.Fatalf("avg_latency_ms = %.1f, want 12", resp.AvgLatencyMs)
+	}
+	if len(resp.Timeseries) == 0 || resp.Timeseries[0].Total != 1 {
+		t.Fatalf("timeseries = %+v, want one owner-resolved point", resp.Timeseries)
+	}
+}
+
+func TestGetEdgeLatencyHighCardinalityCapsDetailButKeepsCounts(t *testing.T) {
+	totalEvents := edgeLatencySampleLimit + 16
+	events := make([]*nefiv1.TraceEvent, 0, totalEvents)
+	for i := 0; i < totalEvents; i++ {
+		events = append(events, &nefiv1.TraceEvent{
+			Protocol:   1,
+			Namespace:  "ns",
+			PodName:    "server-abcdef123-abcde",
+			RemoteNs:   "ns",
+			RemotePod:  "client-abcdef123-abcde",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/item/" + strconv.Itoa(i),
+			HttpStatus: 200,
+			LatencyNs:  uint64(1_000_000 + i),
+		})
+	}
+	s := &fakeStore{events: events}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology/edge/latency?src=ns/client&dst=ns/server", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+	var resp edgeLatencyResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.MatchedEvents != totalEvents {
+		t.Fatalf("matched_events = %d, want %d", resp.MatchedEvents, totalEvents)
+	}
+	if resp.TotalLatencySamples != totalEvents {
+		t.Fatalf("total_latency_samples = %d, want %d", resp.TotalLatencySamples, totalEvents)
+	}
+	if resp.SampleCount != edgeLatencySampleLimit || resp.SampleLimit != edgeLatencySampleLimit {
+		t.Fatalf("sample cap = count:%d limit:%d, want %d", resp.SampleCount, resp.SampleLimit, edgeLatencySampleLimit)
+	}
+	if !resp.SamplesTruncated {
+		t.Fatalf("samples_truncated should be true")
+	}
+	if resp.MethodSummaryCount != totalEvents {
+		t.Fatalf("method_summary_count = %d, want %d", resp.MethodSummaryCount, totalEvents)
+	}
+	if resp.MethodSummaryLimit != edgeLatencyMethodSummaryLimit {
+		t.Fatalf("method_summary_limit = %d, want %d", resp.MethodSummaryLimit, edgeLatencyMethodSummaryLimit)
+	}
+	if !resp.MethodSummariesTruncated {
+		t.Fatalf("method_summaries_truncated should be true")
+	}
+	if len(resp.Methods) != edgeLatencyMethodSummaryLimit {
+		t.Fatalf("methods returned = %d, want %d", len(resp.Methods), edgeLatencyMethodSummaryLimit)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/server/store"
 	"golang.org/x/net/http2/hpack"
 )
 
@@ -274,6 +275,96 @@ func TestEnrichGRPCPeer_ServerHeaderResponseUsesClientPeer(t *testing.T) {
 	}
 	if serverResp.LatencyNs != 500 {
 		t.Fatalf("LatencyNs: got %d, want 500", serverResp.LatencyNs)
+	}
+}
+
+func TestEnrichGRPCPeer_UsesAgentSideMetadataWithoutPayload(t *testing.T) {
+	svc := newService()
+
+	clientReq := &nefiv1.TraceEvent{
+		Protocol:     14,
+		Namespace:    "nefi-demo",
+		PodName:      "grpc-trafficgen-abc123def-uvw12",
+		RemoteNs:     "nefi-demo",
+		RemotePod:    "grpcbin",
+		Direction:    0,
+		Pid:          101,
+		Fd:           7,
+		GrpcPath:     "/grpcbin.GRPCBin/Empty",
+		GrpcStatus:   -1,
+		GrpcStreamId: 7,
+	}
+	svc.enrichGRPC(clientReq)
+	svc.enrichGRPCHeader(clientReq)
+	svc.enrichGRPCPeer(clientReq)
+
+	serverResp := &nefiv1.TraceEvent{
+		Protocol:     14,
+		Namespace:    "nefi-demo",
+		PodName:      "grpcbin-fb6747c95-lzwmd",
+		Direction:    0,
+		Pid:          202,
+		Fd:           7,
+		GrpcPath:     "/grpcbin.GRPCBin/Empty",
+		GrpcStatus:   0,
+		GrpcStreamId: 7,
+	}
+	svc.enrichGRPC(serverResp)
+	svc.enrichGRPCHeader(serverResp)
+	svc.enrichGRPCPeer(serverResp)
+
+	if serverResp.RemoteNs != "nefi-demo" || serverResp.RemotePod != "grpc-trafficgen" {
+		t.Fatalf("remote peer: got %s/%s, want nefi-demo/grpc-trafficgen",
+			serverResp.RemoteNs, serverResp.RemotePod)
+	}
+	if len(serverResp.Payload) != 0 {
+		t.Fatalf("Payload length = %d, want 0", len(serverResp.Payload))
+	}
+}
+
+func TestEnrichHTTP_PreservesAgentSideMetadataWithoutPayload(t *testing.T) {
+	svc := newService()
+	ev := &nefiv1.TraceEvent{
+		Protocol:        1,
+		HttpMethod:      "GET",
+		HttpPath:        "/api",
+		HttpStatus:      200,
+		HttpContentType: "application/json",
+		LatencyNs:       10_000,
+	}
+
+	svc.enrichHTTP(ev)
+
+	if ev.HttpMethod != "GET" || ev.HttpPath != "/api" || ev.HttpStatus != 200 ||
+		ev.HttpContentType != "application/json" || ev.LatencyNs != 10_000 {
+		t.Fatalf("agent-side HTTP metadata was modified: %+v", ev)
+	}
+}
+
+func TestProcessTraceEventStripsPayloadBeforeStore(t *testing.T) {
+	st := store.New(10)
+	defer st.Close()
+	svc := New(st, nil)
+
+	svc.processTraceEvent(&nefiv1.TraceEvent{
+		Protocol:   1,
+		Namespace:  "default",
+		PodName:    "client-abc12-def34",
+		HttpMethod: "GET",
+		HttpPath:   "/api",
+		HttpStatus: 200,
+		Payload:    []byte("HTTP/1.1 200 OK\r\nAuthorization: bearer-token\r\n\r\n"),
+	})
+
+	recent := st.Recent(1)
+	if len(recent) != 1 {
+		t.Fatalf("stored events = %d, want 1", len(recent))
+	}
+	if len(recent[0].Payload) != 0 {
+		t.Fatalf("stored payload length = %d, want 0", len(recent[0].Payload))
+	}
+	if recent[0].HttpMethod != "GET" || recent[0].HttpPath != "/api" || recent[0].HttpStatus != 200 {
+		t.Fatalf("metadata not preserved after payload strip: %+v", recent[0])
 	}
 }
 

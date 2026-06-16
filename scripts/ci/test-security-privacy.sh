@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/nefi-security-privacy.XXXXXX")"
+trap 'rm -rf "$tmp_dir"' EXIT
+mkdir -p "$tmp_dir/gotmp" "$tmp_dir/gocache"
+export GOTMPDIR="${GOTMPDIR:-$tmp_dir/gotmp}"
+export GOCACHE="${GOCACHE:-$tmp_dir/gocache}"
+GO_TEST_PARALLELISM="${GO_TEST_PARALLELISM:-2}"
+
+require_text() {
+  local file="$1"
+  local expected="$2"
+
+  if ! grep -Fq "$expected" "$file"; then
+    echo "[ci] expected ${file} to contain: ${expected}" >&2
+    exit 1
+  fi
+}
+
+echo "[ci] security/privacy tests cover payload-free API and WebSocket output"
+require_text internal/server/api/handler_test.go "TestGetEventsDoesNotExposePayload"
+require_text internal/server/hub/hub_test.go "TestMarshalEventDoesNotExposePayload"
+require_text internal/agent/grpc/sender_test.go "TestSenderSendsMetadataWithoutPayloadByDefault"
+require_text internal/server/collector/collector_test.go "TestProcessTraceEventStripsPayloadBeforeStore"
+
+echo "[ci] security/privacy tests cover /api/v1/agents diagnostic redaction"
+require_text internal/server/api/handler.go "redactDiagnosticString"
+require_text internal/server/api/handler.go "[redacted-proc-path]"
+require_text internal/server/api/handler_test.go "TestGetAgentsRedactsProcPathsFromTelemetryDiagnostics"
+require_text docs/security-privacy.ko.md "[redacted-proc-path]"
+
+echo "[ci] deploy verifier enforces privacy-safe manifest defaults"
+require_text scripts/ci/verify-deploy.sh 'reject_text "$file" '\''--send-payload'\'''
+require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--log-payload=false'\'''
+require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--enable-openssl-uprobe=false'\'''
+require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--dangerously-enable-gotls-uprobe=false'\'''
+require_text scripts/ci/test-deploy-verifier.sh "deploy verifier rejects raw payload forwarding"
+require_text scripts/ci/test-deploy-verifier.sh "deploy verifier rejects enabled OpenSSL uprobe"
+
+echo "[ci] smoke test covers payload exposure checks"
+require_text scripts/k8s-smoke-test.sh "events_payload_clean"
+require_text scripts/k8s-smoke-test.sh "websocket_payload_clean"
+require_text scripts/k8s-smoke-test.sh "payload-free events/websocket messages"
+
+echo "[ci] security/privacy Go regression tests"
+go test \
+  -p="$GO_TEST_PARALLELISM" \
+  ./internal/agent/grpc \
+  ./internal/server/collector \
+  ./internal/server/api \
+  ./internal/server/hub
+
+echo "[ci] security/privacy PASS"

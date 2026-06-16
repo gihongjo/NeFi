@@ -7,6 +7,10 @@ LOCAL_PORT="${NEFI_OVERHEAD_LOCAL_PORT:-18089}"
 DURATION_SECONDS="${NEFI_OVERHEAD_DURATION_SECONDS:-30}"
 MAX_DROP_DELTA="${NEFI_OVERHEAD_MAX_DROP_DELTA:-0}"
 OUTPUT="${NEFI_OVERHEAD_OUTPUT:-full}"
+MAX_AGENT_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES:-}"
+MAX_AGENT_MEMORY_MIB="${NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB:-}"
+MAX_SERVER_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES:-}"
+MAX_SERVER_MEMORY_MIB="${NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB:-}"
 
 case "$OUTPUT" in
   full|summary)
@@ -16,6 +20,24 @@ case "$OUTPUT" in
     exit 2
     ;;
 esac
+
+validate_optional_nonnegative_number() {
+  local name="$1"
+  local value="$2"
+
+  if [ -z "$value" ]; then
+    return 0
+  fi
+  if [[ ! "$value" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    echo "[overhead] ${name} must be a non-negative number, got: ${value}" >&2
+    exit 2
+  fi
+}
+
+validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_CPU_MILLICORES"
+validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB" "$MAX_AGENT_MEMORY_MIB"
+validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_CPU_MILLICORES"
+validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB" "$MAX_SERVER_MEMORY_MIB"
 
 pf_log="${TMPDIR:-/tmp}/nefi-overhead-port-forward.$$"
 pf_pid=""
@@ -53,8 +75,9 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" <<'PY'
+python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" "$KUBECTL" "$NEFI_NAMESPACE" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" <<'PY'
 import json
+import subprocess
 import sys
 import time
 import urllib.request
@@ -63,11 +86,36 @@ port = sys.argv[1]
 duration = int(sys.argv[2])
 max_drop_delta = int(sys.argv[3])
 output = sys.argv[4]
+kubectl = sys.argv[5]
+namespace = sys.argv[6]
 base = f"http://127.0.0.1:{port}"
 
 if output not in ("full", "summary"):
     print(f"[overhead] FAIL: NEFI_OVERHEAD_OUTPUT must be full or summary, got {output!r}", file=sys.stderr)
     sys.exit(2)
+
+
+def optional_nonnegative_float(name, value):
+    value = (value or "").strip()
+    if value == "":
+        return None
+    try:
+        parsed = float(value)
+    except ValueError:
+        print(f"[overhead] FAIL: {name} must be a number, got {value!r}", file=sys.stderr)
+        sys.exit(2)
+    if parsed < 0:
+        print(f"[overhead] FAIL: {name} must be non-negative, got {value!r}", file=sys.stderr)
+        sys.exit(2)
+    return parsed
+
+
+resource_thresholds = {
+    "agent_cpu_millicores": optional_nonnegative_float("NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES", sys.argv[7]),
+    "agent_memory_mib": optional_nonnegative_float("NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB", sys.argv[8]),
+    "server_cpu_millicores": optional_nonnegative_float("NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES", sys.argv[9]),
+    "server_memory_mib": optional_nonnegative_float("NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB", sys.argv[10]),
+}
 
 
 def fetch_agents():
@@ -101,6 +149,110 @@ def fetch_agents():
         "agents": by_node,
         "server": payload.get("server") or {},
     }
+
+
+def parse_cpu_millicores(raw):
+    raw = (raw or "").strip()
+    if raw.endswith("n"):
+        return float(raw[:-1]) / 1_000_000
+    if raw.endswith("u"):
+        return float(raw[:-1]) / 1_000
+    if raw.endswith("m"):
+        return float(raw[:-1])
+    return float(raw) * 1000
+
+
+def parse_memory_mib(raw):
+    raw = (raw or "").strip()
+    units = {
+        "Ki": 1 / 1024,
+        "Mi": 1,
+        "Gi": 1024,
+        "Ti": 1024 * 1024,
+        "K": 1 / 1000,
+        "M": 1000 / 1024,
+        "G": 1000 * 1000 / 1024,
+    }
+    for suffix, multiplier in units.items():
+        if raw.endswith(suffix):
+            return float(raw[: -len(suffix)]) * multiplier
+    return float(raw) / (1024 * 1024)
+
+
+def pod_role(name):
+    if name.startswith("nefi-agent-"):
+        return "agent"
+    if name.startswith("nefi-server-"):
+        return "server"
+    return "other"
+
+
+def fetch_resources():
+    try:
+        output = subprocess.check_output(
+            [kubectl, "top", "pods", "-n", namespace, "--no-headers"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=10,
+        )
+    except Exception as exc:
+        return {"available": False, "error": str(exc), "pods": {}}
+
+    pods = {}
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        name, cpu_raw, memory_raw = parts[0], parts[1], parts[2]
+        try:
+            pods[name] = {
+                "role": pod_role(name),
+                "cpu": cpu_raw,
+                "memory": memory_raw,
+                "cpu_millicores": parse_cpu_millicores(cpu_raw),
+                "memory_mib": parse_memory_mib(memory_raw),
+            }
+        except ValueError:
+            pods[name] = {
+                "role": pod_role(name),
+                "cpu": cpu_raw,
+                "memory": memory_raw,
+                "parse_error": True,
+            }
+    return {"available": True, "pods": pods}
+
+
+def compact_thresholds():
+    return {key: value for key, value in resource_thresholds.items() if value is not None}
+
+
+def resource_failures(resources):
+    thresholds = compact_thresholds()
+    if not thresholds:
+        return []
+    if not resources.get("available"):
+        return ["resources:metrics_unavailable"]
+
+    failures = []
+    for pod, values in sorted((resources.get("pods") or {}).items()):
+        role = values.get("role")
+        if role == "agent":
+            cpu_limit = resource_thresholds["agent_cpu_millicores"]
+            memory_limit = resource_thresholds["agent_memory_mib"]
+        elif role == "server":
+            cpu_limit = resource_thresholds["server_cpu_millicores"]
+            memory_limit = resource_thresholds["server_memory_mib"]
+        else:
+            continue
+
+        if values.get("parse_error"):
+            failures.append(f"{pod}:resource_parse_error")
+            continue
+        if cpu_limit is not None and values.get("cpu_millicores", 0) > cpu_limit:
+            failures.append(f"{pod}:cpu_millicores={values['cpu_millicores']:.3f}>{cpu_limit:.3f}")
+        if memory_limit is not None and values.get("memory_mib", 0) > memory_limit:
+            failures.append(f"{pod}:memory_mib={values['memory_mib']:.3f}>{memory_limit:.3f}")
+    return failures
 
 
 def deltas(before, after):
@@ -162,6 +314,11 @@ def summarize_overhead(summary):
                 for node in sorted(after_agents)
             },
         },
+        "resources": {
+            "after": summary["resources"]["after"],
+            "failures": summary["resources"]["failures"],
+            "thresholds": summary["resources"]["thresholds"],
+        },
         "server_delta": summary["server_delta"],
         "failures": summary["failures"],
     }
@@ -174,6 +331,7 @@ def print_success(summary):
     print(json.dumps(summary, indent=2, sort_keys=True))
 
 
+resources_before = fetch_resources()
 before = fetch_agents()
 if before["total"] == 0 or before["connected"] != before["total"]:
     print("[overhead] FAIL: expected all agents to be connected")
@@ -183,10 +341,12 @@ if before["total"] == 0 or before["connected"] != before["total"]:
 time.sleep(duration)
 
 after = fetch_agents()
+resources_after = fetch_resources()
 delta = deltas(before, after)
 rate = rates(delta, duration)
 server_delta = server_deltas(before, after)
 failures = []
+resource_failure_list = resource_failures(resources_after)
 
 checked_agent_delta_keys = [
     "events_dropped",
@@ -210,6 +370,8 @@ for key, value in server_delta.items():
     if value > max_drop_delta:
         failures.append(f"server:{key}_delta={value}")
 
+failures.extend(resource_failure_list)
+
 for node, values in after["agents"].items():
     if values.get("grpc_uprobe_failed", 0) > 0:
         failures.append(f"{node}:grpc_uprobe_failed={values['grpc_uprobe_failed']}")
@@ -224,6 +386,12 @@ summary = {
     "delta": delta,
     "server_delta": server_delta,
     "rates": rate,
+    "resources": {
+        "before": resources_before,
+        "after": resources_after,
+        "thresholds": compact_thresholds(),
+        "failures": resource_failure_list,
+    },
     "failures": failures,
 }
 

@@ -6,7 +6,15 @@ import (
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	"github.com/gihongjo/nefi/internal/model"
+	"github.com/gihongjo/nefi/internal/workload"
 )
+
+type fakeWorkloadResolver map[string]workload.Identity
+
+func (f fakeWorkloadResolver) ResolveWorkload(namespace, podName string) (workload.Identity, bool) {
+	identity, ok := f[namespace+"/"+podName]
+	return identity, ok
+}
 
 func TestAddHintUsesDirection(t *testing.T) {
 	s := New(time.Minute)
@@ -88,5 +96,39 @@ func TestAddHintKeepsServiceEndpointType(t *testing.T) {
 	if edges[0].SourceType != model.EndpointKindWorkload ||
 		edges[0].TargetType != model.EndpointKindService {
 		t.Fatalf("edge types = %s -> %s", edges[0].SourceType, edges[0].TargetType)
+	}
+}
+
+func TestAddHintUsesWorkloadResolver(t *testing.T) {
+	s := NewWithResolver(time.Minute, fakeWorkloadResolver{
+		"batch/report-28793654-abcde": {
+			Namespace: "batch",
+			Name:      "report-28793654",
+			Kind:      "Job",
+		},
+		"batch/caller-28793654-f00ba": {
+			Namespace: "batch",
+			Name:      "caller-28793654",
+			Kind:      "Job",
+		},
+	})
+	s.AddHint(&nefiv1.TraceEvent{
+		IsConnHint:    true,
+		Namespace:     "batch",
+		PodName:       "caller-28793654-f00ba",
+		RemoteNs:      "batch",
+		RemotePod:     "report-28793654-abcde",
+		ConnDirection: DirectionLocalToRemote,
+	})
+
+	edges := s.Snapshot("")
+	if len(edges) != 1 {
+		t.Fatalf("edges = %d, want 1", len(edges))
+	}
+	if edges[0].Key.Src != "batch/caller-28793654" || edges[0].Key.Dst != "batch/report-28793654" {
+		t.Fatalf("edge = %s -> %s", edges[0].Key.Src, edges[0].Key.Dst)
+	}
+	if edges[0].SourceWorkloadKind != "Job" || edges[0].TargetWorkloadKind != "Job" {
+		t.Fatalf("edge workload kinds = %s -> %s, want Job -> Job", edges[0].SourceWorkloadKind, edges[0].TargetWorkloadKind)
 	}
 }

@@ -52,6 +52,17 @@ type Telemetry struct {
 	GRPCUprobeAttached          uint64
 	GRPCUprobeFailed            uint64
 	GRPCUprobeRetryPending      uint64
+	GRPCUprobeFailureReasons    map[string]uint64
+	GRPCUprobeTargets           []GRPCUprobeTargetStatus
+	GRPCUprobeTargetsTruncated  bool
+}
+
+type GRPCUprobeTargetStatus struct {
+	Target        string
+	Status        string
+	Reason        string
+	Attempts      uint64
+	NextRetryUnix int64
 }
 
 // Registry stores active agent streams and a bounded recent disconnect history.
@@ -167,7 +178,41 @@ func (r *Registry) RecordTelemetry(id, nodeName string, telemetry *nefiv1.AgentT
 		GRPCUprobeAttached:          telemetry.GrpcUprobeAttached,
 		GRPCUprobeFailed:            telemetry.GrpcUprobeFailed,
 		GRPCUprobeRetryPending:      telemetry.GrpcUprobeRetryPending,
+		GRPCUprobeFailureReasons:    copyStringUint64Map(telemetry.GrpcUprobeFailureReasons),
+		GRPCUprobeTargets:           grpcUprobeTargetStatuses(telemetry.GrpcUprobeTargets),
+		GRPCUprobeTargetsTruncated:  telemetry.GrpcUprobeTargetsTruncated,
 	}
+}
+
+func copyStringUint64Map(in map[string]uint64) map[string]uint64 {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]uint64, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
+}
+
+func grpcUprobeTargetStatuses(in []*nefiv1.GRPCUprobeTargetStatus) []GRPCUprobeTargetStatus {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]GRPCUprobeTargetStatus, 0, len(in))
+	for _, status := range in {
+		if status == nil {
+			continue
+		}
+		out = append(out, GRPCUprobeTargetStatus{
+			Target:        status.Target,
+			Status:        status.Status,
+			Reason:        status.Reason,
+			Attempts:      status.Attempts,
+			NextRetryUnix: status.NextRetryUnix,
+		})
+	}
+	return out
 }
 
 // Disconnect marks a stream as closed.

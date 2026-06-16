@@ -101,7 +101,7 @@ if [[ "$RUN_CHECKS" == "1" ]]; then
 fi
 
 if [[ "$RUN_SLOW_CHECKS" == "1" ]]; then
-  run scripts/ci/test-arm64-compile.sh
+  run scripts/ci/test-linux-compile.sh
   run scripts/ci/test-linux-agent.sh
   run scripts/ci/verify-generated-ebpf.sh
 fi

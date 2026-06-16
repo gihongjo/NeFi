@@ -15,14 +15,22 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+
+	"github.com/gihongjo/nefi/internal/workload"
 )
+
+// WorkloadIdentity는 pod를 소유한 상위 Kubernetes workload 정보다.
+type WorkloadIdentity = workload.Identity
 
 // PodInfo는 K8s pod의 기본 정보다.
 type PodInfo struct {
-	Namespace string
-	Name      string
-	Phase     string // "Running", "Pending", "Succeeded", "Failed", "Unknown"
-	Labels    map[string]string
+	Namespace        string
+	Name             string
+	Phase            string // "Running", "Pending", "Succeeded", "Failed", "Unknown"
+	Labels           map[string]string
+	WorkloadName     string
+	WorkloadKind     string
+	WorkloadIdentity WorkloadIdentity
 }
 
 // ServiceInfo는 K8s Service의 selector 정보를 담는다.
@@ -38,14 +46,17 @@ type ServiceBackend struct {
 	ServiceName      string
 	BackendNamespace string
 	BackendPod       string
+	BackendWorkload  string
+	BackendKind      string
 }
 
 // PodLister는 K8s API에서 pod/service 목록을 주기적으로 가져온다.
 type PodLister struct {
-	client   kubernetes.Interface
-	pods     []PodInfo
-	services []ServiceInfo
-	mu       sync.RWMutex
+	client         kubernetes.Interface
+	pods           []PodInfo
+	services       []ServiceInfo
+	workloadsByPod map[string]WorkloadIdentity
+	mu             sync.RWMutex
 }
 
 // New는 in-cluster 설정으로 PodLister를 생성한다.
@@ -129,10 +140,24 @@ func (pl *PodLister) ListServiceBackends(namespace string) []ServiceBackend {
 				ServiceName:      svc.Name,
 				BackendNamespace: pod.Namespace,
 				BackendPod:       pod.Name,
+				BackendWorkload:  pod.WorkloadName,
+				BackendKind:      pod.WorkloadKind,
 			})
 		}
 	}
 	return out
+}
+
+// ResolveWorkload는 namespace/pod name을 ownerReference 기반 workload identity로 변환한다.
+// pod를 찾지 못하면 false를 반환한다.
+func (pl *PodLister) ResolveWorkload(namespace, podName string) (WorkloadIdentity, bool) {
+	if namespace == "" || podName == "" {
+		return WorkloadIdentity{}, false
+	}
+	pl.mu.RLock()
+	defer pl.mu.RUnlock()
+	identity, ok := pl.workloadsByPod[namespacedKey(namespace, podName)]
+	return identity, ok
 }
 
 func (pl *PodLister) refresh() error {
@@ -144,16 +169,23 @@ func (pl *PodLister) refresh() error {
 	if err != nil {
 		return err
 	}
+	replicaSetsByKey := pl.replicaSetOwners()
 
 	infos := make([]PodInfo, 0, len(pods.Items))
+	workloadsByPod := make(map[string]WorkloadIdentity, len(pods.Items))
 	for i := range pods.Items {
 		pod := &pods.Items[i]
+		workload := workloadIdentityForPod(pod, replicaSetsByKey)
 		infos = append(infos, PodInfo{
-			Namespace: pod.Namespace,
-			Name:      pod.Name,
-			Phase:     string(pod.Status.Phase),
-			Labels:    cloneStringMap(pod.Labels),
+			Namespace:        pod.Namespace,
+			Name:             pod.Name,
+			Phase:            string(pod.Status.Phase),
+			Labels:           cloneStringMap(pod.Labels),
+			WorkloadName:     workload.Name,
+			WorkloadKind:     workload.Kind,
+			WorkloadIdentity: workload,
 		})
+		workloadsByPod[namespacedKey(pod.Namespace, pod.Name)] = workload
 	}
 	svcInfos := make([]ServiceInfo, 0, len(services.Items))
 	for i := range services.Items {
@@ -168,8 +200,25 @@ func (pl *PodLister) refresh() error {
 	pl.mu.Lock()
 	pl.pods = infos
 	pl.services = svcInfos
+	pl.workloadsByPod = workloadsByPod
 	pl.mu.Unlock()
 	return nil
+}
+
+func (pl *PodLister) replicaSetOwners() map[string]metav1.OwnerReference {
+	replicaSets, err := pl.client.AppsV1().ReplicaSets("").List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		log.Printf("[k8s] replicaset owner refresh skipped: %v", err)
+		return nil
+	}
+	owners := make(map[string]metav1.OwnerReference, len(replicaSets.Items))
+	for i := range replicaSets.Items {
+		rs := &replicaSets.Items[i]
+		if owner, ok := controllerOwner(rs.OwnerReferences); ok {
+			owners[namespacedKey(rs.Namespace, rs.Name)] = owner
+		}
+	}
+	return owners
 }
 
 func (pl *PodLister) run(interval time.Duration) {
@@ -200,4 +249,42 @@ func cloneStringMap(in map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+func workloadIdentityForPod(pod *corev1.Pod, replicaSetOwners map[string]metav1.OwnerReference) WorkloadIdentity {
+	if pod == nil {
+		return WorkloadIdentity{}
+	}
+	owner, ok := controllerOwner(pod.OwnerReferences)
+	if !ok {
+		return WorkloadIdentity{Namespace: pod.Namespace, Name: pod.Name, Kind: "Pod"}
+	}
+	return workloadIdentityForOwner(pod.Namespace, owner, replicaSetOwners)
+}
+
+func workloadIdentityForOwner(namespace string, owner metav1.OwnerReference, replicaSetOwners map[string]metav1.OwnerReference) WorkloadIdentity {
+	switch owner.Kind {
+	case "ReplicaSet":
+		if parent, ok := replicaSetOwners[namespacedKey(namespace, owner.Name)]; ok {
+			return workloadIdentityForOwner(namespace, parent, replicaSetOwners)
+		}
+		return WorkloadIdentity{Namespace: namespace, Name: owner.Name, Kind: owner.Kind}
+	case "Deployment", "StatefulSet", "DaemonSet", "CronJob":
+		return WorkloadIdentity{Namespace: namespace, Name: owner.Name, Kind: owner.Kind}
+	default:
+		return WorkloadIdentity{Namespace: namespace, Name: owner.Name, Kind: owner.Kind}
+	}
+}
+
+func controllerOwner(refs []metav1.OwnerReference) (metav1.OwnerReference, bool) {
+	for _, ref := range refs {
+		if ref.Controller != nil && *ref.Controller {
+			return ref, true
+		}
+	}
+	return metav1.OwnerReference{}, false
+}
+
+func namespacedKey(namespace, name string) string {
+	return namespace + "/" + name
 }

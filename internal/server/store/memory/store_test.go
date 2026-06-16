@@ -21,3 +21,13 @@ func TestStoreCountsSubscriberDrops(t *testing.T) {
 		t.Fatalf("store subscriber drops = %d, want 1", got)
 	}
 }
+
+func TestStoreSubscriberDropWithoutMetricsDoesNotPanic(t *testing.T) {
+	s := New(10)
+	defer s.Close()
+
+	_ = s.Subscribe()
+	for i := 0; i < subscriberChanSize+1; i++ {
+		s.Add(&nefiv1.TraceEvent{Pid: uint32(i)})
+	}
+}

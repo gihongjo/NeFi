@@ -118,6 +118,10 @@ make agent-deploy-image AGENT_IMAGE="${AGENT_IMAGE}"
 make server-deploy-image SERVER_IMAGE="${SERVER_IMAGE}"
 ```
 
+이 두 target은 이미 적용된 live DaemonSet/Deployment의 image만 바꾼다. manifest를
+다시 적용하거나 canary/prod agent 범위를 전환하지 않으므로, 최초 배포와 범위
+전환은 `make deploy-canary` 또는 `make deploy-prod`로 수행한다.
+
 ## Manifest 갱신
 
 새 release를 만들 때 다음 위치의 image pin을 component별로 같은 값으로 갱신한다.

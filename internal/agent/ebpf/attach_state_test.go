@@ -1,5 +1,3 @@
-//go:build !linux
-
 package ebpf
 
 import (
@@ -79,6 +77,27 @@ func TestAttachTrackerRemoveAttachedWhere(t *testing.T) {
 	}
 }
 
+func TestAttachTrackerRemoveFailedWhere(t *testing.T) {
+	now := time.Unix(100, 0)
+	tracker := newAttachTracker(10*time.Second, time.Minute)
+	tracker.markFailedTarget("/proc/100/root/bin/app", "jobs/short", attachReasonFileMissing, errors.New("gone"), now)
+	tracker.markFailedTarget("/bin/host-app", "default/api", attachReasonAttachFailed, errors.New("failed"), now)
+
+	removed := tracker.removeFailedWhere(func(path string) bool {
+		return path == "/proc/100/root/bin/app"
+	})
+
+	if len(removed) != 1 || removed[0] != "/proc/100/root/bin/app" {
+		t.Fatalf("removed = %v, want proc-root failure only", removed)
+	}
+	if _, ok := tracker.failed["/proc/100/root/bin/app"]; ok {
+		t.Fatalf("proc-root failure should be removed")
+	}
+	if _, ok := tracker.failed["/bin/host-app"]; !ok {
+		t.Fatalf("host failure should remain")
+	}
+}
+
 func TestAttachTrackerSummary(t *testing.T) {
 	now := time.Unix(100, 0)
 	tracker := newAttachTracker(10*time.Second, time.Minute)
@@ -94,6 +113,34 @@ func TestAttachTrackerSummary(t *testing.T) {
 	summary = tracker.summary(now.Add(10 * time.Second))
 	if summary.RetryPending != 0 {
 		t.Fatalf("retry pending = %d, want 0", summary.RetryPending)
+	}
+}
+
+func TestAttachTrackerSummaryIncludesReasonsAndTargets(t *testing.T) {
+	now := time.Unix(100, 0)
+	tracker := newAttachTracker(10*time.Second, time.Minute)
+
+	tracker.markAttachedTarget("/proc/101/root/app", "nefi-demo/grpcbin", now)
+	tracker.markFailedTarget("/proc/102/root/app", "payments/api", attachReasonStrippedBinary, errors.New("no symbol table"), now)
+	tracker.markFailedTarget("/proc/103/root/app", "payments/worker", attachReasonSymbolNotFound, errors.New("missing symbol"), now)
+
+	summary := tracker.summaryWithTargetLimit(now.Add(5*time.Second), 2)
+	if summary.Attached != 1 || summary.Failed != 2 || summary.RetryPending != 2 {
+		t.Fatalf("summary counts = %+v", summary)
+	}
+	if summary.FailureReasons[attachReasonStrippedBinary] != 1 || summary.FailureReasons[attachReasonSymbolNotFound] != 1 {
+		t.Fatalf("failure reasons = %+v", summary.FailureReasons)
+	}
+	if len(summary.Targets) != 2 || !summary.TargetsTruncated {
+		t.Fatalf("targets = %+v truncated=%v, want 2 truncated", summary.Targets, summary.TargetsTruncated)
+	}
+	for _, target := range summary.Targets {
+		if target.Target == "" || target.Target == "unknown" {
+			t.Fatalf("target should expose namespace/workload, got %+v", target)
+		}
+		if target.Status == "attached" {
+			t.Fatalf("failed/retry_pending targets should be kept before attached targets under cap: %+v", summary.Targets)
+		}
 	}
 }
 

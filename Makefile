@@ -1,14 +1,15 @@
 .PHONY: agent agent-image generate-ebpf agent-deploy agent-deploy-image agent-restart agent-logs agent-clean \
         agent-enable-node agent-disable-node \
-        ui ui-dev \
+        ui ui-dev ui-topology-screenshot ui-topology-screenshot-existing-browser ui-topology-screenshot-serve ui-topology-screenshot-docker \
         server server-image server-deploy server-deploy-image server-logs server-clean \
         proto \
         deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
         release-preflight release-image-check release-pin release-commit-manifests release-evidence release-status release-gate \
         deploy-history rollback-server rollback-agent rollback \
-        ci-ui-audit \
-        ci ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
+        ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy \
+        ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
+        demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
 REGISTRY ?= ghcr.io/gihongjo
@@ -20,6 +21,7 @@ KUBECTL ?= kubectl
 DOCKER ?= docker
 KUBE_NAMESPACE ?= nefi
 DEMO_NAMESPACE ?= nefi-demo
+OWNER_DEMO_NAMESPACE ?= nefi-owner-demo
 DEPLOY_OVERLAY ?= canary
 RELEASE_VERSION ?=
 RELEASE_ALLOW_DIRTY ?= 0
@@ -32,6 +34,11 @@ RUN_SLOW_CHECKS ?= 0
 RUN_IMAGE_BUILD ?= 0
 AGENT_SCOPE ?= mvp
 SERVER_SCOPE ?= mvp
+PLAYWRIGHT_BROWSERS_PATH ?= 0
+PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.61.0-noble
+NEFI_TOPOLOGY_SCREENSHOT_PORT ?= 18082
+NEFI_TOPOLOGY_SCREENSHOT_CHANNEL ?=
+NEFI_TOPOLOGY_SCREENSHOT_EXECUTABLE_PATH ?=
 RELEASE_PREFLIGHT_IMAGE_ENV :=
 ifneq ($(filter command line environment,$(origin AGENT_IMAGE)),)
 RELEASE_PREFLIGHT_IMAGE_ENV += AGENT_IMAGE=$(AGENT_IMAGE)
@@ -56,8 +63,10 @@ agent-deploy: agent
 	$(MAKE) agent-deploy-image AGENT_IMAGE=$(AGENT_IMAGE) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 
 agent-deploy-image:
-	$(KUBECTL) create namespace $(KUBE_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
-	$(KUBECTL) apply -f deploy/agent-daemonset.yaml
+	@$(KUBECTL) -n $(KUBE_NAMESPACE) get daemonset/nefi-agent >/dev/null || { \
+		echo "nefi-agent DaemonSet not found in namespace $(KUBE_NAMESPACE). Run make deploy-canary or make deploy-prod first."; \
+		exit 1; \
+	}
 	$(KUBECTL) -n $(KUBE_NAMESPACE) set image daemonset/nefi-agent nefi-agent=$(AGENT_IMAGE)
 	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout status daemonset/nefi-agent --timeout=180s
 
@@ -88,6 +97,29 @@ ui:
 ui-dev:
 	cd ui && npm run dev
 
+ui-topology-screenshot:
+	PLAYWRIGHT_BROWSERS_PATH=$(PLAYWRIGHT_BROWSERS_PATH) npm --prefix ui run build
+	PLAYWRIGHT_BROWSERS_PATH=$(PLAYWRIGHT_BROWSERS_PATH) npm --prefix ui exec playwright install chromium
+	PLAYWRIGHT_BROWSERS_PATH=$(PLAYWRIGHT_BROWSERS_PATH) npm --prefix ui run test:topology:screenshot
+
+ui-topology-screenshot-existing-browser:
+	npm --prefix ui run build
+	NEFI_TOPOLOGY_SCREENSHOT_CHANNEL="$(NEFI_TOPOLOGY_SCREENSHOT_CHANNEL)" NEFI_TOPOLOGY_SCREENSHOT_EXECUTABLE_PATH="$(NEFI_TOPOLOGY_SCREENSHOT_EXECUTABLE_PATH)" npm --prefix ui run test:topology:screenshot
+
+ui-topology-screenshot-serve:
+	npm --prefix ui run build
+	NEFI_TOPOLOGY_SCREENSHOT_SERVE_ONLY=1 NEFI_TOPOLOGY_SCREENSHOT_PORT=$(NEFI_TOPOLOGY_SCREENSHOT_PORT) npm --prefix ui run test:topology:screenshot
+
+ui-topology-screenshot-docker:
+	$(DOCKER) run --rm \
+	  -v "$(CURDIR):/work" \
+	  -v nefi-ui-node-modules:/work/ui/node_modules \
+	  -w /work \
+	  -e CI=1 \
+	  -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+	  $(PLAYWRIGHT_IMAGE) \
+	  bash -lc 'npm --prefix ui ci && npm --prefix ui run build && npm --prefix ui exec playwright install chromium && npm --prefix ui run test:topology:screenshot'
+
 ## Server
 
 server-image:
@@ -101,8 +133,10 @@ server-deploy: server
 	$(MAKE) server-deploy-image SERVER_IMAGE=$(SERVER_IMAGE) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 
 server-deploy-image:
-	$(KUBECTL) create namespace $(KUBE_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
-	$(KUBECTL) apply -f deploy/server-deployment.yaml
+	@$(KUBECTL) -n $(KUBE_NAMESPACE) get deployment/nefi-server >/dev/null || { \
+		echo "nefi-server Deployment not found in namespace $(KUBE_NAMESPACE). Run make deploy-canary or make deploy-prod first."; \
+		exit 1; \
+	}
 	$(KUBECTL) -n $(KUBE_NAMESPACE) set image deployment/nefi-server nefi-server=$(SERVER_IMAGE)
 	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout status deployment/nefi-server --timeout=180s
 
@@ -202,6 +236,9 @@ ci-test:
 ci-linux-agent:
 	scripts/ci/test-linux-agent.sh
 
+ci-linux-compile:
+	scripts/ci/test-linux-compile.sh
+
 ci-arm64-compile:
 	scripts/ci/test-arm64-compile.sh
 
@@ -220,13 +257,22 @@ ci-release-scripts:
 ci-k8s-check-scripts:
 	scripts/ci/test-k8s-check-scripts.sh
 
+ci-roadmap:
+	scripts/ci/test-improvement-roadmap.sh
+
+ci-security-privacy:
+	scripts/ci/test-security-privacy.sh
+
+ci-ui-topology:
+	scripts/ci/test-ui-topology.sh
+
 ci-ui-audit:
 	npm --prefix ui audit --audit-level=moderate
 
 ci-build:
 	scripts/ci/build-images.sh
 
-ci: ci-test ci-linux-agent ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-ui-audit ci-build
+ci: ci-test ci-linux-agent ci-linux-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-roadmap ci-security-privacy ci-ui-topology ci-ui-audit ci-build
 
 ## BCC Test
 
@@ -283,6 +329,34 @@ demo-soak:
 demo-down:
 	$(KUBECTL) delete -f deploy/demo-workloads.yaml --ignore-not-found
 
+demo-owner-up:
+	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
+	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
+	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-deploy --timeout=180s
+	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status statefulset/owner-stateful --timeout=180s
+	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status daemonset/owner-daemon --timeout=180s
+	@for label in owner-job owner-standalone owner-shortjob; do \
+		echo "waiting for pod app=$$label in $(OWNER_DEMO_NAMESPACE)"; \
+		ok=0; \
+		for _ in $$(seq 1 60); do \
+			if $(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) wait --for=condition=Ready pod -l app=$$label --timeout=5s >/dev/null 2>&1; then \
+				ok=1; \
+				break; \
+			fi; \
+			sleep 1; \
+		done; \
+		if [ "$$ok" != "1" ]; then \
+			$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) get pods -l app=$$label; \
+			exit 1; \
+		fi; \
+	done
+
+demo-owner-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) OWNER_DEMO_NAMESPACE=$(OWNER_DEMO_NAMESPACE) scripts/k8s-owner-smoke-test.sh
+
+demo-owner-down:
+	$(KUBECTL) delete -f deploy/demo-owner-workloads.yaml --ignore-not-found
+
 ## Help
 
 help:
@@ -292,8 +366,8 @@ help:
 	@echo "  make generate-ebpf               Regenerate bpf2go files in a Linux Docker toolchain"
 	@echo "  make agent-image                 Build and push agent image (AGENT_IMAGE=..., TARGETARCH=amd64)"
 	@echo "  make agent                       Build agent image"
-	@echo "  make agent-deploy                Build, push, and deploy DaemonSet"
-	@echo "  make agent-deploy-image          Deploy existing AGENT_IMAGE to the DaemonSet"
+	@echo "  make agent-deploy                Build, push, and roll out agent image to an existing DaemonSet"
+	@echo "  make agent-deploy-image          Roll out existing AGENT_IMAGE without changing canary/prod scope"
 	@echo "  make agent-restart               Restart the agent DaemonSet after ConfigMap-only setting changes"
 	@echo "  make agent-logs                  Follow logs from all agent pods"
 	@echo "  make agent-clean                 Delete DaemonSet"
@@ -303,12 +377,16 @@ help:
 	@echo "UI (Svelte + Vite):"
 	@echo "  make ui                          Build UI (npm ci + npm run build → web/dist/)"
 	@echo "  make ui-dev                      Start Vite dev server (localhost:5173)"
+	@echo "  make ui-topology-screenshot      Run mock topology screenshot review (installs workspace-local Chromium by default)"
+	@echo "  make ui-topology-screenshot-existing-browser Run screenshot review with an existing Chromium browser"
+	@echo "  make ui-topology-screenshot-serve Serve mock topology screenshot review URL for a local browser"
+	@echo "  make ui-topology-screenshot-docker Run screenshot review in a Linux Playwright container"
 	@echo ""
 	@echo "Server:"
 	@echo "  make server-image                Build and push server image (SERVER_IMAGE=..., TARGETARCH=amd64)"
 	@echo "  make server                      Build UI then server Docker image"
-	@echo "  make server-deploy               Build, push, and deploy Deployment"
-	@echo "  make server-deploy-image         Deploy existing SERVER_IMAGE to the Deployment"
+	@echo "  make server-deploy               Build, push, and roll out server image to an existing Deployment"
+	@echo "  make server-deploy-image         Roll out existing SERVER_IMAGE without reapplying manifests"
 	@echo "  make server-logs                 Follow server logs"
 	@echo "  make server-clean                Delete Deployment"
 	@echo ""
@@ -332,14 +410,18 @@ help:
 	@echo "  make rollback-server             Undo nefi-server Deployment to the previous revision"
 	@echo "  make rollback-agent              Undo nefi-agent DaemonSet to the previous revision"
 	@echo "  make rollback                    Undo both server and agent to previous revisions"
-	@echo "  make ci-test                     Run go test ./..."
+	@echo "  make ci-test                     Run go test ./... with isolated Go build cache"
 	@echo "  make ci-linux-agent              Run Linux agent/package tests in Docker"
-	@echo "  make ci-arm64-compile            Compile Linux arm64 agent/package tests"
+	@echo "  make ci-linux-compile            Compile Linux amd64/arm64 agent/package tests without executing target binaries"
+	@echo "  make ci-arm64-compile            Compatibility alias for Linux arm64 compile-only checks"
 	@echo "  make ci-generated                Regenerate eBPF artifacts and check diff"
 	@echo "  make ci-deploy                   Verify Kubernetes manifest reproducibility"
 	@echo "  make ci-deploy-policy            Test deploy safety policy verifier regressions"
 	@echo "  make ci-release-scripts          Test release helper scripts with a fake cluster"
 	@echo "  make ci-k8s-check-scripts        Test Kubernetes check script validation without a cluster"
+	@echo "  make ci-roadmap                  Validate improvement roadmap structure and independent axes"
+	@echo "  make ci-security-privacy         Validate payload-free and redacted diagnostic exposure"
+	@echo "  make ci-ui-topology              Validate topology UI edge semantics and production build"
 	@echo "  make ci-ui-audit                 Run npm audit for UI dependencies"
 	@echo "  make ci-build                    Build agent/server images locally without pushing"
 	@echo "  make ci                          Run all non-Kubernetes CI checks"
@@ -355,6 +437,9 @@ help:
 	@echo "  make demo-overhead               Check agent drop/reserve-failure deltas"
 	@echo "  make demo-soak                   Run topology smoke, overhead, and restart soak checks"
 	@echo "  make demo-down                   Delete demo workloads"
+	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
+	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
+	@echo "  make demo-owner-down             Delete ownerReference validation workloads"
 	@echo ""
 	@echo "BCC Test:"
 	@echo "  make bcc-test         Build BCC test image"

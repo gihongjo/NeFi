@@ -51,7 +51,12 @@ done
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
 python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" <<'PY'
+import base64
+import hashlib
 import json
+import os
+import socket
+import struct
 import sys
 import time
 import urllib.parse
@@ -212,6 +217,8 @@ def summarize_smoke(last):
             "node_edges": len(last.get("node_edges") or []),
             "service_edges": len(last.get("service_edges") or []),
             "service_backend_edges": len(last.get("service_backend_edges") or []),
+            "events_payload_clean": bool(last.get("events_payload_clean")),
+            "websocket_payload_clean": bool(last.get("websocket_payload_clean")),
             "unexpected_edges": len(last.get("unexpected_edges") or []),
             "unexpected_nodes": len(last.get("unexpected_nodes") or []),
         },
@@ -225,6 +232,7 @@ def summarize_smoke(last):
         "sample_grpc_paths": unique_limited(last.get("sample_grpc_paths") or [], 5),
         "grpc_latency": last.get("grpc_latency"),
         "grpc_latency_error": last.get("grpc_latency_error"),
+        "websocket_payload_error": last.get("websocket_payload_error"),
     }
 
 
@@ -293,6 +301,97 @@ def is_service_backend_edge(edge):
     )
 
 
+def events_payload_clean(events_resp):
+    events = events_resp.get("events") or []
+    for event in events:
+        if isinstance(event, dict) and "payload" in event:
+            return False
+    body = json.dumps(events_resp)
+    forbidden_fragments = (
+        "Authorization:",
+        "Cookie:",
+        "Set-Cookie:",
+        "bearer-token",
+    )
+    return not any(fragment in body for fragment in forbidden_fragments)
+
+
+def recv_exact(sock, size):
+    data = b""
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            raise RuntimeError("websocket closed before full frame")
+        data += chunk
+    return data
+
+
+def read_ws_frame(sock):
+    header = recv_exact(sock, 2)
+    first, second = header[0], header[1]
+    opcode = first & 0x0F
+    length = second & 0x7F
+    masked = bool(second & 0x80)
+    if length == 126:
+        length = struct.unpack("!H", recv_exact(sock, 2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", recv_exact(sock, 8))[0]
+    mask = recv_exact(sock, 4) if masked else b""
+    payload = recv_exact(sock, length) if length else b""
+    if masked:
+        payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+    return opcode, payload
+
+
+def websocket_payload_clean():
+    key = base64.b64encode(os.urandom(16)).decode("ascii")
+    req = (
+        "GET /ws HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{port}\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\n"
+        "\r\n"
+    )
+    expected_accept = base64.b64encode(
+        hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
+    ).decode("ascii")
+    with socket.create_connection(("127.0.0.1", int(port)), timeout=3) as sock:
+        sock.settimeout(3)
+        sock.sendall(req.encode("ascii"))
+        response = b""
+        while b"\r\n\r\n" not in response:
+            response += sock.recv(4096)
+            if len(response) > 16384:
+                return False, "websocket handshake response too large"
+        header_text = response.decode("iso-8859-1")
+        if not header_text.startswith("HTTP/1.1 101"):
+            return False, "websocket handshake did not return 101"
+        if f"sec-websocket-accept: {expected_accept}".lower() not in header_text.lower():
+            return False, "websocket handshake accept header mismatch"
+
+        for _ in range(10):
+            opcode, payload = read_ws_frame(sock)
+            if opcode == 8:
+                return False, "websocket closed before event message"
+            if opcode != 1:
+                continue
+            text = payload.decode("utf-8", errors="replace")
+            if "Authorization:" in text or "Cookie:" in text or "Set-Cookie:" in text or "bearer-token" in text:
+                return False, "websocket message leaked forbidden payload fragment"
+            try:
+                msg = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if msg.get("type") != "event":
+                continue
+            if "payload" in msg:
+                return False, "websocket event exposed payload field"
+            return True, ""
+    return False, "websocket event message not observed"
+
+
 def endpoint_allowed(endpoint, endpoint_type):
     if endpoint_type == "service":
         return endpoint.startswith(f"service/{demo_ns}/")
@@ -333,6 +432,8 @@ while time.time() < deadline:
     events = events_resp.get("events") or []
     edges = topo_resp.get("edges") or []
     nodes = topo_resp.get("nodes") or []
+    payload_clean = events_payload_clean(events_resp)
+    ws_payload_clean, ws_payload_error = websocket_payload_clean()
 
     http_edges = [edge for edge in edges if is_http_edge(edge)]
     grpc_events = [event for event in events if is_grpc_event(event)]
@@ -369,6 +470,9 @@ while time.time() < deadline:
         "node_edges": node_edges[:5],
         "service_edges": service_edges[:5],
         "service_backend_edges": service_backend_edges[:5],
+        "events_payload_clean": payload_clean,
+        "websocket_payload_clean": ws_payload_clean,
+        "websocket_payload_error": ws_payload_error,
         "unexpected_edges": unexpected_edges[:10],
         "unexpected_nodes": unexpected_nodes[:10],
         "sample_edges": edges[:10],
@@ -387,6 +491,8 @@ while time.time() < deadline:
         and node_edges
         and service_edges
         and service_backend_edges
+        and payload_clean
+        and ws_payload_clean
         and not unexpected_edges
         and not unexpected_nodes
     ):
@@ -396,7 +502,7 @@ while time.time() < deadline:
 
     time.sleep(5)
 
-print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, Redis TCP hint, external IP edge, node edge, service edge, service backend edge, and no non-demo namespace endpoints")
+print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, Redis TCP hint, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no non-demo namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

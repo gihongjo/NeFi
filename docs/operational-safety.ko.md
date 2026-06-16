@@ -16,6 +16,8 @@ curl -s http://127.0.0.1:18081/api/v1/agents | jq .
 - `agents[].telemetry.grpc_uprobe_attached`
 - `agents[].telemetry.grpc_uprobe_failed`
 - `agents[].telemetry.grpc_uprobe_retry_pending`
+- `agents[].telemetry.grpc_uprobe_failure_reasons`
+- `agents[].telemetry.grpc_uprobe_targets`
 - `agents[].telemetry.bpf_grpc_ringbuf_reserve_failed`
 
 정상 기준:
@@ -28,20 +30,33 @@ curl -s http://127.0.0.1:18081/api/v1/agents | jq .
 
 장애 판단:
 
-- `grpc_uprobe_failed > 0`: opt-in 대상 바이너리를 찾았지만 symbol lookup 또는 attach가 실패한 상태다. agent 로그의 `[GRPC] attach skipped` 또는 `[GRPC] attach failed`를 확인한다.
-- `grpc_uprobe_retry_pending > 0`이 지속: stripped binary, symbol mismatch, permission 문제, 사라진 `/proc/<pid>/root/...` 경로 가능성이 있다.
+- `grpc_uprobe_failed > 0`: opt-in 대상 바이너리를 찾았지만 symbol lookup 또는 attach가 실패한 상태다. 먼저 `grpc_uprobe_failure_reasons`와 `grpc_uprobe_targets`를 확인한다.
+- `grpc_uprobe_retry_pending > 0`이 지속: `grpc_uprobe_targets[].status=retry_pending`인 target의 `reason`, `attempts`, `next_retry_unix`를 확인한다. stripped binary, symbol mismatch, permission 문제, 사라진 `/proc/<pid>/root/...` 경로 가능성이 있다.
 - `grpc_uprobe_attached`가 기대보다 크다: opt-in 범위가 넓거나 allowlist가 잘못 잡힌 것이다. system/CNI namespace에 attach되면 안 된다.
 - `bpf_grpc_ringbuf_reserve_failed` delta가 증가: gRPC header 이벤트 ring buffer pressure가 생긴 것이다. attach 대상 축소 또는 ring buffer/전송 큐 조정이 필요하다.
 
+reason 해석:
+
+| Reason | 의미 | 조치 |
+| --- | --- | --- |
+| `stripped_binary` | Go build info는 있지만 ELF symbol table이 없어 offset을 계산할 수 없음 | target image를 debug symbol 포함 빌드로 검증하거나 gRPC semantic metric 없이 TCP edge만 사용 |
+| `symbol_not_found` | 예상 gRPC transport 함수 symbol이 없음 | Go gRPC 버전/컴파일 옵션 mismatch 확인 |
+| `permission_denied` | `/proc/<pid>/root/...` 또는 uprobe attach 권한 부족 | agent 권한, hostPID, privileged, node 보안 정책 확인 |
+| `file_missing` | 스캔 중 process 또는 proc-root path가 사라짐 | short-lived Pod이면 stale record가 정리되는지 확인하고 재현 workload에서 검증 |
+| `invalid_elf` | 대상 파일이 ELF가 아니거나 손상됨 | 잘못된 executable path 또는 runtime 확인 |
+| `unsupported_runtime` | 현재 gRPC uprobe가 지원하지 않는 architecture/runtime | TCP edge fallback으로 관측하고 지원 범위 확장 검토 |
+| `attach_failed` | symbol lookup 이후 link attach 실패 | kernel/eBPF 권한, uprobe attach limit, agent 로그 확인 |
+
 ## 주기와 backoff
 
-현재 코드 기준값:
+현재 코드/manifest 기준값:
 
-- gRPC uprobe scanner: 5초
+- gRPC uprobe scanner: 기본 5초, `grpc_uprobe_scan_interval` / `--grpc-uprobe-scan-interval`로 조정
 - SSL/TLS uprobe scanner: 5초, 기능이 켜진 경우에만 동작
 - allowed PID refresh: 기본 10초, `--allowed-pid-refresh-interval`로 조정
+- main BPF tracepoint: socket I/O syscall과 `sched_process_fork/exit`를 사용한다. short-lived child 보강은 parent가 허용된 경우에만 child PID를 allowlist에 상속한다.
 - agent telemetry 전송: 10초
-- TCP connection hint scanner: 30초
+- TCP connection hint scanner: 기본 30초, `conn_scan_interval` / `--conn-scan-interval`로 조정
 - gRPC attach 실패 backoff: 30초 시작, 최대 10분
 - gRPC attach status 로그: 1분
 
@@ -49,7 +64,7 @@ curl -s http://127.0.0.1:18081/api/v1/agents | jq .
 
 - scanner 주기는 현재 MVP demo traffic에서는 충분히 낮은 빈도다.
 - `--allowed-pid-refresh-interval`을 10초보다 크게 늘리면 새 Pod attach/allow 반영이 늦어진다.
-- 5초 gRPC scanner가 CPU를 의미 있게 올리면 먼저 opt-in 대상 수를 줄이고, 그 다음 scanner 주기 설정화 작업을 검토한다.
+- 5초 gRPC scanner가 CPU를 의미 있게 올리면 먼저 opt-in 대상 수를 줄이고, 그 다음 `grpc_uprobe_scan_interval`을 canary에서 늘려 검증한다.
 
 ## Cardinality와 TTL
 
@@ -58,19 +73,20 @@ curl -s http://127.0.0.1:18081/api/v1/agents | jq .
 - agent gRPC remote cache TTL: 30초
 - server HTTP/gRPC correlation cache TTL: 30초
 - server HTTP/gRPC correlation cleanup: 10초
-- TCP connection hint TTL: 90초
+- TCP connection hint TTL: 기본 90초, `conn_hint_ttl` / `--conn-hint-ttl`로 조정
 - topology/stats 최대 window: 300초
 - default stats window: 60초
 - edge별 method/path key cap: 64개
 - edge latency detail sample cap: 최근 1000개
 - edge latency detail method summary cap: 8개
-- agent sender queue: 512개 이벤트
-- server in-memory event store 기본 capacity: 10000개
+- agent sender queue: 기본 512개 이벤트, `sender_queue_size` / `--sender-queue-size`로 조정
+- server in-memory event store 기본 capacity: 10000개, `store_capacity` / `--capacity`로 조정
 
 운영 기준:
 
 - edge별 path cardinality가 높은 서비스는 `method_count`가 64에 도달할 수 있다. 이 경우 상세 path 분해는 cap 이후 일부만 보이고, edge total/success/latency 집계는 계속 유지된다.
 - TCP connection hint edge는 90초 안에 재관측되지 않으면 topology에서 사라진다.
+- 운영 튜닝 값은 [configuration.ko.md](configuration.ko.md)의 `운영 튜닝 설정` 표를 기준으로 canary에서 먼저 변경한다.
 - `events_dropped`, `conn_hints_dropped`, `telemetry_dropped`, `store_subscriber_drops`, `hub_client_drops` delta는 demo 기준 0이어야 한다.
 - `bpf_*_ringbuf_reserve_failed` delta는 demo 기준 0이어야 한다.
 
@@ -89,6 +105,11 @@ make demo-soak
 - server subscriber/client drop delta가 0보다 크다.
 - `grpc_uprobe_failed > 0`
 - `grpc_uprobe_retry_pending > 0`
+
+server subscriber/client drop counter는 운영 metrics가 연결된 경로에서 증가해야
+하고, test/embedding처럼 metrics가 없는 경로에서는 drop 발생 시에도 panic이
+나지 않아야 한다. 이 조건은 `go test ./internal/server/hub
+./internal/server/store/memory`에서 고정한다.
 
 `make demo-soak`는 기본 30분 동안 같은 overhead delta 기준을 적용하고, 시작/종료 시점의 container restart count를 비교한다. 또한 soak 전후에 `make demo-test`와 같은 topology smoke 기준을 실행해 HTTP/gRPC/Redis/node/external/service edge가 유지되는지 확인한다. 짧은 검증은 다음처럼 실행한다.
 
@@ -110,8 +131,73 @@ NEFI_SOAK_DURATION_SECONDS=60 make demo-soak
 - `NEFI_OVERHEAD_OUTPUT`: `make demo-overhead` 상세 수준. 기본 `full`, `summary`로 줄일 수 있다.
 - `NEFI_SMOKE_OUTPUT`: `make demo-test` 상세 수준. 기본 `full`, `summary`로 줄일 수 있다.
 
+## 운영 규모별 resource budget
+
+아래 값은 MVP 이후 운영 승격을 위한 초기 gate다. 실제 클러스터의 평상시 기준이 더 엄격하면 그 기준을 우선한다. 기준 초과는 즉시 장애라는 뜻이 아니라 prod 확장 중단, target 축소, 설정 축소, rollback 판단을 시작해야 한다는 뜻이다.
+
+| Profile | 적용 규모 | Traffic/UI 가정 | 최소 soak | Agent budget | Server budget | 실패 기준 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `demo` | `nefi-demo`와 1-2개 노드 검증 | demo traffic, UI 1개 이하 | 30분 | CPU 250m 이하, memory 256Mi 이하 | CPU 500m 이하, memory 512Mi 이하 | drop/reserve/restart/gRPC failure delta 0 |
+| `small` | 10개 이하 application namespace, 200 Pod 이하 | 주요 HTTP/gRPC/TCP edge, UI 1-2개 | 1시간 | CPU 300m 이하, memory 256Mi 이하 | CPU 750m 이하, memory 768Mi 이하 | drop/reserve/restart/gRPC failure delta 0 |
+| `medium` | 50개 이하 application namespace, 1000 Pod 이하 | 고정 dashboard/UI 3-5개, opt-in gRPC 제한 | 2시간 | CPU 500m 이하, memory 384Mi 이하 | CPU 1000m 이하, memory 1Gi 이하 | drop/reserve/restart/gRPC failure delta 0, topology API timeout 없음 |
+| `large` | 50개 초과 namespace 또는 1000 Pod 초과 | UI 5-10개, high-cardinality 서비스 포함 | 4시간 이상 또는 업무 피크 구간 | CPU 1000m 이하, memory 512Mi 이하 | CPU 2000m 이하, memory 2Gi 이하 | drop/reserve/restart/gRPC failure delta 0, API/UI 응답 지연 원인 분석 필요 |
+
+운영 profile 판정에는 다음 입력을 같이 남긴다.
+
+- node 수와 schedulable Linux worker 수
+- application namespace 수와 Pod 수
+- opt-in gRPC workload 수
+- `/api/v1/agents`의 node별 event rate, drop/reserve failure delta
+- `kubectl top pods -n nefi`의 agent/server CPU, memory
+- UI/API 동시 접속 수와 polling 주기
+- system/CNI namespace restart delta
+
+`make demo-overhead`와 `make demo-soak`는 선택적 resource threshold를 받을 수 있다. threshold를 주지 않으면 기존처럼 drop/reserve/restart 중심으로만 판단한다.
+
+```bash
+NEFI_OVERHEAD_OUTPUT=summary \
+NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 \
+NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 \
+NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 \
+NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 \
+make demo-overhead
+```
+
+soak에서도 같은 threshold를 넘겨 운영 profile gate로 사용한다.
+
+```bash
+NEFI_SOAK_DURATION_SECONDS=1800 \
+NEFI_SOAK_OVERHEAD_OUTPUT=summary \
+NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 \
+NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 \
+NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 \
+NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 \
+make demo-soak
+```
+
+## Rollback/config 축소 기준
+
+아래 조건 중 하나라도 발생하면 prod 확장 또는 target 확대를 중단한다.
+
+- `events_dropped`, `conn_hints_dropped`, `telemetry_dropped` delta가 0보다 크다.
+- `bpf_main_ringbuf_reserve_failed`, `bpf_grpc_ringbuf_reserve_failed`, `bpf_ssl_ringbuf_reserve_failed` delta가 0보다 크다.
+- `store_subscriber_drops`, `hub_client_drops` delta가 0보다 크다.
+- system/CNI namespace 또는 `nefi` namespace restart count가 증가한다.
+- `grpc_uprobe_failed` 또는 `grpc_uprobe_retry_pending`이 steady state에서 0으로 내려오지 않는다.
+- profile별 CPU/memory budget을 초과한다.
+- topology에 system/CNI endpoint가 섞이거나 application namespace edge가 빠진다.
+
+축소 순서:
+
+1. prod 확장 전이면 canary label을 제거하고 agent를 1대 이하로 되돌린다.
+2. opt-in gRPC target 수를 줄인다.
+3. UI/API 외부 노출이나 다중 WebSocket client를 줄인다.
+4. high-cardinality workload를 별도 namespace/profile로 분리해 다시 soak한다.
+5. resource limit이 너무 낮아 생긴 throttling이면 canary에서 resource patch를 조정한 뒤 재검증한다.
+6. drop/reserve failure가 계속 증가하면 해당 image를 rollback한다.
+
 ## 현재 남은 hardening 방향
 
-- raw payload를 server로 보내지 않도록 HTTP/HTTP2/gRPC enrichment를 agent-side metadata 생성으로 이동한다.
-- scanner 주기, conn hint TTL, sender queue, store capacity를 manifest/env/flag로 설정 가능하게 만들지 결정한다.
-- 30분 이상 soak test에서 topology smoke, drop delta, CNI/demo/nefi restart, CPU/memory 안정성을 확인한다.
+- raw payload forwarding 비활성 기본값을 canary/soak에서 계속 검증하고, compatibility용 server-side payload parser 제거 시점을 결정한다.
+- scanner 주기, conn hint TTL, sender queue, store capacity는 manifest/env/flag로 노출됐다. 다음 hardening은 profile별 권장값과 변경 후 soak 기준을 실제 운영 규모에서 보정하는 것이다.
+- 운영 profile별 soak에서 topology smoke, drop delta, CNI/demo/nefi restart, CPU/memory 안정성을 확인한다.

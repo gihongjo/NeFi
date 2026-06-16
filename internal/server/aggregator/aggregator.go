@@ -19,6 +19,7 @@ import (
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/server/store"
+	"github.com/gihongjo/nefi/internal/workload"
 )
 
 // deploymentPattern은 Kubernetes Deployment pod 이름 패턴이다.
@@ -110,19 +111,30 @@ func NamespaceFromEndpointID(id string) (string, bool) {
 }
 
 func LocalEndpointID(ev *nefiv1.TraceEvent) (id, kind string) {
+	return LocalEndpointIDWithResolver(ev, nil)
+}
+
+func LocalEndpointIDWithResolver(ev *nefiv1.TraceEvent, resolver workload.Resolver) (id, kind string) {
 	if ev == nil {
 		return "", ""
 	}
 	kind = model.EndpointKindWorkload
-	return EndpointIDForKind(kind, ev.Namespace, ev.PodName), kind
+	return workloadEndpointID(ev.Namespace, ev.PodName, resolver), kind
 }
 
 func RemoteEndpointID(ev *nefiv1.TraceEvent) (id, kind string) {
+	return RemoteEndpointIDWithResolver(ev, nil)
+}
+
+func RemoteEndpointIDWithResolver(ev *nefiv1.TraceEvent, resolver workload.Resolver) (id, kind string) {
 	if ev == nil {
 		return "", ""
 	}
 	kind = RemoteEndpointKind(ev)
 	if ev.RemotePod != "" {
+		if kind == model.EndpointKindWorkload {
+			return workloadEndpointID(ev.RemoteNs, ev.RemotePod, resolver), kind
+		}
 		return EndpointIDForKind(kind, ev.RemoteNs, ev.RemotePod), kind
 	}
 	if ev.RemoteIp == 0 {
@@ -135,6 +147,26 @@ func RemoteEndpointID(ev *nefiv1.TraceEvent) (id, kind string) {
 		kind = endpointKindFromIP(ip)
 	}
 	return ip, kind
+}
+
+func workloadEndpointID(namespace, podName string, resolver workload.Resolver) string {
+	if podName == "" {
+		return ""
+	}
+	namespace, name := resolvedWorkload(namespace, podName, resolver)
+	return endpointID(namespace, name)
+}
+
+func resolvedWorkload(namespace, podName string, resolver workload.Resolver) (string, string) {
+	if resolver != nil {
+		if identity, ok := resolver.ResolveWorkload(namespace, podName); ok && identity.Name != "" {
+			if identity.Namespace != "" {
+				namespace = identity.Namespace
+			}
+			return namespace, identity.Name
+		}
+	}
+	return namespace, WorkloadName(podName)
 }
 
 func RemoteEndpointKind(ev *nefiv1.TraceEvent) string {
@@ -206,6 +238,10 @@ const (
 	maxEdgeMethodKeys = 64
 )
 
+func EdgeMethodKeyLimit() int {
+	return maxEdgeMethodKeys
+}
+
 // EndpointKey는 집계 단위 키다.
 type EndpointKey struct {
 	Namespace string
@@ -232,16 +268,17 @@ type EdgeKey struct {
 
 // EdgeCounts는 한 bucket 내 한 엣지의 트래픽 카운터다.
 type EdgeCounts struct {
-	Total        int64
-	Success      int64
-	Error        int64
-	LatencySum   int64 // ns 누적
-	LatencyCount int64
-	SrcType      string
-	DstType      string
-	HTTPCount    int64
-	GRPCCount    int64
-	MethodKeys   map[string]struct{}
+	Total               int64
+	Success             int64
+	Error               int64
+	LatencySum          int64 // ns 누적
+	LatencyCount        int64
+	SrcType             string
+	DstType             string
+	HTTPCount           int64
+	GRPCCount           int64
+	MethodKeys          map[string]struct{}
+	MethodKeysTruncated bool
 }
 
 // EndpointStat는 윈도우 집계 결과 하나다.
@@ -277,15 +314,21 @@ type Aggregator struct {
 	store       store.Store
 	storeSub    <-chan *nefiv1.TraceEvent
 	done        chan struct{}
+	resolver    workload.Resolver
 }
 
 // New는 store를 구독하고 백그라운드 집계를 시작하는 Aggregator를 반환한다.
 func New(s store.Store) *Aggregator {
+	return NewWithResolver(s, nil)
+}
+
+func NewWithResolver(s store.Store, resolver workload.Resolver) *Aggregator {
 	a := &Aggregator{
 		subs:     make(map[chan []EndpointStat]struct{}),
 		store:    s,
 		storeSub: s.Subscribe(),
 		done:     make(chan struct{}),
+		resolver: resolver,
 	}
 	go a.consume()
 	go a.tick()
@@ -322,6 +365,7 @@ func (a *Aggregator) Snapshot(windowSec int) []EndpointStat {
 
 	result := make([]EndpointStat, 0, len(merged))
 	for k, c := range merged {
+		namespace, workloadName := resolvedWorkload(k.Namespace, k.PodName, a.resolver)
 		rate := 0.0
 		if c.Total > 0 {
 			rate = float64(c.Success) / float64(c.Total) * 100
@@ -331,8 +375,8 @@ func (a *Aggregator) Snapshot(windowSec int) []EndpointStat {
 			avgLatencyMs = float64(c.LatencySum) / float64(c.LatencyCount) / 1e6
 		}
 		result = append(result, EndpointStat{
-			Namespace:    k.Namespace,
-			WorkloadName: WorkloadName(k.PodName),
+			Namespace:    namespace,
+			WorkloadName: workloadName,
 			PodName:      k.PodName,
 			Method:       k.Method,
 			Path:         k.Path,
@@ -458,12 +502,12 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, protocol, meth
 		return
 	}
 
-	remoteID, remoteKind := RemoteEndpointID(ev)
+	remoteID, remoteKind := RemoteEndpointIDWithResolver(ev, a.resolver)
 	if remoteID == "" {
 		return
 	}
 
-	localID, localKind := LocalEndpointID(ev)
+	localID, localKind := LocalEndpointIDWithResolver(ev, a.resolver)
 	if localID == "" {
 		return
 	}
@@ -518,29 +562,39 @@ func (ec *EdgeCounts) addMethodKey(method, path string) {
 	if method == "" && path == "" {
 		return
 	}
+	key := method + "\x00" + path
 	if ec.MethodKeys == nil {
 		ec.MethodKeys = make(map[string]struct{}, 1)
 	}
-	if len(ec.MethodKeys) >= maxEdgeMethodKeys {
+	if _, ok := ec.MethodKeys[key]; ok {
 		return
 	}
-	ec.MethodKeys[method+"\x00"+path] = struct{}{}
+	if len(ec.MethodKeys) >= maxEdgeMethodKeys {
+		ec.MethodKeysTruncated = true
+		return
+	}
+	ec.MethodKeys[key] = struct{}{}
 }
 
-func mergeEdgeMethodKeys(dst map[string]struct{}, src map[string]struct{}) map[string]struct{} {
+func mergeEdgeMethodKeys(dst map[string]struct{}, src map[string]struct{}) (map[string]struct{}, bool) {
 	if len(src) == 0 {
-		return dst
+		return dst, false
 	}
 	if dst == nil {
 		dst = make(map[string]struct{}, min(len(src), maxEdgeMethodKeys))
 	}
+	truncated := false
 	for key := range src {
+		if _, ok := dst[key]; ok {
+			continue
+		}
 		if len(dst) >= maxEdgeMethodKeys {
+			truncated = true
 			break
 		}
 		dst[key] = struct{}{}
 	}
-	return dst
+	return dst, truncated
 }
 
 // tick은 매 1초마다 오래된 bucket을 제거하고 구독자에게 stats를 전파한다.
@@ -679,7 +733,9 @@ func (a *Aggregator) SnapshotEdges(windowSec int) map[EdgeKey]EdgeCounts {
 			m.LatencyCount += ec.LatencyCount
 			m.HTTPCount += ec.HTTPCount
 			m.GRPCCount += ec.GRPCCount
-			m.MethodKeys = mergeEdgeMethodKeys(m.MethodKeys, ec.MethodKeys)
+			var mergeTruncated bool
+			m.MethodKeys, mergeTruncated = mergeEdgeMethodKeys(m.MethodKeys, ec.MethodKeys)
+			m.MethodKeysTruncated = m.MethodKeysTruncated || ec.MethodKeysTruncated || mergeTruncated
 			merged[ek] = m
 		}
 	}

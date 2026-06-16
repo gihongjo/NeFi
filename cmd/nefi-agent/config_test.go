@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"testing"
+	"time"
 )
 
 func parseConfigForTest(t *testing.T, args ...string) agentConfig {
@@ -37,5 +38,75 @@ func TestParseConfigSendPayloadCanBeEnabled(t *testing.T) {
 	cfg := parseConfigForTest(t, "--send-payload=true")
 	if !cfg.sendPayload {
 		t.Fatalf("sendPayload = false, want true")
+	}
+}
+
+func TestParseConfigOperationalTuningFlags(t *testing.T) {
+	cfg := parseConfigForTest(t,
+		"--allowed-pid-refresh-interval=12s",
+		"--grpc-uprobe-scan-interval=7s",
+		"--conn-scan-interval=45s",
+		"--sender-queue-size=1024",
+	)
+	if cfg.allowedPIDRefreshInterval != 12*time.Second {
+		t.Fatalf("allowedPIDRefreshInterval = %v, want 12s", cfg.allowedPIDRefreshInterval)
+	}
+	if cfg.grpcUprobeScanInterval != 7*time.Second {
+		t.Fatalf("grpcUprobeScanInterval = %v, want 7s", cfg.grpcUprobeScanInterval)
+	}
+	if cfg.connScanInterval != 45*time.Second {
+		t.Fatalf("connScanInterval = %v, want 45s", cfg.connScanInterval)
+	}
+	if cfg.senderQueueSize != 1024 {
+		t.Fatalf("senderQueueSize = %d, want 1024", cfg.senderQueueSize)
+	}
+}
+
+func TestValidateAgentConfigRejectsInvalidOperationalTuning(t *testing.T) {
+	valid := agentConfig{
+		allowedPIDRefreshInterval: defaultAllowedPIDRefreshInterval,
+		grpcUprobeScanInterval:    defaultGRPCUprobeScanInterval,
+		connScanInterval:          defaultConnScanInterval,
+		senderQueueSize:           defaultSenderQueueSize,
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*agentConfig)
+	}{
+		{
+			name: "allowed PID refresh interval",
+			mutate: func(cfg *agentConfig) {
+				cfg.allowedPIDRefreshInterval = 0
+			},
+		},
+		{
+			name: "gRPC uprobe scan interval",
+			mutate: func(cfg *agentConfig) {
+				cfg.grpcUprobeScanInterval = 0
+			},
+		},
+		{
+			name: "connection scan interval",
+			mutate: func(cfg *agentConfig) {
+				cfg.connScanInterval = 0
+			},
+		},
+		{
+			name: "sender queue size",
+			mutate: func(cfg *agentConfig) {
+				cfg.senderQueueSize = 0
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := valid
+			tt.mutate(&cfg)
+			if err := validateAgentConfig(cfg); err == nil {
+				t.Fatalf("validateAgentConfig() error = nil, want error")
+			}
+		})
 	}
 }

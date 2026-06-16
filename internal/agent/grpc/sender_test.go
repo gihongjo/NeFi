@@ -26,6 +26,52 @@ func TestSenderCountsQueueDropsByMessageType(t *testing.T) {
 	}
 }
 
+func TestQueueSizeUsesConfiguredBound(t *testing.T) {
+	if got := queueSize(Options{QueueSize: 3}); got != 3 {
+		t.Fatalf("queueSize() = %d, want 3", got)
+	}
+	if got := queueSize(Options{}); got != sendChanSize {
+		t.Fatalf("queueSize() default = %d, want %d", got, sendChanSize)
+	}
+	if got := queueSize(Options{QueueSize: -1}); got != sendChanSize {
+		t.Fatalf("queueSize() negative = %d, want %d", got, sendChanSize)
+	}
+}
+
+func TestSenderSendsMetadataWithoutPayloadByDefault(t *testing.T) {
+	counters := &agentmetrics.Counters{}
+	ev := &model.DataEvent{
+		TimestampNs: 123,
+		PID:         42,
+		FD:          7,
+		MsgSize:     4,
+		Protocol:    model.ProtoHTTP,
+	}
+	copy(ev.Msg[:], []byte("body"))
+	s := &Sender{
+		nodeName: "node-a",
+		ch:       make(chan *nefiv1.TraceEvent, 1),
+		metrics:  counters,
+	}
+
+	s.SendWithMetadata(ev, "default", "client", "default", "server", model.EndpointKindWorkload, EventMetadata{
+		HTTPMethod:      "GET",
+		HTTPPath:        "/api",
+		HTTPStatus:      200,
+		HTTPContentType: "application/json",
+		LatencyNs:       10_000,
+	})
+
+	got := <-s.ch
+	if len(got.Payload) != 0 {
+		t.Fatalf("Payload length = %d, want 0", len(got.Payload))
+	}
+	if got.HttpMethod != "GET" || got.HttpPath != "/api" || got.HttpStatus != 200 ||
+		got.HttpContentType != "application/json" || got.LatencyNs != 10_000 {
+		t.Fatalf("metadata not propagated: %+v", got)
+	}
+}
+
 func TestSenderCountsSentByMessageType(t *testing.T) {
 	counters := &agentmetrics.Counters{}
 	s := &Sender{metrics: counters}

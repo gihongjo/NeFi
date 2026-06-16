@@ -66,6 +66,17 @@ struct trace_event_raw_sys_exit {
 	long           ret;
 };
 
+struct trace_event_raw_sched_process_fork {
+	unsigned short common_type;
+	unsigned char  common_flags;
+	unsigned char  common_preempt_count;
+	int            common_pid;
+	char           parent_comm[16];
+	int            parent_pid;
+	char           child_comm[16];
+	int            child_pid;
+};
+
 // ─── Protocol & message type enums (Pixie-compatible) ───────────
 
 enum protocol_t {
@@ -162,6 +173,13 @@ struct {
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 131072);
+	__type(key, u64);  // current cgroup id
+	__type(value, u8);
+} allowed_cgroups SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
 	__uint(max_entries, 65536);
 	__type(key, u64);  // pid<<32 | fd
 	__type(value, u8);
@@ -209,6 +227,26 @@ static __always_inline int is_allowed_pid(u32 pid)
 {
 	u8 *allowed = bpf_map_lookup_elem(&allowed_pids, &pid);
 	return allowed && *allowed;
+}
+
+static __always_inline int is_allowed_cgroup(void)
+{
+	u64 cgroup_id = bpf_get_current_cgroup_id();
+	u8 *allowed = bpf_map_lookup_elem(&allowed_cgroups, &cgroup_id);
+	return allowed && *allowed;
+}
+
+static __always_inline int is_allowed_target(u32 pid)
+{
+	if (is_allowed_pid(pid))
+		return 1;
+	return is_allowed_cgroup();
+}
+
+static __always_inline void allow_pid(u32 pid)
+{
+	u8 value = 1;
+	bpf_map_update_elem(&allowed_pids, &pid, &value, BPF_ANY);
 }
 
 static __always_inline void inc_event_stat(u32 key)
@@ -769,7 +807,7 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	u64 conn_key = ((u64)pid << 32) | (u32)a->fd;
@@ -861,6 +899,33 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	return 0;
 }
 
+// ─── Track short-lived child processes ──────────────────────────
+
+SEC("tracepoint/sched/sched_process_fork")
+int tp_sched_process_fork(struct trace_event_raw_sched_process_fork *ctx)
+{
+	u32 parent_pid = (u32)ctx->parent_pid;
+	u32 child_pid = (u32)ctx->child_pid;
+
+	if (child_pid == 0)
+		return 0;
+
+	if (is_allowed_target(parent_pid))
+		allow_pid(child_pid);
+
+	return 0;
+}
+
+SEC("tracepoint/sched/sched_process_exit")
+int tp_sched_process_exit(void *ctx)
+{
+	u64 id  = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+
+	bpf_map_delete_elem(&allowed_pids, &pid);
+	return 0;
+}
+
 // ─── Track socket FDs via connect / accept ──────────────────────
 
 SEC("tracepoint/syscalls/sys_enter_connect")
@@ -868,7 +933,7 @@ int tp_sys_enter_connect(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	int fd  = (int)ctx->args[0];
@@ -898,7 +963,7 @@ int tp_sys_enter_accept4(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	struct accept_args_t a = {};
@@ -914,7 +979,7 @@ int tp_sys_exit_accept4(struct trace_event_raw_sys_exit *ctx)
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
 
-	if (!is_allowed_pid(pid)) {
+	if (!is_allowed_target(pid)) {
 		bpf_map_delete_elem(&active_accept_args, &id);
 		return 0;
 	}
@@ -950,7 +1015,7 @@ int tp_sys_enter_accept(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	struct accept_args_t a = {};
@@ -966,7 +1031,7 @@ int tp_sys_exit_accept(struct trace_event_raw_sys_exit *ctx)
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
 
-	if (!is_allowed_pid(pid)) {
+	if (!is_allowed_target(pid)) {
 		bpf_map_delete_elem(&active_accept_args, &id);
 		return 0;
 	}
@@ -1002,7 +1067,7 @@ int tp_sys_enter_write(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	int fd  = (int)ctx->args[0];
@@ -1030,7 +1095,7 @@ int tp_sys_exit_write(struct trace_event_raw_sys_exit *ctx)
 	if (!a)
 		return 0;
 
-	if (is_allowed_pid(pid)) {
+	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
 			emit_event(a, ret, 0);
@@ -1047,7 +1112,7 @@ int tp_sys_enter_read(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	int fd  = (int)ctx->args[0];
@@ -1075,7 +1140,7 @@ int tp_sys_exit_read(struct trace_event_raw_sys_exit *ctx)
 	if (!a)
 		return 0;
 
-	if (is_allowed_pid(pid)) {
+	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
 			emit_event(a, ret, 1);
@@ -1092,7 +1157,7 @@ int tp_sys_enter_sendto(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	int fd  = (int)ctx->args[0];
@@ -1117,7 +1182,66 @@ int tp_sys_exit_sendto(struct trace_event_raw_sys_exit *ctx)
 	if (!a)
 		return 0;
 
-	if (is_allowed_pid(pid)) {
+	if (is_allowed_target(pid)) {
+		long ret = ctx->ret;
+		if (ret > 0)
+			emit_event(a, ret, 0);
+	}
+
+	bpf_map_delete_elem(&active_send_args, &id);
+	return 0;
+}
+
+// ─── sendmsg ────────────────────────────────────────────────────
+// libcurl and some runtimes use sendmsg() instead of write()/sendto().
+// We capture msg_iov[0].iov_base from struct msghdr.
+
+SEC("tracepoint/syscalls/sys_enter_sendmsg")
+int tp_sys_enter_sendmsg(struct trace_event_raw_sys_enter *ctx)
+{
+	u64 id  = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_target(pid))
+		return 0;
+
+	int fd  = (int)ctx->args[0];
+
+	if (fd <= 2)
+		return 0;
+
+	u64 sock_key = ((u64)pid << 32) | (u32)fd;
+	if (!bpf_map_lookup_elem(&socket_fds, &sock_key))
+		return 0;
+
+	u64 msghdr_ptr = ctx->args[1];
+	u64 iov_ptr    = 0;
+	bpf_probe_read_user(&iov_ptr, sizeof(iov_ptr),
+	                    (void *)(msghdr_ptr + 16));
+	if (!iov_ptr)
+		return 0;
+
+	u64 buf = 0;
+	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
+	if (!buf)
+		return 0;
+
+	struct args_t a = {};
+	a.buf = buf;
+	a.fd  = (u32)fd;
+	bpf_map_update_elem(&active_send_args, &id, &a, BPF_ANY);
+	return 0;
+}
+
+SEC("tracepoint/syscalls/sys_exit_sendmsg")
+int tp_sys_exit_sendmsg(struct trace_event_raw_sys_exit *ctx)
+{
+	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	struct args_t *a = bpf_map_lookup_elem(&active_send_args, &id);
+	if (!a)
+		return 0;
+
+	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
 			emit_event(a, ret, 0);
@@ -1134,7 +1258,7 @@ int tp_sys_enter_recvfrom(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	int fd  = (int)ctx->args[0];
@@ -1159,7 +1283,7 @@ int tp_sys_exit_recvfrom(struct trace_event_raw_sys_exit *ctx)
 	if (!a)
 		return 0;
 
-	if (is_allowed_pid(pid)) {
+	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
 			emit_event(a, ret, 1);
@@ -1185,7 +1309,7 @@ int tp_sys_enter_recvmsg(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	int fd  = (int)ctx->args[0];
@@ -1227,13 +1351,66 @@ int tp_sys_exit_recvmsg(struct trace_event_raw_sys_exit *ctx)
 	if (!a)
 		return 0;
 
-	if (is_allowed_pid(pid)) {
+	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
 			emit_event(a, ret, 1);
 	}
 
 	bpf_map_delete_elem(&active_recv_args, &id);
+	return 0;
+}
+
+// ─── writev ─────────────────────────────────────────────────────
+// Some HTTP clients use writev() for request headers/body.
+// We capture iovec[0].iov_base as the buffer pointer.
+
+SEC("tracepoint/syscalls/sys_enter_writev")
+int tp_sys_enter_writev(struct trace_event_raw_sys_enter *ctx)
+{
+	u64 id  = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_target(pid))
+		return 0;
+
+	int fd  = (int)ctx->args[0];
+
+	if (fd <= 2)
+		return 0;
+
+	u64 sock_key = ((u64)pid << 32) | (u32)fd;
+	if (!bpf_map_lookup_elem(&socket_fds, &sock_key))
+		return 0;
+
+	u64 iov_ptr = ctx->args[1];
+	u64 buf     = 0;
+	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
+	if (!buf)
+		return 0;
+
+	struct args_t a = {};
+	a.buf = buf;
+	a.fd  = (u32)fd;
+	bpf_map_update_elem(&active_send_args, &id, &a, BPF_ANY);
+	return 0;
+}
+
+SEC("tracepoint/syscalls/sys_exit_writev")
+int tp_sys_exit_writev(struct trace_event_raw_sys_exit *ctx)
+{
+	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	struct args_t *a = bpf_map_lookup_elem(&active_send_args, &id);
+	if (!a)
+		return 0;
+
+	if (is_allowed_target(pid)) {
+		long ret = ctx->ret;
+		if (ret > 0)
+			emit_event(a, ret, 0);
+	}
+
+	bpf_map_delete_elem(&active_send_args, &id);
 	return 0;
 }
 
@@ -1246,7 +1423,7 @@ int tp_sys_enter_readv(struct trace_event_raw_sys_enter *ctx)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	int fd  = (int)ctx->args[0];
@@ -1281,7 +1458,7 @@ int tp_sys_exit_readv(struct trace_event_raw_sys_exit *ctx)
 	if (!a)
 		return 0;
 
-	if (is_allowed_pid(pid)) {
+	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
 			emit_event(a, ret, 1);

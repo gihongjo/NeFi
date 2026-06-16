@@ -6,6 +6,7 @@ resources:
 
 patches:
   - path: agent-config-patch.yaml
+  - path: server-config-patch.yaml
   - path: agent-resources-patch.yaml
   - path: server-resources-patch.yaml
 

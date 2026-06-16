@@ -9,6 +9,9 @@ data:
   exclude_namespaces: kube-system,kube-public,kube-node-lease,nefi,calico-system,tigera-operator
   deny_processes: calico*,kubelet,containerd,containerd-shim*,dockerd,etcd,kube-proxy,coredns,kube-apiserver,kube-controller-manager,kube-scheduler
   allowed_pid_refresh_interval: 10s
+  grpc_uprobe_scan_interval: 5s
+  conn_scan_interval: 30s
+  sender_queue_size: "512"
   enable_grpc_uprobe: "true"
   grpc_uprobe_targets: ""
 ---
@@ -71,6 +74,9 @@ spec:
             - --exclude-namespaces=$(NEFI_EXCLUDE_NAMESPACES)
             - --deny-processes=$(NEFI_DENY_PROCESSES)
             - --allowed-pid-refresh-interval=$(NEFI_ALLOWED_PID_REFRESH_INTERVAL)
+            - --grpc-uprobe-scan-interval=$(NEFI_GRPC_UPROBE_SCAN_INTERVAL)
+            - --conn-scan-interval=$(NEFI_CONN_SCAN_INTERVAL)
+            - --sender-queue-size=$(NEFI_SENDER_QUEUE_SIZE)
             - --enable-grpc-uprobe=$(NEFI_ENABLE_GRPC_UPROBE)
             - --grpc-uprobe-targets=$(NEFI_GRPC_UPROBE_TARGETS)
             - --enable-openssl-uprobe=false
@@ -78,9 +84,8 @@ spec:
             - --enable-socket-seed=true
             - --log-events=false
             - --log-payload=false
-            # Current semantic HTTP/HTTP2/gRPC parsing runs in nefi-server.
-            # Keep payload forwarding explicit until parser enrichment moves agent-side.
-            - --send-payload=true
+            # Semantic HTTP/HTTP2/gRPC metadata is generated agent-side.
+            # Raw payload forwarding stays disabled by the binary default.
           securityContext:
             privileged: true
           resources:
@@ -111,6 +116,21 @@ spec:
                 configMapKeyRef:
                   name: nefi-agent-config
                   key: allowed_pid_refresh_interval
+            - name: NEFI_GRPC_UPROBE_SCAN_INTERVAL
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-agent-config
+                  key: grpc_uprobe_scan_interval
+            - name: NEFI_CONN_SCAN_INTERVAL
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-agent-config
+                  key: conn_scan_interval
+            - name: NEFI_SENDER_QUEUE_SIZE
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-agent-config
+                  key: sender_queue_size
             - name: NEFI_ENABLE_GRPC_UPROBE
               valueFrom:
                 configMapKeyRef:
@@ -131,6 +151,9 @@ spec:
               readOnly: true
             - name: sys-fs-bpf
               mountPath: /sys/fs/bpf
+            - name: host-sys-fs-cgroup
+              mountPath: /host/sys/fs/cgroup
+              readOnly: true
             - name: lib-modules
               mountPath: /lib/modules
               readOnly: true
@@ -144,6 +167,10 @@ spec:
         - name: sys-fs-bpf
           hostPath:
             path: /sys/fs/bpf
+        - name: host-sys-fs-cgroup
+          hostPath:
+            path: /sys/fs/cgroup
+            type: Directory
         - name: lib-modules
           hostPath:
             path: /lib/modules

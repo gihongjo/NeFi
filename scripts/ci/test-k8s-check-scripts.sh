@@ -22,8 +22,24 @@ require_invalid_output_mode() {
 
 bash -n \
   scripts/k8s-smoke-test.sh \
+  scripts/k8s-owner-smoke-test.sh \
   scripts/k8s-overhead-check.sh \
   scripts/k8s-soak-test.sh
+
+require_text() {
+  local file="$1"
+  local expected="$2"
+
+  if ! grep -Fq "$expected" "$file"; then
+    echo "[ci] expected ${file} to contain: ${expected}" >&2
+    exit 1
+  fi
+}
+
+echo "[ci] k8s smoke script includes payload exposure checks"
+require_text scripts/k8s-smoke-test.sh "events_payload_clean"
+require_text scripts/k8s-smoke-test.sh "websocket_payload_clean"
+require_text scripts/k8s-smoke-test.sh "payload-free events/websocket messages"
 
 echo "[ci] k8s check scripts reject invalid output modes"
 require_invalid_output_mode \
@@ -32,9 +48,19 @@ require_invalid_output_mode \
   env NEFI_SMOKE_OUTPUT=bad scripts/k8s-smoke-test.sh
 
 require_invalid_output_mode \
+  owner-smoke-output \
+  "NEFI_OWNER_SMOKE_OUTPUT must be full or summary" \
+  env NEFI_OWNER_SMOKE_OUTPUT=bad scripts/k8s-owner-smoke-test.sh
+
+require_invalid_output_mode \
   overhead-output \
   "NEFI_OVERHEAD_OUTPUT must be full or summary" \
   env NEFI_OVERHEAD_OUTPUT=bad scripts/k8s-overhead-check.sh
+
+require_invalid_output_mode \
+  overhead-resource-threshold \
+  "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES must be a non-negative number" \
+  env NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=bad scripts/k8s-overhead-check.sh
 
 require_invalid_output_mode \
   soak-smoke-output \

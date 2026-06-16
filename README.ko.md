@@ -62,11 +62,15 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
   (통계, 1초 push)        (10초 간격)
 ```
 
+현재 코드 구조와 런타임 데이터 흐름의 상세 설명은 [docs/architecture-runtime.ko.md](docs/architecture-runtime.ko.md)를 참고하세요.
+
+운영 노출 전 API/UI/WebSocket 접근 경로와 민감정보 노출 범위는 [docs/security-privacy.ko.md](docs/security-privacy.ko.md)를 기준으로 검토하세요.
+
 ---
 
 ## 현재 상태
 
-> **MVP candidate** — 핵심 topology, demo, 오버헤드, UI, 배포, troubleshooting 흐름은 구현됐고 로컬 검증을 통과했습니다. 남은 release-cut 작업은 불변 release image push, manifest image pin 고정, release image 기준 smoke/soak test, Git tag 생성입니다. v1.0 전까지 API와 데이터 형식은 변경될 수 있습니다.
+> **MVP release `v0.1.0-mvp.1`** — 핵심 topology, demo, 오버헤드, UI, 배포, troubleshooting 흐름은 구현됐고 canary/prod smoke, overhead, 30분 soak, release gate 검증을 통과했습니다. v1.0 전까지 API와 데이터 형식은 변경될 수 있습니다.
 
 ### 구현 완료
 
@@ -104,13 +108,19 @@ Topology edge 응답은 기존 `observed_by` 필드를 유지하면서
 
 상세 MVP 개발 로드맵은 [MVP_ROADMAP.ko.md](MVP_ROADMAP.ko.md)를 기준으로 관리합니다.
 
+MVP 이후 지속 개선 후보와 우선순위는 [docs/improvement-roadmap.ko.md](docs/improvement-roadmap.ko.md)에서 관리합니다.
+
+새 개선 후보를 찾는 절차는 [docs/improvement-discovery.ko.md](docs/improvement-discovery.ko.md)에 정리합니다.
+
+Topology edge 조합과 기대 의미는 [docs/topology-edge-matrix.ko.md](docs/topology-edge-matrix.ko.md)에 고정합니다.
+
 - [ ] 영구 저장소 연동 (현재 서버 재시작 시 데이터 초기화)
 - [ ] 알림 기능 — 성공률·레이턴시 임계값 기반 알림
 - [ ] 멀티 클러스터 지원
 - [ ] 대시보드 인증
 - [ ] Helm chart (post-MVP, MVP 설치 경로는 Kustomize)
 
-MVP release readiness, 남은 blocker, 현재 live/manifest image 상태는
+MVP release readiness, 현재 live/manifest image 상태와 다음 hardening 항목은
 [docs/release-readiness.ko.md](docs/release-readiness.ko.md)에서 관리합니다.
 
 ---
@@ -132,7 +142,7 @@ MVP release readiness, 남은 blocker, 현재 live/manifest image 상태는
 
 기본 관측 범위는 모든 application namespace입니다. `kube-system`, `nefi`, `calico-system`, `tigera-operator` 등 시스템/CNI namespace와 `calico*`, `kubelet`, `containerd*` 같은 핵심 프로세스는 기본 제외됩니다. gRPC method/status/latency 수집은 전역 attach가 아니라 `nefi.io/grpc-uprobe=enabled` annotation/label 또는 명시 target 기반 opt-in입니다.
 
-agent 바이너리의 raw payload forwarding 기본값은 비활성화입니다. Kubernetes manifest에서는 현재 MVP의 HTTP/HTTP2/gRPC semantic parsing이 아직 `nefi-server`에서 수행되므로 `--send-payload=true`를 명시적으로 켭니다. 이 부분은 production hardening 전에 agent-side parsing으로 옮기는 것이 다음 개선 방향입니다.
+agent 바이너리와 Kubernetes manifest의 raw payload forwarding 기본값은 비활성화입니다. HTTP/HTTP2/gRPC semantic metadata는 agent에서 구조화 필드로 생성해 server로 보내며, `--send-payload=true`는 parser 회귀 확인 같은 임시 디버깅 용도에만 사용합니다.
 
 권장 배포 방식은 kustomize overlay입니다. Helm chart는 MVP 범위에서는 제공하지 않고, `values.yaml` 기반 설치 요구가 생기면 post-MVP에서 도입합니다.
 
@@ -204,6 +214,10 @@ make agent-deploy-image AGENT_IMAGE=<registry>/nefi-agent:<tag>
 make demo-up
 make demo-test
 ```
+
+`server-deploy-image`와 `agent-deploy-image`는 이미 존재하는 live resource의
+image만 교체합니다. manifest를 다시 적용하거나 현재 canary/prod agent 범위를
+바꾸지 않으므로, 범위 전환은 `deploy-canary` 또는 `deploy-prod`를 사용하세요.
 
 전체 타겟 목록은 `make help`로 확인하세요.
 

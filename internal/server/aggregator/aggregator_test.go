@@ -7,11 +7,19 @@ import (
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	"github.com/gihongjo/nefi/internal/model"
+	"github.com/gihongjo/nefi/internal/workload"
 )
 
 // fakeStore는 테스트용 Store 스텁이다.
 type fakeStore struct {
 	ch chan *nefiv1.TraceEvent
+}
+
+type fakeWorkloadResolver map[string]workload.Identity
+
+func (f fakeWorkloadResolver) ResolveWorkload(namespace, podName string) (workload.Identity, bool) {
+	identity, ok := f[namespace+"/"+podName]
+	return identity, ok
 }
 
 func newFakeStore() *fakeStore {
@@ -86,6 +94,37 @@ func TestAggregator_GRPCSuccess(t *testing.T) {
 	}
 	if st.Path != "/helloworld.Greeter/SayHello" {
 		t.Errorf("Path: got %q", st.Path)
+	}
+}
+
+func TestAggregator_SnapshotUsesWorkloadResolver(t *testing.T) {
+	s := newFakeStore()
+	a := NewWithResolver(s, fakeWorkloadResolver{
+		"batch/report-28793654-abcde": {
+			Namespace: "batch",
+			Name:      "report-28793654",
+			Kind:      "Job",
+		},
+	})
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "batch",
+			PodName:    "report-28793654-abcde",
+			HttpMethod: "GET",
+			HttpPath:   "/run",
+			HttpStatus: 200,
+		},
+	})
+
+	stats := a.Snapshot(DefaultWindowSec)
+	if len(stats) != 1 {
+		t.Fatalf("stats = %d, want 1", len(stats))
+	}
+	if stats[0].WorkloadName != "report-28793654" {
+		t.Fatalf("workload_name = %q, want report-28793654", stats[0].WorkloadName)
 	}
 }
 
@@ -289,6 +328,50 @@ func TestAggregator_EdgeMethodKeysCapped(t *testing.T) {
 	}
 	if len(edge.MethodKeys) != maxEdgeMethodKeys {
 		t.Fatalf("edge method keys = %d, want cap %d", len(edge.MethodKeys), maxEdgeMethodKeys)
+	}
+	if !edge.MethodKeysTruncated {
+		t.Fatalf("edge method keys should be marked truncated")
+	}
+}
+
+func TestAggregator_EdgeUsesWorkloadResolver(t *testing.T) {
+	s := newFakeStore()
+	a := NewWithResolver(s, fakeWorkloadResolver{
+		"batch/report-28793654-abcde": {
+			Namespace: "batch",
+			Name:      "report-28793654",
+			Kind:      "Job",
+		},
+		"batch/caller-28793654-f00ba": {
+			Namespace: "batch",
+			Name:      "caller-28793654",
+			Kind:      "Job",
+		},
+	})
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "batch",
+			PodName:    "report-28793654-abcde",
+			RemoteNs:   "batch",
+			RemotePod:  "caller-28793654-f00ba",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/run",
+			HttpStatus: 200,
+		},
+	})
+
+	edges := a.SnapshotEdges(DefaultWindowSec)
+	key := EdgeKey{Src: "batch/caller-28793654", Dst: "batch/report-28793654"}
+	if got := edges[key].Total; got != 1 {
+		t.Fatalf("owner-resolved edge total = %d, want 1; edges=%v", got, edges)
+	}
+	wrong := EdgeKey{Src: "batch/caller", Dst: "batch/report"}
+	if got := edges[wrong].Total; got != 0 {
+		t.Fatalf("heuristic edge total = %d, want 0; edges=%v", got, edges)
 	}
 }
 

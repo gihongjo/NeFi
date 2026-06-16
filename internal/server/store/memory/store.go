@@ -68,7 +68,9 @@ func (s *Store) Add(event *nefiv1.TraceEvent) {
 		case ch <- event:
 		default:
 			// 구독자가 느리면 drop (실시간 모니터링 특성상 허용)
-			s.metrics.IncStoreSubscriberDrops()
+			if s.metrics != nil {
+				s.metrics.IncStoreSubscriberDrops()
+			}
 		}
 	}
 }

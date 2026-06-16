@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 
-import { buildTopologyGraph } from '../ui/src/lib/topologyGraph.js';
+import {
+  buildTopologyGraph,
+  edgeMethodCountText,
+  edgePanelDisplay,
+  edgeTooltipDisplay,
+} from '../ui/src/lib/topologyGraph.js';
 
 const data = {
   nodes: [
-    { id: 'nefi-demo/client', namespace: 'nefi-demo', display_name: 'client', type: 'workload' },
+    { id: 'nefi-demo/client', namespace: 'nefi-demo', display_name: 'client', type: 'workload', workload_kind: 'Deployment' },
     { id: 'nefi-demo/server', namespace: 'nefi-demo', display_name: 'server', type: 'workload' },
     { id: 'nefi-demo/idle', namespace: 'nefi-demo', display_name: 'idle', type: 'workload' },
     { id: 'service/nefi-demo/server', namespace: 'nefi-demo', display_name: 'server', type: 'service' },
@@ -19,13 +24,15 @@ const data = {
       source_type: 'workload',
       target_type: 'workload',
       kind: 'traffic_metric',
-      observed_by: 'metrics',
-      observation_sources: ['metrics'],
-      protocols: ['http'],
+      observed_by: 'both',
+      observation_sources: ['metrics', 'conn_hint'],
+      protocols: ['http', 'tcp'],
       has_semantic_metrics: true,
       semantic_count: 12,
-      tcp_hint_count: 0,
+      tcp_hint_count: 1,
       method_count: 2,
+      method_key_limit: 64,
+      method_keys_truncated: true,
       total: 12,
       success_rate: 100,
     },
@@ -100,10 +107,97 @@ const all = graph();
 assert.equal(all.summary.edges, 4);
 assert.equal(all.summary.trafficMetricEdges, 2);
 assert.equal(all.summary.tcpHintEdges, 1);
+assert.equal(all.summary.tcpOnlyEdges, 1);
 assert.equal(all.summary.serviceBackendEdges, 1);
 assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').label, 'HTTP');
+assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').color, '#4ade80');
+assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').label_bg, '#15803d');
+assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').metric_state, 'semantic_metric');
+assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').has_metric_details, true);
+assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').method_key_limit, 64);
+assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').method_keys_truncated, true);
+assert.equal(edgeMethodCountText(edge(all, 'nefi-demo/client->nefi-demo/server')), '2/64+');
+const semanticDisplay = edgePanelDisplay(edge(all, 'nefi-demo/client->nefi-demo/server'));
+assert.equal(semanticDisplay.canFetchLatency, true);
+assert.equal(semanticDisplay.showTrafficCounters, true);
+assert.equal(semanticDisplay.showMethodCount, true);
+assert.equal(semanticDisplay.showTCPHintCount, true);
+const semanticTooltip = edgeTooltipDisplay(edge(all, 'nefi-demo/client->nefi-demo/server'));
+assert.equal(semanticTooltip.metricState, 'semantic_metric');
+assert.equal(semanticTooltip.showProtocol, true);
+assert.equal(semanticTooltip.showTrafficCounters, true);
+assert.equal(semanticTooltip.showCounts, true);
+assert.equal(semanticTooltip.showMetricAbsent, false);
+assert.equal(semanticTooltip.showMethodTruncation, true);
 assert.equal(edge(all, 'nefi-demo/client->10.0.0.15').label, 'TCP');
-assert.equal(edge(all, 'service/nefi-demo/server->nefi-demo/server').label, 'SVC');
+assert.equal(edge(all, 'nefi-demo/client->10.0.0.15').color, '#94a3b8');
+assert.equal(edge(all, 'nefi-demo/client->10.0.0.15').metric_state, 'tcp_only');
+assert.equal(edge(all, 'nefi-demo/client->10.0.0.15').has_metric_details, false);
+const tcpDisplay = edgePanelDisplay(edge(all, 'nefi-demo/client->10.0.0.15'));
+assert.equal(tcpDisplay.canFetchLatency, false);
+assert.equal(tcpDisplay.showTrafficCounters, false);
+assert.equal(tcpDisplay.showMethodCount, false);
+assert.equal(tcpDisplay.showTCPHintCount, true);
+const tcpTooltip = edgeTooltipDisplay(edge(all, 'nefi-demo/client->10.0.0.15'));
+assert.equal(tcpTooltip.metricState, 'tcp_only');
+assert.equal(tcpTooltip.meaning, 'TCP connection only');
+assert.equal(tcpTooltip.showProtocol, true);
+assert.equal(tcpTooltip.showTrafficCounters, false);
+assert.equal(tcpTooltip.showCounts, false);
+assert.equal(tcpTooltip.showTCPHintCount, true);
+assert.equal(tcpTooltip.showMetricAbsent, true);
+assert.equal(tcpTooltip.showMethodTruncation, false);
+assert.equal(edge(all, 'service/nefi-demo/server->nefi-demo/server').label, 'BACKEND');
+assert.equal(edge(all, 'service/nefi-demo/server->nefi-demo/server').color, '#f59e0b');
+assert.equal(edge(all, 'service/nefi-demo/server->nefi-demo/server').label_bg, '#92400e');
+assert.equal(edge(all, 'service/nefi-demo/server->nefi-demo/server').metric_state, 'metadata_only');
+assert.equal(edge(all, 'service/nefi-demo/server->nefi-demo/server').has_metric_details, false);
+const backendDisplay = edgePanelDisplay(edge(all, 'service/nefi-demo/server->nefi-demo/server'));
+assert.equal(backendDisplay.canFetchLatency, false);
+assert.equal(backendDisplay.showTrafficCounters, false);
+assert.equal(backendDisplay.showSemanticCount, false);
+assert.equal(backendDisplay.showMethodCount, false);
+assert.equal(backendDisplay.showTCPHintCount, false);
+assert.equal(backendDisplay.showRelation, true);
+const backendTooltip = edgeTooltipDisplay(edge(all, 'service/nefi-demo/server->nefi-demo/server'));
+assert.equal(backendTooltip.metricState, 'metadata_only');
+assert.equal(backendTooltip.meaning, 'Service backend metadata');
+assert.equal(backendTooltip.showProtocol, false);
+assert.equal(backendTooltip.showTrafficCounters, false);
+assert.equal(backendTooltip.showCounts, false);
+assert.equal(backendTooltip.showTCPHintCount, false);
+assert.equal(backendTooltip.showMetricAbsent, true);
+assert.equal(backendTooltip.showMethodTruncation, false);
+const clientNode = all.elements.find(el => el.data.id === 'nefi-demo/client' && !el.data.source)?.data;
+assert.equal(clientNode?.workload_kind, 'Deployment');
+
+const legacyServiceBackendGraph = buildTopologyGraph({
+  nodes: [
+    { id: 'service/nefi-demo/legacy', namespace: 'nefi-demo', display_name: 'legacy', type: 'service' },
+    { id: 'nefi-demo/legacy', namespace: 'nefi-demo', display_name: 'legacy', type: 'workload' },
+  ],
+  edges: [
+    {
+      id: 'service/nefi-demo/legacy->nefi-demo/legacy',
+      source: 'service/nefi-demo/legacy',
+      target: 'nefi-demo/legacy',
+      source_type: 'service',
+      target_type: 'workload',
+      observed_by: 'service_backend',
+      observation_sources: ['service_backend'],
+      total: 0,
+      success_rate: 0,
+    },
+  ],
+});
+const legacyBackend = edge(legacyServiceBackendGraph, 'service/nefi-demo/legacy->nefi-demo/legacy');
+assert.equal(legacyServiceBackendGraph.summary.serviceBackendEdges, 1);
+assert.equal(legacyBackend.label, 'BACKEND');
+assert.equal(legacyBackend.metric_state, 'metadata_only');
+assert.equal(legacyBackend.has_metric_details, false);
+assert.equal(edgePanelDisplay(legacyBackend).showRelation, true);
+assert.equal(edgePanelDisplay(legacyBackend).showTrafficCounters, false);
+assert.equal(edgeTooltipDisplay(legacyBackend).showMetricAbsent, true);
 
 const undefinedNamespace = graph({ namespaceFilter: undefined });
 assert.equal(undefinedNamespace.summary.edges, all.summary.edges);

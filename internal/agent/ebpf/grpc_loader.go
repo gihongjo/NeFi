@@ -158,15 +158,23 @@ func (g *GRPCLoader) shouldAttempt(exePath string, now time.Time) bool {
 }
 
 func (g *GRPCLoader) markAttached(exePath string, now time.Time) attachRecord {
+	return g.markAttachedTarget(exePath, "", now)
+}
+
+func (g *GRPCLoader) markAttachedTarget(exePath, target string, now time.Time) attachRecord {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.attachments.markAttached(exePath, now)
+	return g.attachments.markAttachedTarget(exePath, target, now)
 }
 
 func (g *GRPCLoader) markFailed(exePath string, reason attachReason, err error, now time.Time) attachRecord {
+	return g.markFailedTarget(exePath, "", reason, err, now)
+}
+
+func (g *GRPCLoader) markFailedTarget(exePath, target string, reason attachReason, err error, now time.Time) attachRecord {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.attachments.markFailed(exePath, reason, err, now)
+	return g.attachments.markFailedTarget(exePath, target, reason, err, now)
 }
 
 func (g *GRPCLoader) attachSummary(now time.Time) attachSummary {
@@ -180,12 +188,51 @@ func (g *GRPCLoader) AttachStats() GRPCAttachStats {
 	if g == nil {
 		return GRPCAttachStats{}
 	}
-	summary := g.attachSummary(time.Now())
+	summary := g.attachSummaryWithTargetLimit(time.Now(), grpcAttachTargetStatusLimit)
 	return GRPCAttachStats{
-		Attached:     uint64(summary.Attached),
-		Failed:       uint64(summary.Failed),
-		RetryPending: uint64(summary.RetryPending),
+		Attached:         uint64(summary.Attached),
+		Failed:           uint64(summary.Failed),
+		RetryPending:     uint64(summary.RetryPending),
+		FailureReasons:   attachFailureReasons(summary.FailureReasons),
+		Targets:          grpcAttachTargets(summary.Targets),
+		TargetsTruncated: summary.TargetsTruncated,
 	}
+}
+
+func (g *GRPCLoader) attachSummaryWithTargetLimit(now time.Time, targetLimit int) attachSummary {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.attachments.summaryWithTargetLimit(now, targetLimit)
+}
+
+func attachFailureReasons(in map[attachReason]int) map[string]uint64 {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]uint64, len(in))
+	for reason, count := range in {
+		if count > 0 {
+			out[string(reason)] = uint64(count)
+		}
+	}
+	return out
+}
+
+func grpcAttachTargets(in []attachTargetStatus) []GRPCAttachTargetStatus {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]GRPCAttachTargetStatus, 0, len(in))
+	for _, status := range in {
+		out = append(out, GRPCAttachTargetStatus{
+			Target:        status.Target,
+			Status:        status.Status,
+			Reason:        string(status.Reason),
+			Attempts:      uint64(status.Attempts),
+			NextRetryUnix: status.NextRetryUnix,
+		})
+	}
+	return out
 }
 
 func (g *GRPCLoader) cleanupMissingAttachments() int {
@@ -206,7 +253,8 @@ func (g *GRPCLoader) cleanupMissingAttachments() int {
 	if len(removed) > 0 {
 		g.rebuildLinksLocked()
 	}
-	return len(removed)
+	removedFailed := g.attachments.removeFailedWhere(isMissingProcRootPath)
+	return len(removed) + len(removedFailed)
 }
 
 func (g *GRPCLoader) rebuildLinksLocked() {
@@ -238,19 +286,25 @@ func (g *GRPCLoader) Close() {
 
 // GRPCScanner는 주기적으로 /proc를 순회해 Go gRPC 바이너리에 uprobe를 부착한다.
 type GRPCScanner struct {
-	loader   *GRPCLoader
-	interval time.Duration
-	stopCh   chan struct{}
-	filter   PIDFilter
+	loader         *GRPCLoader
+	interval       time.Duration
+	stopCh         chan struct{}
+	filter         PIDFilter
+	targetResolver func(pid uint32) string
 }
 
 // NewGRPCScanner는 interval 주기로 스캔하는 GRPCScanner를 반환한다.
 func NewGRPCScanner(l *GRPCLoader, interval time.Duration, filter PIDFilter) *GRPCScanner {
+	return NewGRPCScannerWithTargetResolver(l, interval, filter, nil)
+}
+
+func NewGRPCScannerWithTargetResolver(l *GRPCLoader, interval time.Duration, filter PIDFilter, targetResolver func(pid uint32) string) *GRPCScanner {
 	return &GRPCScanner{
-		loader:   l,
-		interval: interval,
-		stopCh:   make(chan struct{}),
-		filter:   filter,
+		loader:         l,
+		interval:       interval,
+		stopCh:         make(chan struct{}),
+		filter:         filter,
+		targetResolver: targetResolver,
 	}
 }
 
@@ -284,7 +338,7 @@ func (s *GRPCScanner) run() {
 
 func (s *GRPCScanner) scan() {
 	if removed := s.loader.cleanupMissingAttachments(); removed > 0 {
-		log.Printf("[GRPC] cleaned up %d stale gRPC uprobe attachment(s)", removed)
+		log.Printf("[GRPC] cleaned up %d stale gRPC uprobe state record(s)", removed)
 	}
 
 	entries, err := os.ReadDir("/proc")
@@ -327,6 +381,10 @@ func (s *GRPCScanner) scanExeForGRPC(pid string) {
 	if s.filter != nil && !s.filter(pidNum, exePath, comm) {
 		return
 	}
+	target := ""
+	if s.targetResolver != nil {
+		target = s.targetResolver(pidNum)
+	}
 	attachPath := resolveProcRootPath(pid, exePath)
 	if !hasGRPCDependency(attachPath) {
 		return
@@ -339,7 +397,7 @@ func (s *GRPCScanner) scanExeForGRPC(pid string) {
 
 	writeHeaderOff, clientOperateOff, serverOperateOff, err := findGRPCOffsets(attachPath)
 	if err != nil {
-		rec := s.loader.markFailed(attachPath, classifySymbolError(err), err, now)
+		rec := s.loader.markFailedTarget(attachPath, target, classifySymbolError(err), err, now)
 		if shouldLogAttachFailure(rec) {
 			log.Printf("[GRPC] attach skipped path=%s reason=%s attempts=%d next_retry=%s err=%v",
 				attachPath, rec.Reason, rec.Attempts, rec.NextRetry.Format(time.RFC3339), err)
@@ -348,12 +406,12 @@ func (s *GRPCScanner) scanExeForGRPC(pid string) {
 	}
 
 	if err := s.loader.AttachGRPC(attachPath, writeHeaderOff, clientOperateOff, serverOperateOff); err != nil {
-		rec := s.loader.markFailed(attachPath, classifyAttachError(err), err, now)
+		rec := s.loader.markFailedTarget(attachPath, target, classifyAttachError(err), err, now)
 		log.Printf("[GRPC] attach failed path=%s reason=%s attempts=%d next_retry=%s err=%v",
 			attachPath, rec.Reason, rec.Attempts, rec.NextRetry.Format(time.RFC3339), err)
 		return
 	}
-	s.loader.markAttached(attachPath, time.Now())
+	s.loader.markAttachedTarget(attachPath, target, time.Now())
 }
 
 // ─── ELF symbol helpers ──────────────────────────────────────────

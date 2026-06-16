@@ -3,7 +3,7 @@ package httpparse_test
 import (
 	"testing"
 
-	"github.com/gihongjo/nefi/internal/server/httpparse"
+	"github.com/gihongjo/nefi/internal/semantic/httpparse"
 )
 
 func TestParseRequest(t *testing.T) {
