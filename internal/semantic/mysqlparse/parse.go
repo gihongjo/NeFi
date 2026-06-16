@@ -1,0 +1,119 @@
+// Package mysqlparse extracts metadata-only MySQL protocol summaries.
+package mysqlparse
+
+import (
+	"encoding/binary"
+
+	"github.com/gihongjo/nefi/internal/semantic/sqlparse"
+)
+
+const (
+	mysqlHeaderLen       = 4
+	mysqlCommandQuery    = 0x03
+	mysqlCommandStmtPrep = 0x16
+	mysqlOKPacket        = 0x00
+	mysqlERRPacket       = 0xff
+	mysqlEOFPacket       = 0xfe
+)
+
+type Message struct {
+	Request  *Request
+	Response *Response
+}
+
+type Request struct {
+	Operation   string
+	Fingerprint string
+	Resource    string
+	Command     string
+	Truncated   bool
+}
+
+type Response struct {
+	Status     string
+	StatusCode int32
+	Error      bool
+	Truncated  bool
+}
+
+// Parse returns metadata for MySQL COM_QUERY requests and first response
+// packets. It never exposes SQL text or bind values.
+func Parse(payload []byte) *Message {
+	body, truncated, ok := packetBody(payload)
+	if !ok || len(body) == 0 {
+		return nil
+	}
+	if req := parseRequest(body, truncated); req != nil {
+		return &Message{Request: req}
+	}
+	if resp := parseResponse(body, truncated); resp != nil {
+		return &Message{Response: resp}
+	}
+	return nil
+}
+
+func packetBody(payload []byte) ([]byte, bool, bool) {
+	if len(payload) < mysqlHeaderLen {
+		return nil, false, false
+	}
+	declared := int(payload[0]) | int(payload[1])<<8 | int(payload[2])<<16
+	if declared <= 0 {
+		return nil, false, false
+	}
+	end := mysqlHeaderLen + declared
+	truncated := false
+	if end > len(payload) {
+		end = len(payload)
+		truncated = true
+	}
+	if end <= mysqlHeaderLen {
+		return nil, truncated, false
+	}
+	return payload[mysqlHeaderLen:end], truncated, true
+}
+
+func parseRequest(body []byte, truncated bool) *Request {
+	if len(body) < 2 {
+		return nil
+	}
+	command := body[0]
+	if command != mysqlCommandQuery && command != mysqlCommandStmtPrep {
+		return nil
+	}
+	summary := sqlparse.Summarize(body[1:], truncated)
+	if summary == nil {
+		return nil
+	}
+	commandLabel := "COM_QUERY"
+	if command == mysqlCommandStmtPrep {
+		commandLabel = "COM_STMT_PREPARE"
+	}
+	return &Request{
+		Operation:   summary.Operation,
+		Fingerprint: summary.Fingerprint,
+		Resource:    summary.Resource,
+		Command:     commandLabel,
+		Truncated:   summary.Truncated,
+	}
+}
+
+func parseResponse(body []byte, truncated bool) *Response {
+	switch body[0] {
+	case mysqlERRPacket:
+		statusCode := int32(1)
+		if len(body) >= 3 {
+			statusCode = int32(binary.LittleEndian.Uint16(body[1:3]))
+		}
+		status := "ERROR"
+		if len(body) >= 9 && body[3] == '#' {
+			status = string(body[4:9])
+		}
+		return &Response{Status: status, StatusCode: statusCode, Error: true, Truncated: truncated}
+	case mysqlOKPacket, mysqlEOFPacket:
+		return &Response{Status: "OK", Truncated: truncated}
+	default:
+		// SELECT and SHOW usually start with a resultset header packet instead of
+		// OK. Treat the first non-error packet after a pending query as successful.
+		return &Response{Status: "OK", Truncated: truncated}
+	}
+}

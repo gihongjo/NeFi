@@ -1,0 +1,63 @@
+package pgsqlparse
+
+import (
+	"encoding/binary"
+	"strings"
+	"testing"
+)
+
+func pgMessage(typ byte, body []byte) []byte {
+	payload := make([]byte, 5+len(body))
+	payload[0] = typ
+	binary.BigEndian.PutUint32(payload[1:5], uint32(4+len(body)))
+	copy(payload[5:], body)
+	return payload
+}
+
+func TestParseSimpleQueryRequest(t *testing.T) {
+	msg := Parse(pgMessage('Q', []byte("SELECT * FROM accounts WHERE id = 123 AND token = 'secret'\x00")))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Operation != "SELECT" || !strings.HasPrefix(req.Resource, "query:") {
+		t.Fatalf("request = %+v", req)
+	}
+	for _, forbidden := range []string{"accounts", "secret", "123"} {
+		if strings.Contains(req.Resource, forbidden) || strings.Contains(req.Fingerprint, forbidden) {
+			t.Fatalf("request leaked %q: %+v", forbidden, req)
+		}
+	}
+}
+
+func TestParseCommandCompleteResponse(t *testing.T) {
+	msg := Parse(pgMessage('C', []byte("SELECT 1\x00")))
+	if msg == nil || msg.Response == nil {
+		t.Fatalf("Parse() = %+v, want response", msg)
+	}
+	if msg.Response.Status != "OK" || msg.Response.Error {
+		t.Fatalf("response = %+v", msg.Response)
+	}
+}
+
+func TestParseErrorResponseSQLState(t *testing.T) {
+	msg := Parse(pgMessage('E', []byte("SERROR\x00C23505\x00Mduplicate key\x00\x00")))
+	if msg == nil || msg.Response == nil {
+		t.Fatalf("Parse() = %+v, want response", msg)
+	}
+	if msg.Response.Status != "23505" || !msg.Response.Error || msg.Response.StatusCode != 1 {
+		t.Fatalf("response = %+v", msg.Response)
+	}
+}
+
+func TestParseTruncatedSimpleQuery(t *testing.T) {
+	payload := pgMessage('Q', []byte("INSERT INTO events VALUES (1)\x00"))
+	binary.BigEndian.PutUint32(payload[1:5], uint32(len(payload)+20))
+	msg := Parse(payload)
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	if !msg.Request.Truncated {
+		t.Fatal("Truncated = false, want true")
+	}
+}

@@ -97,6 +97,7 @@ type agentConfig struct {
 	denyProcesses                []string
 	grpcUprobeTargets            []string
 	enableGRPCUprobe             bool
+	enableSQLSemantic            bool
 	enableOpenSSLUprobe          bool
 	dangerouslyEnableGoTLSUprobe bool
 	enableSocketSeed             bool
@@ -124,6 +125,7 @@ func parseConfig() agentConfig {
 	flag.StringVar(&denyProcesses, "deny-processes", strings.Join(agentpolicy.DefaultDenyProcesses(), ","), "comma-separated process name/path patterns excluded from tracing")
 	flag.BoolVar(&cfg.enableGRPCUprobe, "enable-grpc-uprobe", false, "enable Go gRPC semantic uprobes for opt-in application workloads")
 	flag.StringVar(&grpcUprobeTargets, "grpc-uprobe-targets", "", "comma-separated namespace/workload targets for Go gRPC semantic uprobes; metadata opt-in key nefi.io/grpc-uprobe=true is also supported")
+	flag.BoolVar(&cfg.enableSQLSemantic, "enable-sql-semantic", false, "enable PostgreSQL/MySQL semantic parsing for allowed application workloads")
 	flag.BoolVar(&cfg.enableOpenSSLUprobe, "enable-openssl-uprobe", false, "enable OpenSSL uprobes for allowed application workloads")
 	flag.BoolVar(&cfg.dangerouslyEnableGoTLSUprobe, "dangerously-enable-gotls-uprobe", false, "enable Go crypto/tls uprobes; experimental and disabled by default")
 	flag.BoolVar(&cfg.enableSocketSeed, "enable-socket-seed", false, "seed existing sockets for allowed application workloads")
@@ -161,6 +163,17 @@ func validateAgentConfig(cfg agentConfig) error {
 		return fmt.Errorf("--sender-queue-size must be > 0")
 	}
 	return nil
+}
+
+func traceProtocolAllowed(protocol model.Protocol, enableSQLSemantic bool) bool {
+	switch protocol {
+	case model.ProtoHTTP, model.ProtoHTTP2, model.ProtoDNS, model.ProtoRedis, model.ProtoTLS, model.ProtoGRPCHeader:
+		return true
+	case model.ProtoPgSQL, model.ProtoMySQL:
+		return enableSQLSemantic
+	default:
+		return false
+	}
 }
 
 func splitCSV(s string) []string {
@@ -441,11 +454,7 @@ func main() {
 			continue
 		}
 
-		// 처리할 프로토콜: HTTP/1.x, HTTP/2(gRPC 소켓), DNS, Redis, TLS, Go gRPC uprobe 헤더
-		switch event.Protocol {
-		case model.ProtoHTTP, model.ProtoHTTP2, model.ProtoDNS, model.ProtoRedis, model.ProtoTLS, model.ProtoGRPCHeader:
-			// 통과
-		default:
+		if !traceProtocolAllowed(event.Protocol, cfg.enableSQLSemantic) {
 			metrics.IncEventsFiltered()
 			continue
 		}

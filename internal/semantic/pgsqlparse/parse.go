@@ -1,0 +1,130 @@
+// Package pgsqlparse extracts metadata-only PostgreSQL protocol summaries.
+package pgsqlparse
+
+import (
+	"encoding/binary"
+
+	"github.com/gihongjo/nefi/internal/semantic/sqlparse"
+)
+
+const pgMessageHeaderLen = 5
+
+type Message struct {
+	Request  *Request
+	Response *Response
+}
+
+type Request struct {
+	Operation   string
+	Fingerprint string
+	Resource    string
+	Truncated   bool
+}
+
+type Response struct {
+	Status     string
+	StatusCode int32
+	Error      bool
+	Truncated  bool
+}
+
+// Parse returns metadata for PostgreSQL simple query requests and completion or
+// error responses. It does not expose SQL text or bind values.
+func Parse(payload []byte) *Message {
+	if len(payload) < pgMessageHeaderLen {
+		return nil
+	}
+	if req := parseSimpleQuery(payload); req != nil {
+		return &Message{Request: req}
+	}
+	if resp := parseResponse(payload); resp != nil {
+		return &Message{Response: resp}
+	}
+	return nil
+}
+
+func parseSimpleQuery(payload []byte) *Request {
+	if payload[0] != 'Q' || len(payload) < pgMessageHeaderLen {
+		return nil
+	}
+	declared := int(binary.BigEndian.Uint32(payload[1:5]))
+	if declared < 5 {
+		return nil
+	}
+	end := 1 + declared
+	truncated := false
+	if end > len(payload) {
+		end = len(payload)
+		truncated = true
+	}
+	queryStart := pgMessageHeaderLen
+	if queryStart >= end {
+		return nil
+	}
+	summary := sqlparse.Summarize(payload[queryStart:end], truncated)
+	if summary == nil {
+		return nil
+	}
+	return &Request{
+		Operation:   summary.Operation,
+		Fingerprint: summary.Fingerprint,
+		Resource:    summary.Resource,
+		Truncated:   summary.Truncated,
+	}
+}
+
+func parseResponse(payload []byte) *Response {
+	for off := 0; off+pgMessageHeaderLen <= len(payload); {
+		typ := payload[off]
+		declared := int(binary.BigEndian.Uint32(payload[off+1 : off+5]))
+		if declared < 4 {
+			return nil
+		}
+		end := off + 1 + declared
+		truncated := false
+		if end > len(payload) {
+			end = len(payload)
+			truncated = true
+		}
+		body := payload[off+pgMessageHeaderLen : end]
+		switch typ {
+		case 'C':
+			return &Response{Status: "OK", Truncated: truncated}
+		case 'E':
+			status := sqlState(body)
+			if status == "" {
+				status = "ERROR"
+			}
+			return &Response{Status: status, StatusCode: 1, Error: true, Truncated: truncated}
+		case 'I':
+			return &Response{Status: "OK", Truncated: truncated}
+		}
+		if truncated {
+			return nil
+		}
+		off = end
+	}
+	return nil
+}
+
+func sqlState(body []byte) string {
+	for i := 0; i < len(body); {
+		fieldType := body[i]
+		i++
+		if fieldType == 0 {
+			return ""
+		}
+		start := i
+		for i < len(body) && body[i] != 0 {
+			i++
+		}
+		value := string(body[start:i])
+		if i < len(body) {
+			i++
+		}
+		if fieldType == 'C' {
+			return value
+		}
+	}
+	return ""
+}

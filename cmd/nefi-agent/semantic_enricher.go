@@ -13,6 +13,8 @@ import (
 	"github.com/gihongjo/nefi/internal/semantic/grpcparse"
 	"github.com/gihongjo/nefi/internal/semantic/http2parse"
 	"github.com/gihongjo/nefi/internal/semantic/httpparse"
+	"github.com/gihongjo/nefi/internal/semantic/mysqlparse"
+	"github.com/gihongjo/nefi/internal/semantic/pgsqlparse"
 	"github.com/gihongjo/nefi/internal/semantic/redisparse"
 	"golang.org/x/net/http2/hpack"
 )
@@ -21,6 +23,7 @@ const (
 	semanticCacheTTL        = 30 * time.Second
 	semanticCleanupInterval = 10 * time.Second
 	semanticRedisMaxPending = 64
+	semanticSQLMaxPending   = 64
 )
 
 var http2Preface = []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
@@ -75,6 +78,23 @@ type semanticRedisEntry struct {
 	expiresAt time.Time
 }
 
+type semanticSQLKey struct {
+	podName  string
+	pid      uint32
+	fd       uint32
+	protocol model.Protocol
+}
+
+type semanticSQLEntry struct {
+	protocol  string
+	operation string
+	resource  string
+	command   string
+	truncated bool
+	timestamp uint64
+	expiresAt time.Time
+}
+
 type semanticHpackEntry struct {
 	decoder   *hpack.Decoder
 	expiresAt time.Time
@@ -85,6 +105,7 @@ type semanticEnricher struct {
 	grpcCache     map[semanticGRPCKey]semanticGRPCEntry
 	dnsCache      map[semanticDNSKey]semanticDNSEntry
 	redisCache    map[semanticConnKey][]semanticRedisEntry
+	sqlCache      map[semanticSQLKey][]semanticSQLEntry
 	hpackDecoders map[semanticConnKey]semanticHpackEntry
 	nextCleanup   time.Time
 }
@@ -95,6 +116,7 @@ func newSemanticEnricher() *semanticEnricher {
 		grpcCache:     make(map[semanticGRPCKey]semanticGRPCEntry),
 		dnsCache:      make(map[semanticDNSKey]semanticDNSEntry),
 		redisCache:    make(map[semanticConnKey][]semanticRedisEntry),
+		sqlCache:      make(map[semanticSQLKey][]semanticSQLEntry),
 		hpackDecoders: make(map[semanticConnKey]semanticHpackEntry),
 		nextCleanup:   time.Now().Add(semanticCleanupInterval),
 	}
@@ -117,6 +139,10 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 		return e.enrichDNS(ev, podName)
 	case model.ProtoRedis:
 		return e.enrichRedis(ev, podName)
+	case model.ProtoPgSQL:
+		return e.enrichPostgreSQL(ev, podName)
+	case model.ProtoMySQL:
+		return e.enrichMySQL(ev, podName)
 	default:
 		return agentgrpc.EventMetadata{}
 	}
@@ -424,6 +450,142 @@ func (e *semanticEnricher) popRedis(key semanticConnKey) (semanticRedisEntry, bo
 	return entry, true
 }
 
+func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
+	parsed := pgsqlparse.Parse(ev.Payload())
+	if parsed == nil {
+		return agentgrpc.EventMetadata{}
+	}
+
+	key := semanticSQLKey{podName: podName, pid: ev.PID, fd: ev.FD, protocol: ev.Protocol}
+	if parsed.Request != nil {
+		entry := semanticSQLEntry{
+			protocol:  model.SemanticProtocolPostgreSQL,
+			operation: parsed.Request.Operation,
+			resource:  parsed.Request.Resource,
+			truncated: parsed.Request.Truncated,
+			timestamp: ev.TimestampNs,
+			expiresAt: time.Now().Add(semanticCacheTTL),
+		}
+		e.pushSQL(key, entry)
+		return sqlRequestMetadata(entry)
+	}
+	if parsed.Response == nil {
+		return agentgrpc.EventMetadata{}
+	}
+	entry, ok := e.popSQL(key)
+	if !ok {
+		return agentgrpc.EventMetadata{}
+	}
+	return sqlResponseMetadata(entry, parsed.Response.Status, parsed.Response.StatusCode, parsed.Response.Error, parsed.Response.Truncated, ev.TimestampNs)
+}
+
+func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
+	parsed := mysqlparse.Parse(ev.Payload())
+	if parsed == nil {
+		return agentgrpc.EventMetadata{}
+	}
+
+	key := semanticSQLKey{podName: podName, pid: ev.PID, fd: ev.FD, protocol: ev.Protocol}
+	if parsed.Request != nil {
+		entry := semanticSQLEntry{
+			protocol:  model.SemanticProtocolMySQL,
+			operation: parsed.Request.Operation,
+			resource:  parsed.Request.Resource,
+			command:   parsed.Request.Command,
+			truncated: parsed.Request.Truncated,
+			timestamp: ev.TimestampNs,
+			expiresAt: time.Now().Add(semanticCacheTTL),
+		}
+		e.pushSQL(key, entry)
+		return sqlRequestMetadata(entry)
+	}
+	if parsed.Response == nil {
+		return agentgrpc.EventMetadata{}
+	}
+	entry, ok := e.popSQL(key)
+	if !ok {
+		return agentgrpc.EventMetadata{}
+	}
+	return sqlResponseMetadata(entry, parsed.Response.Status, parsed.Response.StatusCode, parsed.Response.Error, parsed.Response.Truncated, ev.TimestampNs)
+}
+
+func sqlRequestMetadata(entry semanticSQLEntry) agentgrpc.EventMetadata {
+	return agentgrpc.EventMetadata{
+		SemanticProtocol:   entry.protocol,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticAttributes: sqlAttributes(entry, ""),
+		SemanticTruncated:  entry.truncated,
+	}
+}
+
+func sqlResponseMetadata(entry semanticSQLEntry, status string, statusCode int32, isError bool, truncated bool, responseTs uint64) agentgrpc.EventMetadata {
+	result := model.SemanticResultSuccess
+	if isError {
+		result = model.SemanticResultError
+		if statusCode == 0 {
+			statusCode = 1
+		}
+	}
+	md := agentgrpc.EventMetadata{
+		SemanticProtocol:   entry.protocol,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticStatusCode: statusCode,
+		SemanticStatus:     status,
+		SemanticResult:     result,
+		SemanticAttributes: sqlAttributes(entry, status),
+		SemanticTruncated:  entry.truncated || truncated,
+	}
+	if entry.timestamp > 0 && responseTs >= entry.timestamp {
+		md.LatencyNs = responseTs - entry.timestamp
+	}
+	return md
+}
+
+func sqlAttributes(entry semanticSQLEntry, status string) map[string]string {
+	attrs := make(map[string]string, 4)
+	if entry.operation != "" {
+		attrs["operation"] = entry.operation
+	}
+	if entry.command != "" {
+		attrs["command"] = entry.command
+	}
+	if status != "" {
+		attrs["status"] = status
+	}
+	if entry.truncated {
+		attrs["truncated"] = "true"
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
+func (e *semanticEnricher) pushSQL(key semanticSQLKey, entry semanticSQLEntry) {
+	pending := e.sqlCache[key]
+	if len(pending) >= semanticSQLMaxPending {
+		pending = pending[len(pending)-semanticSQLMaxPending+1:]
+	}
+	e.sqlCache[key] = append(pending, entry)
+}
+
+func (e *semanticEnricher) popSQL(key semanticSQLKey) (semanticSQLEntry, bool) {
+	pending := e.sqlCache[key]
+	if len(pending) == 0 {
+		return semanticSQLEntry{}, false
+	}
+	entry := pending[0]
+	pending = pending[1:]
+	if len(pending) == 0 {
+		delete(e.sqlCache, key)
+	} else {
+		e.sqlCache[key] = pending
+	}
+	return entry, true
+}
+
 func (e *semanticEnricher) setGRPC(key semanticGRPCKey, path string, ts uint64) {
 	e.grpcCache[key] = semanticGRPCEntry{
 		path:      path,
@@ -490,6 +652,19 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 			delete(e.redisCache, k)
 		} else {
 			e.redisCache[k] = keep
+		}
+	}
+	for k, pending := range e.sqlCache {
+		keep := pending[:0]
+		for _, entry := range pending {
+			if now.Before(entry.expiresAt) {
+				keep = append(keep, entry)
+			}
+		}
+		if len(keep) == 0 {
+			delete(e.sqlCache, k)
+		} else {
+			e.sqlCache[k] = keep
 		}
 	}
 	for k, entry := range e.hpackDecoders {

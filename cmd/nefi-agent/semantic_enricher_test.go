@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
+	"strings"
 	"testing"
 
 	"github.com/gihongjo/nefi/internal/model"
@@ -64,6 +66,37 @@ func dnsSemanticPayload(id uint16, flags uint16, name string, qtype uint16) []by
 	}
 	payload = append(payload, 0, byte(qtype>>8), byte(qtype), 0, 1)
 	return payload
+}
+
+func pgSemanticMessage(typ byte, body []byte) []byte {
+	payload := make([]byte, 5+len(body))
+	payload[0] = typ
+	binary.BigEndian.PutUint32(payload[1:5], uint32(4+len(body)))
+	copy(payload[5:], body)
+	return payload
+}
+
+func mysqlSemanticPacket(body []byte) []byte {
+	payload := make([]byte, 4+len(body))
+	payload[0] = byte(len(body))
+	payload[1] = byte(len(body) >> 8)
+	payload[2] = byte(len(body) >> 16)
+	copy(payload[4:], body)
+	return payload
+}
+
+func TestTraceProtocolAllowedSQLGate(t *testing.T) {
+	if !traceProtocolAllowed(model.ProtoHTTP, false) ||
+		!traceProtocolAllowed(model.ProtoDNS, false) ||
+		!traceProtocolAllowed(model.ProtoRedis, false) {
+		t.Fatal("default semantic protocols should be allowed")
+	}
+	if traceProtocolAllowed(model.ProtoPgSQL, false) || traceProtocolAllowed(model.ProtoMySQL, false) {
+		t.Fatal("SQL protocols should be disabled by default")
+	}
+	if !traceProtocolAllowed(model.ProtoPgSQL, true) || !traceProtocolAllowed(model.ProtoMySQL, true) {
+		t.Fatal("SQL protocols should be allowed when enableSQLSemantic is true")
+	}
 }
 
 func TestSemanticEnricherHTTPResponseLatency(t *testing.T) {
@@ -256,6 +289,150 @@ func TestSemanticEnricherRedisSkipsUnmatchedResponse(t *testing.T) {
 	respMD := enricher.enrich(resp, "redis-client-abc12-def34")
 	if respMD.SemanticProtocol != "" || respMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("unmatched response metadata = %+v, want empty", respMD)
+	}
+}
+
+func TestSemanticEnricherPostgreSQLResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoPgSQL,
+		600,
+		31,
+		3_000,
+		pgSemanticMessage('Q', []byte("SELECT * FROM accounts WHERE token = 'secret' AND id = 123\x00")),
+	)
+	reqMD := enricher.enrich(req, "postgres-client-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		reqMD.SemanticOperation != "SELECT" ||
+		!strings.HasPrefix(reqMD.SemanticResource, "query:") ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	for _, forbidden := range []string{"accounts", "secret", "123"} {
+		if strings.Contains(reqMD.SemanticResource, forbidden) {
+			t.Fatalf("request resource leaked %q: %q", forbidden, reqMD.SemanticResource)
+		}
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoPgSQL,
+		600,
+		31,
+		8_000,
+		pgSemanticMessage('C', []byte("SELECT 1\x00")),
+	)
+	respMD := enricher.enrich(resp, "postgres-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		respMD.SemanticOperation != "SELECT" ||
+		reqMD.SemanticResource != respMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 5_000 {
+		t.Fatalf("LatencyNs = %d, want 5000", respMD.LatencyNs)
+	}
+}
+
+func TestSemanticEnricherPostgreSQLErrorResponse(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoPgSQL,
+		601,
+		32,
+		3_000,
+		pgSemanticMessage('Q', []byte("INSERT INTO accounts VALUES (1)\x00")),
+	)
+	_ = enricher.enrich(req, "postgres-client-abc12-def34")
+
+	resp := dataEventWithPayload(
+		model.ProtoPgSQL,
+		601,
+		32,
+		4_000,
+		pgSemanticMessage('E', []byte("SERROR\x00C23505\x00Mduplicate key\x00\x00")),
+	)
+	respMD := enricher.enrich(resp, "postgres-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		respMD.SemanticOperation != "INSERT" ||
+		respMD.SemanticStatus != "23505" ||
+		respMD.SemanticStatusCode != 1 ||
+		respMD.SemanticResult != model.SemanticResultError {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherMySQLResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoMySQL,
+		610,
+		41,
+		5_000,
+		mysqlSemanticPacket(append([]byte{0x03}, []byte("SELECT * FROM accounts WHERE token = 'secret' AND id = 123")...)),
+	)
+	reqMD := enricher.enrich(req, "mysql-client-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		reqMD.SemanticOperation != "SELECT" ||
+		!strings.HasPrefix(reqMD.SemanticResource, "query:") ||
+		reqMD.SemanticAttributes["command"] != "COM_QUERY" {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	for _, forbidden := range []string{"accounts", "secret", "123"} {
+		if strings.Contains(reqMD.SemanticResource, forbidden) {
+			t.Fatalf("request resource leaked %q: %q", forbidden, reqMD.SemanticResource)
+		}
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMySQL,
+		610,
+		41,
+		12_000,
+		mysqlSemanticPacket([]byte{0x00, 0x00, 0x00}),
+	)
+	respMD := enricher.enrich(resp, "mysql-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		respMD.SemanticOperation != "SELECT" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 7_000 {
+		t.Fatalf("LatencyNs = %d, want 7000", respMD.LatencyNs)
+	}
+}
+
+func TestSemanticEnricherMySQLErrorResponse(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoMySQL,
+		611,
+		42,
+		5_000,
+		mysqlSemanticPacket(append([]byte{0x03}, []byte("INSERT INTO accounts VALUES (1)")...)),
+	)
+	_ = enricher.enrich(req, "mysql-client-abc12-def34")
+
+	resp := dataEventWithPayload(
+		model.ProtoMySQL,
+		611,
+		42,
+		6_000,
+		mysqlSemanticPacket([]byte{0xff, 0x62, 0x04, '#', '2', '3', '0', '0', '0'}),
+	)
+	respMD := enricher.enrich(resp, "mysql-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		respMD.SemanticOperation != "INSERT" ||
+		respMD.SemanticStatus != "23000" ||
+		respMD.SemanticStatusCode != 1122 ||
+		respMD.SemanticResult != model.SemanticResultError {
+		t.Fatalf("response metadata = %+v", respMD)
 	}
 }
 
