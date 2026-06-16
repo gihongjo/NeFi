@@ -7,29 +7,39 @@ import (
 )
 
 const (
-	frameMethod      = 1
-	frameHeaderLen   = 7
-	frameEndLen      = 1
-	classBasic       = 60
-	methodPublish    = 40
-	methodDeliver    = 60
-	maxAMQPFieldLen  = 96
-	resourceUnknown  = "(unknown)"
-	statusObserved   = "OBSERVED"
-	operationPublish = "PUBLISH"
-	operationDeliver = "DELIVER"
+	frameMethod              = 1
+	frameHeaderLen           = 7
+	frameEndLen              = 1
+	classConnection          = 10
+	classChannel             = 20
+	classBasic               = 60
+	methodConnectionClose    = 50
+	methodChannelClose       = 40
+	methodPublish            = 40
+	methodReturn             = 50
+	methodDeliver            = 60
+	maxAMQPFieldLen          = 96
+	resourceUnknown          = "(unknown)"
+	statusObserved           = "OBSERVED"
+	operationPublish         = "PUBLISH"
+	operationReturn          = "RETURN"
+	operationDeliver         = "DELIVER"
+	operationChannelClose    = "CHANNEL_CLOSE"
+	operationConnectionClose = "CONNECTION_CLOSE"
 )
 
 type Message struct {
-	Operation  string
-	Resource   string
-	Exchange   string
-	RoutingKey string
-	Channel    uint16
-	Status     string
-	StatusCode int32
-	Error      bool
-	Truncated  bool
+	Operation   string
+	Resource    string
+	Exchange    string
+	RoutingKey  string
+	CloseClass  uint16
+	CloseMethod uint16
+	Channel     uint16
+	Status      string
+	StatusCode  int32
+	Error       bool
+	Truncated   bool
 }
 
 // Parse returns metadata for AMQP Basic.Publish and Basic.Deliver method
@@ -59,14 +69,17 @@ func Parse(payload []byte) *Message {
 	classID := binary.BigEndian.Uint16(body[0:2])
 	methodID := binary.BigEndian.Uint16(body[2:4])
 	args := body[4:]
-	if classID != classBasic {
-		return nil
-	}
-	switch methodID {
-	case methodPublish:
+	switch {
+	case classID == classBasic && methodID == methodPublish:
 		return parsePublish(channel, args, truncated)
-	case methodDeliver:
+	case classID == classBasic && methodID == methodReturn:
+		return parseReturn(channel, args, truncated)
+	case classID == classBasic && methodID == methodDeliver:
 		return parseDeliver(channel, args, truncated)
+	case classID == classChannel && methodID == methodChannelClose:
+		return parseClose(operationChannelClose, "channel:close", channel, args, truncated)
+	case classID == classConnection && methodID == methodConnectionClose:
+		return parseClose(operationConnectionClose, "connection:close", channel, args, truncated)
 	default:
 		return nil
 	}
@@ -87,6 +100,58 @@ func parsePublish(channel uint16, args []byte, truncated bool) *Message {
 		return nil
 	}
 	return newMessage(operationPublish, channel, exchange, routingKey, t)
+}
+
+func parseReturn(channel uint16, args []byte, truncated bool) *Message {
+	if len(args) < 2 {
+		return nil
+	}
+	replyCode := binary.BigEndian.Uint16(args[0:2])
+	_, off, ok, t := readShortString(args, 2, truncated) // reply-text
+	if !ok {
+		return nil
+	}
+	exchange, next, ok, t := readShortString(args, off, t)
+	if !ok {
+		return nil
+	}
+	off = next
+	routingKey, _, ok, t := readShortString(args, off, t)
+	if !ok {
+		return nil
+	}
+	msg := newMessage(operationReturn, channel, exchange, routingKey, t)
+	msg.Status = "RETURN_" + strconv.Itoa(int(replyCode))
+	msg.StatusCode = int32(replyCode)
+	msg.Error = true
+	return msg
+}
+
+func parseClose(operation string, resource string, channel uint16, args []byte, truncated bool) *Message {
+	if len(args) < 2 {
+		return nil
+	}
+	replyCode := binary.BigEndian.Uint16(args[0:2])
+	_, off, ok, t := readShortString(args, 2, truncated) // reply-text
+	if !ok {
+		return nil
+	}
+	if off+4 > len(args) {
+		return nil
+	}
+	classID := binary.BigEndian.Uint16(args[off : off+2])
+	methodID := binary.BigEndian.Uint16(args[off+2 : off+4])
+	return &Message{
+		Operation:   operation,
+		Resource:    resource,
+		CloseClass:  classID,
+		CloseMethod: methodID,
+		Channel:     channel,
+		Status:      "ERROR_" + strconv.Itoa(int(replyCode)),
+		StatusCode:  int32(replyCode),
+		Error:       true,
+		Truncated:   t,
+	}
 }
 
 func parseDeliver(channel uint16, args []byte, truncated bool) *Message {
@@ -133,7 +198,7 @@ func Attributes(msg *Message) map[string]string {
 	if msg == nil {
 		return nil
 	}
-	attrs := make(map[string]string, 5)
+	attrs := make(map[string]string, 7)
 	if msg.Operation != "" {
 		attrs["method"] = msg.Operation
 	}
@@ -143,8 +208,20 @@ func Attributes(msg *Message) map[string]string {
 	if msg.RoutingKey != "" {
 		attrs["routing_key"] = msg.RoutingKey
 	}
+	if msg.CloseClass > 0 {
+		attrs["close_class_id"] = strconv.Itoa(int(msg.CloseClass))
+	}
+	if msg.CloseMethod > 0 {
+		attrs["close_method_id"] = strconv.Itoa(int(msg.CloseMethod))
+	}
 	if msg.Channel > 0 {
 		attrs["channel"] = strconv.Itoa(int(msg.Channel))
+	}
+	if msg.Status != "" && msg.Status != statusObserved {
+		attrs["status"] = msg.Status
+	}
+	if msg.StatusCode != 0 {
+		attrs["status_code"] = strconv.Itoa(int(msg.StatusCode))
 	}
 	if msg.Truncated {
 		attrs["truncated"] = "true"

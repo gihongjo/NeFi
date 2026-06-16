@@ -25,7 +25,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 | `TM-REDIS-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `redis` | 있음 | 선택 | Redis command/OK/ERR/redacted key shape, value/key 원문 미노출 |
 | `TM-SQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `postgresql` 또는 `mysql` | 있음 | 선택 | SQL operation/query fingerprint/status, SQL 원문/bind value 미노출, 기본 off gate |
 | `TM-KAFKA-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `kafka` | 있음 | 선택 | Kafka api/topic/error summary, record payload/key/value 미노출, 기본 off gate |
-| `TM-MESSAGING-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `amqp` 또는 `nats` | 있음 | 선택 | AMQP publish/deliver, NATS pub/sub/msg/request summary와 request-reply latency, message body 미노출, 기본 off gate |
+| `TM-MESSAGING-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `amqp` 또는 `nats` | 있음 | 선택 | AMQP publish/deliver/return/close summary와 error status, NATS pub/sub/msg/request summary와 request-reply latency, message body 미노출, 기본 off gate |
 | `TM-DOCUMENT-CQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `mongodb` 또는 `cassandra` | 있음 | 선택 | Mongo command/collection/status/latency, CQL query fingerprint/status/latency, document/CQL 원문 미노출, 기본 off gate |
 | `TM-SERVICE` | workload -> service | `traffic_metric` | `metrics` | `http` 또는 `grpc` | 있음 | 없음 | Service endpoint type과 `service/<ns>/<name>` ID |
 | `TM-NODE` | node -> workload 또는 workload -> node | `traffic_metric` | `metrics` | `http` 또는 `grpc` | 있음 | 선택 | Node endpoint가 workload로 오인되지 않음 |
@@ -97,7 +97,7 @@ production build를 고정한다. 실제 screenshot review를 대체하지는 �
 | --- | --- | --- | --- | --- |
 | PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `TM-SQL-WORKLOAD`, `protocols[]`에 `postgresql`/`mysql`, query fingerprint, SQL 원문 미노출 |
 | Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce topic summary, payload/key/value 미노출 |
-| AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary, body/header 미노출 |
+| AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary, Basic.Return/Close error status, body/header/reply-text 미노출 |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `nats`, request subject/reply-to summary와 latency, body 미노출 |
 | MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `mongodb`, command/collection/status/latency summary, document/filter 미노출 |
 | Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/status/latency, CQL 원문 미노출 |

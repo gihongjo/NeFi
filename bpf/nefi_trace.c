@@ -601,7 +601,7 @@ static __noinline u8 infer_kafka(const char *buf, u32 count,
 // AMQP (Pixie: infer_amqp_message)
 static __noinline u8 infer_amqp(const char *buf, u32 count)
 {
-	if (count < 8)
+	if (count < 11)
 		return MSG_UNKNOWN;
 
 	u8 frame_type = (u8)buf[0];
@@ -611,14 +611,21 @@ static __noinline u8 infer_amqp(const char *buf, u32 count)
 	s16 class_id  = read_big_endian_s16(buf + 7);
 	s16 method_id = read_big_endian_s16(buf + 9);
 
-	// Connection.Start / Connection.StartOk
+	// Connection.Start / Connection.StartOk / Connection.Close
 	if (class_id == 10 && method_id == 10)
 		return MSG_REQUEST;
 	if (class_id == 10 && method_id == 11)
 		return MSG_RESPONSE;
-	// Basic.Publish / Basic.Deliver
+	if (class_id == 10 && method_id == 50)
+		return MSG_RESPONSE;
+	// Channel.Close
+	if (class_id == 20 && method_id == 40)
+		return MSG_RESPONSE;
+	// Basic.Publish / Basic.Return / Basic.Deliver
 	if (class_id == 60 && method_id == 40)
 		return MSG_REQUEST;
+	if (class_id == 60 && method_id == 50)
+		return MSG_RESPONSE;
 	if (class_id == 60 && method_id == 60)
 		return MSG_RESPONSE;
 

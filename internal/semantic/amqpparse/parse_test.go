@@ -24,8 +24,12 @@ func amqpShortString(s string) []byte {
 }
 
 func amqpMethodBody(methodID uint16, args []byte) []byte {
+	return amqpMethodBodyWithClass(classBasic, methodID, args)
+}
+
+func amqpMethodBodyWithClass(classID uint16, methodID uint16, args []byte) []byte {
 	body := make([]byte, 4, 4+len(args))
-	binary.BigEndian.PutUint16(body[0:2], classBasic)
+	binary.BigEndian.PutUint16(body[0:2], classID)
 	binary.BigEndian.PutUint16(body[2:4], methodID)
 	body = append(body, args...)
 	return body
@@ -46,6 +50,33 @@ func deliverFrame(exchange string, routingKey string) []byte {
 	args = append(args, amqpShortString(exchange)...)
 	args = append(args, amqpShortString(routingKey)...)
 	return amqpFrame(2, amqpMethodBody(methodDeliver, args))
+}
+
+func returnFrame(replyCode uint16, replyText string, exchange string, routingKey string) []byte {
+	args := make([]byte, 0, 64)
+	args = binary.BigEndian.AppendUint16(args, replyCode)
+	args = append(args, amqpShortString(replyText)...)
+	args = append(args, amqpShortString(exchange)...)
+	args = append(args, amqpShortString(routingKey)...)
+	return amqpFrame(1, amqpMethodBody(methodReturn, args))
+}
+
+func channelCloseFrame(replyCode uint16, replyText string, classID uint16, methodID uint16) []byte {
+	args := make([]byte, 0, 32)
+	args = binary.BigEndian.AppendUint16(args, replyCode)
+	args = append(args, amqpShortString(replyText)...)
+	args = binary.BigEndian.AppendUint16(args, classID)
+	args = binary.BigEndian.AppendUint16(args, methodID)
+	return amqpFrame(2, amqpMethodBodyWithClass(classChannel, methodChannelClose, args))
+}
+
+func connectionCloseFrame(replyCode uint16, replyText string, classID uint16, methodID uint16) []byte {
+	args := make([]byte, 0, 32)
+	args = binary.BigEndian.AppendUint16(args, replyCode)
+	args = append(args, amqpShortString(replyText)...)
+	args = binary.BigEndian.AppendUint16(args, classID)
+	args = binary.BigEndian.AppendUint16(args, methodID)
+	return amqpFrame(0, amqpMethodBodyWithClass(classConnection, methodConnectionClose, args))
 }
 
 func TestParseBasicPublish(t *testing.T) {
@@ -72,6 +103,61 @@ func TestParseBasicDeliver(t *testing.T) {
 	if msg.Operation != operationDeliver || msg.Resource != "routing:tenant.order.created" ||
 		msg.Channel != 2 || msg.Status != statusObserved {
 		t.Fatalf("message = %+v", msg)
+	}
+}
+
+func TestParseBasicReturnError(t *testing.T) {
+	msg := Parse(returnFrame(312, "NO_ROUTE secret-token", "events", "tenant.order.created"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != operationReturn || msg.Resource != "routing:tenant.order.created" ||
+		msg.Exchange != "events" || msg.RoutingKey != "tenant.order.created" ||
+		msg.Channel != 1 || msg.Status != "RETURN_312" || msg.StatusCode != 312 ||
+		!msg.Error {
+		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["status"] != "RETURN_312" || attrs["status_code"] != "312" {
+		t.Fatalf("attributes = %+v", attrs)
+	}
+	if strings.Contains(msg.Resource, "secret-token") || strings.Contains(attrs["status"], "secret-token") {
+		t.Fatalf("return leaked reply text: message=%+v attrs=%+v", msg, attrs)
+	}
+}
+
+func TestParseChannelCloseError(t *testing.T) {
+	msg := Parse(channelCloseFrame(404, "NOT_FOUND secret-token", classBasic, methodPublish))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != operationChannelClose || msg.Resource != "channel:close" ||
+		msg.Channel != 2 || msg.Status != "ERROR_404" || msg.StatusCode != 404 ||
+		msg.CloseClass != classBasic || msg.CloseMethod != methodPublish || !msg.Error {
+		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["close_class_id"] != "60" || attrs["close_method_id"] != "40" ||
+		attrs["status"] != "ERROR_404" || attrs["status_code"] != "404" {
+		t.Fatalf("attributes = %+v", attrs)
+	}
+	if strings.Contains(msg.Resource, "secret-token") || strings.Contains(attrs["status"], "secret-token") {
+		t.Fatalf("close leaked reply text: message=%+v attrs=%+v", msg, attrs)
+	}
+}
+
+func TestParseConnectionCloseError(t *testing.T) {
+	msg := Parse(connectionCloseFrame(320, "CONNECTION_FORCED secret-token", 0, 0))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != operationConnectionClose || msg.Resource != "connection:close" ||
+		msg.Channel != 0 || msg.Status != "ERROR_320" || msg.StatusCode != 320 ||
+		!msg.Error {
+		t.Fatalf("message = %+v", msg)
+	}
+	if strings.Contains(msg.Resource, "secret-token") {
+		t.Fatalf("connection close leaked reply text: message=%+v", msg)
 	}
 }
 

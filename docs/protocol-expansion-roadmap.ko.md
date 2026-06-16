@@ -27,7 +27,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `postgresql` | PostgreSQL simple query metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, SQLSTATE, latency |
 | `mysql` | MySQL COM_QUERY metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, error code, latency |
-| `amqp` | AMQP Basic.Publish/Deliver metadata-only 1차 pipeline, 기본 off | publish/deliver, capped exchange/routing key, observed count |
+| `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only 1차 pipeline, 기본 off | publish/deliver, capped exchange/routing key, return/close error status |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, capped subject/reply-to, error/latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off | command, capped collection, status, latency |
 | `cassandra` | Cassandra CQL QUERY/PREPARE metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, status, latency |
@@ -109,7 +109,7 @@ protocol parser는 payload 전체 보관이 아니라 request/response metadata�
 - cache TTL, cleanup interval, max entries를 protocol별로 제한한다.
 - parser가 확신하지 못하는 frame은 semantic metric으로 승격하지 않고 TCP-only edge로 남긴다.
 
-현재 agent semantic enricher는 HTTP, gRPC, DNS, Redis, SQL, Kafka, NATS request-reply, MongoDB, Cassandra CQL, HPACK decoder cache에 TTL과 hard cap을 적용해 one-way traffic이나 응답 누락이 있어도 correlation cache가 무제한 증가하지 않게 한다. AMQP 1차 parser와 NATS 일반 PUB/SUB/MSG는 standalone metadata-only 경로를 유지한다.
+현재 agent semantic enricher는 HTTP, gRPC, DNS, Redis, SQL, Kafka, NATS request-reply, MongoDB, Cassandra CQL, HPACK decoder cache에 TTL과 hard cap을 적용해 one-way traffic이나 응답 누락이 있어도 correlation cache가 무제한 증가하지 않게 한다. AMQP 1차 parser는 Basic.Return/Channel.Close/Connection.Close error status를 standalone metadata-only로 만들며, publish-confirm latency correlation은 후속 단계로 남겨둔다. NATS 일반 PUB/SUB/MSG도 standalone metadata-only 경로를 유지한다.
 
 ### Server aggregation과 API
 
@@ -152,7 +152,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 | PostgreSQL | operation, normalized query fingerprint, optional table, SQLSTATE, latency | SQL 원문, bind value | workload -> database edge에 operation/fingerprint summary 표시 | startup/auth, prepared statement, response mapping |
 | MySQL | command, normalized query fingerprint, optional table, error code, latency | SQL 원문, bind value | PostgreSQL과 같은 SQL summary UI 사용 | packet split, prepared statement |
 | Kafka | api key, topic, producer/consumer 방향, error code, latency | record payload, key/value | workload -> broker edge 우선. topic virtual node는 후순위 | correlation id, batching, topic cardinality |
-| AMQP | publish/deliver, exchange, queue/routing key redacted, latency/error | message body, headers 원문 | workload -> broker edge와 queue/exchange summary | frame 분할, routing metadata 민감도 |
+| AMQP | publish/deliver/return/close, exchange, queue/routing key redacted, error status, publish-confirm latency | message body, headers 원문, reply-text 원문 | workload -> broker edge와 queue/exchange/error summary | frame 분할, routing metadata 민감도, confirm correlation |
 | NATS | publish/subscribe/message/request, subject/reply-to redacted, status, latency | message body | workload -> broker edge와 subject summary | subject cardinality, request-reply correlation |
 | MongoDB | command, database, collection, status/error, latency | document body, filter/update document | workload -> mongodb edge detail에 command/status/latency summary | OP_MSG section parsing, responseTo correlation, compression |
 | Cassandra | operation, keyspace/table 추정, status/error, latency | CQL 원문, bind value | workload -> cassandra edge detail에 operation summary | binary frame, prepared statement |
@@ -194,7 +194,7 @@ protocol-specific detail:
 - Redis: command, OK/ERR, key shape summary
 - SQL: operation, fingerprint, optional table, SQLSTATE/error code
 - Kafka: api key, topic, producer/consumer 방향, error code
-- AMQP/NATS: publish/consume, exchange/queue/subject summary
+- AMQP/NATS: publish/consume/request, exchange/queue/subject, return/close status summary
 - MongoDB/Cassandra: command/operation, database/keyspace, collection/table, status
 
 ## Topology matrix 갱신 기준

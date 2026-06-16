@@ -216,6 +216,17 @@ func amqpSemanticPublishFrame(exchange string, routingKey string) []byte {
 	return amqpSemanticFrame(1, body)
 }
 
+func amqpSemanticReturnFrame(replyCode uint16, replyText string, exchange string, routingKey string) []byte {
+	body := make([]byte, 4)
+	binary.BigEndian.PutUint16(body[0:2], 60)
+	binary.BigEndian.PutUint16(body[2:4], 50)
+	body = binary.BigEndian.AppendUint16(body, replyCode)
+	body = append(body, amqpSemanticShortString(replyText)...)
+	body = append(body, amqpSemanticShortString(exchange)...)
+	body = append(body, amqpSemanticShortString(routingKey)...)
+	return amqpSemanticFrame(1, body)
+}
+
 func mongoSemanticHeader(opcode int32, requestID int32, responseTo int32, body []byte) []byte {
 	payload := make([]byte, 16+len(body))
 	binary.LittleEndian.PutUint32(payload[0:4], uint32(len(payload)))
@@ -1076,6 +1087,32 @@ func TestSemanticEnricherAMQPPublish(t *testing.T) {
 		md.SemanticAttributes["exchange"] != "events" ||
 		md.SemanticAttributes["routing_key"] != "tenant.order.created" {
 		t.Fatalf("metadata = %+v", md)
+	}
+}
+
+func TestSemanticEnricherAMQPReturnError(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	ev := dataEventWithPayload(
+		model.ProtoAMQP,
+		631,
+		62,
+		9_500,
+		amqpSemanticReturnFrame(312, "NO_ROUTE secret-token", "events", "tenant.order.created"),
+	)
+	md := enricher.enrich(ev, "amqp-client-abc12-def34")
+	if md.SemanticProtocol != model.SemanticProtocolAMQP ||
+		md.SemanticOperation != "RETURN" ||
+		md.SemanticResource != "routing:tenant.order.created" ||
+		md.SemanticStatus != "RETURN_312" ||
+		md.SemanticStatusCode != 312 ||
+		md.SemanticResult != model.SemanticResultError ||
+		md.SemanticAttributes["status_code"] != "312" ||
+		md.SemanticAttributes["routing_key"] != "tenant.order.created" {
+		t.Fatalf("metadata = %+v", md)
+	}
+	if strings.Contains(md.SemanticResource, "secret-token") || strings.Contains(md.SemanticStatus, "secret-token") {
+		t.Fatalf("amqp error metadata leaked reply text: %+v", md)
 	}
 }
 
