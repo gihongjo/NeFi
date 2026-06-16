@@ -74,6 +74,11 @@ require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_MONGO"
 require_text scripts/k8s-smoke-test.sh "MongoDB semantic edge and detail"
 require_text scripts/k8s-smoke-test.sh "mongodb-trafficgen"
 
+echo "[ci] k8s smoke script supports optional Cassandra semantic checks"
+require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_CASSANDRA"
+require_text scripts/k8s-smoke-test.sh "Cassandra semantic edge and latency detail"
+require_text scripts/k8s-smoke-test.sh "cassandra-trafficgen"
+
 echo "[ci] optional protocol demo manifests are digest-pinned and wired to Makefile targets"
 require_text deploy/demo-sql-workloads.yaml "docker.io/library/postgres@sha256:"
 require_text deploy/demo-sql-workloads.yaml "docker.io/library/mysql@sha256:"
@@ -83,16 +88,19 @@ require_text deploy/demo-amqp-workloads.yaml "docker.io/library/alpine@sha256:"
 require_text deploy/demo-nats-workloads.yaml "docker.io/library/nats@sha256:"
 require_text deploy/demo-nats-workloads.yaml "docker.io/library/alpine@sha256:"
 require_text deploy/demo-mongo-workloads.yaml "docker.io/library/mongo@sha256:"
+require_text deploy/demo-cassandra-workloads.yaml "docker.io/library/alpine@sha256:"
 require_text Makefile "demo-sql-up:"
 require_text Makefile "demo-kafka-up:"
 require_text Makefile "demo-amqp-up:"
 require_text Makefile "demo-nats-up:"
 require_text Makefile "demo-mongo-up:"
+require_text Makefile "demo-cassandra-up:"
 require_text Makefile "NEFI_SMOKE_EXPECT_SQL=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_KAFKA=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_AMQP=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_NATS=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_MONGO=1"
+require_text Makefile "NEFI_SMOKE_EXPECT_CASSANDRA=1"
 
 echo "[ci] k8s check scripts reject invalid output modes"
 require_invalid_output_mode \
@@ -124,6 +132,11 @@ require_invalid_output_mode \
   smoke-expect-mongo \
   "NEFI_SMOKE_EXPECT_MONGO must be 0/1 or true/false" \
   env NEFI_SMOKE_EXPECT_MONGO=bad scripts/k8s-smoke-test.sh
+
+require_invalid_output_mode \
+  smoke-expect-cassandra \
+  "NEFI_SMOKE_EXPECT_CASSANDRA must be 0/1 or true/false" \
+  env NEFI_SMOKE_EXPECT_CASSANDRA=bad scripts/k8s-smoke-test.sh
 
 require_invalid_output_mode \
   owner-smoke-output \

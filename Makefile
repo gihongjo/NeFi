@@ -14,6 +14,7 @@
         demo-amqp-up demo-amqp-test demo-amqp-down \
         demo-nats-up demo-nats-test demo-nats-down \
         demo-mongo-up demo-mongo-test demo-mongo-down \
+        demo-cassandra-up demo-cassandra-test demo-cassandra-down \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -392,6 +393,17 @@ demo-mongo-test:
 demo-mongo-down:
 	$(KUBECTL) delete -f deploy/demo-mongo-workloads.yaml --ignore-not-found
 
+demo-cassandra-up:
+	$(KUBECTL) apply -f deploy/demo-cassandra-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/cassandra-sink --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/cassandra-trafficgen --timeout=180s
+
+demo-cassandra-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_CASSANDRA=1 scripts/k8s-smoke-test.sh
+
+demo-cassandra-down:
+	$(KUBECTL) delete -f deploy/demo-cassandra-workloads.yaml --ignore-not-found
+
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
 	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
@@ -515,6 +527,9 @@ help:
 	@echo "  make demo-mongo-up               Apply optional MongoDB protocol demo workloads"
 	@echo "  make demo-mongo-test             Smoke-test base demo plus MongoDB; requires demo-up and enable_mongo_semantic=true"
 	@echo "  make demo-mongo-down             Delete optional MongoDB protocol demo workloads"
+	@echo "  make demo-cassandra-up           Apply optional Cassandra CQL protocol demo workloads"
+	@echo "  make demo-cassandra-test         Smoke-test base demo plus Cassandra CQL; requires demo-up and enable_cassandra_semantic=true"
+	@echo "  make demo-cassandra-down         Delete optional Cassandra CQL protocol demo workloads"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"

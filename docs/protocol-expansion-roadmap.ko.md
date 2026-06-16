@@ -248,6 +248,14 @@ MongoDB 검증도 기본 demo에 포함하지 않고 선택형 MongoDB demo로 �
 - `make demo-mongo-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_MONGO=1`로 MongoDB command semantic edge와 `demo_items` collection detail을 요구한다.
 - 검증 후 `make demo-mongo-down`으로 MongoDB demo workload만 제거한다.
 
+Cassandra 검증도 기본 demo에 포함하지 않고 선택형 Cassandra CQL demo로 분리한다.
+
+- agent canary 설정에서 `enable_cassandra_semantic=true`를 명시적으로 켠다.
+- `make demo-cassandra-up`으로 Alpine 기반 `cassandra-sink`와 `cassandra-trafficgen` CQL frame loop를 추가한다.
+- `make demo-cassandra-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_CASSANDRA=1`로 CQL request/response correlation, latency sample, `query:` fingerprint detail을 요구한다.
+- 이 smoke는 parser/topology의 metadata-only CQL frame capture와 request/response correlation을 검증하는 1차 단계이며, 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
+- 검증 후 `make demo-cassandra-down`으로 Cassandra CQL demo workload만 제거한다.
+
 공통 검증:
 
 - parser unit test: 정상 frame, truncated frame, malformed payload, redaction.

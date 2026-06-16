@@ -1,0 +1,101 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cassandra-sink
+  namespace: nefi-demo
+  labels:
+    app: cassandra-sink
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cassandra-sink
+  template:
+    metadata:
+      labels:
+        app: cassandra-sink
+    spec:
+      containers:
+        - name: cql-sink
+          image: docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                # Cassandra native protocol v4 RESULT response, stream=7, kind=void.
+                printf '\204\000\000\007\010\000\000\000\004\000\000\000\001' \
+                  | nc -l -p 9042 >/dev/null 2>&1 || true
+                sleep 0.2
+              done
+          ports:
+            - containerPort: 9042
+              name: cql
+          readinessProbe:
+            tcpSocket:
+              port: 9042
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cassandra-sink
+  namespace: nefi-demo
+spec:
+  selector:
+    app: cassandra-sink
+  ports:
+    - name: cql
+      port: 9042
+      targetPort: 9042
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cassandra-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: cassandra-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cassandra-trafficgen
+  template:
+    metadata:
+      labels:
+        app: cassandra-trafficgen
+    spec:
+      containers:
+        - name: cql-client
+          image: docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                # Cassandra native protocol v4 QUERY request, stream=7.
+                printf '\004\000\000\007\007\000\000\000\051\000\000\000\045\123\105\114\105\103\124\040\052\040\106\122\117\115\040\144\145\155\157\137\151\164\145\155\163\040\127\110\105\122\105\040\151\144\040\075\040\061' \
+                  | nc -w 2 cassandra-sink 9042 >/dev/null 2>&1 || true
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
