@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { fetchTopology, fetchEdgeLatency } from '../api/client.js';
   import { nsFilter } from '../lib/ns.svelte.js';
+  import { protocolDisplayLabel } from '../lib/protocols.js';
 
   let edges = $state([]);
   let sortKey = $state('avg_latency_ms');
@@ -230,7 +231,7 @@
                 {#each d.methods as m}
                   <div class="method-row">
                     <div class="method-main">
-                      <span class="method-proto">{m.protocol}</span>
+                      <span class="method-proto">{protocolDisplayLabel(m.protocol)}</span>
                       <span class="method-name">{m.method}</span>
                       <span class="method-path" title={m.path}>{m.path || '—'}</span>
                     </div>

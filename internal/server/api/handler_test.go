@@ -1659,12 +1659,21 @@ func TestSortTopologyResponse(t *testing.T) {
 func TestEdgeProtocolsFromCountsUsesRegistryOrder(t *testing.T) {
 	got := edgeProtocolsFromCounts(aggregator.EdgeCounts{
 		ProtocolCounts: map[string]int64{
-			model.SemanticProtocolKafka: 2,
-			model.SemanticProtocolDNS:   1,
-			"unknown":                   99,
+			model.SemanticProtocolCassandra:  1,
+			model.SemanticProtocolMongoDB:    1,
+			model.SemanticProtocolNATS:       1,
+			model.SemanticProtocolAMQP:       1,
+			model.SemanticProtocolKafka:      1,
+			model.SemanticProtocolMySQL:      1,
+			model.SemanticProtocolPostgreSQL: 1,
+			model.SemanticProtocolRedis:      1,
+			model.SemanticProtocolDNS:        1,
+			model.SemanticProtocolGRPC:       1,
+			model.SemanticProtocolHTTP:       1,
+			"unknown":                        99,
 		},
 	})
-	want := []string{model.SemanticProtocolDNS, model.SemanticProtocolKafka}
+	want := model.SemanticProtocolLabels()
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("edgeProtocolsFromCounts = %+v, want %+v", got, want)
 	}

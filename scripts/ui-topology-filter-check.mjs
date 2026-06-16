@@ -245,6 +245,53 @@ assert.equal(edge(futureProtocolGraph, 'nefi-demo/client->kube-system/coredns').
 assert.equal(edge(futureProtocolGraph, 'nefi-demo/db-client->nefi-demo/postgres').label, 'SQL');
 assert.equal(edge(futureProtocolGraph, 'nefi-demo/db-client->nefi-demo/postgres').label_bg, '#6d28d9');
 
+const protocolCases = [
+  ['http', 'HTTP', '#15803d'],
+  ['grpc', 'GRPC', '#1d4ed8'],
+  ['dns', 'DNS', '#0f766e'],
+  ['redis', 'REDIS', '#b91c1c'],
+  ['postgresql', 'SQL', '#6d28d9'],
+  ['mysql', 'SQL', '#6d28d9'],
+  ['kafka', 'KAFKA', '#b45309'],
+  ['amqp', 'AMQP', '#c2410c'],
+  ['nats', 'NATS', '#0369a1'],
+  ['mongodb', 'MONGO', '#166534'],
+  ['cassandra', 'CQL', '#be185d'],
+];
+const protocolGraph = buildTopologyGraph({
+  nodes: [
+    { id: 'nefi-demo/probe', namespace: 'nefi-demo', display_name: 'probe', type: 'workload' },
+    ...protocolCases.map(([protocol]) => ({
+      id: `nefi-demo/${protocol}`,
+      namespace: 'nefi-demo',
+      display_name: protocol,
+      type: 'workload',
+    })),
+  ],
+  edges: protocolCases.map(([protocol]) => ({
+    id: `nefi-demo/probe->nefi-demo/${protocol}`,
+    source: 'nefi-demo/probe',
+    target: `nefi-demo/${protocol}`,
+    source_type: 'workload',
+    target_type: 'workload',
+    kind: 'traffic_metric',
+    observed_by: 'metrics',
+    protocols: [protocol],
+    has_semantic_metrics: true,
+    semantic_count: 1,
+    method_count: 1,
+    total: 1,
+    success_rate: 100,
+  })),
+});
+for (const [protocol, label, bg] of protocolCases) {
+  const got = edge(protocolGraph, `nefi-demo/probe->nefi-demo/${protocol}`);
+  assert.equal(got.label, label, protocol);
+  assert.equal(got.label_bg, bg, protocol);
+  assert.equal(got.metric_state, 'semantic_metric', protocol);
+  assert.equal(got.has_metric_details, true, protocol);
+}
+
 const undefinedNamespace = graph({ namespaceFilter: undefined });
 assert.equal(undefinedNamespace.summary.edges, all.summary.edges);
 
