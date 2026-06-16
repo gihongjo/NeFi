@@ -85,17 +85,66 @@ func mysqlSemanticPacket(body []byte) []byte {
 	return payload
 }
 
-func TestTraceProtocolAllowedSQLGate(t *testing.T) {
-	if !traceProtocolAllowed(model.ProtoHTTP, false) ||
-		!traceProtocolAllowed(model.ProtoDNS, false) ||
-		!traceProtocolAllowed(model.ProtoRedis, false) {
+func kafkaSemanticFrame(body []byte) []byte {
+	payload := make([]byte, 4+len(body))
+	binary.BigEndian.PutUint32(payload[:4], uint32(len(body)))
+	copy(payload[4:], body)
+	return payload
+}
+
+func kafkaSemanticString(s string) []byte {
+	out := make([]byte, 2+len(s))
+	binary.BigEndian.PutUint16(out[:2], uint16(len(s)))
+	copy(out[2:], s)
+	return out
+}
+
+func kafkaSemanticProduceRequest(correlationID int32, topic string) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint16(body, 0) // Produce
+	body = binary.BigEndian.AppendUint16(body, 2)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, kafkaSemanticString("client-a")...)
+	body = binary.BigEndian.AppendUint16(body, 1)
+	body = binary.BigEndian.AppendUint32(body, 1000)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = append(body, kafkaSemanticString(topic)...)
+	body = binary.BigEndian.AppendUint32(body, 0)
+	body = append(body, []byte("record-payload")...)
+	return kafkaSemanticFrame(body)
+}
+
+func kafkaSemanticProduceResponse(correlationID int32, topic string, errorCode int16) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = append(body, kafkaSemanticString(topic)...)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = binary.BigEndian.AppendUint32(body, 0)
+	body = binary.BigEndian.AppendUint16(body, uint16(errorCode))
+	body = binary.BigEndian.AppendUint64(body, 123)
+	return kafkaSemanticFrame(body)
+}
+
+func TestTraceProtocolAllowedOptInGates(t *testing.T) {
+	if !traceProtocolAllowed(model.ProtoHTTP, false, false) ||
+		!traceProtocolAllowed(model.ProtoDNS, false, false) ||
+		!traceProtocolAllowed(model.ProtoRedis, false, false) {
 		t.Fatal("default semantic protocols should be allowed")
 	}
-	if traceProtocolAllowed(model.ProtoPgSQL, false) || traceProtocolAllowed(model.ProtoMySQL, false) {
-		t.Fatal("SQL protocols should be disabled by default")
+	if traceProtocolAllowed(model.ProtoPgSQL, false, false) ||
+		traceProtocolAllowed(model.ProtoMySQL, false, false) ||
+		traceProtocolAllowed(model.ProtoKafka, false, false) {
+		t.Fatal("opt-in protocols should be disabled by default")
 	}
-	if !traceProtocolAllowed(model.ProtoPgSQL, true) || !traceProtocolAllowed(model.ProtoMySQL, true) {
+	if !traceProtocolAllowed(model.ProtoPgSQL, true, false) || !traceProtocolAllowed(model.ProtoMySQL, true, false) {
 		t.Fatal("SQL protocols should be allowed when enableSQLSemantic is true")
+	}
+	if traceProtocolAllowed(model.ProtoKafka, true, false) {
+		t.Fatal("Kafka should not be enabled by the SQL flag")
+	}
+	if !traceProtocolAllowed(model.ProtoKafka, false, true) {
+		t.Fatal("Kafka should be allowed when enableKafkaSemantic is true")
 	}
 }
 
@@ -433,6 +482,124 @@ func TestSemanticEnricherMySQLErrorResponse(t *testing.T) {
 		respMD.SemanticStatusCode != 1122 ||
 		respMD.SemanticResult != model.SemanticResultError {
 		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherKafkaResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoKafka,
+		620,
+		51,
+		7_000,
+		kafkaSemanticProduceRequest(77, "orders.secret-tenant"),
+	)
+	reqMD := enricher.enrich(req, "kafka-client-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		reqMD.SemanticOperation != "PRODUCE" ||
+		reqMD.SemanticResource != "topic:orders.secret-tenant" ||
+		reqMD.SemanticAttributes["api"] != "PRODUCE" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	for _, forbidden := range []string{"record-payload", "client-a"} {
+		if strings.Contains(reqMD.SemanticResource, forbidden) {
+			t.Fatalf("request resource leaked %q: %q", forbidden, reqMD.SemanticResource)
+		}
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoKafka,
+		620,
+		51,
+		15_000,
+		kafkaSemanticProduceResponse(77, "orders.secret-tenant", 0),
+	)
+	respMD := enricher.enrich(resp, "kafka-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		respMD.SemanticOperation != "PRODUCE" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 8_000 {
+		t.Fatalf("LatencyNs = %d, want 8000", respMD.LatencyNs)
+	}
+}
+
+func TestSemanticEnricherKafkaErrorResponse(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoKafka,
+		621,
+		52,
+		7_000,
+		kafkaSemanticProduceRequest(78, "orders"),
+	)
+	_ = enricher.enrich(req, "kafka-client-abc12-def34")
+
+	resp := dataEventWithPayload(
+		model.ProtoKafka,
+		621,
+		52,
+		8_000,
+		kafkaSemanticProduceResponse(78, "orders", 3),
+	)
+	respMD := enricher.enrich(resp, "kafka-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		respMD.SemanticOperation != "PRODUCE" ||
+		respMD.SemanticStatus != "ERROR_3" ||
+		respMD.SemanticStatusCode != 3 ||
+		respMD.SemanticResult != model.SemanticResultError {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherKafkaSkipsUnmatchedResponse(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	resp := dataEventWithPayload(
+		model.ProtoKafka,
+		622,
+		53,
+		8_000,
+		kafkaSemanticProduceResponse(79, "orders", 0),
+	)
+	respMD := enricher.enrich(resp, "kafka-client-abc12-def34")
+	if respMD.SemanticProtocol != "" || respMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("unmatched response metadata = %+v, want empty", respMD)
+	}
+}
+
+func TestSemanticEnricherKafkaRequestMsgTypeAvoidsResponseMisclassification(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	pending := dataEventWithPayload(
+		model.ProtoKafka,
+		623,
+		54,
+		1_000,
+		kafkaSemanticProduceRequest(2, "old-topic"),
+	)
+	pending.MsgType = model.MsgRequest
+	_ = enricher.enrich(pending, "kafka-client-abc12-def34")
+
+	req := dataEventWithPayload(
+		model.ProtoKafka,
+		623,
+		54,
+		2_000,
+		kafkaSemanticProduceRequest(100, "new-topic"),
+	)
+	req.MsgType = model.MsgRequest
+	reqMD := enricher.enrich(req, "kafka-client-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		reqMD.SemanticResource != "topic:new-topic" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
 	}
 }
 

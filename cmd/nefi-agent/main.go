@@ -98,6 +98,7 @@ type agentConfig struct {
 	grpcUprobeTargets            []string
 	enableGRPCUprobe             bool
 	enableSQLSemantic            bool
+	enableKafkaSemantic          bool
 	enableOpenSSLUprobe          bool
 	dangerouslyEnableGoTLSUprobe bool
 	enableSocketSeed             bool
@@ -126,6 +127,7 @@ func parseConfig() agentConfig {
 	flag.BoolVar(&cfg.enableGRPCUprobe, "enable-grpc-uprobe", false, "enable Go gRPC semantic uprobes for opt-in application workloads")
 	flag.StringVar(&grpcUprobeTargets, "grpc-uprobe-targets", "", "comma-separated namespace/workload targets for Go gRPC semantic uprobes; metadata opt-in key nefi.io/grpc-uprobe=true is also supported")
 	flag.BoolVar(&cfg.enableSQLSemantic, "enable-sql-semantic", false, "enable PostgreSQL/MySQL semantic parsing for allowed application workloads")
+	flag.BoolVar(&cfg.enableKafkaSemantic, "enable-kafka-semantic", false, "enable Kafka semantic parsing for allowed application workloads")
 	flag.BoolVar(&cfg.enableOpenSSLUprobe, "enable-openssl-uprobe", false, "enable OpenSSL uprobes for allowed application workloads")
 	flag.BoolVar(&cfg.dangerouslyEnableGoTLSUprobe, "dangerously-enable-gotls-uprobe", false, "enable Go crypto/tls uprobes; experimental and disabled by default")
 	flag.BoolVar(&cfg.enableSocketSeed, "enable-socket-seed", false, "seed existing sockets for allowed application workloads")
@@ -165,12 +167,14 @@ func validateAgentConfig(cfg agentConfig) error {
 	return nil
 }
 
-func traceProtocolAllowed(protocol model.Protocol, enableSQLSemantic bool) bool {
+func traceProtocolAllowed(protocol model.Protocol, enableSQLSemantic bool, enableKafkaSemantic bool) bool {
 	switch protocol {
 	case model.ProtoHTTP, model.ProtoHTTP2, model.ProtoDNS, model.ProtoRedis, model.ProtoTLS, model.ProtoGRPCHeader:
 		return true
 	case model.ProtoPgSQL, model.ProtoMySQL:
 		return enableSQLSemantic
+	case model.ProtoKafka:
+		return enableKafkaSemantic
 	default:
 		return false
 	}
@@ -454,7 +458,7 @@ func main() {
 			continue
 		}
 
-		if !traceProtocolAllowed(event.Protocol, cfg.enableSQLSemantic) {
+		if !traceProtocolAllowed(event.Protocol, cfg.enableSQLSemantic, cfg.enableKafkaSemantic) {
 			metrics.IncEventsFiltered()
 			continue
 		}

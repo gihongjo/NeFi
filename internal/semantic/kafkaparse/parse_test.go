@@ -1,0 +1,119 @@
+package kafkaparse
+
+import (
+	"encoding/binary"
+	"strings"
+	"testing"
+)
+
+func kafkaFrame(body []byte) []byte {
+	payload := make([]byte, 4+len(body))
+	binary.BigEndian.PutUint32(payload[:4], uint32(len(body)))
+	copy(payload[4:], body)
+	return payload
+}
+
+func kafkaString(s string) []byte {
+	out := make([]byte, 2+len(s))
+	binary.BigEndian.PutUint16(out[:2], uint16(len(s)))
+	copy(out[2:], s)
+	return out
+}
+
+func kafkaNullableString(s string) []byte {
+	return kafkaString(s)
+}
+
+func produceRequest(correlationID int32, topic string) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint16(body, uint16(APIProduce))
+	body = binary.BigEndian.AppendUint16(body, 2)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, kafkaNullableString("client-a")...)
+	body = binary.BigEndian.AppendUint16(body, 1)    // required_acks
+	body = binary.BigEndian.AppendUint32(body, 1000) // timeout_ms
+	body = binary.BigEndian.AppendUint32(body, 1)    // topic_data count
+	body = append(body, kafkaString(topic)...)       // topic
+	body = binary.BigEndian.AppendUint32(body, 0)    // partition_data count
+	body = append(body, []byte("record-payload")...) // parser must ignore trailing record data
+	return kafkaFrame(body)
+}
+
+func produceResponse(correlationID int32, topic string, errorCode int16) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = binary.BigEndian.AppendUint32(body, 1) // responses count
+	body = append(body, kafkaString(topic)...)    // topic
+	body = binary.BigEndian.AppendUint32(body, 1) // partition responses count
+	body = binary.BigEndian.AppendUint32(body, 0) // partition
+	body = binary.BigEndian.AppendUint16(body, uint16(errorCode))
+	body = binary.BigEndian.AppendUint64(body, 123) // base_offset
+	return kafkaFrame(body)
+}
+
+func TestParseProduceRequest(t *testing.T) {
+	msg := ParseRequest(produceRequest(42, "orders.secret-tenant"))
+	if msg == nil {
+		t.Fatal("ParseRequest() = nil")
+	}
+	if msg.APIKey != APIProduce || msg.APIVersion != 2 || msg.CorrelationID != 42 ||
+		msg.Operation != "PRODUCE" || msg.Resource != "topic:orders.secret-tenant" ||
+		msg.Topic != "orders.secret-tenant" {
+		t.Fatalf("request = %+v", msg)
+	}
+	for _, forbidden := range []string{"record-payload", "client-a"} {
+		if strings.Contains(msg.Resource, forbidden) {
+			t.Fatalf("request resource leaked %q: %q", forbidden, msg.Resource)
+		}
+	}
+}
+
+func TestParseProduceResponseOK(t *testing.T) {
+	msg := ParseResponse(produceResponse(77, "orders", 0), APIProduce)
+	if msg == nil {
+		t.Fatal("ParseResponse() = nil")
+	}
+	if msg.CorrelationID != 77 || msg.Status != "OK" || msg.StatusCode != 0 || msg.Error {
+		t.Fatalf("response = %+v", msg)
+	}
+}
+
+func TestParseProduceResponseError(t *testing.T) {
+	msg := ParseResponse(produceResponse(77, "orders", 3), APIProduce)
+	if msg == nil {
+		t.Fatal("ParseResponse() = nil")
+	}
+	if msg.CorrelationID != 77 || msg.Status != "ERROR_3" || msg.StatusCode != 3 || !msg.Error {
+		t.Fatalf("response = %+v", msg)
+	}
+}
+
+func TestParseResponseCorrelationID(t *testing.T) {
+	correlationID, ok := ParseResponseCorrelationID(produceResponse(99, "orders", 0))
+	if !ok || correlationID != 99 {
+		t.Fatalf("ParseResponseCorrelationID() = %d/%v, want 99/true", correlationID, ok)
+	}
+}
+
+func TestParseRequestCapsTopic(t *testing.T) {
+	longTopic := strings.Repeat("tenant-", 30)
+	msg := ParseRequest(produceRequest(42, longTopic))
+	if msg == nil {
+		t.Fatal("ParseRequest() = nil")
+	}
+	if !msg.Truncated || !strings.HasSuffix(msg.Topic, "...") || len(msg.Topic) > maxKafkaTopicLen+3 {
+		t.Fatalf("topic/truncated = %q/%v", msg.Topic, msg.Truncated)
+	}
+}
+
+func TestParseTruncatedRequest(t *testing.T) {
+	payload := produceRequest(42, "orders")
+	payload = payload[:len(payload)-3]
+	msg := ParseRequest(payload)
+	if msg == nil {
+		t.Fatal("ParseRequest() = nil")
+	}
+	if !msg.Truncated {
+		t.Fatal("Truncated = false, want true")
+	}
+}

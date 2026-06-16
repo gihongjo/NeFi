@@ -13,6 +13,7 @@ import (
 	"github.com/gihongjo/nefi/internal/semantic/grpcparse"
 	"github.com/gihongjo/nefi/internal/semantic/http2parse"
 	"github.com/gihongjo/nefi/internal/semantic/httpparse"
+	"github.com/gihongjo/nefi/internal/semantic/kafkaparse"
 	"github.com/gihongjo/nefi/internal/semantic/mysqlparse"
 	"github.com/gihongjo/nefi/internal/semantic/pgsqlparse"
 	"github.com/gihongjo/nefi/internal/semantic/redisparse"
@@ -24,6 +25,7 @@ const (
 	semanticCleanupInterval = 10 * time.Second
 	semanticRedisMaxPending = 64
 	semanticSQLMaxPending   = 64
+	semanticKafkaMaxPending = 1024
 )
 
 var http2Preface = []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
@@ -95,6 +97,23 @@ type semanticSQLEntry struct {
 	expiresAt time.Time
 }
 
+type semanticKafkaKey struct {
+	podName       string
+	pid           uint32
+	fd            uint32
+	correlationID int32
+}
+
+type semanticKafkaEntry struct {
+	apiKey    int16
+	operation string
+	resource  string
+	topic     string
+	truncated bool
+	timestamp uint64
+	expiresAt time.Time
+}
+
 type semanticHpackEntry struct {
 	decoder   *hpack.Decoder
 	expiresAt time.Time
@@ -106,6 +125,7 @@ type semanticEnricher struct {
 	dnsCache      map[semanticDNSKey]semanticDNSEntry
 	redisCache    map[semanticConnKey][]semanticRedisEntry
 	sqlCache      map[semanticSQLKey][]semanticSQLEntry
+	kafkaCache    map[semanticKafkaKey]semanticKafkaEntry
 	hpackDecoders map[semanticConnKey]semanticHpackEntry
 	nextCleanup   time.Time
 }
@@ -117,6 +137,7 @@ func newSemanticEnricher() *semanticEnricher {
 		dnsCache:      make(map[semanticDNSKey]semanticDNSEntry),
 		redisCache:    make(map[semanticConnKey][]semanticRedisEntry),
 		sqlCache:      make(map[semanticSQLKey][]semanticSQLEntry),
+		kafkaCache:    make(map[semanticKafkaKey]semanticKafkaEntry),
 		hpackDecoders: make(map[semanticConnKey]semanticHpackEntry),
 		nextCleanup:   time.Now().Add(semanticCleanupInterval),
 	}
@@ -143,6 +164,8 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 		return e.enrichPostgreSQL(ev, podName)
 	case model.ProtoMySQL:
 		return e.enrichMySQL(ev, podName)
+	case model.ProtoKafka:
+		return e.enrichKafka(ev, podName)
 	default:
 		return agentgrpc.EventMetadata{}
 	}
@@ -586,6 +609,108 @@ func (e *semanticEnricher) popSQL(key semanticSQLKey) (semanticSQLEntry, bool) {
 	return entry, true
 }
 
+func (e *semanticEnricher) enrichKafka(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
+	if ev.MsgType == model.MsgRequest {
+		return e.enrichKafkaRequest(ev, podName)
+	}
+	if correlationID, ok := kafkaparse.ParseResponseCorrelationID(ev.Payload()); ok {
+		key := semanticKafkaKey{podName: podName, pid: ev.PID, fd: ev.FD, correlationID: correlationID}
+		if entry, found := e.popKafka(key); found {
+			resp := kafkaparse.ParseResponse(ev.Payload(), entry.apiKey)
+			if resp == nil {
+				return agentgrpc.EventMetadata{}
+			}
+			return kafkaResponseMetadata(entry, resp, ev.TimestampNs)
+		}
+	}
+	return e.enrichKafkaRequest(ev, podName)
+}
+
+func (e *semanticEnricher) enrichKafkaRequest(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
+	req := kafkaparse.ParseRequest(ev.Payload())
+	if req == nil {
+		return agentgrpc.EventMetadata{}
+	}
+	entry := semanticKafkaEntry{
+		apiKey:    req.APIKey,
+		operation: req.Operation,
+		resource:  req.Resource,
+		topic:     req.Topic,
+		truncated: req.Truncated,
+		timestamp: ev.TimestampNs,
+		expiresAt: time.Now().Add(semanticCacheTTL),
+	}
+	key := semanticKafkaKey{podName: podName, pid: ev.PID, fd: ev.FD, correlationID: req.CorrelationID}
+	e.setKafka(key, entry)
+	return agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolKafka,
+		SemanticOperation:  req.Operation,
+		SemanticResource:   req.Resource,
+		SemanticAttributes: kafkaAttributes(entry, ""),
+		SemanticTruncated:  req.Truncated,
+	}
+}
+
+func kafkaResponseMetadata(entry semanticKafkaEntry, resp *kafkaparse.Response, responseTs uint64) agentgrpc.EventMetadata {
+	result := model.SemanticResultSuccess
+	if resp.Error {
+		result = model.SemanticResultError
+	}
+	md := agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolKafka,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticStatusCode: resp.StatusCode,
+		SemanticStatus:     resp.Status,
+		SemanticResult:     result,
+		SemanticAttributes: kafkaAttributes(entry, resp.Status),
+		SemanticTruncated:  entry.truncated || resp.Truncated,
+	}
+	if entry.timestamp > 0 && responseTs >= entry.timestamp {
+		md.LatencyNs = responseTs - entry.timestamp
+	}
+	return md
+}
+
+func kafkaAttributes(entry semanticKafkaEntry, status string) map[string]string {
+	attrs := make(map[string]string, 4)
+	if entry.operation != "" {
+		attrs["api"] = entry.operation
+	}
+	if entry.topic != "" {
+		attrs["topic"] = entry.topic
+	}
+	if status != "" {
+		attrs["status"] = status
+	}
+	if entry.truncated {
+		attrs["truncated"] = "true"
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
+func (e *semanticEnricher) setKafka(key semanticKafkaKey, entry semanticKafkaEntry) {
+	if len(e.kafkaCache) >= semanticKafkaMaxPending {
+		for oldKey := range e.kafkaCache {
+			delete(e.kafkaCache, oldKey)
+			break
+		}
+	}
+	e.kafkaCache[key] = entry
+}
+
+func (e *semanticEnricher) popKafka(key semanticKafkaKey) (semanticKafkaEntry, bool) {
+	entry, ok := e.kafkaCache[key]
+	if !ok {
+		return semanticKafkaEntry{}, false
+	}
+	delete(e.kafkaCache, key)
+	return entry, true
+}
+
 func (e *semanticEnricher) setGRPC(key semanticGRPCKey, path string, ts uint64) {
 	e.grpcCache[key] = semanticGRPCEntry{
 		path:      path,
@@ -665,6 +790,11 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 			delete(e.sqlCache, k)
 		} else {
 			e.sqlCache[k] = keep
+		}
+	}
+	for k, entry := range e.kafkaCache {
+		if now.After(entry.expiresAt) {
+			delete(e.kafkaCache, k)
 		}
 	}
 	for k, entry := range e.hpackDecoders {
