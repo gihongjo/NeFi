@@ -5,7 +5,7 @@
   import { settings } from '../lib/settings.svelte.js';
   import { THEMES } from '../lib/themes.js';
   import { nsFilter } from '../lib/ns.svelte.js';
-  import { protocolDisplayLabel, protocolSummaryLabels } from '../lib/protocols.js';
+  import { protocolDisplayLabel, protocolFilterOptions, protocolSummaryLabels } from '../lib/protocols.js';
   import {
     buildTopologyGraph,
     edgeHasMetricDetails,
@@ -46,6 +46,7 @@
   let showTcpHints = $state(true);
   let showServiceBackends = $state(true);
   let showConnectedOnly = $state(false);
+  let selectedProtocols = $state([]);
   let visibleSummary = $state(emptyTopologySummary());
   let tooltip = $state({ visible: false, html: '', x: 0, y: 0 });
 
@@ -122,6 +123,24 @@
 
   function methodSummaryLabels(methods) {
     return protocolSummaryLabels((methods || []).map(m => m.protocol));
+  }
+
+  const protocolOptions = protocolFilterOptions();
+
+  function protocolChecked(protocol) {
+    return selectedProtocols.includes(protocol);
+  }
+
+  function toggleProtocol(protocol) {
+    if (selectedProtocols.includes(protocol)) {
+      selectedProtocols = selectedProtocols.filter(value => value !== protocol);
+      return;
+    }
+    selectedProtocols = [...selectedProtocols, protocol];
+  }
+
+  function clearProtocolFilter() {
+    selectedProtocols = [];
   }
 
   function sampleCountText(data) {
@@ -392,6 +411,7 @@
       showTcpHints,
       showServiceBackends,
       showConnectedOnly,
+      protocolFilter: selectedProtocols,
     });
   }
 
@@ -548,7 +568,7 @@
   }
 
   $effect(() => {
-    const _track = `${showTrafficMetrics}:${showTcpHints}:${showServiceBackends}:${showConnectedOnly}`;
+    const _track = `${showTrafficMetrics}:${showTcpHints}:${showServiceBackends}:${showConnectedOnly}:${selectedProtocols.join(',')}`;
     if (!cy || !currentData) return;
     const graph = buildGraph(currentData, nsFilter.active);
     visibleSummary = graph.summary;
@@ -668,6 +688,22 @@
         <input type="checkbox" bind:checked={showConnectedOnly} />
         Connected only
       </label>
+    </div>
+
+    <div class="protocol-filters" aria-label="프로토콜 필터">
+      {#each protocolOptions as protocol}
+        <label class:selected={protocolChecked(protocol.id)} title={`${protocol.label} edge만 표시합니다`}>
+          <input
+            type="checkbox"
+            checked={protocolChecked(protocol.id)}
+            onchange={() => toggleProtocol(protocol.id)}
+          />
+          {protocol.label}
+        </label>
+      {/each}
+      {#if selectedProtocols.length > 0}
+        <button class="filter-clear" onclick={clearProtocolFilter}>All</button>
+      {/if}
     </div>
 
     <div class="graph-summary" aria-label="표시 중인 토폴로지 요약" data-testid="topology-summary">
@@ -976,6 +1012,49 @@
     align-self: flex-end;
     padding-bottom: 2px;
     flex-wrap: wrap;
+  }
+
+  .protocol-filters {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-end;
+    flex-wrap: wrap;
+    max-width: min(720px, 100%);
+    padding-bottom: 1px;
+  }
+  .protocol-filters label {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 4px 8px;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    background: #0f172a;
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 1.2;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .protocol-filters label.selected {
+    border-color: #6366f1;
+    background: #1e1b4b;
+    color: #c4b5fd;
+  }
+  .protocol-filters input[type="checkbox"] {
+    width: 13px;
+    height: 13px;
+    accent-color: #6366f1;
+    cursor: pointer;
+  }
+  .filter-clear {
+    min-height: 28px;
+    padding: 4px 9px;
+    font-size: 12px;
+    align-self: center;
   }
 
   .graph-summary {

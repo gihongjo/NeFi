@@ -6,7 +6,7 @@ import {
   edgePanelDisplay,
   edgeTooltipDisplay,
 } from '../ui/src/lib/topologyGraph.js';
-import { protocolSummaryLabels } from '../ui/src/lib/protocols.js';
+import { protocolFilterOptions, protocolSummaryLabels } from '../ui/src/lib/protocols.js';
 
 const data = {
   nodes: [
@@ -332,6 +332,34 @@ const noServiceBackends = graph({ namespaceFilter: 'nefi-demo', showServiceBacke
 assert.deepEqual(ids(noServiceBackends, true), [
   'nefi-demo/client->10.0.0.15',
   'nefi-demo/client->nefi-demo/server',
+]);
+
+const httpProtocolOnly = graph({ namespaceFilter: 'nefi-demo', protocolFilter: ['http'] });
+assert.deepEqual(ids(httpProtocolOnly, true), ['nefi-demo/client->nefi-demo/server']);
+
+const tcpProtocolOnly = graph({ namespaceFilter: 'nefi-demo', protocolFilter: ['tcp'] });
+assert.deepEqual(ids(tcpProtocolOnly, true), [
+  'nefi-demo/client->10.0.0.15',
+  'nefi-demo/client->nefi-demo/server',
+]);
+
+const serviceBackendHiddenByProtocol = graph({ namespaceFilter: 'nefi-demo', protocolFilter: ['http'], showServiceBackends: true });
+assert.equal(serviceBackendHiddenByProtocol.summary.serviceBackendEdges, 0);
+assert(!ids(serviceBackendHiddenByProtocol, true).includes('service/nefi-demo/server->nefi-demo/server'));
+
+assert.deepEqual(protocolFilterOptions().map(protocol => protocol.id), [
+  'http',
+  'grpc',
+  'dns',
+  'redis',
+  'postgresql',
+  'mysql',
+  'kafka',
+  'amqp',
+  'nats',
+  'mongodb',
+  'cassandra',
+  'tcp',
 ]);
 
 const tcpOnlyConnected = graph({

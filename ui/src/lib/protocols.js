@@ -28,6 +28,21 @@ const PROTOCOL_PRIORITY = [
   'tcp',
 ];
 
+const PROTOCOL_FILTER_ORDER = [
+  'http',
+  'grpc',
+  'dns',
+  'redis',
+  'postgresql',
+  'mysql',
+  'kafka',
+  'amqp',
+  'nats',
+  'mongodb',
+  'cassandra',
+  'tcp',
+];
+
 const SUMMARY_LABELS = {
   http: {
     count: 'methods',
@@ -147,4 +162,11 @@ export function protocolLabelStyle(protocols) {
 export function protocolSummaryLabels(protocols) {
   const protocol = primarySemanticProtocol(protocols);
   return SUMMARY_LABELS[protocol] || DEFAULT_SUMMARY_LABELS;
+}
+
+export function protocolFilterOptions() {
+  return PROTOCOL_FILTER_ORDER.map(protocol => ({
+    id: protocol,
+    label: protocolDisplayLabel(protocol),
+  }));
 }
