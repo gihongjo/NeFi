@@ -11,6 +11,7 @@ EXPECT_SQL="${NEFI_SMOKE_EXPECT_SQL:-0}"
 EXPECT_KAFKA="${NEFI_SMOKE_EXPECT_KAFKA:-0}"
 EXPECT_AMQP="${NEFI_SMOKE_EXPECT_AMQP:-0}"
 EXPECT_NATS="${NEFI_SMOKE_EXPECT_NATS:-0}"
+EXPECT_MONGO="${NEFI_SMOKE_EXPECT_MONGO:-0}"
 
 case "$OUTPUT" in
   full|summary)
@@ -73,6 +74,19 @@ case "$EXPECT_NATS" in
     ;;
 esac
 
+case "$EXPECT_MONGO" in
+  1|true|TRUE|yes|YES)
+    EXPECT_MONGO=1
+    ;;
+  0|false|FALSE|no|NO)
+    EXPECT_MONGO=0
+    ;;
+  *)
+    echo "[smoke] NEFI_SMOKE_EXPECT_MONGO must be 0/1 or true/false, got: ${EXPECT_MONGO}" >&2
+    exit 2
+    ;;
+esac
+
 pf_log="${TMPDIR:-/tmp}/nefi-port-forward.$$"
 pf_pid=""
 
@@ -106,7 +120,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" "$EXPECT_KAFKA" "$EXPECT_AMQP" "$EXPECT_NATS" <<'PY'
+python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" "$EXPECT_KAFKA" "$EXPECT_AMQP" "$EXPECT_NATS" "$EXPECT_MONGO" <<'PY'
 import base64
 import hashlib
 import json
@@ -126,6 +140,7 @@ expect_sql = sys.argv[5] == "1"
 expect_kafka = sys.argv[6] == "1"
 expect_amqp = sys.argv[7] == "1"
 expect_nats = sys.argv[8] == "1"
+expect_mongo = sys.argv[9] == "1"
 base = f"http://127.0.0.1:{port}"
 deadline = time.time() + wait_seconds
 
@@ -284,6 +299,8 @@ def summarize_smoke(last):
             "amqp_detail_ok": bool(last.get("amqp_detail_ok")),
             "nats_edges": len(last.get("nats_edges") or []),
             "nats_detail_ok": bool(last.get("nats_detail_ok")),
+            "mongo_edges": len(last.get("mongo_edges") or []),
+            "mongo_detail_ok": bool(last.get("mongo_detail_ok")),
             "external_ip_edges": len(last.get("external_ip_edges") or []),
             "node_edges": len(last.get("node_edges") or []),
             "service_edges": len(last.get("service_edges") or []),
@@ -302,6 +319,7 @@ def summarize_smoke(last):
         "sample_kafka_edge": summarize_edge((last.get("kafka_edges") or [None])[0]),
         "sample_amqp_edge": summarize_edge((last.get("amqp_edges") or [None])[0]),
         "sample_nats_edge": summarize_edge((last.get("nats_edges") or [None])[0]),
+        "sample_mongo_edge": summarize_edge((last.get("mongo_edges") or [None])[0]),
         "sample_external_ip_edge": summarize_edge((last.get("external_ip_edges") or [None])[0]),
         "sample_node_edge": summarize_edge((last.get("node_edges") or [None])[0]),
         "sample_service_edge": summarize_edge((last.get("service_edges") or [None])[0]),
@@ -319,6 +337,8 @@ def summarize_smoke(last):
         "amqp_detail_error": last.get("amqp_detail_error"),
         "nats_detail": last.get("nats_detail"),
         "nats_detail_error": last.get("nats_detail_error"),
+        "mongo_detail": last.get("mongo_detail"),
+        "mongo_detail_error": last.get("mongo_detail_error"),
         "websocket_payload_error": last.get("websocket_payload_error"),
     }
 
@@ -469,6 +489,33 @@ def is_nats_detail(detail):
             method.get("protocol") == "nats"
             and method.get("method") == "PUBLISH"
             and "nefi.demo" in path
+            and (method.get("total") or 0) > 0
+        ):
+            return True
+    return False
+
+
+def is_mongo_edge(edge):
+    src = edge.get("source", "")
+    dst = edge.get("target", "")
+    total = edge.get("total") or 0
+    return (
+        src == f"{demo_ns}/mongodb-trafficgen"
+        and "mongodb" in dst
+        and total > 0
+        and has_semantic_summary(edge, "mongodb")
+    )
+
+
+def is_mongo_detail(detail):
+    if not detail or (detail.get("matched_events") or 0) <= 0:
+        return False
+    for method in detail.get("methods") or []:
+        path = method.get("path") or ""
+        if (
+            method.get("protocol") == "mongodb"
+            and method.get("method") in ("FIND", "UPDATE", "INSERT")
+            and "demo_items" in path
             and (method.get("total") or 0) > 0
         ):
             return True
@@ -689,6 +736,7 @@ while time.time() < deadline:
     kafka_edges = [edge for edge in edges if is_kafka_edge(edge)]
     amqp_edges = [edge for edge in edges if is_amqp_edge(edge)]
     nats_edges = [edge for edge in edges if is_nats_edge(edge)]
+    mongo_edges = [edge for edge in edges if is_mongo_edge(edge)]
     allowed_dns_endpoint_ids = {
         edge.get("target", "")
         for edge in dns_edges
@@ -718,6 +766,9 @@ while time.time() < deadline:
     nats_detail = None
     nats_detail_ok = False
     nats_detail_error = ""
+    mongo_detail = None
+    mongo_detail_ok = False
+    mongo_detail_error = ""
     if grpc_edges:
         try:
             grpc_latency = fetch_edge_latency(grpc_edges[0])
@@ -754,6 +805,12 @@ while time.time() < deadline:
             nats_detail_ok = is_nats_detail(nats_detail)
         except Exception as exc:
             nats_detail_error = str(exc)
+    if mongo_edges:
+        try:
+            mongo_detail = fetch_edge_latency(mongo_edges[0])
+            mongo_detail_ok = is_mongo_detail(mongo_detail)
+        except Exception as exc:
+            mongo_detail_error = str(exc)
 
     last = {
         "event_count": len(events),
@@ -787,6 +844,10 @@ while time.time() < deadline:
         "nats_detail_ok": nats_detail_ok,
         "nats_detail_error": nats_detail_error,
         "nats_detail": summarize_sql_latency(nats_detail),
+        "mongo_edges": mongo_edges[:5],
+        "mongo_detail_ok": mongo_detail_ok,
+        "mongo_detail_error": mongo_detail_error,
+        "mongo_detail": summarize_sql_latency(mongo_detail),
         "external_ip_edges": external_ip_edges[:5],
         "node_edges": node_edges[:5],
         "service_edges": service_edges[:5],
@@ -821,6 +882,7 @@ while time.time() < deadline:
         and (not expect_kafka or (kafka_edges and kafka_latency_ok))
         and (not expect_amqp or (amqp_edges and amqp_detail_ok))
         and (not expect_nats or (nats_edges and nats_detail_ok))
+        and (not expect_mongo or (mongo_edges and mongo_detail_ok))
         and external_ip_edges
         and node_edges
         and service_edges
@@ -840,7 +902,8 @@ sql_expectation = ", PostgreSQL and MySQL semantic edges and latency details" if
 kafka_expectation = ", Kafka semantic edge and latency detail" if expect_kafka else ""
 amqp_expectation = ", AMQP semantic edge and detail" if expect_amqp else ""
 nats_expectation = ", NATS semantic edge and detail" if expect_nats else ""
-print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no unexpected namespace endpoints")
+mongo_expectation = ", MongoDB semantic edge and detail" if expect_mongo else ""
+print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no unexpected namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

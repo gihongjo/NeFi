@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb
+  namespace: nefi-demo
+  labels:
+    app: mongodb
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongodb
+  template:
+    metadata:
+      labels:
+        app: mongodb
+    spec:
+      containers:
+        - name: mongodb
+          image: docker.io/library/mongo@sha256:3dfcd54118850ef1dc583ce991fecca8bba8a9eeccb1ea62a662e2a9c24f5b81
+          args:
+            - --bind_ip_all
+            - --wiredTigerCacheSizeGB=0.25
+          ports:
+            - containerPort: 27017
+              name: mongodb
+          readinessProbe:
+            tcpSocket:
+              port: 27017
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb
+  namespace: nefi-demo
+spec:
+  selector:
+    app: mongodb
+  ports:
+    - name: mongodb
+      port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: mongodb-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongodb-trafficgen
+  template:
+    metadata:
+      labels:
+        app: mongodb-trafficgen
+    spec:
+      containers:
+        - name: mongosh
+          image: docker.io/library/mongo@sha256:3dfcd54118850ef1dc583ce991fecca8bba8a9eeccb1ea62a662e2a9c24f5b81
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              while true; do
+                mongosh "mongodb://mongodb:27017/nefi?directConnection=true" --quiet --eval '
+                  db.demo_items.updateOne({_id: 1}, {$set: {note: "nefi"}}, {upsert: true});
+                  db.demo_items.findOne({_id: 1});
+                ' >/dev/null 2>&1 || true
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 25m
+              memory: 96Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi

@@ -241,6 +241,13 @@ NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리�
 - `make demo-nats-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_NATS=1`로 NATS publish semantic edge와 edge detail을 요구한다.
 - 검증 후 `make demo-nats-down`으로 NATS demo workload만 제거한다.
 
+MongoDB 검증도 기본 demo에 포함하지 않고 선택형 MongoDB demo로 분리한다.
+
+- agent canary 설정에서 `enable_mongo_semantic=true`를 명시적으로 켠다.
+- `make demo-mongo-up`으로 plaintext MongoDB server와 `mongodb-trafficgen` `mongosh` loop를 추가한다.
+- `make demo-mongo-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_MONGO=1`로 MongoDB command semantic edge와 `demo_items` collection detail을 요구한다.
+- 검증 후 `make demo-mongo-down`으로 MongoDB demo workload만 제거한다.
+
 공통 검증:
 
 - parser unit test: 정상 frame, truncated frame, malformed payload, redaction.

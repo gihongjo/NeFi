@@ -13,6 +13,7 @@
         demo-kafka-up demo-kafka-test demo-kafka-down \
         demo-amqp-up demo-amqp-test demo-amqp-down \
         demo-nats-up demo-nats-test demo-nats-down \
+        demo-mongo-up demo-mongo-test demo-mongo-down \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -380,6 +381,17 @@ demo-nats-test:
 demo-nats-down:
 	$(KUBECTL) delete -f deploy/demo-nats-workloads.yaml --ignore-not-found
 
+demo-mongo-up:
+	$(KUBECTL) apply -f deploy/demo-mongo-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mongodb --timeout=240s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mongodb-trafficgen --timeout=180s
+
+demo-mongo-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_MONGO=1 scripts/k8s-smoke-test.sh
+
+demo-mongo-down:
+	$(KUBECTL) delete -f deploy/demo-mongo-workloads.yaml --ignore-not-found
+
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
 	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
@@ -500,6 +512,9 @@ help:
 	@echo "  make demo-nats-up                Apply optional NATS protocol demo workloads"
 	@echo "  make demo-nats-test              Smoke-test base demo plus NATS; requires demo-up and enable_nats_semantic=true"
 	@echo "  make demo-nats-down              Delete optional NATS protocol demo workloads"
+	@echo "  make demo-mongo-up               Apply optional MongoDB protocol demo workloads"
+	@echo "  make demo-mongo-test             Smoke-test base demo plus MongoDB; requires demo-up and enable_mongo_semantic=true"
+	@echo "  make demo-mongo-down             Delete optional MongoDB protocol demo workloads"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"
