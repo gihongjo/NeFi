@@ -40,6 +40,15 @@ mutate_render() {
     missing-agent-tuning)
       sed '/grpc_uprobe_scan_interval:/d'
       ;;
+    missing-protocol-semantic-setting)
+      sed '/enable_kafka_semantic:/d'
+      ;;
+    missing-protocol-semantic-arg)
+      sed '/--enable-kafka-semantic=$(NEFI_ENABLE_KAFKA_SEMANTIC)/d'
+      ;;
+    invalid-protocol-semantic-bool)
+      sed 's/enable_kafka_semantic: "false"/enable_kafka_semantic: "maybe"/g'
+      ;;
     invalid-sender-queue-size)
       sed 's/sender_queue_size: "512"/sender_queue_size: "0"/g'
       ;;
@@ -160,6 +169,15 @@ expect_failure "trace-scope-namespaces" "trace_scope must remain all-app-namespa
 
 echo "[ci] deploy verifier rejects missing agent tuning settings"
 expect_failure "missing-agent-tuning" "missing agent gRPC uprobe scan interval setting"
+
+echo "[ci] deploy verifier rejects missing protocol semantic setting"
+expect_failure "missing-protocol-semantic-setting" "missing agent Kafka semantic enable setting"
+
+echo "[ci] deploy verifier rejects missing protocol semantic arg"
+expect_failure "missing-protocol-semantic-arg" "missing agent Kafka semantic enable arg"
+
+echo "[ci] deploy verifier rejects invalid protocol semantic bool"
+expect_failure "invalid-protocol-semantic-bool" "enable_kafka_semantic must be true or false"
 
 echo "[ci] deploy verifier rejects invalid sender queue size"
 expect_failure "invalid-sender-queue-size" "sender_queue_size must be a positive integer"

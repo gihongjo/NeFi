@@ -67,6 +67,55 @@ data:
 - target을 넓힌 뒤에는 `make demo-overhead` 또는 운영 equivalent로 `grpc_uprobe_failed`, `grpc_uprobe_retry_pending`, `bpf_grpc_ringbuf_reserve_failed`를 확인한다.
 - `enable_grpc_uprobe: "false"`로 바꾸면 gRPC method/status/latency 수집은 중단되고 TCP edge만 남는다.
 
+## Protocol Semantic Opt-in
+
+HTTP, gRPC, DNS, Redis는 현재 기본 semantic path에 포함된다. SQL, Kafka, AMQP, NATS, MongoDB, Cassandra는 parser와 agent pipeline이 준비되어 있지만 운영 기본값은 모두 `false`다. 새 프로토콜은 먼저 canary overlay에서 켜고, drop/reserve failure와 CPU/memory 기준을 통과한 뒤 prod 확장을 판단한다.
+
+agent ConfigMap:
+
+| Key | Flag | 대상 protocol | 기본값 |
+| --- | --- | --- | --- |
+| `enable_sql_semantic` | `--enable-sql-semantic` | PostgreSQL/MySQL | `false` |
+| `enable_kafka_semantic` | `--enable-kafka-semantic` | Kafka | `false` |
+| `enable_amqp_semantic` | `--enable-amqp-semantic` | AMQP | `false` |
+| `enable_nats_semantic` | `--enable-nats-semantic` | NATS | `false` |
+| `enable_mongo_semantic` | `--enable-mongo-semantic` | MongoDB | `false` |
+| `enable_cassandra_semantic` | `--enable-cassandra-semantic` | Cassandra CQL | `false` |
+
+원칙:
+
+- raw payload, message body, query 원문, document 원문, bind value, key/value는 agent 밖으로 보내지 않는다.
+- SQL/CQL은 query fingerprint와 operation만 보낸다.
+- Kafka/AMQP/NATS/Redis는 topic, queue, subject, command 같은 metadata만 cap을 적용해 보낸다.
+- MongoDB는 command와 namespace metadata만 보낸다.
+- protocol flag는 ConfigMap에 boolean 문자열 `true` 또는 `false`로 둔다. `make deploy-verify`가 key, args, boolean 형식을 확인한다.
+
+canary 절차:
+
+```bash
+# 예: Kafka semantic만 canary에서 활성화
+kubectl -n nefi patch configmap nefi-agent-config --type merge \
+  -p '{"data":{"enable_kafka_semantic":"true"}}'
+make agent-restart
+make demo-test
+make demo-overhead
+```
+
+운영 반영은 overlay 파일을 수정한 뒤 수행한다.
+
+```bash
+make deploy-verify
+make deploy-diff-canary
+make deploy-canary
+```
+
+통과 기준:
+
+- `events_dropped`, sender queue drop, server hub/store drop이 증가하지 않는다.
+- `bpf_*_reserve_failed`가 지속 증가하지 않는다.
+- agent/server CPU와 memory가 resource budget 안에 남는다.
+- Topology/Latency UI에서 새 protocol badge와 summary가 metadata-only로 표시된다.
+
 ## 운영 튜닝 설정
 
 운영자가 workload 규모에 맞춰 조정할 수 있는 값은 manifest ConfigMap과 binary flag가 일치해야 한다. `make deploy-verify`는 렌더된 base/canary/prod manifest에 아래 설정과 args가 모두 있는지 확인한다.

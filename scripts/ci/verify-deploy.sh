@@ -109,6 +109,16 @@ require_duration() {
   fi
 }
 
+require_bool() {
+  local value="$1"
+  local reason="$2"
+
+  if [[ "$value" != "true" && "$value" != "false" ]]; then
+    echo "[ci] ${reason} must be true or false, got: ${value:-<empty>}" >&2
+    return 1
+  fi
+}
+
 reject_system_grpc_targets() {
   local targets="$1"
   local target namespace system_namespace
@@ -213,7 +223,14 @@ require_agent_settings() {
   local trace_scope
   local exclude_namespaces
   local deny_processes
+  local enable_grpc_uprobe
   local grpc_uprobe_targets
+  local enable_sql_semantic
+  local enable_kafka_semantic
+  local enable_amqp_semantic
+  local enable_nats_semantic
+  local enable_mongo_semantic
+  local enable_cassandra_semantic
   local allowed_pid_refresh_interval
   local grpc_uprobe_scan_interval
   local conn_scan_interval
@@ -229,6 +246,12 @@ require_agent_settings() {
   require_text "$file" "sender_queue_size:" "agent sender queue size setting"
   require_text "$file" "enable_grpc_uprobe:" "agent gRPC uprobe enable setting"
   require_text "$file" "grpc_uprobe_targets:" "agent gRPC uprobe target setting"
+  require_text "$file" "enable_sql_semantic:" "agent SQL semantic enable setting"
+  require_text "$file" "enable_kafka_semantic:" "agent Kafka semantic enable setting"
+  require_text "$file" "enable_amqp_semantic:" "agent AMQP semantic enable setting"
+  require_text "$file" "enable_nats_semantic:" "agent NATS semantic enable setting"
+  require_text "$file" "enable_mongo_semantic:" "agent Mongo semantic enable setting"
+  require_text "$file" "enable_cassandra_semantic:" "agent Cassandra semantic enable setting"
   require_text "$file" '--trace-scope=$(NEFI_TRACE_SCOPE)' "agent trace scope arg"
   require_text "$file" '--exclude-namespaces=$(NEFI_EXCLUDE_NAMESPACES)' "agent namespace exclude arg"
   require_text "$file" '--deny-processes=$(NEFI_DENY_PROCESSES)' "agent process deny arg"
@@ -238,6 +261,12 @@ require_agent_settings() {
   require_text "$file" '--sender-queue-size=$(NEFI_SENDER_QUEUE_SIZE)' "agent sender queue size arg"
   require_text "$file" '--enable-grpc-uprobe=$(NEFI_ENABLE_GRPC_UPROBE)' "agent gRPC uprobe enable arg"
   require_text "$file" '--grpc-uprobe-targets=$(NEFI_GRPC_UPROBE_TARGETS)' "agent gRPC uprobe target arg"
+  require_text "$file" '--enable-sql-semantic=$(NEFI_ENABLE_SQL_SEMANTIC)' "agent SQL semantic enable arg"
+  require_text "$file" '--enable-kafka-semantic=$(NEFI_ENABLE_KAFKA_SEMANTIC)' "agent Kafka semantic enable arg"
+  require_text "$file" '--enable-amqp-semantic=$(NEFI_ENABLE_AMQP_SEMANTIC)' "agent AMQP semantic enable arg"
+  require_text "$file" '--enable-nats-semantic=$(NEFI_ENABLE_NATS_SEMANTIC)' "agent NATS semantic enable arg"
+  require_text "$file" '--enable-mongo-semantic=$(NEFI_ENABLE_MONGO_SEMANTIC)' "agent Mongo semantic enable arg"
+  require_text "$file" '--enable-cassandra-semantic=$(NEFI_ENABLE_CASSANDRA_SEMANTIC)' "agent Cassandra semantic enable arg"
   require_text "$file" '--enable-openssl-uprobe=false' "agent OpenSSL uprobe disabled arg"
   require_text "$file" '--dangerously-enable-gotls-uprobe=false' "agent Go TLS uprobe disabled arg"
   require_text "$file" '--log-payload=false' "agent payload logging disabled arg"
@@ -246,7 +275,14 @@ require_agent_settings() {
   trace_scope="$(extract_config_value "$file" trace_scope)"
   exclude_namespaces="$(extract_config_value "$file" exclude_namespaces)"
   deny_processes="$(extract_config_value "$file" deny_processes)"
+  enable_grpc_uprobe="$(extract_config_value "$file" enable_grpc_uprobe)"
   grpc_uprobe_targets="$(extract_config_value "$file" grpc_uprobe_targets)"
+  enable_sql_semantic="$(extract_config_value "$file" enable_sql_semantic)"
+  enable_kafka_semantic="$(extract_config_value "$file" enable_kafka_semantic)"
+  enable_amqp_semantic="$(extract_config_value "$file" enable_amqp_semantic)"
+  enable_nats_semantic="$(extract_config_value "$file" enable_nats_semantic)"
+  enable_mongo_semantic="$(extract_config_value "$file" enable_mongo_semantic)"
+  enable_cassandra_semantic="$(extract_config_value "$file" enable_cassandra_semantic)"
   allowed_pid_refresh_interval="$(extract_config_value "$file" allowed_pid_refresh_interval)"
   grpc_uprobe_scan_interval="$(extract_config_value "$file" grpc_uprobe_scan_interval)"
   conn_scan_interval="$(extract_config_value "$file" conn_scan_interval)"
@@ -267,6 +303,13 @@ require_agent_settings() {
   require_duration "$grpc_uprobe_scan_interval" "grpc_uprobe_scan_interval"
   require_duration "$conn_scan_interval" "conn_scan_interval"
   require_positive_int "$sender_queue_size" "sender_queue_size"
+  require_bool "$enable_grpc_uprobe" "enable_grpc_uprobe"
+  require_bool "$enable_sql_semantic" "enable_sql_semantic"
+  require_bool "$enable_kafka_semantic" "enable_kafka_semantic"
+  require_bool "$enable_amqp_semantic" "enable_amqp_semantic"
+  require_bool "$enable_nats_semantic" "enable_nats_semantic"
+  require_bool "$enable_mongo_semantic" "enable_mongo_semantic"
+  require_bool "$enable_cassandra_semantic" "enable_cassandra_semantic"
   reject_system_grpc_targets "$grpc_uprobe_targets"
 }
 

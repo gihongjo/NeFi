@@ -14,6 +14,12 @@ data:
   sender_queue_size: "512"
   enable_grpc_uprobe: "true"
   grpc_uprobe_targets: ""
+  enable_sql_semantic: "false"
+  enable_kafka_semantic: "false"
+  enable_amqp_semantic: "false"
+  enable_nats_semantic: "false"
+  enable_mongo_semantic: "false"
+  enable_cassandra_semantic: "false"
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -79,6 +85,12 @@ spec:
             - --sender-queue-size=$(NEFI_SENDER_QUEUE_SIZE)
             - --enable-grpc-uprobe=$(NEFI_ENABLE_GRPC_UPROBE)
             - --grpc-uprobe-targets=$(NEFI_GRPC_UPROBE_TARGETS)
+            - --enable-sql-semantic=$(NEFI_ENABLE_SQL_SEMANTIC)
+            - --enable-kafka-semantic=$(NEFI_ENABLE_KAFKA_SEMANTIC)
+            - --enable-amqp-semantic=$(NEFI_ENABLE_AMQP_SEMANTIC)
+            - --enable-nats-semantic=$(NEFI_ENABLE_NATS_SEMANTIC)
+            - --enable-mongo-semantic=$(NEFI_ENABLE_MONGO_SEMANTIC)
+            - --enable-cassandra-semantic=$(NEFI_ENABLE_CASSANDRA_SEMANTIC)
             - --enable-openssl-uprobe=false
             - --dangerously-enable-gotls-uprobe=false
             - --enable-socket-seed=true
@@ -141,6 +153,36 @@ spec:
                 configMapKeyRef:
                   name: nefi-agent-config
                   key: grpc_uprobe_targets
+            - name: NEFI_ENABLE_SQL_SEMANTIC
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-agent-config
+                  key: enable_sql_semantic
+            - name: NEFI_ENABLE_KAFKA_SEMANTIC
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-agent-config
+                  key: enable_kafka_semantic
+            - name: NEFI_ENABLE_AMQP_SEMANTIC
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-agent-config
+                  key: enable_amqp_semantic
+            - name: NEFI_ENABLE_NATS_SEMANTIC
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-agent-config
+                  key: enable_nats_semantic
+            - name: NEFI_ENABLE_MONGO_SEMANTIC
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-agent-config
+                  key: enable_mongo_semantic
+            - name: NEFI_ENABLE_CASSANDRA_SEMANTIC
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-agent-config
+                  key: enable_cassandra_semantic
             - name: NODE_NAME
               valueFrom:
                 fieldRef:

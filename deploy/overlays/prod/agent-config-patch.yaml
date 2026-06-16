@@ -15,3 +15,9 @@ data:
   # Empty means only workloads with nefi.io/grpc-uprobe=true|enabled opt in.
   # Set comma-separated namespace/workload entries such as nefi-demo/grpcbin.
   grpc_uprobe_targets: ""
+  enable_sql_semantic: "false"
+  enable_kafka_semantic: "false"
+  enable_amqp_semantic: "false"
+  enable_nats_semantic: "false"
+  enable_mongo_semantic: "false"
+  enable_cassandra_semantic: "false"
