@@ -45,6 +45,7 @@ echo "[ci] k8s smoke script covers DNS and Redis semantic edges"
 require_text scripts/k8s-smoke-test.sh "DNS semantic edge"
 require_text scripts/k8s-smoke-test.sh "Redis semantic edge"
 require_text scripts/k8s-smoke-test.sh "dns_remote_endpoint_allowed"
+require_text scripts/k8s-smoke-test.sh "dns-trafficgen"
 
 echo "[ci] k8s check scripts reject invalid output modes"
 require_invalid_output_mode \

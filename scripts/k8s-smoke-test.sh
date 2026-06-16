@@ -258,7 +258,7 @@ def dns_remote_endpoint_allowed(endpoint, endpoint_type):
 def is_dns_edge(edge):
     src = edge.get("source", "")
     return (
-        src.startswith(f"{demo_ns}/")
+        src == f"{demo_ns}/dns-trafficgen"
         and has_semantic_summary(edge, "dns")
         and dns_remote_endpoint_allowed(edge.get("target", ""), edge.get("target_type", ""))
     )

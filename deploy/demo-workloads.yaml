@@ -212,6 +212,43 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  name: dns-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: dns-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dns-trafficgen
+  template:
+    metadata:
+      labels:
+        app: dns-trafficgen
+    spec:
+      containers:
+        - name: nslookup
+          image: docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                nslookup catalog.nefi-demo.svc.cluster.local >/dev/null 2>&1 || true
+                nslookup redis.nefi-demo.svc.cluster.local >/dev/null 2>&1 || true
+                nslookup grpcbin.nefi-demo.svc.cluster.local >/dev/null 2>&1 || true
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
   name: redis-trafficgen
   namespace: nefi-demo
   labels:

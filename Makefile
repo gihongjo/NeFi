@@ -310,6 +310,7 @@ demo-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/payments --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/redis --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/http-trafficgen --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/dns-trafficgen --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/redis-trafficgen --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/external-trafficgen --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/node-trafficgen --timeout=180s
