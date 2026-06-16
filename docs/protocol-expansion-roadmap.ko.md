@@ -26,7 +26,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `redis` | Redis RESP metadata-only 1차 pipeline | command, redacted key shape, OK/ERR, latency |
 | `postgresql` | PostgreSQL simple query metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, SQLSTATE, latency |
 | `mysql` | MySQL COM_QUERY metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, error code/SQLSTATE, latency |
-| `kafka` | Kafka Produce/header metadata-only 1차 pipeline, 기본 off | api key, capped topic, error code, latency |
+| `kafka` | Kafka Produce metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver metadata-only 1차 pipeline, 기본 off | publish/deliver, capped exchange/routing key, observed count |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, 기본 off | publish/subscribe/message, capped subject, error |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off | command, capped collection, observed count |
@@ -46,7 +46,7 @@ BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
 | 7 | Redis | metadata-only semantic pipeline 1차 연결, demo/soak 검증 필요 |
 | 8 | NATS | metadata-only semantic pipeline 1차 연결, `--enable-nats-semantic` 기본 off |
 | 9 | Mongo | metadata-only semantic pipeline 1차 연결, `--enable-mongo-semantic` 기본 off |
-| 10 | Kafka | metadata-only semantic pipeline 1차 연결, `--enable-kafka-semantic` 기본 off |
+| 10 | Kafka | Produce legacy/flexible frame metadata-only semantic pipeline 1차 연결, `--enable-kafka-semantic` 기본 off |
 | 12 | AMQP | metadata-only semantic pipeline 1차 연결, `--enable-amqp-semantic` 기본 off |
 | 13 | TLS | uprobe 구현 존재, 기본 manifest off |
 | 14 | GRPC_HDR | Go gRPC uprobe semantic metric 사용 |
@@ -206,7 +206,7 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 | DNS | dnsutils 또는 busybox nslookup loop | DNS semantic edge와 rcode summary 표시 |
 | Redis | 기존 redis demo 확장 | Redis command summary와 TCP fallback 병합 |
 | PostgreSQL/MySQL | 경량 DB + client loop | SQL operation summary와 query 원문 미노출 |
-| Kafka | single broker + producer/consumer | topic summary와 broker edge 표시 |
+| Kafka | single broker + producer/consumer | Produce topic summary와 broker edge 표시 |
 | AMQP/NATS | broker + pub/sub client | queue/subject summary 표시 |
 | MongoDB/Cassandra | 경량 server + client | command/operation summary 표시 |
 
