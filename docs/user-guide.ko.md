@@ -1,0 +1,432 @@
+# nefi 사용자 가이드
+
+이 문서는 nefi를 Kubernetes 클러스터에 배포하고, topology UI를 열어 네트워크 흐름을 해석하며, 기본 검증과 문제 대응을 수행하는 운영자용 가이드다. 내부 구조 설명은 [architecture-runtime.ko.md](architecture-runtime.ko.md), 배포 절차의 세부 기준은 [deployment.ko.md](deployment.ko.md), 설정값은 [configuration.ko.md](configuration.ko.md)를 기준으로 한다.
+
+## 대상 사용자
+
+이 문서는 다음 작업을 수행하는 사용자를 대상으로 한다.
+
+- application namespace 전체의 서비스 간 네트워크 흐름을 보고 싶은 운영자
+- canary 노드에서 nefi agent를 먼저 검증한 뒤 prod 범위로 확장하려는 사용자
+- topology edge가 실제 HTTP/gRPC metric인지, TCP 연결 힌트인지, Kubernetes Service metadata인지 구분해야 하는 사용자
+- nefi가 클러스터에 주는 오버헤드를 확인하고 배포 중단 또는 확장 여부를 판단해야 하는 사용자
+
+## 핵심 개념
+
+nefi는 두 컴포넌트로 동작한다.
+
+| 컴포넌트 | 역할 |
+| --- | --- |
+| `nefi-agent` | 각 노드에서 eBPF event를 읽고 Kubernetes metadata를 붙인 뒤 server로 전송한다. DaemonSet으로 실행된다. |
+| `nefi-server` | agent event를 수집하고 topology, dashboard, REST API, WebSocket UI를 제공한다. Deployment 1개 replica로 실행된다. |
+
+기본 Service는 두 개로 나뉜다.
+
+| Service | Port | 용도 |
+| --- | --- | --- |
+| `nefi-server` | `8080` | HTTP/API/UI/WebSocket 읽기 경로 |
+| `nefi-collector` | `9090` | agent event와 telemetry write 경로 |
+
+운영자가 브라우저로 접근하는 대상은 기본적으로 `nefi-server:8080`이다. `nefi-collector:9090`은 agent 전용 write 경로로 보고, ingress나 port-forward 대상으로 쓰지 않는다.
+
+## 빠른 시작 요약
+
+처음 검증할 때는 아래 순서만 먼저 따른다.
+
+```bash
+kubectl config current-context
+kubectl get nodes -o wide
+
+make deploy-verify
+make agent-enable-node NODE=<canary-node>
+make deploy-diff-canary
+make deploy-canary
+
+kubectl -n nefi rollout status deployment/nefi-server --timeout=180s
+kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
+kubectl -n nefi port-forward svc/nefi-server 18081:8080
+```
+
+브라우저에서 `http://127.0.0.1:18081`을 열고, 다른 터미널에서 demo와 overhead 검증을 실행한다.
+
+```bash
+make demo-up
+make demo-test
+make demo-overhead
+```
+
+이 빠른 경로가 통과하면 세부 해석과 prod 확장 기준을 아래 절에서 확인한다.
+
+## 배포 전 확인
+
+필요 조건:
+
+- Linux worker node
+- Kubernetes 1.24 이상
+- BPF ring buffer를 지원하는 Linux kernel 5.8 이상
+- privileged DaemonSet, `hostPID`, `hostNetwork`, hostPath mount를 허용하는 클러스터 정책
+- 현재 `kubectl` context가 배포 대상 클러스터를 가리킬 것
+
+먼저 현재 context와 노드를 확인한다.
+
+```bash
+kubectl config current-context
+kubectl get nodes -o wide
+kubectl get nodes -L nefi-agent,kubernetes.io/os
+```
+
+배포 manifest가 현재 정책을 만족하는지 확인한다.
+
+```bash
+make deploy-verify
+```
+
+정상 기준:
+
+- base, canary, prod render가 모두 통과한다.
+- `nefi-server` Service는 `8080`만 노출한다.
+- `nefi-collector` Service는 `9090`만 노출한다.
+- `--send-payload`가 기본 manifest에 없다.
+- system/CNI namespace와 핵심 프로세스 제외 정책이 유지된다.
+
+## Canary 배포
+
+처음에는 agent를 한 노드에만 배포한다.
+
+```bash
+make agent-enable-node NODE=<canary-node>
+make deploy-diff-canary
+make deploy-canary
+```
+
+rollout 상태를 확인한다.
+
+```bash
+kubectl -n nefi rollout status deployment/nefi-server --timeout=180s
+kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
+kubectl -n nefi get pods -o wide
+kubectl -n nefi get svc nefi-server nefi-collector
+```
+
+기대 상태:
+
+- `nefi-server` Pod가 Ready다.
+- `nefi-agent` Pod는 canary node에만 떠 있다.
+- `nefi-server` Service는 `ClusterIP`와 `8080`을 가진다.
+- `nefi-collector` Service는 `ClusterIP`와 `9090`을 가진다.
+
+## UI 열기
+
+로컬에서 UI를 볼 때는 HTTP/API/UI Service만 port-forward한다.
+
+```bash
+kubectl -n nefi port-forward svc/nefi-server 18081:8080
+```
+
+브라우저에서 연다.
+
+```text
+http://127.0.0.1:18081
+```
+
+`nefi-collector` Service는 agent write 경로다. UI 확인 용도로 `9090`을 port-forward하지 않는다.
+
+## Demo Traffic 검증
+
+demo workload를 올리고 smoke test를 실행한다.
+
+```bash
+make demo-up
+make demo-test
+```
+
+정상 기준:
+
+- HTTP semantic edge가 보인다.
+- gRPC semantic edge가 보인다.
+- DNS semantic edge가 보인다.
+- Redis semantic edge 또는 TCP-only fallback edge가 보인다.
+- Kubernetes Service backend edge가 보인다.
+- node/external endpoint가 workload로 오인되지 않는다.
+- `/api/v1/events`와 `/ws`에 raw payload가 노출되지 않는다.
+
+## 선택형 Protocol 검증
+
+기본 demo smoke는 HTTP, gRPC, DNS, Redis, TCP hint, Service backend edge를
+검증한다. SQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL semantic은
+구현되어 있지만 운영 기본값은 꺼져 있다. 이 protocol들은 canary에서 명시
+flag를 켠 뒤 선택형 demo로 검증한다.
+
+| Protocol | Enable flag | Demo | Smoke |
+| --- | --- | --- | --- |
+| PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` |
+| Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` |
+| AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` |
+| NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` |
+| MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` |
+| Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` |
+| Cassandra CQL live | `enable_cassandra_semantic=true` | `make demo-cassandra-live-up` | `make demo-cassandra-live-test` |
+
+공통 절차:
+
+```bash
+make deploy-verify
+make deploy-diff-canary
+make deploy-canary
+kubectl -n nefi rollout restart daemonset/nefi-agent
+kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
+```
+
+그 뒤 필요한 protocol demo만 올린다.
+
+```bash
+make demo-up
+make demo-sql-up
+make demo-sql-test
+make demo-sql-down
+```
+
+정상 기준:
+
+- 선택한 protocol label이 `/api/v1/topology` edge의 `protocols[]`에 나타난다.
+- `/api/v1/topology/edge/latency`에 operation/resource/status/latency summary가 나타난다.
+- SQL 원문, message body, Redis value, Kafka payload/key/value, AMQP/NATS body, MongoDB document, Cassandra CQL 원문은 `/api/v1/events`, `/ws`, UI detail에 노출되지 않는다.
+- `make demo-overhead`에서 drop/reserve failure delta가 0이다.
+
+AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlation을
+검증한다. Cassandra 기본 demo는 경량 CQL sink로 parser/topology 경로를 빠르게
+검증하고, `make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서
+query accept와 latency correlation을 검증한다. live Cassandra demo는 JVM 비용이
+크므로 canary node와 짧은 soak에서만 실행하고 검증 후 제거한다.
+
+세부 확장 계획은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md),
+edge 기대값은 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)를 기준으로
+한다.
+
+## Topology 해석
+
+Topology 화면은 여러 출처의 edge를 함께 보여준다.
+
+| Edge 종류 | 의미 | 해석 |
+| --- | --- | --- |
+| HTTP/gRPC semantic metric | agent가 protocol metadata를 추출한 실제 application request/response edge | method/path/status/latency를 볼 수 있다. |
+| TCP-only connection hint | payload parsing 전 또는 semantic metadata가 없는 TCP 연결 edge | 연결 관계는 보이지만 method/status/latency는 없다. |
+| Service backend edge | Kubernetes Service와 backend workload metadata로 추론한 edge | 실제 request metric이 아니라 Kubernetes metadata edge다. |
+| node endpoint | node IP가 관련된 edge | hostNetwork, node-local traffic, 외부 경로 판단에 사용한다. |
+| external endpoint | 클러스터 밖 IP 또는 이름으로 해석되는 edge | 외부 의존성을 확인할 때 사용한다. |
+
+판단 기준:
+
+- success rate와 latency가 있는 edge만 application metric으로 해석한다.
+- `TCP-only` edge는 “통신이 있었다”는 연결 힌트로만 본다.
+- `BACKEND` 또는 metadata-only edge는 Service wiring 확인용이다.
+- system/CNI namespace endpoint가 topology에 나타나면 배포 확장을 중단하고 원인을 확인한다.
+
+세부 edge 조합은 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)를 기준으로 해석한다.
+
+## gRPC Method/Status/Latency 확인
+
+gRPC method, status, latency는 전역 attach가 아니라 opt-in 방식이다.
+
+workload에 annotation 또는 label을 추가한다.
+
+```yaml
+metadata:
+  annotations:
+    nefi.io/grpc-uprobe: enabled
+```
+
+또는 overlay 설정에서 명시 target을 사용한다.
+
+```yaml
+data:
+  grpc_uprobe_targets: nefi-demo/grpcbin,payments/api
+```
+
+주의:
+
+- system/CNI namespace를 target에 넣지 않는다.
+- target을 넓힌 뒤에는 `make demo-overhead`를 실행한다.
+- `grpc_uprobe_failed` 또는 `grpc_uprobe_retry_pending`이 지속되면 stripped binary, symbol mismatch, permission 문제일 수 있다.
+
+상태 확인:
+
+```bash
+curl -fsS http://127.0.0.1:18081/api/v1/agents | jq .
+```
+
+확인 필드:
+
+- `agents[].telemetry.grpc_uprobe_attached`
+- `agents[].telemetry.grpc_uprobe_failed`
+- `agents[].telemetry.grpc_uprobe_retry_pending`
+- `agents[].telemetry.grpc_uprobe_failure_reasons`
+- `agents[].telemetry.grpc_uprobe_targets`
+
+## 오버헤드 확인
+
+canary 검증 중에는 반드시 overhead check를 실행한다.
+
+```bash
+make demo-overhead
+```
+
+정상 기준:
+
+- 연결된 agent 수가 기대값과 같다.
+- `events_dropped`, `conn_hints_dropped`, `telemetry_dropped` delta가 0이다.
+- `bpf_main_ringbuf_reserve_failed`, `bpf_grpc_ringbuf_reserve_failed`, `bpf_ssl_ringbuf_reserve_failed` delta가 0이다.
+- `store_subscriber_drops`, `hub_client_drops` delta가 0이다.
+- `grpc_uprobe_failed`, `grpc_uprobe_retry_pending`이 steady state에서 0이다.
+
+짧은 soak:
+
+```bash
+NEFI_SOAK_DURATION_SECONDS=60 make demo-soak
+```
+
+운영 승격 전 권장 soak:
+
+```bash
+NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
+```
+
+자세한 budget과 중단 기준은 [operational-safety.ko.md](operational-safety.ko.md)를 따른다.
+
+## Prod 확장
+
+canary 검증이 통과한 뒤 prod overlay로 확장한다.
+
+```bash
+make deploy-diff-prod
+make deploy-prod
+kubectl -n nefi rollout status deployment/nefi-server --timeout=180s
+kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
+```
+
+확장 후 다시 확인한다.
+
+```bash
+make demo-test
+make demo-overhead
+```
+
+prod 확장을 중단해야 하는 경우:
+
+- system/CNI namespace Pod restart가 증가한다.
+- agent/server drop delta가 증가한다.
+- BPF ring buffer reserve failure가 증가한다.
+- gRPC attach failure 또는 retry pending이 지속된다.
+- topology에 system/CNI endpoint가 섞인다.
+- node/external endpoint가 workload로 잘못 분류된다.
+
+## 운영 노출
+
+기본 접근 방식은 `kubectl port-forward`다.
+
+```bash
+kubectl -n nefi port-forward svc/nefi-server 18081:8080
+```
+
+내부 ingress나 인증 프록시 뒤로 노출하려면 다음 조건을 먼저 만족해야 한다.
+
+- TLS, 인증, 인가, 감사 로그가 있다.
+- `--allowed-origins`가 실제 UI origin으로 제한된다.
+- topology metadata가 조직 내부 구조로 취급될 때 공유 범위가 정해져 있다.
+- `nefi-collector:9090`은 외부 ingress, `NodePort`, `LoadBalancer`로 노출하지 않는다.
+- `--send-payload`, `--log-payload`, TLS uprobe가 운영 기본값에서 꺼져 있다.
+
+collector 접근 제한을 더 강화하려면 선택 적용용 NetworkPolicy 예제를 검토한다.
+
+```bash
+kubectl apply -f deploy/network-policy-collector-agent-only.example.yaml
+```
+
+주의: `nefi-agent`는 `hostNetwork`를 사용한다. CNI에 따라 hostNetwork Pod가 NetworkPolicy source selector에 기대대로 매칭되지 않을 수 있으므로 canary에서 먼저 `make demo-test`와 `make demo-overhead`를 실행한다.
+
+자세한 기준은 [security-privacy.ko.md](security-privacy.ko.md)를 따른다.
+
+## 설정 변경
+
+운영 설정은 overlay patch에서 바꾼다.
+
+| 설정 | 위치 | 검증 |
+| --- | --- | --- |
+| namespace exclude | `deploy/overlays/*/agent-config-patch.yaml` | `make deploy-verify`, `make demo-test` |
+| gRPC uprobe target | `deploy/overlays/*/agent-config-patch.yaml` | `make demo-overhead` |
+| scanner interval | `deploy/overlays/*/agent-config-patch.yaml` | `make demo-overhead` |
+| sender queue size | `deploy/overlays/*/agent-config-patch.yaml` | drop delta 확인 |
+| store capacity | `deploy/overlays/*/server-config-patch.yaml` | server memory 확인 |
+| conn hint TTL | `deploy/overlays/*/server-config-patch.yaml` | TCP-only edge freshness 확인 |
+
+변경 절차:
+
+```bash
+make deploy-verify
+make deploy-diff-canary
+make deploy-canary
+make demo-test
+make demo-overhead
+```
+
+설정 상세는 [configuration.ko.md](configuration.ko.md)를 따른다.
+
+## 문제 대응
+
+가장 먼저 확인할 명령:
+
+```bash
+kubectl -n nefi get pods -o wide
+kubectl -n nefi logs -l app=nefi-server --tail=100
+kubectl -n nefi logs -l app=nefi-agent --tail=100
+curl -fsS http://127.0.0.1:18081/api/v1/agents | jq .
+```
+
+흔한 증상:
+
+| 증상 | 우선 확인 |
+| --- | --- |
+| UI가 열리지 않음 | `kubectl port-forward svc/nefi-server 18081:8080`, server Pod Ready 상태 |
+| agent가 연결되지 않음 | `nefi-collector` Service 존재, agent `--server-addr`, NetworkPolicy 적용 여부 |
+| edge가 부족함 | canary node 범위, namespace exclude, traffic 발생 여부 |
+| gRPC metric이 없음 | opt-in annotation/label, `grpc_uprobe_targets`, `/api/v1/agents` attach 상태 |
+| drop delta 증가 | `make demo-overhead`, agent queue, BPF reserve failure, server hub/store drops |
+| system/CNI endpoint 표시 | 배포 확장 중단, exclude namespace와 process deny 설정 확인 |
+
+자세한 진단 순서는 [troubleshooting.ko.md](troubleshooting.ko.md)를 따른다.
+
+## Rollback
+
+배포 중 문제가 생기면 prod 확장을 중단하고 canary 범위로 되돌린다.
+
+```bash
+make agent-disable-node NODE=<canary-node>
+kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
+```
+
+server 또는 agent image를 이전 revision으로 되돌릴 때는 rollback 문서를 따른다.
+
+```bash
+make rollback-server
+make rollback-agent
+```
+
+rollback 이후에도 다시 확인한다.
+
+```bash
+make demo-test
+make demo-overhead
+```
+
+정식 절차는 [rollback.ko.md](rollback.ko.md)를 따른다.
+
+## 운영자가 기억해야 할 원칙
+
+- 기본 관측 범위는 모든 application namespace다.
+- system/CNI namespace와 핵심 프로세스 제외 정책은 유지한다.
+- HTTP, gRPC, DNS, Redis는 기본 semantic path이고, SQL/Kafka/AMQP/NATS/MongoDB/Cassandra CQL은 canary opt-in으로 검증한 뒤 확장한다.
+- gRPC method/status/latency는 opt-in workload에서만 기대한다.
+- `nefi-server:8080`은 사람이 보는 읽기 경로다.
+- `nefi-collector:9090`은 agent write 경로이며 외부 노출하지 않는다.
+- topology edge는 semantic metric, TCP-only hint, Service metadata edge를 구분해서 해석한다.
+- prod 확장은 `make demo-test`, `make demo-overhead`, 가능하면 `make demo-soak` 이후에만 진행한다.

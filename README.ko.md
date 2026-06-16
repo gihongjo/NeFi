@@ -64,6 +64,8 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
 
 현재 코드 구조와 런타임 데이터 흐름의 상세 설명은 [docs/architecture-runtime.ko.md](docs/architecture-runtime.ko.md)를 참고하세요.
 
+설치, UI 확인, topology 해석, 운영 검증을 한 흐름으로 따라가려면 [docs/user-guide.ko.md](docs/user-guide.ko.md)를 참고하세요.
+
 운영 노출 전 API/UI/WebSocket 접근 경로와 민감정보 노출 범위는 [docs/security-privacy.ko.md](docs/security-privacy.ko.md)를 기준으로 검토하세요.
 
 ---
@@ -107,6 +109,8 @@ Topology edge 응답은 기존 `observed_by` 필드를 유지하면서
 ### 로드맵
 
 상세 MVP 개발 로드맵은 [MVP_ROADMAP.ko.md](MVP_ROADMAP.ko.md)를 기준으로 관리합니다.
+
+사용자 가이드는 [docs/user-guide.ko.md](docs/user-guide.ko.md)에서 관리합니다.
 
 MVP 이후 지속 개선 후보와 우선순위는 [docs/improvement-roadmap.ko.md](docs/improvement-roadmap.ko.md)에서 관리합니다.
 

@@ -104,6 +104,8 @@ metadata without requiring a detail-panel lookup.
 
 The detailed MVP roadmap is tracked in [MVP_ROADMAP.ko.md](MVP_ROADMAP.ko.md).
 
+The Korean user guide for installation, UI usage, topology interpretation, and operational checks is tracked in [docs/user-guide.ko.md](docs/user-guide.ko.md).
+
 Post-MVP improvement candidates and priorities are tracked in [docs/improvement-roadmap.ko.md](docs/improvement-roadmap.ko.md) (Korean).
 
 Methods for discovering new post-MVP improvement candidates are tracked in [docs/improvement-discovery.ko.md](docs/improvement-discovery.ko.md) (Korean).
