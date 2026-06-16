@@ -215,6 +215,7 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 - `make demo-up`으로 기본 HTTP/gRPC/DNS/Redis demo를 먼저 띄운다.
 - agent canary 설정에서 `enable_sql_semantic=true`를 명시적으로 켠다.
 - `make demo-sql-up`으로 `postgres`, `postgres-trafficgen`, `mysql`, `mysql-trafficgen`을 추가한다.
+- MySQL client demo는 plaintext parser 검증을 위해 `--ssl-mode=DISABLED`를 명시한다.
 - `make demo-sql-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_SQL=1`로 PostgreSQL/MySQL semantic edge와 latency detail을 요구한다.
 - 검증 후 `make demo-sql-down`으로 SQL demo workload만 제거한다.
 
