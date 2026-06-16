@@ -21,6 +21,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `TM-HTTP-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `http` | 있음 | 없음 | HTTP total/success/error/method_count/latency |
 | `TM-GRPC-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `grpc` | 있음 | 없음 | gRPC status/path/latency, pending status 제외 |
+| `TM-DNS-SERVER` | workload -> workload/service/external_ip | `traffic_metric` | `metrics` | `dns` | 있음 | 선택 | DNS qtype/rcode/capped query summary, request-only event 제외 |
 | `TM-SERVICE` | workload -> service | `traffic_metric` | `metrics` | `http` 또는 `grpc` | 있음 | 없음 | Service endpoint type과 `service/<ns>/<name>` ID |
 | `TM-NODE` | node -> workload 또는 workload -> node | `traffic_metric` | `metrics` | `http` 또는 `grpc` | 있음 | 선택 | Node endpoint가 workload로 오인되지 않음 |
 | `TCP-WORKLOAD` | workload -> workload | `tcp_hint` | `conn_hint` | `tcp` | 없음 | 있음 | `observed_only=true`, metric count 0 |
@@ -31,7 +32,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 
 ## 공통 불변 조건
 
-- `traffic_metric` edge는 HTTP/gRPC response event에서만 생성한다.
+- `traffic_metric` edge는 완료된 semantic response event에서만 생성한다. HTTP/gRPC는 기존 전용 필드를, DNS 이후 protocol은 generic semantic metadata를 사용한다.
 - `tcp_hint` edge는 method/status/latency metric을 갖지 않는다.
 - `service_backend` edge는 관측된 Service node가 있을 때만 표시한다.
 - `workload` endpoint는 K8s ownerReference resolver가 있으면 semantic edge, TCP hint edge, service backend edge, event-only node 모두 같은 workload ID를 사용한다.
@@ -40,7 +41,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 - `traffic_metric` edge의 method/path 상세는 edge당 최대 64개 key로 제한한다. cap을 넘으면 `method_count=64`, `method_key_limit=64`, `method_keys_truncated=true`로 표시하고 total/success/error/latency aggregate는 계속 전체 이벤트 기준으로 유지한다.
 - `/api/v1/topology/edge/latency`는 latency sample, method summary, scan limit을 별도 metadata로 노출한다. `samples_truncated` 또는 `method_summaries_truncated`가 true이면 UI는 상세 일부가 생략됐음을 표시해야 한다.
 - namespace filter에서는 application namespace workload/service edge만 남기고, node/external/loopback endpoint는 허용한다.
-- system/CNI namespace endpoint는 topology에 섞이지 않아야 한다.
+- system/CNI workload에는 local tracing attach를 하지 않는다. 다만 application workload가 호출한 DNS server 같은 remote endpoint는 관측된 의존성으로 표시될 수 있으며, CNI daemon process를 local source로 만들면 안 된다.
 
 ## UI 표시 기준
 
@@ -48,7 +49,7 @@ Topology UI는 edge 의미를 다음 상태로 나눠 표시한다.
 
 | 상태 | 대상 | Graph label | Panel metric 표시 |
 | --- | --- | --- | --- |
-| `semantic_metric` | `traffic_metric` edge | `HTTP`, `GRPC`, `HTTP+GRPC`, `METRIC` | total, success, error, success rate, method/path, latency |
+| `semantic_metric` | `traffic_metric` edge | `HTTP`, `GRPC`, `DNS`, 기타 semantic protocol label, `METRIC` | total, success, error, success rate, method/resource, latency |
 | `tcp_only` | `tcp_hint` edge | `TCP` | TCP hint count와 last seen만 표시. success/latency/method는 표시하지 않음 |
 | `metadata_only` | `service_backend` edge | `BACKEND` | service selector backend 관계만 표시. request count, success rate, latency는 표시하지 않음 |
 

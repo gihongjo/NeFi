@@ -45,6 +45,27 @@ func buildSemanticHeadersFrame(streamID uint32, flags uint8, headers []hpack.Hea
 	return frame
 }
 
+func dnsSemanticPayload(id uint16, flags uint16, name string, qtype uint16) []byte {
+	payload := make([]byte, 12, 64)
+	payload[0] = byte(id >> 8)
+	payload[1] = byte(id)
+	payload[2] = byte(flags >> 8)
+	payload[3] = byte(flags)
+	payload[5] = 1
+	start := 0
+	for i := 0; i <= len(name); i++ {
+		if i != len(name) && name[i] != '.' {
+			continue
+		}
+		label := name[start:i]
+		payload = append(payload, byte(len(label)))
+		payload = append(payload, []byte(label)...)
+		start = i + 1
+	}
+	payload = append(payload, 0, byte(qtype>>8), byte(qtype), 0, 1)
+	return payload
+}
+
 func TestSemanticEnricherHTTPResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 
@@ -76,6 +97,76 @@ func TestSemanticEnricherHTTPResponseLatency(t *testing.T) {
 	}
 	if respMD.LatencyNs != 4_000_000 {
 		t.Fatalf("LatencyNs = %d, want 4000000", respMD.LatencyNs)
+	}
+}
+
+func TestSemanticEnricherDNSResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoDNS,
+		400,
+		53,
+		1_000,
+		dnsSemanticPayload(0x22, 0, "API.Default.SVC.Cluster.Local", 1),
+	)
+	req.RemoteIP = 0x0a60000a
+	req.RemotePort = 53
+	reqMD := enricher.enrich(req, "client-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolDNS ||
+		reqMD.SemanticOperation != "A" ||
+		reqMD.SemanticResource != "api.default.svc.cluster.local" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoDNS,
+		400,
+		53,
+		6_500,
+		dnsSemanticPayload(0x22, 0x8000, "API.Default.SVC.Cluster.Local", 1),
+	)
+	resp.RemoteIP = req.RemoteIP
+	resp.RemotePort = req.RemotePort
+	respMD := enricher.enrich(resp, "client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolDNS ||
+		respMD.SemanticOperation != "A" ||
+		respMD.SemanticResource != "api.default.svc.cluster.local" ||
+		respMD.SemanticStatus != "NOERROR" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 5_500 {
+		t.Fatalf("LatencyNs = %d, want 5500", respMD.LatencyNs)
+	}
+	if respMD.SemanticAttributes["qtype"] != "A" || respMD.SemanticAttributes["rcode"] != "NOERROR" {
+		t.Fatalf("SemanticAttributes = %+v", respMD.SemanticAttributes)
+	}
+}
+
+func TestSemanticEnricherDNSResponseErrorWithoutCache(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	resp := dataEventWithPayload(
+		model.ProtoDNS,
+		401,
+		53,
+		6_500,
+		dnsSemanticPayload(0x23, 0x8003, "missing.example.com", 28),
+	)
+	resp.RemoteIP = 0x0a60000a
+	resp.RemotePort = 53
+	respMD := enricher.enrich(resp, "client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolDNS ||
+		respMD.SemanticOperation != "AAAA" ||
+		respMD.SemanticResource != "missing.example.com" ||
+		respMD.SemanticStatus != "NXDOMAIN" ||
+		respMD.SemanticResult != model.SemanticResultError {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 0 {
+		t.Fatalf("LatencyNs = %d, want 0", respMD.LatencyNs)
 	}
 }
 

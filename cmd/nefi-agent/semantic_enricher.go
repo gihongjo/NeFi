@@ -8,6 +8,7 @@ import (
 
 	agentgrpc "github.com/gihongjo/nefi/internal/agent/grpc"
 	"github.com/gihongjo/nefi/internal/model"
+	"github.com/gihongjo/nefi/internal/semantic/dnsparse"
 	"github.com/gihongjo/nefi/internal/semantic/grpcparse"
 	"github.com/gihongjo/nefi/internal/semantic/http2parse"
 	"github.com/gihongjo/nefi/internal/semantic/httpparse"
@@ -46,6 +47,22 @@ type semanticGRPCEntry struct {
 	expiresAt time.Time
 }
 
+type semanticDNSKey struct {
+	podName    string
+	pid        uint32
+	fd         uint32
+	id         uint16
+	remoteIP   uint32
+	remotePort uint16
+}
+
+type semanticDNSEntry struct {
+	operation string
+	resource  string
+	timestamp uint64
+	expiresAt time.Time
+}
+
 type semanticHpackEntry struct {
 	decoder   *hpack.Decoder
 	expiresAt time.Time
@@ -54,6 +71,7 @@ type semanticHpackEntry struct {
 type semanticEnricher struct {
 	httpCache     map[semanticConnKey]semanticHTTPEntry
 	grpcCache     map[semanticGRPCKey]semanticGRPCEntry
+	dnsCache      map[semanticDNSKey]semanticDNSEntry
 	hpackDecoders map[semanticConnKey]semanticHpackEntry
 	nextCleanup   time.Time
 }
@@ -62,6 +80,7 @@ func newSemanticEnricher() *semanticEnricher {
 	return &semanticEnricher{
 		httpCache:     make(map[semanticConnKey]semanticHTTPEntry),
 		grpcCache:     make(map[semanticGRPCKey]semanticGRPCEntry),
+		dnsCache:      make(map[semanticDNSKey]semanticDNSEntry),
 		hpackDecoders: make(map[semanticConnKey]semanticHpackEntry),
 		nextCleanup:   time.Now().Add(semanticCleanupInterval),
 	}
@@ -80,6 +99,8 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 		return e.enrichHTTP2(ev, podName)
 	case model.ProtoGRPCHeader:
 		return e.enrichGRPCHeader(ev, podName)
+	case model.ProtoDNS:
+		return e.enrichDNS(ev, podName)
 	default:
 		return agentgrpc.EventMetadata{}
 	}
@@ -191,6 +212,84 @@ func (e *semanticEnricher) enrichGRPCHeader(ev *model.DataEvent, podName string)
 	return md
 }
 
+func (e *semanticEnricher) enrichDNS(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
+	parsed := dnsparse.Parse(ev.Payload())
+	if parsed == nil {
+		return agentgrpc.EventMetadata{}
+	}
+
+	operation := parsed.QTypeName
+	if operation == "" {
+		operation = "QUERY"
+	}
+	resource := parsed.QueryName
+	if resource == "" {
+		resource = "(unknown)"
+	}
+	md := agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolDNS,
+		SemanticOperation:  operation,
+		SemanticResource:   resource,
+		SemanticStatusCode: int32(parsed.RCode),
+		SemanticStatus:     parsed.RCodeName,
+		SemanticAttributes: dnsSemanticAttributes(parsed),
+		SemanticTruncated:  parsed.Truncated,
+	}
+
+	key := semanticDNSKey{
+		podName:    podName,
+		pid:        ev.PID,
+		fd:         ev.FD,
+		id:         parsed.ID,
+		remoteIP:   ev.RemoteIP,
+		remotePort: ev.RemotePort,
+	}
+	if !parsed.IsResponse {
+		e.dnsCache[key] = semanticDNSEntry{
+			operation: operation,
+			resource:  resource,
+			timestamp: ev.TimestampNs,
+			expiresAt: time.Now().Add(semanticCacheTTL),
+		}
+		return md
+	}
+
+	md.SemanticResult = model.SemanticResultSuccess
+	if parsed.RCode != 0 {
+		md.SemanticResult = model.SemanticResultError
+	}
+	if entry, ok := e.dnsCache[key]; ok {
+		delete(e.dnsCache, key)
+		if entry.operation != "" {
+			md.SemanticOperation = entry.operation
+		}
+		if entry.resource != "" {
+			md.SemanticResource = entry.resource
+		}
+		if entry.timestamp > 0 && ev.TimestampNs >= entry.timestamp {
+			md.LatencyNs = ev.TimestampNs - entry.timestamp
+		}
+	}
+	return md
+}
+
+func dnsSemanticAttributes(parsed *dnsparse.Message) map[string]string {
+	attrs := make(map[string]string, 3)
+	if parsed.QTypeName != "" {
+		attrs["qtype"] = parsed.QTypeName
+	}
+	if parsed.RCodeName != "" {
+		attrs["rcode"] = parsed.RCodeName
+	}
+	if parsed.Truncated {
+		attrs["truncated"] = "true"
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
 func (e *semanticEnricher) setGRPC(key semanticGRPCKey, path string, ts uint64) {
 	e.grpcCache[key] = semanticGRPCEntry{
 		path:      path,
@@ -239,6 +338,11 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 	for k, entry := range e.grpcCache {
 		if now.After(entry.expiresAt) {
 			delete(e.grpcCache, k)
+		}
+	}
+	for k, entry := range e.dnsCache {
+		if now.After(entry.expiresAt) {
+			delete(e.dnsCache, k)
 		}
 	}
 	for k, entry := range e.hpackDecoders {

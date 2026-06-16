@@ -391,6 +391,51 @@ func TestGetEvents_GRPCFields(t *testing.T) {
 	}
 }
 
+func TestGetEvents_GenericSemanticFields(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:           uint32(model.ProtoDNS),
+			Namespace:          "default",
+			PodName:            "client-abc12-def34",
+			SemanticProtocol:   model.SemanticProtocolDNS,
+			SemanticOperation:  "A",
+			SemanticResource:   "api.default.svc.cluster.local",
+			SemanticStatusCode: 0,
+			SemanticStatus:     "NOERROR",
+			SemanticResult:     uint32(model.SemanticResultSuccess),
+			SemanticAttributes: map[string]string{"qtype": "A", "rcode": "NOERROR"},
+			SemanticTruncated:  true,
+			LatencyNs:          1_000_000,
+		},
+	}}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/events?limit=10", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp eventsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	ev := resp.Events[0]
+	if ev.SemanticProtocol != model.SemanticProtocolDNS ||
+		ev.SemanticOperation != "A" ||
+		ev.SemanticResource != "api.default.svc.cluster.local" ||
+		ev.SemanticStatus != "NOERROR" ||
+		ev.SemanticResult != uint32(model.SemanticResultSuccess) ||
+		!ev.SemanticTruncated {
+		t.Fatalf("semantic event response = %+v", ev)
+	}
+	if ev.SemanticAttributes["qtype"] != "A" || ev.SemanticAttributes["rcode"] != "NOERROR" {
+		t.Fatalf("semantic attributes = %+v", ev.SemanticAttributes)
+	}
+}
+
 func TestGetEventsDoesNotExposePayload(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
 		{
@@ -1729,6 +1774,75 @@ func TestGetEdgeLatencyIncludesMethodSummaries(t *testing.T) {
 	}
 	if len(grpcSummary.StatusCounts) != 1 || grpcSummary.StatusCounts[0].Status != 0 {
 		t.Fatalf("grpc status counts = %+v", grpcSummary.StatusCounts)
+	}
+}
+
+func TestGetEdgeLatencyIncludesGenericSemanticSummary(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:          uint32(model.ProtoDNS),
+			Namespace:         "default",
+			PodName:           "client-abcdef123-abcde",
+			RemoteNs:          "kube-system",
+			RemotePod:         "coredns-abcdef123-abcde",
+			RemoteKind:        model.EndpointKindWorkload,
+			Direction:         1,
+			SemanticProtocol:  model.SemanticProtocolDNS,
+			SemanticOperation: "A",
+			SemanticResource:  "api.default.svc.cluster.local",
+			SemanticResult:    uint32(model.SemanticResultUnknown),
+		},
+		{
+			Protocol:           uint32(model.ProtoDNS),
+			Namespace:          "default",
+			PodName:            "client-abcdef123-abcde",
+			RemoteNs:           "kube-system",
+			RemotePod:          "coredns-abcdef123-abcde",
+			RemoteKind:         model.EndpointKindWorkload,
+			Direction:          1,
+			SemanticProtocol:   model.SemanticProtocolDNS,
+			SemanticOperation:  "A",
+			SemanticResource:   "api.default.svc.cluster.local",
+			SemanticStatusCode: 0,
+			SemanticStatus:     "NOERROR",
+			SemanticResult:     uint32(model.SemanticResultSuccess),
+			LatencyNs:          2_000_000,
+		},
+	}}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology/edge/latency?src=default/client&dst=kube-system/coredns", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp edgeLatencyResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.MatchedEvents != 2 {
+		t.Fatalf("matched_events = %d, want 2", resp.MatchedEvents)
+	}
+	if resp.SampleCount != 1 || resp.AvgLatencyMs != 2 {
+		t.Fatalf("latency summary = samples:%d avg:%.1f", resp.SampleCount, resp.AvgLatencyMs)
+	}
+	if len(resp.Methods) != 1 {
+		t.Fatalf("methods = %+v, want 1", resp.Methods)
+	}
+	dnsSummary := resp.Methods[0]
+	if dnsSummary.Protocol != model.SemanticProtocolDNS ||
+		dnsSummary.Method != "A" ||
+		dnsSummary.Path != "api.default.svc.cluster.local" {
+		t.Fatalf("dns summary identity = %+v", dnsSummary)
+	}
+	if dnsSummary.Total != 1 || dnsSummary.Success != 1 || dnsSummary.Error != 0 {
+		t.Fatalf("dns summary counts = %+v", dnsSummary)
+	}
+	if len(dnsSummary.StatusCounts) != 1 || dnsSummary.StatusCounts[0].Status != 0 {
+		t.Fatalf("dns status counts = %+v", dnsSummary.StatusCounts)
 	}
 }
 

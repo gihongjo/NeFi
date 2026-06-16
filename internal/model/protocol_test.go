@@ -70,3 +70,10 @@ func TestIsSemanticProtocolLabel(t *testing.T) {
 		t.Fatalf("TLS should stay an observation path, not a semantic protocol")
 	}
 }
+
+func TestSemanticResultWireValues(t *testing.T) {
+	if SemanticResultUnknown != 0 || SemanticResultSuccess != 1 || SemanticResultError != 2 {
+		t.Fatalf("semantic result wire values changed: unknown=%d success=%d error=%d",
+			SemanticResultUnknown, SemanticResultSuccess, SemanticResultError)
+	}
+}

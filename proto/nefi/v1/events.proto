@@ -59,6 +59,20 @@ message TraceEvent {
   // Agent telemetry (populated by agent periodic status updates).
   // Telemetry-only messages must not be stored as topology trace events.
   AgentTelemetry agent_telemetry = 34;
+
+  // Generic semantic metadata for non-HTTP application protocols. The agent
+  // fills these fields from metadata-only parsers and must not forward raw
+  // payload, query text, message body, or key/value data for protocol expansion.
+  //
+  // semantic_result: 0=unknown/request, 1=success, 2=error.
+  string semantic_protocol = 35; // dns, redis, postgresql, mysql, kafka, ...
+  string semantic_operation = 36; // DNS qtype, Redis command, SQL operation, ...
+  string semantic_resource = 37; // redacted/capped name, fingerprint, topic, ...
+  int32  semantic_status_code = 38; // HTTP status, DNS rcode, protocol error code
+  string semantic_status = 39; // NOERROR, NXDOMAIN, SQLSTATE, ERR, ...
+  uint32 semantic_result = 40;
+  map<string, string> semantic_attributes = 41;
+  bool semantic_truncated = 42;
 }
 
 message AgentTelemetry {

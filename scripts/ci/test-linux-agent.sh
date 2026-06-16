@@ -31,6 +31,7 @@ docker run --rm \
     ./internal/server/collector \
     ./internal/server/api \
     ./internal/server/k8s \
+    ./internal/semantic/dnsparse \
     ./internal/semantic/grpcparse \
     ./internal/semantic/http2parse \
     ./internal/semantic/httpparse \

@@ -57,6 +57,15 @@ type WsEvent struct {
 	HttpPath        string `json:"http_path,omitempty"`
 	HttpStatus      int32  `json:"http_status,omitempty"`
 	HttpContentType string `json:"http_content_type,omitempty"`
+
+	SemanticProtocol   string            `json:"semantic_protocol,omitempty"`
+	SemanticOperation  string            `json:"semantic_operation,omitempty"`
+	SemanticResource   string            `json:"semantic_resource,omitempty"`
+	SemanticStatusCode int32             `json:"semantic_status_code,omitempty"`
+	SemanticStatus     string            `json:"semantic_status,omitempty"`
+	SemanticResult     uint32            `json:"semantic_result,omitempty"`
+	SemanticAttributes map[string]string `json:"semantic_attributes,omitempty"`
+	SemanticTruncated  bool              `json:"semantic_truncated,omitempty"`
 }
 
 // WsStats는 슬라이딩 윈도우 집계 결과 WebSocket 메시지다. Type은 항상 "stats".
@@ -271,26 +280,34 @@ func marshalStats(stats []aggregator.EndpointStat) ([]byte, error) {
 
 func marshalEvent(ev *nefiv1.TraceEvent) ([]byte, error) {
 	ws := WsEvent{
-		Type:            "event",
-		TimestampNs:     ev.TimestampNs,
-		PID:             ev.Pid,
-		FD:              ev.Fd,
-		MsgSize:         ev.MsgSize,
-		Direction:       ev.Direction,
-		Protocol:        ev.Protocol,
-		MsgType:         ev.MsgType,
-		Comm:            ev.Comm,
-		Namespace:       ev.Namespace,
-		PodName:         ev.PodName,
-		NodeName:        ev.NodeName,
-		RemoteIP:        ev.RemoteIp,
-		RemotePort:      ev.RemotePort,
-		RemoteNs:        ev.RemoteNs,
-		RemotePod:       ev.RemotePod,
-		HttpMethod:      ev.HttpMethod,
-		HttpPath:        ev.HttpPath,
-		HttpStatus:      ev.HttpStatus,
-		HttpContentType: ev.HttpContentType,
+		Type:               "event",
+		TimestampNs:        ev.TimestampNs,
+		PID:                ev.Pid,
+		FD:                 ev.Fd,
+		MsgSize:            ev.MsgSize,
+		Direction:          ev.Direction,
+		Protocol:           ev.Protocol,
+		MsgType:            ev.MsgType,
+		Comm:               ev.Comm,
+		Namespace:          ev.Namespace,
+		PodName:            ev.PodName,
+		NodeName:           ev.NodeName,
+		RemoteIP:           ev.RemoteIp,
+		RemotePort:         ev.RemotePort,
+		RemoteNs:           ev.RemoteNs,
+		RemotePod:          ev.RemotePod,
+		HttpMethod:         ev.HttpMethod,
+		HttpPath:           ev.HttpPath,
+		HttpStatus:         ev.HttpStatus,
+		HttpContentType:    ev.HttpContentType,
+		SemanticProtocol:   ev.SemanticProtocol,
+		SemanticOperation:  ev.SemanticOperation,
+		SemanticResource:   ev.SemanticResource,
+		SemanticStatusCode: ev.SemanticStatusCode,
+		SemanticStatus:     ev.SemanticStatus,
+		SemanticResult:     ev.SemanticResult,
+		SemanticAttributes: ev.SemanticAttributes,
+		SemanticTruncated:  ev.SemanticTruncated,
 	}
 	return json.Marshal(ws)
 }

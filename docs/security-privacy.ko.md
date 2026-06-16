@@ -31,6 +31,7 @@ REST API와 WebSocket에서 허용되는 정보:
 - remote endpoint 이름, IP, port, endpoint kind
 - HTTP method/path/status/content-type
 - gRPC path/status/stream id
+- DNS qtype, capped/redacted query name, rcode
 - latency, success/error aggregate
 - agent/server drop, BPF reserve failure, gRPC attach 상태
 
@@ -40,6 +41,7 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 
 - raw payload bytes
 - HTTP body, gRPC message body, authorization header, cookie, token
+- DNS full packet, unbounded raw query name list
 - TLS plaintext payload
 - `/proc` 경로, host filesystem 내부 경로
 - 불필요한 process environment, command argument, secret mount 정보
@@ -54,6 +56,7 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 남은 주의점:
 
 - HTTP/gRPC path 자체가 고객 ID, 계정 ID, token-like segment를 포함할 수 있다.
+- DNS query name도 tenant, internal service, account fragment를 포함할 수 있으므로 cap/redaction 정책을 유지한다.
 - topology metadata는 organization 내부 구조를 드러낸다.
 - 로그에 payload를 출력하는 `--log-payload=true`는 운영에서 사용하지 않는다.
 - parser 회귀 확인을 위한 `--send-payload=true`는 canary/debug에서만 짧게 사용하고, 결과 공유 전에 payload 포함 여부를 확인한다.
@@ -140,7 +143,7 @@ make demo-overhead
 NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
 ```
 
-`make demo-test`는 HTTP/gRPC/Redis/node/external/service edge뿐 아니라 `/api/v1/events`와 `/ws` 메시지에 raw payload 필드와 대표 민감 fragment가 노출되지 않는지도 함께 확인한다.
+`make demo-test`는 HTTP/gRPC/DNS/Redis/node/external/service edge뿐 아니라 `/api/v1/events`와 `/ws` 메시지에 raw payload 필드와 대표 민감 fragment가 노출되지 않는지도 함께 확인한다.
 
 API/WebSocket 확인:
 

@@ -434,30 +434,11 @@ func (a *Aggregator) consume() {
 	}
 }
 
-// record는 HTTP 또는 gRPC 응답 이벤트를 현재 초의 bucket에 기록한다.
-// 요청 이벤트(status 미확정)는 집계에서 제외한다.
+// record는 완료된 semantic 응답 이벤트를 현재 초의 bucket에 기록한다.
+// 요청 이벤트(status/result 미확정)는 집계에서 제외한다.
 func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
-	var method, path, protocol string
-	var isSuccess, isError bool
-
-	switch {
-	case ev.HttpStatus != 0:
-		// HTTP/1.x 응답
-		protocol = model.SemanticProtocolHTTP
-		method = ev.HttpMethod
-		path = ev.HttpPath
-		isSuccess = ev.HttpStatus >= 200 && ev.HttpStatus < 400
-		isError = ev.HttpStatus >= 400
-
-	case ev.GrpcStatus >= 0 && ev.GrpcPath != "":
-		// gRPC 응답 (GrpcStatus=-1 이면 아직 요청, 0+ 이면 응답)
-		protocol = model.SemanticProtocolGRPC
-		method = "gRPC"
-		path = ev.GrpcPath
-		isSuccess = ev.GrpcStatus == 0 // 0=OK
-		isError = ev.GrpcStatus > 0
-
-	default:
+	protocol, method, path, isSuccess, isError, ok := semanticRecordFields(ev)
+	if !ok {
 		return
 	}
 
@@ -494,6 +475,46 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 
 	// 엣지 기록: 리모트 workload가 알려진 경우에만
 	a.recordEdge(sec, ev, protocol, method, path, isSuccess, isError)
+}
+
+func semanticRecordFields(ev *nefiv1.TraceEvent) (protocol, method, path string, isSuccess, isError, ok bool) {
+	if ev == nil {
+		return "", "", "", false, false, false
+	}
+	if ev.SemanticProtocol != "" && ev.SemanticResult != uint32(model.SemanticResultUnknown) {
+		if !model.IsSemanticProtocolLabel(ev.SemanticProtocol) {
+			return "", "", "", false, false, false
+		}
+		return ev.SemanticProtocol,
+			semanticOperationOrDefault(ev.SemanticOperation),
+			semanticResourceOrDefault(ev.SemanticResource),
+			ev.SemanticResult == uint32(model.SemanticResultSuccess),
+			ev.SemanticResult == uint32(model.SemanticResultError),
+			true
+	}
+
+	switch {
+	case ev.HttpStatus != 0:
+		return model.SemanticProtocolHTTP, ev.HttpMethod, ev.HttpPath, ev.HttpStatus >= 200 && ev.HttpStatus < 400, ev.HttpStatus >= 400, true
+	case ev.GrpcStatus >= 0 && ev.GrpcPath != "":
+		return model.SemanticProtocolGRPC, "gRPC", ev.GrpcPath, ev.GrpcStatus == 0, ev.GrpcStatus > 0, true
+	default:
+		return "", "", "", false, false, false
+	}
+}
+
+func semanticOperationOrDefault(operation string) string {
+	if operation == "" {
+		return "operation"
+	}
+	return operation
+}
+
+func semanticResourceOrDefault(resource string) string {
+	if resource == "" {
+		return "(unknown)"
+	}
+	return resource
 }
 
 // recordEdge는 응답 이벤트에서 workload 간 엣지 카운터를 edgeBucket에 기록한다.

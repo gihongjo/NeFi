@@ -151,6 +151,15 @@ type eventResponse struct {
 	GrpcPath        string  `json:"grpc_path,omitempty"`
 	GrpcStatus      *int32  `json:"grpc_status,omitempty"`
 	GrpcStreamId    uint32  `json:"grpc_stream_id,omitempty"`
+
+	SemanticProtocol   string            `json:"semantic_protocol,omitempty"`
+	SemanticOperation  string            `json:"semantic_operation,omitempty"`
+	SemanticResource   string            `json:"semantic_resource,omitempty"`
+	SemanticStatusCode int32             `json:"semantic_status_code,omitempty"`
+	SemanticStatus     string            `json:"semantic_status,omitempty"`
+	SemanticResult     uint32            `json:"semantic_result,omitempty"`
+	SemanticAttributes map[string]string `json:"semantic_attributes,omitempty"`
+	SemanticTruncated  bool              `json:"semantic_truncated,omitempty"`
 }
 
 // ---- Handler ----
@@ -388,28 +397,36 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 			grpcStatus = &status
 		}
 		result = append(result, eventResponse{
-			TimestampNs:     ev.TimestampNs,
-			PID:             ev.Pid,
-			FD:              ev.Fd,
-			MsgSize:         ev.MsgSize,
-			Direction:       ev.Direction,
-			Protocol:        ev.Protocol,
-			Comm:            ev.Comm,
-			Namespace:       ev.Namespace,
-			PodName:         ev.PodName,
-			NodeName:        ev.NodeName,
-			HttpMethod:      ev.HttpMethod,
-			HttpPath:        ev.HttpPath,
-			HttpStatus:      ev.HttpStatus,
-			HttpContentType: ev.HttpContentType,
-			LatencyMs:       latencyMs,
-			GrpcPath:        ev.GrpcPath,
-			GrpcStatus:      grpcStatus,
-			GrpcStreamId:    ev.GrpcStreamId,
-			RemotePod:       ev.RemotePod,
-			RemoteNs:        ev.RemoteNs,
-			RemoteKind:      ev.RemoteKind,
-			RemoteIp:        ev.RemoteIp,
+			TimestampNs:        ev.TimestampNs,
+			PID:                ev.Pid,
+			FD:                 ev.Fd,
+			MsgSize:            ev.MsgSize,
+			Direction:          ev.Direction,
+			Protocol:           ev.Protocol,
+			Comm:               ev.Comm,
+			Namespace:          ev.Namespace,
+			PodName:            ev.PodName,
+			NodeName:           ev.NodeName,
+			HttpMethod:         ev.HttpMethod,
+			HttpPath:           ev.HttpPath,
+			HttpStatus:         ev.HttpStatus,
+			HttpContentType:    ev.HttpContentType,
+			LatencyMs:          latencyMs,
+			GrpcPath:           ev.GrpcPath,
+			GrpcStatus:         grpcStatus,
+			GrpcStreamId:       ev.GrpcStreamId,
+			SemanticProtocol:   ev.SemanticProtocol,
+			SemanticOperation:  ev.SemanticOperation,
+			SemanticResource:   ev.SemanticResource,
+			SemanticStatusCode: ev.SemanticStatusCode,
+			SemanticStatus:     ev.SemanticStatus,
+			SemanticResult:     ev.SemanticResult,
+			SemanticAttributes: ev.SemanticAttributes,
+			SemanticTruncated:  ev.SemanticTruncated,
+			RemotePod:          ev.RemotePod,
+			RemoteNs:           ev.RemoteNs,
+			RemoteKind:         ev.RemoteKind,
+			RemoteIp:           ev.RemoteIp,
 		})
 	}
 	return result
@@ -1061,6 +1078,19 @@ func recordEdgeMethod(methods map[edgeMethodKey]edgeMethodAccumulator, ev *nefiv
 }
 
 func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, status int32, success, failed, ok bool) {
+	if ev.SemanticProtocol != "" && ev.SemanticResult != uint32(model.SemanticResultUnknown) {
+		if !model.IsSemanticProtocolLabel(ev.SemanticProtocol) {
+			return "", "", "", 0, false, false, false
+		}
+		return ev.SemanticProtocol,
+			semanticOperationOrDefault(ev.SemanticOperation),
+			semanticResourceOrDefault(ev.SemanticResource),
+			ev.SemanticStatusCode,
+			ev.SemanticResult == uint32(model.SemanticResultSuccess),
+			ev.SemanticResult == uint32(model.SemanticResultError),
+			true
+	}
+
 	switch {
 	case ev.HttpStatus != 0:
 		return "http", ev.HttpMethod, ev.HttpPath, ev.HttpStatus, ev.HttpStatus >= 200 && ev.HttpStatus < 400, ev.HttpStatus >= 400, true
@@ -1069,6 +1099,20 @@ func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, s
 	default:
 		return "", "", "", 0, false, false, false
 	}
+}
+
+func semanticOperationOrDefault(operation string) string {
+	if operation == "" {
+		return "operation"
+	}
+	return operation
+}
+
+func semanticResourceOrDefault(resource string) string {
+	if resource == "" {
+		return "(unknown)"
+	}
+	return resource
 }
 
 func edgeMethodResponses(methods map[edgeMethodKey]edgeMethodAccumulator, limit int) []edgeMethodResponse {

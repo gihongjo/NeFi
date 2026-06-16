@@ -56,6 +56,15 @@ type EventMetadata struct {
 	GRPCStatus      int32
 	GRPCStreamID    uint32
 	LatencyNs       uint64
+
+	SemanticProtocol   string
+	SemanticOperation  string
+	SemanticResource   string
+	SemanticStatusCode int32
+	SemanticStatus     string
+	SemanticResult     model.SemanticResult
+	SemanticAttributes map[string]string
+	SemanticTruncated  bool
 }
 
 // New는 Sender를 생성하고 백그라운드 전송 고루틴을 시작한다.
@@ -115,6 +124,15 @@ func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remot
 		GrpcStatus:      metadata.GRPCStatus,
 		GrpcStreamId:    metadata.GRPCStreamID,
 		LatencyNs:       metadata.LatencyNs,
+
+		SemanticProtocol:   metadata.SemanticProtocol,
+		SemanticOperation:  metadata.SemanticOperation,
+		SemanticResource:   metadata.SemanticResource,
+		SemanticStatusCode: metadata.SemanticStatusCode,
+		SemanticStatus:     metadata.SemanticStatus,
+		SemanticResult:     uint32(metadata.SemanticResult),
+		SemanticAttributes: metadata.SemanticAttributes,
+		SemanticTruncated:  metadata.SemanticTruncated,
 	}
 	if s.sendPayload {
 		proto.Payload = ev.Payload()

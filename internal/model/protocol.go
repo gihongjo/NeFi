@@ -15,6 +15,14 @@ const (
 	SemanticProtocolTCP        = "tcp"
 )
 
+type SemanticResult uint32
+
+const (
+	SemanticResultUnknown SemanticResult = 0
+	SemanticResultSuccess SemanticResult = 1
+	SemanticResultError   SemanticResult = 2
+)
+
 var semanticProtocolOrder = []string{
 	SemanticProtocolHTTP,
 	SemanticProtocolGRPC,

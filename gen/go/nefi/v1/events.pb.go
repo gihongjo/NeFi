@@ -65,8 +65,21 @@ type TraceEvent struct {
 	// Agent telemetry (populated by agent periodic status updates).
 	// Telemetry-only messages must not be stored as topology trace events.
 	AgentTelemetry *AgentTelemetry `protobuf:"bytes,34,opt,name=agent_telemetry,json=agentTelemetry,proto3" json:"agent_telemetry,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Generic semantic metadata for non-HTTP application protocols. The agent
+	// fills these fields from metadata-only parsers and must not forward raw
+	// payload, query text, message body, or key/value data for protocol expansion.
+	//
+	// semantic_result: 0=unknown/request, 1=success, 2=error.
+	SemanticProtocol   string            `protobuf:"bytes,35,opt,name=semantic_protocol,json=semanticProtocol,proto3" json:"semantic_protocol,omitempty"`          // dns, redis, postgresql, mysql, kafka, ...
+	SemanticOperation  string            `protobuf:"bytes,36,opt,name=semantic_operation,json=semanticOperation,proto3" json:"semantic_operation,omitempty"`       // DNS qtype, Redis command, SQL operation, ...
+	SemanticResource   string            `protobuf:"bytes,37,opt,name=semantic_resource,json=semanticResource,proto3" json:"semantic_resource,omitempty"`          // redacted/capped name, fingerprint, topic, ...
+	SemanticStatusCode int32             `protobuf:"varint,38,opt,name=semantic_status_code,json=semanticStatusCode,proto3" json:"semantic_status_code,omitempty"` // HTTP status, DNS rcode, protocol error code
+	SemanticStatus     string            `protobuf:"bytes,39,opt,name=semantic_status,json=semanticStatus,proto3" json:"semantic_status,omitempty"`                // NOERROR, NXDOMAIN, SQLSTATE, ERR, ...
+	SemanticResult     uint32            `protobuf:"varint,40,opt,name=semantic_result,json=semanticResult,proto3" json:"semantic_result,omitempty"`
+	SemanticAttributes map[string]string `protobuf:"bytes,41,rep,name=semantic_attributes,json=semanticAttributes,proto3" json:"semantic_attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	SemanticTruncated  bool              `protobuf:"varint,42,opt,name=semantic_truncated,json=semanticTruncated,proto3" json:"semantic_truncated,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *TraceEvent) Reset() {
@@ -293,6 +306,62 @@ func (x *TraceEvent) GetAgentTelemetry() *AgentTelemetry {
 		return x.AgentTelemetry
 	}
 	return nil
+}
+
+func (x *TraceEvent) GetSemanticProtocol() string {
+	if x != nil {
+		return x.SemanticProtocol
+	}
+	return ""
+}
+
+func (x *TraceEvent) GetSemanticOperation() string {
+	if x != nil {
+		return x.SemanticOperation
+	}
+	return ""
+}
+
+func (x *TraceEvent) GetSemanticResource() string {
+	if x != nil {
+		return x.SemanticResource
+	}
+	return ""
+}
+
+func (x *TraceEvent) GetSemanticStatusCode() int32 {
+	if x != nil {
+		return x.SemanticStatusCode
+	}
+	return 0
+}
+
+func (x *TraceEvent) GetSemanticStatus() string {
+	if x != nil {
+		return x.SemanticStatus
+	}
+	return ""
+}
+
+func (x *TraceEvent) GetSemanticResult() uint32 {
+	if x != nil {
+		return x.SemanticResult
+	}
+	return 0
+}
+
+func (x *TraceEvent) GetSemanticAttributes() map[string]string {
+	if x != nil {
+		return x.SemanticAttributes
+	}
+	return nil
+}
+
+func (x *TraceEvent) GetSemanticTruncated() bool {
+	if x != nil {
+		return x.SemanticTruncated
+	}
+	return false
 }
 
 type AgentTelemetry struct {
@@ -630,7 +699,8 @@ var File_nefi_v1_events_proto protoreflect.FileDescriptor
 
 const file_nefi_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x14nefi/v1/events.proto\x12\anefi.v1\"\x85\a\n" +
+	"\x14nefi/v1/events.proto\x12\anefi.v1\"\xe6\n" +
+	"\n" +
 	"\n" +
 	"TraceEvent\x12!\n" +
 	"\ftimestamp_ns\x18\x01 \x01(\x04R\vtimestampNs\x12\x10\n" +
@@ -669,7 +739,18 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"\fis_conn_hint\x18\x1e \x01(\bR\n" +
 	"isConnHint\x12%\n" +
 	"\x0econn_direction\x18! \x01(\rR\rconnDirection\x12@\n" +
-	"\x0fagent_telemetry\x18\" \x01(\v2\x17.nefi.v1.AgentTelemetryR\x0eagentTelemetryJ\x04\b\x1f\x10 J\x04\b \x10!\"\x8b\f\n" +
+	"\x0fagent_telemetry\x18\" \x01(\v2\x17.nefi.v1.AgentTelemetryR\x0eagentTelemetry\x12+\n" +
+	"\x11semantic_protocol\x18# \x01(\tR\x10semanticProtocol\x12-\n" +
+	"\x12semantic_operation\x18$ \x01(\tR\x11semanticOperation\x12+\n" +
+	"\x11semantic_resource\x18% \x01(\tR\x10semanticResource\x120\n" +
+	"\x14semantic_status_code\x18& \x01(\x05R\x12semanticStatusCode\x12'\n" +
+	"\x0fsemantic_status\x18' \x01(\tR\x0esemanticStatus\x12'\n" +
+	"\x0fsemantic_result\x18( \x01(\rR\x0esemanticResult\x12\\\n" +
+	"\x13semantic_attributes\x18) \x03(\v2+.nefi.v1.TraceEvent.SemanticAttributesEntryR\x12semanticAttributes\x12-\n" +
+	"\x12semantic_truncated\x18* \x01(\bR\x11semanticTruncated\x1aE\n" +
+	"\x17SemanticAttributesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x1f\x10 J\x04\b \x10!\"\x8b\f\n" +
 	"\x0eAgentTelemetry\x12\x1f\n" +
 	"\vevents_read\x18\x01 \x01(\x04R\n" +
 	"eventsRead\x12'\n" +
@@ -723,22 +804,24 @@ func file_nefi_v1_events_proto_rawDescGZIP() []byte {
 	return file_nefi_v1_events_proto_rawDescData
 }
 
-var file_nefi_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_nefi_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_nefi_v1_events_proto_goTypes = []any{
 	(*TraceEvent)(nil),             // 0: nefi.v1.TraceEvent
 	(*AgentTelemetry)(nil),         // 1: nefi.v1.AgentTelemetry
 	(*GRPCUprobeTargetStatus)(nil), // 2: nefi.v1.GRPCUprobeTargetStatus
-	nil,                            // 3: nefi.v1.AgentTelemetry.GrpcUprobeFailureReasonsEntry
+	nil,                            // 3: nefi.v1.TraceEvent.SemanticAttributesEntry
+	nil,                            // 4: nefi.v1.AgentTelemetry.GrpcUprobeFailureReasonsEntry
 }
 var file_nefi_v1_events_proto_depIdxs = []int32{
 	1, // 0: nefi.v1.TraceEvent.agent_telemetry:type_name -> nefi.v1.AgentTelemetry
-	3, // 1: nefi.v1.AgentTelemetry.grpc_uprobe_failure_reasons:type_name -> nefi.v1.AgentTelemetry.GrpcUprobeFailureReasonsEntry
-	2, // 2: nefi.v1.AgentTelemetry.grpc_uprobe_targets:type_name -> nefi.v1.GRPCUprobeTargetStatus
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	3, // 1: nefi.v1.TraceEvent.semantic_attributes:type_name -> nefi.v1.TraceEvent.SemanticAttributesEntry
+	4, // 2: nefi.v1.AgentTelemetry.grpc_uprobe_failure_reasons:type_name -> nefi.v1.AgentTelemetry.GrpcUprobeFailureReasonsEntry
+	2, // 3: nefi.v1.AgentTelemetry.grpc_uprobe_targets:type_name -> nefi.v1.GRPCUprobeTargetStatus
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_nefi_v1_events_proto_init() }
@@ -752,7 +835,7 @@ func file_nefi_v1_events_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nefi_v1_events_proto_rawDesc), len(file_nefi_v1_events_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

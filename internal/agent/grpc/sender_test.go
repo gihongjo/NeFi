@@ -72,6 +72,52 @@ func TestSenderSendsMetadataWithoutPayloadByDefault(t *testing.T) {
 	}
 }
 
+func TestSenderSendsGenericSemanticMetadata(t *testing.T) {
+	counters := &agentmetrics.Counters{}
+	ev := &model.DataEvent{
+		TimestampNs: 123,
+		PID:         42,
+		FD:          7,
+		MsgSize:     4,
+		Protocol:    model.ProtoDNS,
+	}
+	copy(ev.Msg[:], []byte("body"))
+	s := &Sender{
+		nodeName: "node-a",
+		ch:       make(chan *nefiv1.TraceEvent, 1),
+		metrics:  counters,
+	}
+
+	s.SendWithMetadata(ev, "default", "client", "kube-system", "coredns", model.EndpointKindWorkload, EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolDNS,
+		SemanticOperation:  "A",
+		SemanticResource:   "api.default.svc.cluster.local",
+		SemanticStatusCode: 0,
+		SemanticStatus:     "NOERROR",
+		SemanticResult:     model.SemanticResultSuccess,
+		SemanticAttributes: map[string]string{"qtype": "A", "rcode": "NOERROR"},
+		SemanticTruncated:  true,
+		LatencyNs:          1_000,
+	})
+
+	got := <-s.ch
+	if len(got.Payload) != 0 {
+		t.Fatalf("Payload length = %d, want 0", len(got.Payload))
+	}
+	if got.SemanticProtocol != model.SemanticProtocolDNS ||
+		got.SemanticOperation != "A" ||
+		got.SemanticResource != "api.default.svc.cluster.local" ||
+		got.SemanticStatus != "NOERROR" ||
+		got.SemanticResult != uint32(model.SemanticResultSuccess) ||
+		!got.SemanticTruncated ||
+		got.LatencyNs != 1_000 {
+		t.Fatalf("generic semantic metadata not propagated: %+v", got)
+	}
+	if got.SemanticAttributes["qtype"] != "A" || got.SemanticAttributes["rcode"] != "NOERROR" {
+		t.Fatalf("semantic attributes = %+v", got.SemanticAttributes)
+	}
+}
+
 func TestSenderCountsSentByMessageType(t *testing.T) {
 	counters := &agentmetrics.Counters{}
 	s := &Sender{metrics: counters}

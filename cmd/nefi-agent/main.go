@@ -441,9 +441,9 @@ func main() {
 			continue
 		}
 
-		// 처리할 프로토콜: HTTP/1.x, HTTP/2(gRPC 소켓), TLS, Go gRPC uprobe 헤더
+		// 처리할 프로토콜: HTTP/1.x, HTTP/2(gRPC 소켓), DNS, TLS, Go gRPC uprobe 헤더
 		switch event.Protocol {
-		case model.ProtoHTTP, model.ProtoHTTP2, model.ProtoTLS, model.ProtoGRPCHeader:
+		case model.ProtoHTTP, model.ProtoHTTP2, model.ProtoDNS, model.ProtoTLS, model.ProtoGRPCHeader:
 			// 통과
 		default:
 			metrics.IncEventsFiltered()

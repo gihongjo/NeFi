@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/model"
 	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 )
 
@@ -89,5 +90,40 @@ func TestMarshalEventDoesNotExposePayload(t *testing.T) {
 	}
 	if strings.Contains(string(data), "bearer-token") {
 		t.Fatalf("payload bytes leaked in websocket event: %s", string(data))
+	}
+}
+
+func TestMarshalEventIncludesGenericSemanticMetadata(t *testing.T) {
+	data, err := marshalEvent(&nefiv1.TraceEvent{
+		Protocol:           uint32(model.ProtoDNS),
+		Namespace:          "default",
+		PodName:            "client-abc12-def34",
+		SemanticProtocol:   model.SemanticProtocolDNS,
+		SemanticOperation:  "A",
+		SemanticResource:   "api.default.svc.cluster.local",
+		SemanticStatusCode: 0,
+		SemanticStatus:     "NOERROR",
+		SemanticResult:     uint32(model.SemanticResultSuccess),
+		SemanticAttributes: map[string]string{"qtype": "A", "rcode": "NOERROR"},
+		SemanticTruncated:  true,
+	})
+	if err != nil {
+		t.Fatalf("marshal event: %v", err)
+	}
+
+	var ev WsEvent
+	if err := json.Unmarshal(data, &ev); err != nil {
+		t.Fatalf("unmarshal event: %v", err)
+	}
+	if ev.SemanticProtocol != model.SemanticProtocolDNS ||
+		ev.SemanticOperation != "A" ||
+		ev.SemanticResource != "api.default.svc.cluster.local" ||
+		ev.SemanticStatus != "NOERROR" ||
+		ev.SemanticResult != uint32(model.SemanticResultSuccess) ||
+		!ev.SemanticTruncated {
+		t.Fatalf("semantic websocket event = %+v", ev)
+	}
+	if ev.SemanticAttributes["qtype"] != "A" || ev.SemanticAttributes["rcode"] != "NOERROR" {
+		t.Fatalf("semantic attributes = %+v", ev.SemanticAttributes)
 	}
 }

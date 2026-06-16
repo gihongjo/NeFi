@@ -800,7 +800,7 @@
                 {#each d.methods as m}
                   <div class="method-row">
                     <div class="method-main">
-                      <span class="method-proto">{m.protocol}</span>
+                      <span class="method-proto">{protocolDisplayLabel(m.protocol)}</span>
                       <span class="method-name">{m.method}</span>
                       <span class="method-path" title={m.path}>{m.path || '—'}</span>
                     </div>

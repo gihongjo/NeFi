@@ -192,6 +192,64 @@ func TestAggregator_GRPCSkipsUnknownStatus(t *testing.T) {
 	}
 }
 
+func TestAggregator_GenericDNSSemanticResponse(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:          uint32(model.ProtoDNS),
+			Namespace:         "default",
+			PodName:           "client-abcdef123-abcde",
+			RemoteNs:          "kube-system",
+			RemotePod:         "coredns-abcdef123-abcde",
+			RemoteKind:        model.EndpointKindWorkload,
+			Direction:         1,
+			SemanticProtocol:  model.SemanticProtocolDNS,
+			SemanticOperation: "A",
+			SemanticResource:  "api.default.svc.cluster.local",
+			SemanticResult:    uint32(model.SemanticResultUnknown),
+		},
+		{
+			Protocol:           uint32(model.ProtoDNS),
+			Namespace:          "default",
+			PodName:            "client-abcdef123-abcde",
+			RemoteNs:           "kube-system",
+			RemotePod:          "coredns-abcdef123-abcde",
+			RemoteKind:         model.EndpointKindWorkload,
+			Direction:          1,
+			SemanticProtocol:   model.SemanticProtocolDNS,
+			SemanticOperation:  "A",
+			SemanticResource:   "api.default.svc.cluster.local",
+			SemanticStatusCode: 0,
+			SemanticStatus:     "NOERROR",
+			SemanticResult:     uint32(model.SemanticResultSuccess),
+			LatencyNs:          1_000_000,
+		},
+	})
+
+	stats := a.Snapshot(DefaultWindowSec)
+	if len(stats) != 1 {
+		t.Fatalf("expected 1 DNS stat, got %d", len(stats))
+	}
+	if stats[0].Method != "A" || stats[0].Path != "api.default.svc.cluster.local" {
+		t.Fatalf("DNS stat method/path = %q/%q", stats[0].Method, stats[0].Path)
+	}
+	if stats[0].Total != 1 || stats[0].Success != 1 || stats[0].Error != 0 {
+		t.Fatalf("DNS stat counts = total:%d success:%d error:%d", stats[0].Total, stats[0].Success, stats[0].Error)
+	}
+
+	edges := a.SnapshotEdges(DefaultWindowSec)
+	edge := edges[EdgeKey{Src: "default/client", Dst: "kube-system/coredns"}]
+	if edge.Total != 1 || edge.ProtocolCounts[model.SemanticProtocolDNS] != 1 {
+		t.Fatalf("DNS edge = %+v", edge)
+	}
+	if edge.HTTPCount != 0 || edge.GRPCCount != 0 {
+		t.Fatalf("legacy protocol counts = http:%d grpc:%d, want 0/0", edge.HTTPCount, edge.GRPCCount)
+	}
+}
+
 func TestAggregator_GRPCAndHTTPIsolated(t *testing.T) {
 	// gRPC 이벤트와 HTTP 이벤트가 별도 엔드포인트로 집계되어야 함
 	s := newFakeStore()
