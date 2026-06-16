@@ -10,6 +10,7 @@
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
         demo-sql-up demo-sql-test demo-sql-down \
+        demo-kafka-up demo-kafka-test demo-kafka-down \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -344,6 +345,17 @@ demo-sql-test:
 demo-sql-down:
 	$(KUBECTL) delete -f deploy/demo-sql-workloads.yaml --ignore-not-found
 
+demo-kafka-up:
+	$(KUBECTL) apply -f deploy/demo-kafka-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/kafka --timeout=240s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/kafka-trafficgen --timeout=240s
+
+demo-kafka-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_KAFKA=1 scripts/k8s-smoke-test.sh
+
+demo-kafka-down:
+	$(KUBECTL) delete -f deploy/demo-kafka-workloads.yaml --ignore-not-found
+
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
 	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
@@ -455,6 +467,9 @@ help:
 	@echo "  make demo-sql-up                 Apply optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL/MySQL; requires demo-up and enable_sql_semantic=true"
 	@echo "  make demo-sql-down               Delete optional PostgreSQL/MySQL protocol demo workloads"
+	@echo "  make demo-kafka-up               Apply optional Kafka protocol demo workloads"
+	@echo "  make demo-kafka-test             Smoke-test base demo plus Kafka; requires demo-up and enable_kafka_semantic=true"
+	@echo "  make demo-kafka-down             Delete optional Kafka protocol demo workloads"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"

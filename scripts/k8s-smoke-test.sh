@@ -8,6 +8,7 @@ LOCAL_PORT="${NEFI_SMOKE_LOCAL_PORT:-18080}"
 WAIT_SECONDS="${NEFI_SMOKE_WAIT_SECONDS:-120}"
 OUTPUT="${NEFI_SMOKE_OUTPUT:-full}"
 EXPECT_SQL="${NEFI_SMOKE_EXPECT_SQL:-0}"
+EXPECT_KAFKA="${NEFI_SMOKE_EXPECT_KAFKA:-0}"
 
 case "$OUTPUT" in
   full|summary)
@@ -27,6 +28,19 @@ case "$EXPECT_SQL" in
     ;;
   *)
     echo "[smoke] NEFI_SMOKE_EXPECT_SQL must be 0/1 or true/false, got: ${EXPECT_SQL}" >&2
+    exit 2
+    ;;
+esac
+
+case "$EXPECT_KAFKA" in
+  1|true|TRUE|yes|YES)
+    EXPECT_KAFKA=1
+    ;;
+  0|false|FALSE|no|NO)
+    EXPECT_KAFKA=0
+    ;;
+  *)
+    echo "[smoke] NEFI_SMOKE_EXPECT_KAFKA must be 0/1 or true/false, got: ${EXPECT_KAFKA}" >&2
     exit 2
     ;;
 esac
@@ -64,7 +78,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" <<'PY'
+python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" "$EXPECT_KAFKA" <<'PY'
 import base64
 import hashlib
 import json
@@ -81,6 +95,7 @@ demo_ns = sys.argv[2]
 wait_seconds = int(sys.argv[3])
 output = sys.argv[4]
 expect_sql = sys.argv[5] == "1"
+expect_kafka = sys.argv[6] == "1"
 base = f"http://127.0.0.1:{port}"
 deadline = time.time() + wait_seconds
 
@@ -233,6 +248,8 @@ def summarize_smoke(last):
             "postgres_latency_ok": bool(last.get("postgres_latency_ok")),
             "mysql_edges": len(last.get("mysql_edges") or []),
             "mysql_latency_ok": bool(last.get("mysql_latency_ok")),
+            "kafka_edges": len(last.get("kafka_edges") or []),
+            "kafka_latency_ok": bool(last.get("kafka_latency_ok")),
             "external_ip_edges": len(last.get("external_ip_edges") or []),
             "node_edges": len(last.get("node_edges") or []),
             "service_edges": len(last.get("service_edges") or []),
@@ -248,6 +265,7 @@ def summarize_smoke(last):
         "sample_redis_edge": summarize_edge((last.get("redis_edges") or [None])[0]),
         "sample_postgres_edge": summarize_edge((last.get("postgres_edges") or [None])[0]),
         "sample_mysql_edge": summarize_edge((last.get("mysql_edges") or [None])[0]),
+        "sample_kafka_edge": summarize_edge((last.get("kafka_edges") or [None])[0]),
         "sample_external_ip_edge": summarize_edge((last.get("external_ip_edges") or [None])[0]),
         "sample_node_edge": summarize_edge((last.get("node_edges") or [None])[0]),
         "sample_service_edge": summarize_edge((last.get("service_edges") or [None])[0]),
@@ -259,6 +277,8 @@ def summarize_smoke(last):
         "postgres_latency_error": last.get("postgres_latency_error"),
         "mysql_latency": last.get("mysql_latency"),
         "mysql_latency_error": last.get("mysql_latency_error"),
+        "kafka_latency": last.get("kafka_latency"),
+        "kafka_latency_error": last.get("kafka_latency_error"),
         "websocket_payload_error": last.get("websocket_payload_error"),
     }
 
@@ -329,6 +349,33 @@ def is_sql_latency_detail(detail, protocol):
             method.get("protocol") == protocol
             and (method.get("total") or 0) > 0
             and (method.get("method") or "")
+        ):
+            return True
+    return False
+
+
+def is_kafka_edge(edge):
+    src = edge.get("source", "")
+    dst = edge.get("target", "")
+    total = edge.get("total") or 0
+    return (
+        src == f"{demo_ns}/kafka-trafficgen"
+        and "kafka" in dst
+        and total > 0
+        and has_semantic_summary(edge, "kafka")
+    )
+
+
+def is_kafka_latency_detail(detail):
+    if not detail or (detail.get("sample_count") or 0) <= 0:
+        return False
+    for method in detail.get("methods") or []:
+        path = method.get("path") or ""
+        if (
+            method.get("protocol") == "kafka"
+            and method.get("method") == "PRODUCE"
+            and "nefi-demo" in path
+            and (method.get("total") or 0) > 0
         ):
             return True
     return False
@@ -545,6 +592,7 @@ while time.time() < deadline:
     redis_edges = [edge for edge in edges if is_redis_edge(edge)]
     postgres_edges = [edge for edge in edges if is_postgres_edge(edge)]
     mysql_edges = [edge for edge in edges if is_mysql_edge(edge)]
+    kafka_edges = [edge for edge in edges if is_kafka_edge(edge)]
     allowed_dns_endpoint_ids = {
         edge.get("target", "")
         for edge in dns_edges
@@ -565,6 +613,9 @@ while time.time() < deadline:
     mysql_latency = None
     mysql_latency_ok = False
     mysql_latency_error = ""
+    kafka_latency = None
+    kafka_latency_ok = False
+    kafka_latency_error = ""
     if grpc_edges:
         try:
             grpc_latency = fetch_edge_latency(grpc_edges[0])
@@ -583,6 +634,12 @@ while time.time() < deadline:
             mysql_latency_ok = is_sql_latency_detail(mysql_latency, "mysql")
         except Exception as exc:
             mysql_latency_error = str(exc)
+    if kafka_edges:
+        try:
+            kafka_latency = fetch_edge_latency(kafka_edges[0])
+            kafka_latency_ok = is_kafka_latency_detail(kafka_latency)
+        except Exception as exc:
+            kafka_latency_error = str(exc)
 
     last = {
         "event_count": len(events),
@@ -604,6 +661,10 @@ while time.time() < deadline:
         "mysql_latency_ok": mysql_latency_ok,
         "mysql_latency_error": mysql_latency_error,
         "mysql_latency": summarize_sql_latency(mysql_latency),
+        "kafka_edges": kafka_edges[:5],
+        "kafka_latency_ok": kafka_latency_ok,
+        "kafka_latency_error": kafka_latency_error,
+        "kafka_latency": summarize_sql_latency(kafka_latency),
         "external_ip_edges": external_ip_edges[:5],
         "node_edges": node_edges[:5],
         "service_edges": service_edges[:5],
@@ -635,6 +696,7 @@ while time.time() < deadline:
                 and mysql_latency_ok
             )
         )
+        and (not expect_kafka or (kafka_edges and kafka_latency_ok))
         and external_ip_edges
         and node_edges
         and service_edges
@@ -651,7 +713,8 @@ while time.time() < deadline:
     time.sleep(5)
 
 sql_expectation = ", PostgreSQL and MySQL semantic edges and latency details" if expect_sql else ""
-print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no unexpected namespace endpoints")
+kafka_expectation = ", Kafka semantic edge and latency detail" if expect_kafka else ""
+print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no unexpected namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

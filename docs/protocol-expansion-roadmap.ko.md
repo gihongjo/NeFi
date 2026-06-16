@@ -219,6 +219,13 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 - `make demo-sql-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_SQL=1`로 PostgreSQL/MySQL semantic edge와 latency detail을 요구한다.
 - 검증 후 `make demo-sql-down`으로 SQL demo workload만 제거한다.
 
+Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분리한다.
+
+- agent canary 설정에서 `enable_kafka_semantic=true`를 명시적으로 켠다.
+- `make demo-kafka-up`으로 plaintext single broker와 `kafka-trafficgen` producer loop를 추가한다.
+- `make demo-kafka-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_KAFKA=1`로 Kafka Produce semantic edge와 latency detail을 요구한다.
+- 검증 후 `make demo-kafka-down`으로 Kafka demo workload만 제거한다.
+
 공통 검증:
 
 - parser unit test: 정상 frame, truncated frame, malformed payload, redaction.

@@ -54,6 +54,11 @@ require_text scripts/k8s-smoke-test.sh "PostgreSQL and MySQL semantic edges and 
 require_text scripts/k8s-smoke-test.sh "postgres-trafficgen"
 require_text scripts/k8s-smoke-test.sh "mysql-trafficgen"
 
+echo "[ci] k8s smoke script supports optional Kafka semantic checks"
+require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_KAFKA"
+require_text scripts/k8s-smoke-test.sh "Kafka semantic edge and latency detail"
+require_text scripts/k8s-smoke-test.sh "kafka-trafficgen"
+
 echo "[ci] k8s check scripts reject invalid output modes"
 require_invalid_output_mode \
   smoke-output \
@@ -64,6 +69,11 @@ require_invalid_output_mode \
   smoke-expect-sql \
   "NEFI_SMOKE_EXPECT_SQL must be 0/1 or true/false" \
   env NEFI_SMOKE_EXPECT_SQL=bad scripts/k8s-smoke-test.sh
+
+require_invalid_output_mode \
+  smoke-expect-kafka \
+  "NEFI_SMOKE_EXPECT_KAFKA must be 0/1 or true/false" \
+  env NEFI_SMOKE_EXPECT_KAFKA=bad scripts/k8s-smoke-test.sh
 
 require_invalid_output_mode \
   owner-smoke-output \
