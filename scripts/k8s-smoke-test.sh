@@ -212,7 +212,8 @@ def summarize_smoke(last):
             "grpc_events": len(last.get("grpc_events") or []),
             "grpc_edges": len(last.get("grpc_edges") or []),
             "grpc_latency_ok": bool(last.get("grpc_latency_ok")),
-            "redis_hints": len(last.get("redis_hints") or []),
+            "dns_edges": len(last.get("dns_edges") or []),
+            "redis_edges": len(last.get("redis_edges") or []),
             "external_ip_edges": len(last.get("external_ip_edges") or []),
             "node_edges": len(last.get("node_edges") or []),
             "service_edges": len(last.get("service_edges") or []),
@@ -224,7 +225,8 @@ def summarize_smoke(last):
         },
         "sample_http_edge": summarize_edge((last.get("http_edges") or [None])[0]),
         "sample_grpc_edge": summarize_edge((last.get("grpc_edges") or [None])[0]),
-        "sample_redis_hint": summarize_edge((last.get("redis_hints") or [None])[0]),
+        "sample_dns_edge": summarize_edge((last.get("dns_edges") or [None])[0]),
+        "sample_redis_edge": summarize_edge((last.get("redis_edges") or [None])[0]),
         "sample_external_ip_edge": summarize_edge((last.get("external_ip_edges") or [None])[0]),
         "sample_node_edge": summarize_edge((last.get("node_edges") or [None])[0]),
         "sample_service_edge": summarize_edge((last.get("service_edges") or [None])[0]),
@@ -243,6 +245,25 @@ def print_success(last):
     print(json.dumps(last, indent=2, sort_keys=True))
 
 
+def dns_remote_endpoint_allowed(endpoint, endpoint_type):
+    if endpoint_type == "workload":
+        return endpoint.startswith("kube-system/coredns") or endpoint.startswith("kube-system/kube-dns")
+    if endpoint_type == "service":
+        return endpoint.startswith("service/kube-system/kube-dns") or endpoint.startswith("service/kube-system/coredns")
+    if endpoint_type in ("external_ip", "external", "node", "loopback"):
+        return True
+    return False
+
+
+def is_dns_edge(edge):
+    src = edge.get("source", "")
+    return (
+        src.startswith(f"{demo_ns}/")
+        and has_semantic_summary(edge, "dns")
+        and dns_remote_endpoint_allowed(edge.get("target", ""), edge.get("target_type", ""))
+    )
+
+
 def is_redis_edge(edge):
     src = edge.get("source", "")
     dst = edge.get("target", "")
@@ -250,14 +271,7 @@ def is_redis_edge(edge):
     redis_source = (
         "redis-trafficgen" in src or "redis-monitor" in src
     ) and "redis" in dst
-    redis_semantic = (
-        "redis" in protocols(edge)
-        and bool(edge.get("has_semantic_metrics"))
-        and (edge.get("semantic_count") or 0) > 0
-        and total > 0
-    )
-    redis_hint = total == 0 and "tcp" in protocols(edge) and "conn_hint" in sources(edge)
-    return redis_source and (redis_semantic or redis_hint)
+    return redis_source and total > 0 and has_semantic_summary(edge, "redis")
 
 
 def is_external_ip_edge(edge):
@@ -411,6 +425,8 @@ def endpoint_allowed(endpoint, endpoint_type):
 
 
 def is_unexpected_edge(edge):
+    if is_dns_edge(edge):
+        return False
     return not (
         endpoint_allowed(edge.get("source", ""), edge.get("source_type", ""))
         and endpoint_allowed(edge.get("target", ""), edge.get("target_type", ""))
@@ -422,8 +438,12 @@ def is_unexpected_node(node):
     node_id = node.get("id", "")
     namespace = node.get("namespace", "")
     if node_type == "service":
+        if node_id in allowed_dns_endpoint_ids:
+            return False
         return not node_id.startswith(f"service/{demo_ns}/")
     if node_type == "workload":
+        if node_id in allowed_dns_endpoint_ids:
+            return False
         return namespace != demo_ns or not node_id.startswith(f"{demo_ns}/")
     if node_type in ("node", "external_ip", "external", "loopback"):
         return False
@@ -431,6 +451,7 @@ def is_unexpected_node(node):
 
 
 last = {}
+allowed_dns_endpoint_ids = set()
 while time.time() < deadline:
     events_resp = fetch("/api/v1/events", {"limit": 10000, "namespace": demo_ns})
     topo_resp = fetch(
@@ -446,7 +467,13 @@ while time.time() < deadline:
     http_edges = [edge for edge in edges if is_http_edge(edge)]
     grpc_events = [event for event in events if is_grpc_event(event)]
     grpc_edges = [edge for edge in edges if is_grpc_edge(edge)]
-    redis_hints = [edge for edge in edges if is_redis_edge(edge)]
+    dns_edges = [edge for edge in edges if is_dns_edge(edge)]
+    redis_edges = [edge for edge in edges if is_redis_edge(edge)]
+    allowed_dns_endpoint_ids = {
+        edge.get("target", "")
+        for edge in dns_edges
+        if edge.get("target_type") in ("workload", "service")
+    }
     external_ip_edges = [edge for edge in edges if is_external_ip_edge(edge)]
     node_edges = [edge for edge in edges if is_node_edge(edge)]
     service_edges = [edge for edge in edges if is_service_edge(edge)]
@@ -473,7 +500,8 @@ while time.time() < deadline:
         "grpc_latency_ok": grpc_latency_ok,
         "grpc_latency_error": grpc_latency_error,
         "grpc_latency": summarize_grpc_latency(grpc_latency),
-        "redis_hints": redis_hints[:5],
+        "dns_edges": dns_edges[:5],
+        "redis_edges": redis_edges[:5],
         "external_ip_edges": external_ip_edges[:5],
         "node_edges": node_edges[:5],
         "service_edges": service_edges[:5],
@@ -494,7 +522,8 @@ while time.time() < deadline:
         and grpc_events
         and grpc_edges
         and grpc_latency_ok
-        and redis_hints
+        and dns_edges
+        and redis_edges
         and external_ip_edges
         and node_edges
         and service_edges
@@ -510,7 +539,7 @@ while time.time() < deadline:
 
     time.sleep(5)
 
-print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, Redis semantic or TCP hint edge, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no non-demo namespace endpoints")
+print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no unexpected namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

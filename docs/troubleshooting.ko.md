@@ -206,10 +206,11 @@ make demo-overhead
 
 - HTTP semantic edge가 보인다.
 - gRPC semantic event, edge, latency detail이 보인다.
-- Redis TCP-only hint가 보인다.
+- DNS semantic edge가 보인다.
+- Redis semantic edge가 보인다.
 - external IP edge와 node endpoint edge가 보인다.
 - workload -> service edge와 service -> backend edge가 보인다.
-- non-demo namespace endpoint가 demo topology에 섞이지 않는다.
+- DNS server remote endpoint를 제외한 unexpected namespace endpoint가 demo topology에 섞이지 않는다.
 - drop/reserve failure delta가 0이다.
 
 ## 8. 로컬/CI 디스크 부족

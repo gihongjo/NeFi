@@ -41,6 +41,11 @@ require_text scripts/k8s-smoke-test.sh "events_payload_clean"
 require_text scripts/k8s-smoke-test.sh "websocket_payload_clean"
 require_text scripts/k8s-smoke-test.sh "payload-free events/websocket messages"
 
+echo "[ci] k8s smoke script covers DNS and Redis semantic edges"
+require_text scripts/k8s-smoke-test.sh "DNS semantic edge"
+require_text scripts/k8s-smoke-test.sh "Redis semantic edge"
+require_text scripts/k8s-smoke-test.sh "dns_remote_endpoint_allowed"
+
 echo "[ci] k8s check scripts reject invalid output modes"
 require_invalid_output_mode \
   smoke-output \
