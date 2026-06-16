@@ -109,6 +109,8 @@ protocol parser는 payload 전체 보관이 아니라 request/response metadata�
 - cache TTL, cleanup interval, max entries를 protocol별로 제한한다.
 - parser가 확신하지 못하는 frame은 semantic metric으로 승격하지 않고 TCP-only edge로 남긴다.
 
+현재 agent semantic enricher는 HTTP, gRPC, DNS, Redis, SQL, Kafka, Cassandra CQL, HPACK decoder cache에 TTL과 hard cap을 적용해 one-way traffic이나 응답 누락이 있어도 correlation cache가 무제한 증가하지 않게 한다. AMQP, NATS, MongoDB 1차 parser는 standalone metadata-only 경로라 request-response cache를 쓰지 않는다.
+
 ### Server aggregation과 API
 
 server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protocol을 같은 semantic edge로 합친다.

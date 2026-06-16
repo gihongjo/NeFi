@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gihongjo/nefi/internal/model"
 	"golang.org/x/net/http2/hpack"
@@ -364,6 +365,102 @@ func TestEnabledMainBPFProtocolsMatchesOptInGates(t *testing.T) {
 	}
 	if protocolSliceContains(enabled, model.ProtoGRPCHeader) {
 		t.Fatalf("GRPC header uprobe protocol should not be part of main BPF tracepoint mask: %v", enabled)
+	}
+}
+
+func TestSemanticEnricherCorrelationCachesAreBounded(t *testing.T) {
+	enricher := newSemanticEnricher()
+	expiresAt := time.Now().Add(semanticCacheTTL)
+
+	for i := 0; i < semanticHTTPMaxEntries+16; i++ {
+		enricher.setHTTP(
+			semanticConnKey{podName: "pod", pid: uint32(i + 1), fd: 1},
+			semanticHTTPEntry{method: "GET", path: "/", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.httpCache) > semanticHTTPMaxEntries {
+		t.Fatalf("http cache len = %d, want <= %d", len(enricher.httpCache), semanticHTTPMaxEntries)
+	}
+
+	for i := 0; i < semanticGRPCMaxEntries+16; i++ {
+		enricher.setGRPC(
+			semanticGRPCKey{podName: "pod", pid: 1, streamID: uint32(i + 1)},
+			"/svc.Method",
+			uint64(i+1),
+		)
+	}
+	if len(enricher.grpcCache) > semanticGRPCMaxEntries {
+		t.Fatalf("grpc cache len = %d, want <= %d", len(enricher.grpcCache), semanticGRPCMaxEntries)
+	}
+
+	for i := 0; i < semanticDNSMaxEntries+16; i++ {
+		enricher.setDNS(
+			semanticDNSKey{podName: "pod", pid: uint32(i + 1), fd: 1, id: uint16(i), remoteIP: 1, remotePort: 53},
+			semanticDNSEntry{operation: "A", resource: "example.com", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.dnsCache) > semanticDNSMaxEntries {
+		t.Fatalf("dns cache len = %d, want <= %d", len(enricher.dnsCache), semanticDNSMaxEntries)
+	}
+
+	for i := 0; i < semanticRedisMaxConns+16; i++ {
+		enricher.pushRedis(
+			semanticConnKey{podName: "pod", pid: uint32(i + 1), fd: 1},
+			semanticRedisEntry{operation: "GET", resource: "key:*", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.redisCache) > semanticRedisMaxConns {
+		t.Fatalf("redis cache len = %d, want <= %d", len(enricher.redisCache), semanticRedisMaxConns)
+	}
+
+	for i := 0; i < semanticSQLMaxConns+16; i++ {
+		enricher.pushSQL(
+			semanticSQLKey{podName: "pod", pid: uint32(i + 1), fd: 1, protocol: model.ProtoPgSQL},
+			semanticSQLEntry{protocol: model.SemanticProtocolPostgreSQL, operation: "SELECT", resource: "query:abc", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.sqlCache) > semanticSQLMaxConns {
+		t.Fatalf("sql cache len = %d, want <= %d", len(enricher.sqlCache), semanticSQLMaxConns)
+	}
+
+	for i := 0; i < semanticKafkaMaxEntries+16; i++ {
+		enricher.setKafka(
+			semanticKafkaKey{podName: "pod", pid: 1, fd: 1, correlationID: int32(i + 1)},
+			semanticKafkaEntry{operation: "PRODUCE", resource: "topic:orders", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.kafkaCache) > semanticKafkaMaxEntries {
+		t.Fatalf("kafka cache len = %d, want <= %d", len(enricher.kafkaCache), semanticKafkaMaxEntries)
+	}
+
+	for i := 0; i < semanticCQLMaxEntries+16; i++ {
+		enricher.setCQL(
+			semanticCQLKey{podName: "pod", pid: 1, fd: 1, streamID: int16(i + 1)},
+			semanticCQLEntry{operation: "SELECT", resource: "query:abc", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.cqlCache) > semanticCQLMaxEntries {
+		t.Fatalf("cql cache len = %d, want <= %d", len(enricher.cqlCache), semanticCQLMaxEntries)
+	}
+
+	for i := 0; i < semanticHPACKMaxEntries+16; i++ {
+		_ = enricher.hpackDecoder(semanticConnKey{podName: "pod", pid: uint32(i + 1), fd: 1})
+	}
+	if len(enricher.hpackDecoders) > semanticHPACKMaxEntries {
+		t.Fatalf("hpack cache len = %d, want <= %d", len(enricher.hpackDecoders), semanticHPACKMaxEntries)
+	}
+}
+
+func TestEvictOneIfFullKeepsExistingKey(t *testing.T) {
+	cache := map[int]string{1: "one", 2: "two"}
+	evictOneIfFull(cache, 2, 2)
+	if len(cache) != 2 || cache[2] != "two" {
+		t.Fatalf("existing key should not be evicted: %+v", cache)
+	}
+
+	evictOneIfFull(cache, 3, 2)
+	if len(cache) != 1 {
+		t.Fatalf("new key at cap should evict one entry before insert, got len=%d cache=%+v", len(cache), cache)
 	}
 }
 

@@ -27,10 +27,16 @@ import (
 const (
 	semanticCacheTTL        = 30 * time.Second
 	semanticCleanupInterval = 10 * time.Second
+	semanticHTTPMaxEntries  = 1024
+	semanticGRPCMaxEntries  = 2048
+	semanticDNSMaxEntries   = 2048
+	semanticRedisMaxConns   = 1024
 	semanticRedisMaxPending = 64
+	semanticSQLMaxConns     = 1024
 	semanticSQLMaxPending   = 64
-	semanticKafkaMaxPending = 1024
-	semanticCQLMaxPending   = 1024
+	semanticKafkaMaxEntries = 1024
+	semanticCQLMaxEntries   = 1024
+	semanticHPACKMaxEntries = 1024
 )
 
 var http2Preface = []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
@@ -217,12 +223,12 @@ func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agent
 	}
 
 	if parsed.Method != "" {
-		e.httpCache[key] = semanticHTTPEntry{
+		e.setHTTP(key, semanticHTTPEntry{
 			method:    parsed.Method,
 			path:      parsed.Path,
 			timestamp: ev.TimestampNs,
 			expiresAt: time.Now().Add(semanticCacheTTL),
-		}
+		})
 		return md
 	}
 
@@ -341,12 +347,12 @@ func (e *semanticEnricher) enrichDNS(ev *model.DataEvent, podName string) agentg
 		remotePort: ev.RemotePort,
 	}
 	if !parsed.IsResponse {
-		e.dnsCache[key] = semanticDNSEntry{
+		e.setDNS(key, semanticDNSEntry{
 			operation: operation,
 			resource:  resource,
 			timestamp: ev.TimestampNs,
 			expiresAt: time.Now().Add(semanticCacheTTL),
-		}
+		})
 		return md
 	}
 
@@ -486,6 +492,7 @@ func (e *semanticEnricher) pushRedis(key semanticConnKey, entry semanticRedisEnt
 	if len(pending) >= semanticRedisMaxPending {
 		pending = pending[len(pending)-semanticRedisMaxPending+1:]
 	}
+	evictOneIfFull(e.redisCache, key, semanticRedisMaxConns)
 	e.redisCache[key] = append(pending, entry)
 }
 
@@ -622,6 +629,7 @@ func (e *semanticEnricher) pushSQL(key semanticSQLKey, entry semanticSQLEntry) {
 	if len(pending) >= semanticSQLMaxPending {
 		pending = pending[len(pending)-semanticSQLMaxPending+1:]
 	}
+	evictOneIfFull(e.sqlCache, key, semanticSQLMaxConns)
 	e.sqlCache[key] = append(pending, entry)
 }
 
@@ -725,12 +733,7 @@ func kafkaAttributes(entry semanticKafkaEntry, status string) map[string]string 
 }
 
 func (e *semanticEnricher) setKafka(key semanticKafkaKey, entry semanticKafkaEntry) {
-	if len(e.kafkaCache) >= semanticKafkaMaxPending {
-		for oldKey := range e.kafkaCache {
-			delete(e.kafkaCache, oldKey)
-			break
-		}
-	}
+	evictOneIfFull(e.kafkaCache, key, semanticKafkaMaxEntries)
 	e.kafkaCache[key] = entry
 }
 
@@ -883,12 +886,7 @@ func cqlAttributes(entry semanticCQLEntry, status string) map[string]string {
 }
 
 func (e *semanticEnricher) setCQL(key semanticCQLKey, entry semanticCQLEntry) {
-	if len(e.cqlCache) >= semanticCQLMaxPending {
-		for oldKey := range e.cqlCache {
-			delete(e.cqlCache, oldKey)
-			break
-		}
-	}
+	evictOneIfFull(e.cqlCache, key, semanticCQLMaxEntries)
 	e.cqlCache[key] = entry
 }
 
@@ -902,6 +900,7 @@ func (e *semanticEnricher) popCQL(key semanticCQLKey) (semanticCQLEntry, bool) {
 }
 
 func (e *semanticEnricher) setGRPC(key semanticGRPCKey, path string, ts uint64) {
+	evictOneIfFull(e.grpcCache, key, semanticGRPCMaxEntries)
 	e.grpcCache[key] = semanticGRPCEntry{
 		path:      path,
 		timestamp: ts,
@@ -924,6 +923,7 @@ func (e *semanticEnricher) hpackDecoder(key semanticConnKey) *hpack.Decoder {
 		entry.decoder = hpack.NewDecoder(4096, nil)
 	}
 	entry.expiresAt = time.Now().Add(semanticCacheTTL)
+	evictOneIfFull(e.hpackDecoders, key, semanticHPACKMaxEntries)
 	e.hpackDecoders[key] = entry
 	return entry.decoder
 }
@@ -933,8 +933,32 @@ func (e *semanticEnricher) resetHpackDecoder(key semanticConnKey) *hpack.Decoder
 		decoder:   hpack.NewDecoder(4096, nil),
 		expiresAt: time.Now().Add(semanticCacheTTL),
 	}
+	evictOneIfFull(e.hpackDecoders, key, semanticHPACKMaxEntries)
 	e.hpackDecoders[key] = entry
 	return entry.decoder
+}
+
+func (e *semanticEnricher) setHTTP(key semanticConnKey, entry semanticHTTPEntry) {
+	evictOneIfFull(e.httpCache, key, semanticHTTPMaxEntries)
+	e.httpCache[key] = entry
+}
+
+func (e *semanticEnricher) setDNS(key semanticDNSKey, entry semanticDNSEntry) {
+	evictOneIfFull(e.dnsCache, key, semanticDNSMaxEntries)
+	e.dnsCache[key] = entry
+}
+
+func evictOneIfFull[K comparable, V any](cache map[K]V, key K, maxEntries int) {
+	if maxEntries <= 0 || len(cache) < maxEntries {
+		return
+	}
+	if _, ok := cache[key]; ok {
+		return
+	}
+	for oldKey := range cache {
+		delete(cache, oldKey)
+		return
+	}
 }
 
 func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
