@@ -1,0 +1,116 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cassandra-live
+  namespace: nefi-demo
+  labels:
+    app: cassandra-live
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cassandra-live
+  template:
+    metadata:
+      labels:
+        app: cassandra-live
+    spec:
+      containers:
+        - name: cassandra
+          image: docker.io/library/cassandra@sha256:755db0086160b6898e890959343dec1544ff27e7fa8ecc955c2f4b28c40a2f1a
+          env:
+            - name: CASSANDRA_CLUSTER_NAME
+              value: nefi-demo
+            - name: CASSANDRA_DC
+              value: dc1
+            - name: CASSANDRA_ENDPOINT_SNITCH
+              value: GossipingPropertyFileSnitch
+            - name: CASSANDRA_NUM_TOKENS
+              value: "8"
+            - name: MAX_HEAP_SIZE
+              value: 512M
+            - name: HEAP_NEWSIZE
+              value: 128M
+          ports:
+            - containerPort: 9042
+              name: cql
+          readinessProbe:
+            tcpSocket:
+              port: 9042
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cassandra-live
+  namespace: nefi-demo
+spec:
+  selector:
+    app: cassandra-live
+  ports:
+    - name: cql
+      port: 9042
+      targetPort: 9042
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cassandra-live-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: cassandra-live-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cassandra-live-trafficgen
+  template:
+    metadata:
+      labels:
+        app: cassandra-live-trafficgen
+    spec:
+      containers:
+        - name: cqlsh
+          image: docker.io/library/cassandra@sha256:755db0086160b6898e890959343dec1544ff27e7fa8ecc955c2f4b28c40a2f1a
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              until cqlsh cassandra-live 9042 -e "DESCRIBE KEYSPACES" >/dev/null 2>&1; do
+                sleep 5
+              done
+              while true; do
+                cqlsh cassandra-live 9042 >/dev/null 2>&1 <<'CQL' || true
+              CREATE KEYSPACE IF NOT EXISTS nefi_demo
+                WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1};
+              CREATE TABLE IF NOT EXISTS nefi_demo.demo_items (
+                id int PRIMARY KEY,
+                note text
+              );
+              INSERT INTO nefi_demo.demo_items (id, note) VALUES (1, 'nefi');
+              SELECT id FROM nefi_demo.demo_items WHERE id = 1;
+              CQL
+                sleep 5
+              done
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

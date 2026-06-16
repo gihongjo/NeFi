@@ -220,7 +220,7 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 | PostgreSQL/MySQL | 경량 DB + client loop | SQL operation summary와 query 원문 미노출 |
 | Kafka | single broker + producer/consumer | Produce topic summary와 broker edge 표시 |
 | AMQP/NATS | AMQP confirm-mode publisher + NATS broker/client | AMQP/NATS latency summary 표시 |
-| MongoDB/Cassandra | MongoDB server/client + CQL frame smoke | command/operation summary 표시 |
+| MongoDB/Cassandra | MongoDB server/client + CQL frame smoke + optional live Cassandra | command/operation summary 표시 |
 
 현재 SQL 검증은 기본 demo에 포함하지 않고 선택형 PostgreSQL/MySQL demo로 분리한다.
 
@@ -267,6 +267,13 @@ Cassandra 검증도 기본 demo에 포함하지 않고 선택형 Cassandra CQL d
 - `make demo-cassandra-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_CASSANDRA=1`로 CQL request/response correlation, latency sample, `query:` fingerprint detail을 요구한다.
 - 이 smoke는 parser/topology의 metadata-only CQL frame capture와 request/response correlation을 검증하는 1차 단계이며, 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
 - 검증 후 `make demo-cassandra-down`으로 Cassandra CQL demo workload만 제거한다.
+
+Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smoke를 별도로 실행한다.
+
+- `make demo-cassandra-live-up`으로 `cassandra-live` server와 `cassandra-live-trafficgen` `cqlsh` loop를 추가한다.
+- `make demo-cassandra-live-test`는 같은 smoke 기준을 `cassandra-live-trafficgen -> cassandra-live` edge에 적용해 실제 Cassandra가 `CREATE KEYSPACE`, `CREATE TABLE`, `INSERT`, `SELECT`를 accept하는 경로를 검증한다.
+- live target은 Cassandra JVM 비용이 크므로 기본 선택형 demo와 분리하고, canary node와 short soak에서만 사용한다.
+- 검증 후 `make demo-cassandra-live-down`으로 live Cassandra workload만 제거한다.
 
 공통 검증:
 

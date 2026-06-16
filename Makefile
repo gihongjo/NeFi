@@ -15,6 +15,7 @@
         demo-nats-up demo-nats-test demo-nats-down \
         demo-mongo-up demo-mongo-test demo-mongo-down \
         demo-cassandra-up demo-cassandra-test demo-cassandra-down \
+        demo-cassandra-live-up demo-cassandra-live-test demo-cassandra-live-down \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -404,6 +405,17 @@ demo-cassandra-test:
 demo-cassandra-down:
 	$(KUBECTL) delete -f deploy/demo-cassandra-workloads.yaml --ignore-not-found
 
+demo-cassandra-live-up:
+	$(KUBECTL) apply -f deploy/demo-cassandra-live-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/cassandra-live --timeout=600s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/cassandra-live-trafficgen --timeout=240s
+
+demo-cassandra-live-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_WAIT_SECONDS=$${NEFI_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SMOKE_CASSANDRA_SRC=$(DEMO_NAMESPACE)/cassandra-live-trafficgen NEFI_SMOKE_CASSANDRA_DST_CONTAINS=cassandra-live scripts/k8s-smoke-test.sh
+
+demo-cassandra-live-down:
+	$(KUBECTL) delete -f deploy/demo-cassandra-live-workloads.yaml --ignore-not-found
+
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
 	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
@@ -530,6 +542,9 @@ help:
 	@echo "  make demo-cassandra-up           Apply optional Cassandra CQL protocol demo workloads"
 	@echo "  make demo-cassandra-test         Smoke-test base demo plus Cassandra CQL; requires demo-up and enable_cassandra_semantic=true"
 	@echo "  make demo-cassandra-down         Delete optional Cassandra CQL protocol demo workloads"
+	@echo "  make demo-cassandra-live-up      Apply optional live Cassandra server/client protocol demo workloads"
+	@echo "  make demo-cassandra-live-test    Smoke-test base demo plus live Cassandra CQL; requires demo-up and enable_cassandra_semantic=true"
+	@echo "  make demo-cassandra-live-down    Delete optional live Cassandra CQL protocol demo workloads"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"

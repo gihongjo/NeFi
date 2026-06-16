@@ -156,6 +156,8 @@ expect_amqp = sys.argv[7] == "1"
 expect_nats = sys.argv[8] == "1"
 expect_mongo = sys.argv[9] == "1"
 expect_cassandra = sys.argv[10] == "1"
+cassandra_src = os.environ.get("NEFI_SMOKE_CASSANDRA_SRC", f"{demo_ns}/cassandra-trafficgen")
+cassandra_dst_contains = os.environ.get("NEFI_SMOKE_CASSANDRA_DST_CONTAINS", "cassandra-sink")
 base = f"http://127.0.0.1:{port}"
 deadline = time.time() + wait_seconds
 
@@ -326,6 +328,10 @@ def summarize_smoke(last):
             "websocket_payload_clean": bool(last.get("websocket_payload_clean")),
             "unexpected_edges": len(last.get("unexpected_edges") or []),
             "unexpected_nodes": len(last.get("unexpected_nodes") or []),
+        },
+        "cassandra_expected": {
+            "src": cassandra_src,
+            "dst_contains": cassandra_dst_contains,
         },
         "sample_http_edge": summarize_edge((last.get("http_edges") or [None])[0]),
         "sample_grpc_edge": summarize_edge((last.get("grpc_edges") or [None])[0]),
@@ -565,8 +571,8 @@ def is_cassandra_edge(edge):
     dst = edge.get("target", "")
     total = edge.get("total") or 0
     return (
-        src == f"{demo_ns}/cassandra-trafficgen"
-        and "cassandra-sink" in dst
+        src == cassandra_src
+        and cassandra_dst_contains in dst
         and total > 0
         and has_semantic_summary(edge, "cassandra")
     )
