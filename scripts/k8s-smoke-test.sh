@@ -7,12 +7,26 @@ DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
 LOCAL_PORT="${NEFI_SMOKE_LOCAL_PORT:-18080}"
 WAIT_SECONDS="${NEFI_SMOKE_WAIT_SECONDS:-120}"
 OUTPUT="${NEFI_SMOKE_OUTPUT:-full}"
+EXPECT_SQL="${NEFI_SMOKE_EXPECT_SQL:-0}"
 
 case "$OUTPUT" in
   full|summary)
     ;;
   *)
     echo "[smoke] NEFI_SMOKE_OUTPUT must be full or summary, got: ${OUTPUT}" >&2
+    exit 2
+    ;;
+esac
+
+case "$EXPECT_SQL" in
+  1|true|TRUE|yes|YES)
+    EXPECT_SQL=1
+    ;;
+  0|false|FALSE|no|NO)
+    EXPECT_SQL=0
+    ;;
+  *)
+    echo "[smoke] NEFI_SMOKE_EXPECT_SQL must be 0/1 or true/false, got: ${EXPECT_SQL}" >&2
     exit 2
     ;;
 esac
@@ -50,7 +64,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" <<'PY'
+python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" <<'PY'
 import base64
 import hashlib
 import json
@@ -66,6 +80,7 @@ port = sys.argv[1]
 demo_ns = sys.argv[2]
 wait_seconds = int(sys.argv[3])
 output = sys.argv[4]
+expect_sql = sys.argv[5] == "1"
 base = f"http://127.0.0.1:{port}"
 deadline = time.time() + wait_seconds
 
@@ -214,6 +229,8 @@ def summarize_smoke(last):
             "grpc_latency_ok": bool(last.get("grpc_latency_ok")),
             "dns_edges": len(last.get("dns_edges") or []),
             "redis_edges": len(last.get("redis_edges") or []),
+            "sql_edges": len(last.get("sql_edges") or []),
+            "sql_latency_ok": bool(last.get("sql_latency_ok")),
             "external_ip_edges": len(last.get("external_ip_edges") or []),
             "node_edges": len(last.get("node_edges") or []),
             "service_edges": len(last.get("service_edges") or []),
@@ -227,6 +244,7 @@ def summarize_smoke(last):
         "sample_grpc_edge": summarize_edge((last.get("grpc_edges") or [None])[0]),
         "sample_dns_edge": summarize_edge((last.get("dns_edges") or [None])[0]),
         "sample_redis_edge": summarize_edge((last.get("redis_edges") or [None])[0]),
+        "sample_sql_edge": summarize_edge((last.get("sql_edges") or [None])[0]),
         "sample_external_ip_edge": summarize_edge((last.get("external_ip_edges") or [None])[0]),
         "sample_node_edge": summarize_edge((last.get("node_edges") or [None])[0]),
         "sample_service_edge": summarize_edge((last.get("service_edges") or [None])[0]),
@@ -234,6 +252,8 @@ def summarize_smoke(last):
         "sample_grpc_paths": unique_limited(last.get("sample_grpc_paths") or [], 5),
         "grpc_latency": last.get("grpc_latency"),
         "grpc_latency_error": last.get("grpc_latency_error"),
+        "sql_latency": last.get("sql_latency"),
+        "sql_latency_error": last.get("sql_latency_error"),
         "websocket_payload_error": last.get("websocket_payload_error"),
     }
 
@@ -270,6 +290,45 @@ def is_redis_edge(edge):
     total = edge.get("total") or 0
     redis_source = src == f"{demo_ns}/redis-trafficgen" and "redis" in dst
     return redis_source and total > 0 and has_semantic_summary(edge, "redis")
+
+
+def is_sql_edge(edge):
+    src = edge.get("source", "")
+    dst = edge.get("target", "")
+    total = edge.get("total") or 0
+    return (
+        src == f"{demo_ns}/postgres-trafficgen"
+        and "postgres" in dst
+        and total > 0
+        and has_semantic_summary(edge, "postgresql")
+    )
+
+
+def is_sql_latency_detail(detail):
+    if not detail or (detail.get("sample_count") or 0) <= 0:
+        return False
+    for method in detail.get("methods") or []:
+        if (
+            method.get("protocol") == "postgresql"
+            and (method.get("total") or 0) > 0
+            and (method.get("method") or "")
+        ):
+            return True
+    return False
+
+
+def summarize_sql_latency(detail):
+    if not detail:
+        return None
+    return {
+        "src": detail.get("src"),
+        "dst": detail.get("dst"),
+        "window_sec": detail.get("window_sec"),
+        "sample_count": detail.get("sample_count"),
+        "matched_events": detail.get("matched_events"),
+        "avg_latency_ms": detail.get("avg_latency_ms"),
+        "methods": (detail.get("methods") or [])[:5],
+    }
 
 
 def is_external_ip_edge(edge):
@@ -467,6 +526,7 @@ while time.time() < deadline:
     grpc_edges = [edge for edge in edges if is_grpc_edge(edge)]
     dns_edges = [edge for edge in edges if is_dns_edge(edge)]
     redis_edges = [edge for edge in edges if is_redis_edge(edge)]
+    sql_edges = [edge for edge in edges if is_sql_edge(edge)]
     allowed_dns_endpoint_ids = {
         edge.get("target", "")
         for edge in dns_edges
@@ -481,12 +541,21 @@ while time.time() < deadline:
     grpc_latency = None
     grpc_latency_ok = False
     grpc_latency_error = ""
+    sql_latency = None
+    sql_latency_ok = False
+    sql_latency_error = ""
     if grpc_edges:
         try:
             grpc_latency = fetch_edge_latency(grpc_edges[0])
             grpc_latency_ok = is_grpc_latency_detail(grpc_latency)
         except Exception as exc:
             grpc_latency_error = str(exc)
+    if sql_edges:
+        try:
+            sql_latency = fetch_edge_latency(sql_edges[0])
+            sql_latency_ok = is_sql_latency_detail(sql_latency)
+        except Exception as exc:
+            sql_latency_error = str(exc)
 
     last = {
         "event_count": len(events),
@@ -500,6 +569,10 @@ while time.time() < deadline:
         "grpc_latency": summarize_grpc_latency(grpc_latency),
         "dns_edges": dns_edges[:5],
         "redis_edges": redis_edges[:5],
+        "sql_edges": sql_edges[:5],
+        "sql_latency_ok": sql_latency_ok,
+        "sql_latency_error": sql_latency_error,
+        "sql_latency": summarize_sql_latency(sql_latency),
         "external_ip_edges": external_ip_edges[:5],
         "node_edges": node_edges[:5],
         "service_edges": service_edges[:5],
@@ -522,6 +595,7 @@ while time.time() < deadline:
         and grpc_latency_ok
         and dns_edges
         and redis_edges
+        and (not expect_sql or (sql_edges and sql_latency_ok))
         and external_ip_edges
         and node_edges
         and service_edges
@@ -537,7 +611,8 @@ while time.time() < deadline:
 
     time.sleep(5)
 
-print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no unexpected namespace endpoints")
+sql_expectation = ", PostgreSQL semantic edge and latency detail" if expect_sql else ""
+print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no unexpected namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

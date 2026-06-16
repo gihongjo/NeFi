@@ -9,6 +9,7 @@
         ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
+        demo-sql-up demo-sql-test demo-sql-down \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -330,6 +331,17 @@ demo-soak:
 demo-down:
 	$(KUBECTL) delete -f deploy/demo-workloads.yaml --ignore-not-found
 
+demo-sql-up:
+	$(KUBECTL) apply -f deploy/demo-sql-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/postgres --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/postgres-trafficgen --timeout=180s
+
+demo-sql-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_SQL=1 scripts/k8s-smoke-test.sh
+
+demo-sql-down:
+	$(KUBECTL) delete -f deploy/demo-sql-workloads.yaml --ignore-not-found
+
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
 	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
@@ -438,6 +450,9 @@ help:
 	@echo "  make demo-overhead               Check agent drop/reserve-failure deltas"
 	@echo "  make demo-soak                   Run topology smoke, overhead, and restart soak checks"
 	@echo "  make demo-down                   Delete demo workloads"
+	@echo "  make demo-sql-up                 Apply optional PostgreSQL protocol demo workloads"
+	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL; requires demo-up and enable_sql_semantic=true"
+	@echo "  make demo-sql-down               Delete optional PostgreSQL protocol demo workloads"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"

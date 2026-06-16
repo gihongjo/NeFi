@@ -48,11 +48,21 @@ require_text scripts/k8s-smoke-test.sh "dns_remote_endpoint_allowed"
 require_text scripts/k8s-smoke-test.sh "dns-trafficgen"
 require_text scripts/k8s-smoke-test.sh "redis-trafficgen"
 
+echo "[ci] k8s smoke script supports optional PostgreSQL semantic checks"
+require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_SQL"
+require_text scripts/k8s-smoke-test.sh "PostgreSQL semantic edge and latency detail"
+require_text scripts/k8s-smoke-test.sh "postgres-trafficgen"
+
 echo "[ci] k8s check scripts reject invalid output modes"
 require_invalid_output_mode \
   smoke-output \
   "NEFI_SMOKE_OUTPUT must be full or summary" \
   env NEFI_SMOKE_OUTPUT=bad scripts/k8s-smoke-test.sh
+
+require_invalid_output_mode \
+  smoke-expect-sql \
+  "NEFI_SMOKE_EXPECT_SQL must be 0/1 or true/false" \
+  env NEFI_SMOKE_EXPECT_SQL=bad scripts/k8s-smoke-test.sh
 
 require_invalid_output_mode \
   owner-smoke-output \
