@@ -101,6 +101,8 @@ type agentConfig struct {
 	enableKafkaSemantic          bool
 	enableAMQPSemantic           bool
 	enableNATSSemantic           bool
+	enableMongoSemantic          bool
+	enableCassandraSemantic      bool
 	enableOpenSSLUprobe          bool
 	dangerouslyEnableGoTLSUprobe bool
 	enableSocketSeed             bool
@@ -132,6 +134,8 @@ func parseConfig() agentConfig {
 	flag.BoolVar(&cfg.enableKafkaSemantic, "enable-kafka-semantic", false, "enable Kafka semantic parsing for allowed application workloads")
 	flag.BoolVar(&cfg.enableAMQPSemantic, "enable-amqp-semantic", false, "enable AMQP semantic parsing for allowed application workloads")
 	flag.BoolVar(&cfg.enableNATSSemantic, "enable-nats-semantic", false, "enable NATS semantic parsing for allowed application workloads")
+	flag.BoolVar(&cfg.enableMongoSemantic, "enable-mongo-semantic", false, "enable MongoDB semantic parsing for allowed application workloads")
+	flag.BoolVar(&cfg.enableCassandraSemantic, "enable-cassandra-semantic", false, "enable Cassandra CQL semantic parsing for allowed application workloads")
 	flag.BoolVar(&cfg.enableOpenSSLUprobe, "enable-openssl-uprobe", false, "enable OpenSSL uprobes for allowed application workloads")
 	flag.BoolVar(&cfg.dangerouslyEnableGoTLSUprobe, "dangerously-enable-gotls-uprobe", false, "enable Go crypto/tls uprobes; experimental and disabled by default")
 	flag.BoolVar(&cfg.enableSocketSeed, "enable-socket-seed", false, "seed existing sockets for allowed application workloads")
@@ -171,18 +175,22 @@ func validateAgentConfig(cfg agentConfig) error {
 	return nil
 }
 
-func traceProtocolAllowed(protocol model.Protocol, enableSQLSemantic bool, enableKafkaSemantic bool, enableAMQPSemantic bool, enableNATSSemantic bool) bool {
+func traceProtocolAllowed(protocol model.Protocol, cfg agentConfig) bool {
 	switch protocol {
 	case model.ProtoHTTP, model.ProtoHTTP2, model.ProtoDNS, model.ProtoRedis, model.ProtoTLS, model.ProtoGRPCHeader:
 		return true
 	case model.ProtoPgSQL, model.ProtoMySQL:
-		return enableSQLSemantic
+		return cfg.enableSQLSemantic
 	case model.ProtoKafka:
-		return enableKafkaSemantic
+		return cfg.enableKafkaSemantic
 	case model.ProtoAMQP:
-		return enableAMQPSemantic
+		return cfg.enableAMQPSemantic
 	case model.ProtoNATS:
-		return enableNATSSemantic
+		return cfg.enableNATSSemantic
+	case model.ProtoMongo:
+		return cfg.enableMongoSemantic
+	case model.ProtoCQL:
+		return cfg.enableCassandraSemantic
 	default:
 		return false
 	}
@@ -466,7 +474,7 @@ func main() {
 			continue
 		}
 
-		if !traceProtocolAllowed(event.Protocol, cfg.enableSQLSemantic, cfg.enableKafkaSemantic, cfg.enableAMQPSemantic, cfg.enableNATSSemantic) {
+		if !traceProtocolAllowed(event.Protocol, cfg) {
 			metrics.IncEventsFiltered()
 			continue
 		}

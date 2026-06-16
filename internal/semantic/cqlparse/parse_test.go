@@ -1,0 +1,87 @@
+package cqlparse
+
+import (
+	"encoding/binary"
+	"strings"
+	"testing"
+)
+
+func cqlFrame(response bool, streamID int16, opcode byte, body []byte) []byte {
+	payload := make([]byte, cqlHeaderLen+len(body))
+	version := byte(0x04)
+	if response {
+		version |= 0x80
+	}
+	payload[0] = version
+	binary.BigEndian.PutUint16(payload[2:4], uint16(streamID))
+	payload[4] = opcode
+	binary.BigEndian.PutUint32(payload[5:9], uint32(len(body)))
+	copy(payload[cqlHeaderLen:], body)
+	return payload
+}
+
+func cqlLongString(s string) []byte {
+	body := make([]byte, 4+len(s))
+	binary.BigEndian.PutUint32(body[:4], uint32(len(s)))
+	copy(body[4:], s)
+	return body
+}
+
+func TestParseQueryRequest(t *testing.T) {
+	msg := Parse(cqlFrame(false, 7, opQuery, cqlLongString("SELECT * FROM accounts WHERE token = 'secret' AND id = 123")))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.StreamID != 7 || req.Operation != "SELECT" || !strings.HasPrefix(req.Resource, "query:") {
+		t.Fatalf("request = %+v", req)
+	}
+	for _, forbidden := range []string{"accounts", "secret", "123"} {
+		if strings.Contains(req.Resource, forbidden) {
+			t.Fatalf("request resource leaked %q: %q", forbidden, req.Resource)
+		}
+	}
+}
+
+func TestParsePrepareRequest(t *testing.T) {
+	msg := Parse(cqlFrame(false, 8, opPrepare, cqlLongString("INSERT INTO accounts VALUES (1)")))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	if msg.Request.Operation != "PREPARE" || !strings.HasPrefix(msg.Request.Resource, "query:") {
+		t.Fatalf("request = %+v", msg.Request)
+	}
+}
+
+func TestParseResultResponse(t *testing.T) {
+	msg := Parse(cqlFrame(true, 7, opResult, []byte{0, 0, 0, 1}))
+	if msg == nil || msg.Response == nil {
+		t.Fatalf("Parse() = %+v, want response", msg)
+	}
+	if msg.Response.StreamID != 7 || msg.Response.Status != "OK" || msg.Response.Error {
+		t.Fatalf("response = %+v", msg.Response)
+	}
+}
+
+func TestParseErrorResponse(t *testing.T) {
+	msg := Parse(cqlFrame(true, 7, opError, []byte{0, 0, 0x10, 0x00}))
+	if msg == nil || msg.Response == nil {
+		t.Fatalf("Parse() = %+v, want response", msg)
+	}
+	if msg.Response.StreamID != 7 || msg.Response.Status != "ERROR_4096" ||
+		msg.Response.StatusCode != 4096 || !msg.Response.Error {
+		t.Fatalf("response = %+v", msg.Response)
+	}
+}
+
+func TestParseTruncatedQuery(t *testing.T) {
+	payload := cqlFrame(false, 7, opQuery, cqlLongString("SELECT * FROM accounts"))
+	payload = payload[:len(payload)-3]
+	msg := Parse(payload)
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	if !msg.Request.Truncated {
+		t.Fatal("Truncated = false, want true")
+	}
+}

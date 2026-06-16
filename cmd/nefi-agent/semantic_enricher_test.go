@@ -154,33 +154,102 @@ func amqpSemanticPublishFrame(exchange string, routingKey string) []byte {
 	return amqpSemanticFrame(1, body)
 }
 
+func mongoSemanticHeader(opcode int32, requestID int32, responseTo int32, body []byte) []byte {
+	payload := make([]byte, 16+len(body))
+	binary.LittleEndian.PutUint32(payload[0:4], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(payload[4:8], uint32(requestID))
+	binary.LittleEndian.PutUint32(payload[8:12], uint32(responseTo))
+	binary.LittleEndian.PutUint32(payload[12:16], uint32(opcode))
+	copy(payload[16:], body)
+	return payload
+}
+
+func mongoSemanticBSONStringCommand(command string, collection string, trailingSecret string) []byte {
+	body := make([]byte, 4)
+	body = append(body, 0x02)
+	body = append(body, []byte(command)...)
+	body = append(body, 0)
+	body = binary.LittleEndian.AppendUint32(body, uint32(len(collection)+1))
+	body = append(body, []byte(collection)...)
+	body = append(body, 0)
+	if trailingSecret != "" {
+		body = append(body, 0x02)
+		body = append(body, []byte("filter")...)
+		body = append(body, 0)
+		body = binary.LittleEndian.AppendUint32(body, uint32(len(trailingSecret)+1))
+		body = append(body, []byte(trailingSecret)...)
+		body = append(body, 0)
+	}
+	body = append(body, 0)
+	binary.LittleEndian.PutUint32(body[:4], uint32(len(body)))
+	return body
+}
+
+func mongoSemanticOPMsg(command string, collection string, trailingSecret string) []byte {
+	body := make([]byte, 4)
+	body = append(body, 0)
+	body = append(body, mongoSemanticBSONStringCommand(command, collection, trailingSecret)...)
+	return mongoSemanticHeader(2013, 1, 0, body)
+}
+
+func cqlSemanticFrame(response bool, streamID int16, opcode byte, body []byte) []byte {
+	payload := make([]byte, 9+len(body))
+	version := byte(0x04)
+	if response {
+		version |= 0x80
+	}
+	payload[0] = version
+	binary.BigEndian.PutUint16(payload[2:4], uint16(streamID))
+	payload[4] = opcode
+	binary.BigEndian.PutUint32(payload[5:9], uint32(len(body)))
+	copy(payload[9:], body)
+	return payload
+}
+
+func cqlSemanticLongString(s string) []byte {
+	body := make([]byte, 4+len(s))
+	binary.BigEndian.PutUint32(body[:4], uint32(len(s)))
+	copy(body[4:], s)
+	return body
+}
+
 func TestTraceProtocolAllowedOptInGates(t *testing.T) {
-	if !traceProtocolAllowed(model.ProtoHTTP, false, false, false, false) ||
-		!traceProtocolAllowed(model.ProtoDNS, false, false, false, false) ||
-		!traceProtocolAllowed(model.ProtoRedis, false, false, false, false) {
+	disabled := agentConfig{}
+	if !traceProtocolAllowed(model.ProtoHTTP, disabled) ||
+		!traceProtocolAllowed(model.ProtoDNS, disabled) ||
+		!traceProtocolAllowed(model.ProtoRedis, disabled) {
 		t.Fatal("default semantic protocols should be allowed")
 	}
-	if traceProtocolAllowed(model.ProtoPgSQL, false, false, false, false) ||
-		traceProtocolAllowed(model.ProtoMySQL, false, false, false, false) ||
-		traceProtocolAllowed(model.ProtoKafka, false, false, false, false) ||
-		traceProtocolAllowed(model.ProtoAMQP, false, false, false, false) ||
-		traceProtocolAllowed(model.ProtoNATS, false, false, false, false) {
+	if traceProtocolAllowed(model.ProtoPgSQL, disabled) ||
+		traceProtocolAllowed(model.ProtoMySQL, disabled) ||
+		traceProtocolAllowed(model.ProtoKafka, disabled) ||
+		traceProtocolAllowed(model.ProtoAMQP, disabled) ||
+		traceProtocolAllowed(model.ProtoNATS, disabled) ||
+		traceProtocolAllowed(model.ProtoMongo, disabled) ||
+		traceProtocolAllowed(model.ProtoCQL, disabled) {
 		t.Fatal("opt-in protocols should be disabled by default")
 	}
-	if !traceProtocolAllowed(model.ProtoPgSQL, true, false, false, false) || !traceProtocolAllowed(model.ProtoMySQL, true, false, false, false) {
+	sqlEnabled := agentConfig{enableSQLSemantic: true}
+	if !traceProtocolAllowed(model.ProtoPgSQL, sqlEnabled) || !traceProtocolAllowed(model.ProtoMySQL, sqlEnabled) {
 		t.Fatal("SQL protocols should be allowed when enableSQLSemantic is true")
 	}
-	if traceProtocolAllowed(model.ProtoKafka, true, false, false, false) {
+	if traceProtocolAllowed(model.ProtoKafka, sqlEnabled) {
 		t.Fatal("Kafka should not be enabled by the SQL flag")
 	}
-	if !traceProtocolAllowed(model.ProtoKafka, false, true, false, false) {
+	if !traceProtocolAllowed(model.ProtoKafka, agentConfig{enableKafkaSemantic: true}) {
 		t.Fatal("Kafka should be allowed when enableKafkaSemantic is true")
 	}
-	if !traceProtocolAllowed(model.ProtoAMQP, false, false, true, false) {
+	if !traceProtocolAllowed(model.ProtoAMQP, agentConfig{enableAMQPSemantic: true}) {
 		t.Fatal("AMQP should be allowed when enableAMQPSemantic is true")
 	}
-	if !traceProtocolAllowed(model.ProtoNATS, false, false, false, true) {
+	if !traceProtocolAllowed(model.ProtoNATS, agentConfig{enableNATSSemantic: true}) {
 		t.Fatal("NATS should be allowed when enableNATSSemantic is true")
+	}
+	if !traceProtocolAllowed(model.ProtoMongo, agentConfig{enableMongoSemantic: true}) {
+		t.Fatal("Mongo should be allowed when enableMongoSemantic is true")
+	}
+	if !traceProtocolAllowed(model.ProtoCQL, agentConfig{enableCassandraSemantic: true}) {
+		t.Fatal("Cassandra should be allowed when enableCassandraSemantic is true")
 	}
 }
 
@@ -695,6 +764,102 @@ func TestSemanticEnricherNATSPublishAndError(t *testing.T) {
 		errMD.SemanticStatusCode != 1 ||
 		errMD.SemanticResult != model.SemanticResultError {
 		t.Fatalf("error metadata = %+v", errMD)
+	}
+}
+
+func TestSemanticEnricherMongoOPMsgObserved(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	ev := dataEventWithPayload(
+		model.ProtoMongo,
+		650,
+		81,
+		12_000,
+		mongoSemanticOPMsg("find", "orders", "secret-token"),
+	)
+	md := enricher.enrich(ev, "mongo-client-abc12-def34")
+	if md.SemanticProtocol != model.SemanticProtocolMongoDB ||
+		md.SemanticOperation != "FIND" ||
+		md.SemanticResource != "collection:orders" ||
+		md.SemanticStatus != "OBSERVED" ||
+		md.SemanticResult != model.SemanticResultSuccess ||
+		md.SemanticAttributes["collection"] != "orders" {
+		t.Fatalf("metadata = %+v", md)
+	}
+	if strings.Contains(md.SemanticResource, "secret-token") {
+		t.Fatalf("mongo resource leaked document value: %q", md.SemanticResource)
+	}
+}
+
+func TestSemanticEnricherCQLResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoCQL,
+		660,
+		91,
+		20_000,
+		cqlSemanticFrame(false, 7, 0x07, cqlSemanticLongString("SELECT * FROM accounts WHERE token = 'secret' AND id = 123")),
+	)
+	reqMD := enricher.enrich(req, "cql-client-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		reqMD.SemanticOperation != "SELECT" ||
+		!strings.HasPrefix(reqMD.SemanticResource, "query:") ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	for _, forbidden := range []string{"accounts", "secret", "123"} {
+		if strings.Contains(reqMD.SemanticResource, forbidden) {
+			t.Fatalf("request resource leaked %q: %q", forbidden, reqMD.SemanticResource)
+		}
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoCQL,
+		660,
+		91,
+		29_000,
+		cqlSemanticFrame(true, 7, 0x08, []byte{0, 0, 0, 1}),
+	)
+	respMD := enricher.enrich(resp, "cql-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		respMD.SemanticOperation != "SELECT" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 9_000 {
+		t.Fatalf("LatencyNs = %d, want 9000", respMD.LatencyNs)
+	}
+}
+
+func TestSemanticEnricherCQLErrorResponse(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoCQL,
+		661,
+		92,
+		20_000,
+		cqlSemanticFrame(false, 8, 0x09, cqlSemanticLongString("INSERT INTO accounts VALUES (1)")),
+	)
+	_ = enricher.enrich(req, "cql-client-abc12-def34")
+
+	resp := dataEventWithPayload(
+		model.ProtoCQL,
+		661,
+		92,
+		21_000,
+		cqlSemanticFrame(true, 8, 0x00, []byte{0, 0, 0x10, 0x00}),
+	)
+	respMD := enricher.enrich(resp, "cql-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		respMD.SemanticOperation != "PREPARE" ||
+		respMD.SemanticStatus != "ERROR_4096" ||
+		respMD.SemanticStatusCode != 4096 ||
+		respMD.SemanticResult != model.SemanticResultError {
+		t.Fatalf("response metadata = %+v", respMD)
 	}
 }
 

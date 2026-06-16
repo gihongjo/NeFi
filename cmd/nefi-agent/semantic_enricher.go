@@ -10,11 +10,13 @@ import (
 	agentgrpc "github.com/gihongjo/nefi/internal/agent/grpc"
 	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/semantic/amqpparse"
+	"github.com/gihongjo/nefi/internal/semantic/cqlparse"
 	"github.com/gihongjo/nefi/internal/semantic/dnsparse"
 	"github.com/gihongjo/nefi/internal/semantic/grpcparse"
 	"github.com/gihongjo/nefi/internal/semantic/http2parse"
 	"github.com/gihongjo/nefi/internal/semantic/httpparse"
 	"github.com/gihongjo/nefi/internal/semantic/kafkaparse"
+	"github.com/gihongjo/nefi/internal/semantic/mongoparse"
 	"github.com/gihongjo/nefi/internal/semantic/mysqlparse"
 	"github.com/gihongjo/nefi/internal/semantic/natsparse"
 	"github.com/gihongjo/nefi/internal/semantic/pgsqlparse"
@@ -28,6 +30,7 @@ const (
 	semanticRedisMaxPending = 64
 	semanticSQLMaxPending   = 64
 	semanticKafkaMaxPending = 1024
+	semanticCQLMaxPending   = 1024
 )
 
 var http2Preface = []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
@@ -116,6 +119,21 @@ type semanticKafkaEntry struct {
 	expiresAt time.Time
 }
 
+type semanticCQLKey struct {
+	podName  string
+	pid      uint32
+	fd       uint32
+	streamID int16
+}
+
+type semanticCQLEntry struct {
+	operation string
+	resource  string
+	truncated bool
+	timestamp uint64
+	expiresAt time.Time
+}
+
 type semanticHpackEntry struct {
 	decoder   *hpack.Decoder
 	expiresAt time.Time
@@ -128,6 +146,7 @@ type semanticEnricher struct {
 	redisCache    map[semanticConnKey][]semanticRedisEntry
 	sqlCache      map[semanticSQLKey][]semanticSQLEntry
 	kafkaCache    map[semanticKafkaKey]semanticKafkaEntry
+	cqlCache      map[semanticCQLKey]semanticCQLEntry
 	hpackDecoders map[semanticConnKey]semanticHpackEntry
 	nextCleanup   time.Time
 }
@@ -140,6 +159,7 @@ func newSemanticEnricher() *semanticEnricher {
 		redisCache:    make(map[semanticConnKey][]semanticRedisEntry),
 		sqlCache:      make(map[semanticSQLKey][]semanticSQLEntry),
 		kafkaCache:    make(map[semanticKafkaKey]semanticKafkaEntry),
+		cqlCache:      make(map[semanticCQLKey]semanticCQLEntry),
 		hpackDecoders: make(map[semanticConnKey]semanticHpackEntry),
 		nextCleanup:   time.Now().Add(semanticCleanupInterval),
 	}
@@ -172,6 +192,10 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 		return e.enrichAMQP(ev)
 	case model.ProtoNATS:
 		return e.enrichNATS(ev)
+	case model.ProtoMongo:
+		return e.enrichMongo(ev)
+	case model.ProtoCQL:
+		return e.enrichCQL(ev, podName)
 	default:
 		return agentgrpc.EventMetadata{}
 	}
@@ -771,6 +795,110 @@ func semanticStandaloneMetadata(protocol string, operation string, resource stri
 	}
 }
 
+func (e *semanticEnricher) enrichMongo(ev *model.DataEvent) agentgrpc.EventMetadata {
+	parsed := mongoparse.Parse(ev.Payload())
+	if parsed == nil {
+		return agentgrpc.EventMetadata{}
+	}
+	return semanticStandaloneMetadata(
+		model.SemanticProtocolMongoDB,
+		parsed.Operation,
+		parsed.Resource,
+		parsed.Status,
+		0,
+		false,
+		parsed.Truncated,
+		mongoparse.Attributes(parsed),
+	)
+}
+
+func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
+	parsed := cqlparse.Parse(ev.Payload())
+	if parsed == nil {
+		return agentgrpc.EventMetadata{}
+	}
+	if parsed.Request != nil {
+		entry := semanticCQLEntry{
+			operation: parsed.Request.Operation,
+			resource:  parsed.Request.Resource,
+			truncated: parsed.Request.Truncated,
+			timestamp: ev.TimestampNs,
+			expiresAt: time.Now().Add(semanticCacheTTL),
+		}
+		key := semanticCQLKey{podName: podName, pid: ev.PID, fd: ev.FD, streamID: parsed.Request.StreamID}
+		e.setCQL(key, entry)
+		return agentgrpc.EventMetadata{
+			SemanticProtocol:   model.SemanticProtocolCassandra,
+			SemanticOperation:  entry.operation,
+			SemanticResource:   entry.resource,
+			SemanticAttributes: cqlAttributes(entry, ""),
+			SemanticTruncated:  entry.truncated,
+		}
+	}
+	if parsed.Response == nil {
+		return agentgrpc.EventMetadata{}
+	}
+	key := semanticCQLKey{podName: podName, pid: ev.PID, fd: ev.FD, streamID: parsed.Response.StreamID}
+	entry, ok := e.popCQL(key)
+	if !ok {
+		return agentgrpc.EventMetadata{}
+	}
+	result := model.SemanticResultSuccess
+	if parsed.Response.Error {
+		result = model.SemanticResultError
+	}
+	md := agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolCassandra,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticStatusCode: parsed.Response.StatusCode,
+		SemanticStatus:     parsed.Response.Status,
+		SemanticResult:     result,
+		SemanticAttributes: cqlAttributes(entry, parsed.Response.Status),
+		SemanticTruncated:  entry.truncated || parsed.Response.Truncated,
+	}
+	if entry.timestamp > 0 && ev.TimestampNs >= entry.timestamp {
+		md.LatencyNs = ev.TimestampNs - entry.timestamp
+	}
+	return md
+}
+
+func cqlAttributes(entry semanticCQLEntry, status string) map[string]string {
+	attrs := make(map[string]string, 3)
+	if entry.operation != "" {
+		attrs["operation"] = entry.operation
+	}
+	if status != "" {
+		attrs["status"] = status
+	}
+	if entry.truncated {
+		attrs["truncated"] = "true"
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
+func (e *semanticEnricher) setCQL(key semanticCQLKey, entry semanticCQLEntry) {
+	if len(e.cqlCache) >= semanticCQLMaxPending {
+		for oldKey := range e.cqlCache {
+			delete(e.cqlCache, oldKey)
+			break
+		}
+	}
+	e.cqlCache[key] = entry
+}
+
+func (e *semanticEnricher) popCQL(key semanticCQLKey) (semanticCQLEntry, bool) {
+	entry, ok := e.cqlCache[key]
+	if !ok {
+		return semanticCQLEntry{}, false
+	}
+	delete(e.cqlCache, key)
+	return entry, true
+}
+
 func (e *semanticEnricher) setGRPC(key semanticGRPCKey, path string, ts uint64) {
 	e.grpcCache[key] = semanticGRPCEntry{
 		path:      path,
@@ -855,6 +983,11 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 	for k, entry := range e.kafkaCache {
 		if now.After(entry.expiresAt) {
 			delete(e.kafkaCache, k)
+		}
+	}
+	for k, entry := range e.cqlCache {
+		if now.After(entry.expiresAt) {
+			delete(e.cqlCache, k)
 		}
 	}
 	for k, entry := range e.hpackDecoders {
