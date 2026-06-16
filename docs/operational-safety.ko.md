@@ -106,6 +106,8 @@ make demo-soak
 - `grpc_uprobe_failed > 0`
 - `grpc_uprobe_retry_pending > 0`
 
+summary 출력은 실패 조건 외에도 protocol gate와 event rate 판단에 필요한 비교용 telemetry를 포함한다. `events_read`, `events_filtered`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted`, `bpf_grpc_events_submitted`, `bpf_ssl_events_submitted`는 node별 delta와 per-second rate로 보고, 선택형 protocol enable 전후에 BPF 제출량과 agent filtering 비율이 어떻게 변했는지 확인한다. 이 값들은 drop/reserve failure처럼 단독 실패 조건은 아니며, canary에서 기준선을 비교하는 입력으로 사용한다.
+
 server subscriber/client drop counter는 운영 metrics가 연결된 경로에서 증가해야
 하고, test/embedding처럼 metrics가 없는 경로에서는 drop 발생 시에도 panic이
 나지 않아야 한다. 이 조건은 `go test ./internal/server/hub

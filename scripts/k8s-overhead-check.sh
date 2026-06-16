@@ -130,14 +130,19 @@ def fetch_agents():
             "connected": bool(agent.get("connected")),
             "conn_hints_received": agent.get("conn_hints_received") or 0,
             "events_read": telemetry.get("events_read") or 0,
+            "events_filtered": telemetry.get("events_filtered") or 0,
+            "events_enqueued": telemetry.get("events_enqueued") or 0,
             "events_sent": telemetry.get("events_sent") or 0,
             "conn_hints_sent": telemetry.get("conn_hints_sent") or 0,
             "telemetry_sent": telemetry.get("telemetry_sent") or 0,
             "events_dropped": telemetry.get("events_dropped") or 0,
             "conn_hints_dropped": telemetry.get("conn_hints_dropped") or 0,
             "telemetry_dropped": telemetry.get("telemetry_dropped") or 0,
+            "bpf_main_events_submitted": telemetry.get("bpf_main_events_submitted") or 0,
             "bpf_main_ringbuf_reserve_failed": telemetry.get("bpf_main_ringbuf_reserve_failed") or 0,
+            "bpf_grpc_events_submitted": telemetry.get("bpf_grpc_events_submitted") or 0,
             "bpf_grpc_ringbuf_reserve_failed": telemetry.get("bpf_grpc_ringbuf_reserve_failed") or 0,
+            "bpf_ssl_events_submitted": telemetry.get("bpf_ssl_events_submitted") or 0,
             "bpf_ssl_ringbuf_reserve_failed": telemetry.get("bpf_ssl_ringbuf_reserve_failed") or 0,
             "grpc_uprobe_attached": telemetry.get("grpc_uprobe_attached") or 0,
             "grpc_uprobe_failed": telemetry.get("grpc_uprobe_failed") or 0,
@@ -258,14 +263,19 @@ def resource_failures(resources):
 def deltas(before, after):
     keys = [
         "events_read",
+        "events_filtered",
+        "events_enqueued",
         "events_sent",
         "conn_hints_sent",
         "telemetry_sent",
         "events_dropped",
         "conn_hints_dropped",
         "telemetry_dropped",
+        "bpf_main_events_submitted",
         "bpf_main_ringbuf_reserve_failed",
+        "bpf_grpc_events_submitted",
         "bpf_grpc_ringbuf_reserve_failed",
+        "bpf_ssl_events_submitted",
         "bpf_ssl_ringbuf_reserve_failed",
     ]
     out = {}
@@ -278,7 +288,17 @@ def deltas(before, after):
 def rates(delta, duration):
     if duration <= 0:
         return {}
-    rate_keys = ["events_read", "events_sent", "conn_hints_sent", "telemetry_sent"]
+    rate_keys = [
+        "events_read",
+        "events_filtered",
+        "events_enqueued",
+        "events_sent",
+        "conn_hints_sent",
+        "telemetry_sent",
+        "bpf_main_events_submitted",
+        "bpf_grpc_events_submitted",
+        "bpf_ssl_events_submitted",
+    ]
     out = {}
     for node, values in delta.items():
         out[node] = {key + "_per_sec": values.get(key, 0) / duration for key in rate_keys}

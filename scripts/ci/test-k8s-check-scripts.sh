@@ -181,6 +181,14 @@ require_invalid_output_mode \
   "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES must be a non-negative number" \
   env NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=bad scripts/k8s-overhead-check.sh
 
+echo "[ci] overhead script exposes protocol gate telemetry"
+require_text scripts/k8s-overhead-check.sh '"events_filtered"'
+require_text scripts/k8s-overhead-check.sh '"events_enqueued"'
+require_text scripts/k8s-overhead-check.sh '"bpf_main_events_submitted"'
+require_text scripts/k8s-overhead-check.sh '"bpf_grpc_events_submitted"'
+require_text scripts/k8s-overhead-check.sh '"bpf_ssl_events_submitted"'
+require_text scripts/k8s-overhead-check.sh 'key + "_per_sec"'
+
 require_invalid_output_mode \
   soak-smoke-output \
   "NEFI_SOAK_SMOKE_OUTPUT must be full or summary" \
