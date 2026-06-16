@@ -30,6 +30,17 @@ func TestSemanticProtocolLabels(t *testing.T) {
 	}
 }
 
+func TestProtocolSpecsAreImmutable(t *testing.T) {
+	specs := ProtocolSpecs()
+	if len(specs) == 0 {
+		t.Fatal("ProtocolSpecs returned no entries")
+	}
+	specs[0].SemanticLabel = "changed"
+	if got := ProtocolSpecs()[0].SemanticLabel; got != SemanticProtocolHTTP {
+		t.Fatalf("ProtocolSpecs returned mutable backing array, got first label %q", got)
+	}
+}
+
 func TestSemanticProtocolLabel(t *testing.T) {
 	tests := []struct {
 		protocol Protocol
@@ -57,6 +68,59 @@ func TestSemanticProtocolLabel(t *testing.T) {
 	}
 }
 
+func TestProtocolAllowedUsesDefaultAndOptInGroups(t *testing.T) {
+	defaults := map[ProtocolEnableGroup]bool{}
+	for _, protocol := range []Protocol{ProtoHTTP, ProtoHTTP2, ProtoDNS, ProtoRedis, ProtoTLS, ProtoGRPCHeader} {
+		if !ProtocolAllowed(protocol, defaults) {
+			t.Fatalf("ProtocolAllowed(%s) = false, want true by default", protocol)
+		}
+	}
+	for _, protocol := range []Protocol{ProtoPgSQL, ProtoMySQL, ProtoKafka, ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL} {
+		if ProtocolAllowed(protocol, defaults) {
+			t.Fatalf("ProtocolAllowed(%s) = true, want false without opt-in", protocol)
+		}
+	}
+
+	enabled := map[ProtocolEnableGroup]bool{
+		ProtocolEnableGroupSQL:       true,
+		ProtocolEnableGroupKafka:     true,
+		ProtocolEnableGroupAMQP:      true,
+		ProtocolEnableGroupNATS:      true,
+		ProtocolEnableGroupMongo:     true,
+		ProtocolEnableGroupCassandra: true,
+	}
+	for _, protocol := range []Protocol{ProtoPgSQL, ProtoMySQL, ProtoKafka, ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL} {
+		if !ProtocolAllowed(protocol, enabled) {
+			t.Fatalf("ProtocolAllowed(%s) = false, want true with opt-in", protocol)
+		}
+	}
+	if ProtocolAllowed(ProtoMux, enabled) || ProtocolAllowed(ProtoUnknown, enabled) {
+		t.Fatalf("unknown/non-product protocols should not be allowed")
+	}
+}
+
+func TestMainTracepointProtocolsExcludesUprobeOnlyProtocols(t *testing.T) {
+	defaults := MainTracepointProtocols(nil)
+	for _, protocol := range []Protocol{ProtoHTTP, ProtoHTTP2, ProtoDNS, ProtoRedis, ProtoTLS} {
+		if !protocolSliceContains(defaults, protocol) {
+			t.Fatalf("MainTracepointProtocols defaults missing %s: %v", protocol, defaults)
+		}
+	}
+	for _, protocol := range []Protocol{ProtoPgSQL, ProtoMySQL, ProtoKafka, ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL, ProtoGRPCHeader} {
+		if protocolSliceContains(defaults, protocol) {
+			t.Fatalf("MainTracepointProtocols defaults should not include %s: %v", protocol, defaults)
+		}
+	}
+
+	sql := MainTracepointProtocols(map[ProtocolEnableGroup]bool{ProtocolEnableGroupSQL: true})
+	if !protocolSliceContains(sql, ProtoPgSQL) || !protocolSliceContains(sql, ProtoMySQL) {
+		t.Fatalf("SQL opt-in should enable PostgreSQL/MySQL in main BPF protocols: %v", sql)
+	}
+	if protocolSliceContains(sql, ProtoKafka) {
+		t.Fatalf("SQL opt-in should not enable Kafka: %v", sql)
+	}
+}
+
 func TestIsSemanticProtocolLabel(t *testing.T) {
 	for _, label := range SemanticProtocolLabels() {
 		if !IsSemanticProtocolLabel(label) {
@@ -69,6 +133,15 @@ func TestIsSemanticProtocolLabel(t *testing.T) {
 	if IsSemanticProtocolLabel("tls") {
 		t.Fatalf("TLS should stay an observation path, not a semantic protocol")
 	}
+}
+
+func protocolSliceContains(protocols []Protocol, want Protocol) bool {
+	for _, protocol := range protocols {
+		if protocol == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestSemanticResultWireValues(t *testing.T) {

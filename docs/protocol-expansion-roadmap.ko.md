@@ -70,7 +70,7 @@ protocol별 분산 상수를 줄이기 위해 registry를 둔다.
 | cardinality cap | edge별 resource/operation key cap |
 | default enable | 기본 on/off, canary flag, 운영 승격 조건 |
 
-registry는 agent, server, UI가 같은 protocol label을 쓰게 하는 기준이다. UI-only label이나 server-only label을 따로 만들지 않는다.
+현재 Go 경로는 `internal/model/protocol.go`의 protocol registry가 BPF protocol id, API semantic label, display label, category, main tracepoint 여부, default enable 상태, opt-in group을 관리한다. agent의 user-space protocol filter와 BPF `protocol_enable_mask`, server topology protocol order는 이 registry를 기준으로 맞춘다. UI의 `ui/src/lib/protocols.js`도 같은 label/order를 유지해야 하며, 다음 단계에서는 Go/JS 간 protocol metadata drift를 CI에서 비교한다.
 
 ### BPF protocol gate
 

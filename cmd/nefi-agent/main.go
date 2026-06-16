@@ -176,53 +176,22 @@ func validateAgentConfig(cfg agentConfig) error {
 }
 
 func traceProtocolAllowed(protocol model.Protocol, cfg agentConfig) bool {
-	switch protocol {
-	case model.ProtoHTTP, model.ProtoHTTP2, model.ProtoDNS, model.ProtoRedis, model.ProtoTLS, model.ProtoGRPCHeader:
-		return true
-	case model.ProtoPgSQL, model.ProtoMySQL:
-		return cfg.enableSQLSemantic
-	case model.ProtoKafka:
-		return cfg.enableKafkaSemantic
-	case model.ProtoAMQP:
-		return cfg.enableAMQPSemantic
-	case model.ProtoNATS:
-		return cfg.enableNATSSemantic
-	case model.ProtoMongo:
-		return cfg.enableMongoSemantic
-	case model.ProtoCQL:
-		return cfg.enableCassandraSemantic
-	default:
-		return false
-	}
+	return model.ProtocolAllowed(protocol, enabledProtocolGroups(cfg))
 }
 
 func enabledMainBPFProtocols(cfg agentConfig) []model.Protocol {
-	protocols := []model.Protocol{
-		model.ProtoHTTP,
-		model.ProtoHTTP2,
-		model.ProtoDNS,
-		model.ProtoRedis,
-		model.ProtoTLS,
+	return model.MainTracepointProtocols(enabledProtocolGroups(cfg))
+}
+
+func enabledProtocolGroups(cfg agentConfig) map[model.ProtocolEnableGroup]bool {
+	return map[model.ProtocolEnableGroup]bool{
+		model.ProtocolEnableGroupSQL:       cfg.enableSQLSemantic,
+		model.ProtocolEnableGroupKafka:     cfg.enableKafkaSemantic,
+		model.ProtocolEnableGroupAMQP:      cfg.enableAMQPSemantic,
+		model.ProtocolEnableGroupNATS:      cfg.enableNATSSemantic,
+		model.ProtocolEnableGroupMongo:     cfg.enableMongoSemantic,
+		model.ProtocolEnableGroupCassandra: cfg.enableCassandraSemantic,
 	}
-	if cfg.enableSQLSemantic {
-		protocols = append(protocols, model.ProtoPgSQL, model.ProtoMySQL)
-	}
-	if cfg.enableKafkaSemantic {
-		protocols = append(protocols, model.ProtoKafka)
-	}
-	if cfg.enableAMQPSemantic {
-		protocols = append(protocols, model.ProtoAMQP)
-	}
-	if cfg.enableNATSSemantic {
-		protocols = append(protocols, model.ProtoNATS)
-	}
-	if cfg.enableMongoSemantic {
-		protocols = append(protocols, model.ProtoMongo)
-	}
-	if cfg.enableCassandraSemantic {
-		protocols = append(protocols, model.ProtoCQL)
-	}
-	return protocols
 }
 
 func protocolNames(protocols []model.Protocol) string {
