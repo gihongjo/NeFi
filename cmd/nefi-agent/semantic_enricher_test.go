@@ -126,25 +126,61 @@ func kafkaSemanticProduceResponse(correlationID int32, topic string, errorCode i
 	return kafkaSemanticFrame(body)
 }
 
+func amqpSemanticFrame(channel uint16, body []byte) []byte {
+	payload := make([]byte, 7+len(body)+1)
+	payload[0] = 1
+	binary.BigEndian.PutUint16(payload[1:3], channel)
+	binary.BigEndian.PutUint32(payload[3:7], uint32(len(body)))
+	copy(payload[7:], body)
+	payload[len(payload)-1] = 0xce
+	return payload
+}
+
+func amqpSemanticShortString(s string) []byte {
+	out := make([]byte, 1+len(s))
+	out[0] = byte(len(s))
+	copy(out[1:], s)
+	return out
+}
+
+func amqpSemanticPublishFrame(exchange string, routingKey string) []byte {
+	body := make([]byte, 4)
+	binary.BigEndian.PutUint16(body[0:2], 60)
+	binary.BigEndian.PutUint16(body[2:4], 40)
+	body = append(body, 0, 0)
+	body = append(body, amqpSemanticShortString(exchange)...)
+	body = append(body, amqpSemanticShortString(routingKey)...)
+	body = append(body, 0)
+	return amqpSemanticFrame(1, body)
+}
+
 func TestTraceProtocolAllowedOptInGates(t *testing.T) {
-	if !traceProtocolAllowed(model.ProtoHTTP, false, false) ||
-		!traceProtocolAllowed(model.ProtoDNS, false, false) ||
-		!traceProtocolAllowed(model.ProtoRedis, false, false) {
+	if !traceProtocolAllowed(model.ProtoHTTP, false, false, false, false) ||
+		!traceProtocolAllowed(model.ProtoDNS, false, false, false, false) ||
+		!traceProtocolAllowed(model.ProtoRedis, false, false, false, false) {
 		t.Fatal("default semantic protocols should be allowed")
 	}
-	if traceProtocolAllowed(model.ProtoPgSQL, false, false) ||
-		traceProtocolAllowed(model.ProtoMySQL, false, false) ||
-		traceProtocolAllowed(model.ProtoKafka, false, false) {
+	if traceProtocolAllowed(model.ProtoPgSQL, false, false, false, false) ||
+		traceProtocolAllowed(model.ProtoMySQL, false, false, false, false) ||
+		traceProtocolAllowed(model.ProtoKafka, false, false, false, false) ||
+		traceProtocolAllowed(model.ProtoAMQP, false, false, false, false) ||
+		traceProtocolAllowed(model.ProtoNATS, false, false, false, false) {
 		t.Fatal("opt-in protocols should be disabled by default")
 	}
-	if !traceProtocolAllowed(model.ProtoPgSQL, true, false) || !traceProtocolAllowed(model.ProtoMySQL, true, false) {
+	if !traceProtocolAllowed(model.ProtoPgSQL, true, false, false, false) || !traceProtocolAllowed(model.ProtoMySQL, true, false, false, false) {
 		t.Fatal("SQL protocols should be allowed when enableSQLSemantic is true")
 	}
-	if traceProtocolAllowed(model.ProtoKafka, true, false) {
+	if traceProtocolAllowed(model.ProtoKafka, true, false, false, false) {
 		t.Fatal("Kafka should not be enabled by the SQL flag")
 	}
-	if !traceProtocolAllowed(model.ProtoKafka, false, true) {
+	if !traceProtocolAllowed(model.ProtoKafka, false, true, false, false) {
 		t.Fatal("Kafka should be allowed when enableKafkaSemantic is true")
+	}
+	if !traceProtocolAllowed(model.ProtoAMQP, false, false, true, false) {
+		t.Fatal("AMQP should be allowed when enableAMQPSemantic is true")
+	}
+	if !traceProtocolAllowed(model.ProtoNATS, false, false, false, true) {
+		t.Fatal("NATS should be allowed when enableNATSSemantic is true")
 	}
 }
 
@@ -600,6 +636,65 @@ func TestSemanticEnricherKafkaRequestMsgTypeAvoidsResponseMisclassification(t *t
 		reqMD.SemanticResource != "topic:new-topic" ||
 		reqMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("request metadata = %+v", reqMD)
+	}
+}
+
+func TestSemanticEnricherAMQPPublish(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	ev := dataEventWithPayload(
+		model.ProtoAMQP,
+		630,
+		61,
+		9_000,
+		amqpSemanticPublishFrame("events", "tenant.order.created"),
+	)
+	md := enricher.enrich(ev, "amqp-client-abc12-def34")
+	if md.SemanticProtocol != model.SemanticProtocolAMQP ||
+		md.SemanticOperation != "PUBLISH" ||
+		md.SemanticResource != "routing:tenant.order.created" ||
+		md.SemanticStatus != "OBSERVED" ||
+		md.SemanticResult != model.SemanticResultSuccess ||
+		md.SemanticAttributes["exchange"] != "events" ||
+		md.SemanticAttributes["routing_key"] != "tenant.order.created" {
+		t.Fatalf("metadata = %+v", md)
+	}
+}
+
+func TestSemanticEnricherNATSPublishAndError(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	pub := dataEventWithPayload(
+		model.ProtoNATS,
+		640,
+		71,
+		10_000,
+		[]byte("PUB tenant.orders 14\r\nsecret-payload\r\n"),
+	)
+	pubMD := enricher.enrich(pub, "nats-client-abc12-def34")
+	if pubMD.SemanticProtocol != model.SemanticProtocolNATS ||
+		pubMD.SemanticOperation != "PUBLISH" ||
+		pubMD.SemanticResource != "subject:tenant.orders" ||
+		pubMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("publish metadata = %+v", pubMD)
+	}
+	if strings.Contains(pubMD.SemanticResource, "secret-payload") {
+		t.Fatalf("publish resource leaked payload: %q", pubMD.SemanticResource)
+	}
+
+	errEv := dataEventWithPayload(
+		model.ProtoNATS,
+		640,
+		71,
+		11_000,
+		[]byte("-ERR 'authorization violation'\r\n"),
+	)
+	errMD := enricher.enrich(errEv, "nats-client-abc12-def34")
+	if errMD.SemanticProtocol != model.SemanticProtocolNATS ||
+		errMD.SemanticOperation != "ERROR" ||
+		errMD.SemanticStatusCode != 1 ||
+		errMD.SemanticResult != model.SemanticResultError {
+		t.Fatalf("error metadata = %+v", errMD)
 	}
 }
 

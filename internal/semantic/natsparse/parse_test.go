@@ -1,0 +1,76 @@
+package natsparse
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParsePUB(t *testing.T) {
+	msg := Parse([]byte("PUB tenant.orders 14\r\nsecret-payload\r\n"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != "PUBLISH" || msg.Resource != "subject:tenant.orders" ||
+		msg.Subject != "tenant.orders" || msg.Status != statusObserved || msg.Error {
+		t.Fatalf("message = %+v", msg)
+	}
+	if strings.Contains(msg.Resource, "secret-payload") {
+		t.Fatalf("resource leaked payload: %q", msg.Resource)
+	}
+}
+
+func TestParseSUB(t *testing.T) {
+	msg := Parse([]byte("SUB tenant.orders workers sid-1\r\n"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != "SUBSCRIBE" || msg.Resource != "subject:tenant.orders" ||
+		msg.Queue != "workers" {
+		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["subject"] != "tenant.orders" || attrs["queue"] != "workers" {
+		t.Fatalf("attributes = %+v", attrs)
+	}
+}
+
+func TestParseMSG(t *testing.T) {
+	msg := Parse([]byte("MSG tenant.orders sid-1 14\r\nsecret-payload\r\n"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != "MESSAGE" || msg.Resource != "subject:tenant.orders" {
+		t.Fatalf("message = %+v", msg)
+	}
+}
+
+func TestParseERR(t *testing.T) {
+	msg := Parse([]byte("-ERR 'authorization violation'\r\n"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != "ERROR" || msg.StatusCode != 1 || !msg.Error {
+		t.Fatalf("message = %+v", msg)
+	}
+}
+
+func TestParseCapsSubject(t *testing.T) {
+	longSubject := strings.Repeat("tenant.", 30)
+	msg := Parse([]byte("PUB " + longSubject + " 0\r\n\r\n"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if !msg.Truncated || !strings.HasSuffix(msg.Subject, "...") || len(msg.Subject) > maxNATSSubjectLen+3 {
+		t.Fatalf("subject/truncated = %q/%v", msg.Subject, msg.Truncated)
+	}
+}
+
+func TestParseTruncatedLine(t *testing.T) {
+	msg := Parse([]byte("PUB tenant.orders 14"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if !msg.Truncated {
+		t.Fatal("Truncated = false, want true")
+	}
+}

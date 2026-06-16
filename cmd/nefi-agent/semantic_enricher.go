@@ -9,12 +9,14 @@ import (
 
 	agentgrpc "github.com/gihongjo/nefi/internal/agent/grpc"
 	"github.com/gihongjo/nefi/internal/model"
+	"github.com/gihongjo/nefi/internal/semantic/amqpparse"
 	"github.com/gihongjo/nefi/internal/semantic/dnsparse"
 	"github.com/gihongjo/nefi/internal/semantic/grpcparse"
 	"github.com/gihongjo/nefi/internal/semantic/http2parse"
 	"github.com/gihongjo/nefi/internal/semantic/httpparse"
 	"github.com/gihongjo/nefi/internal/semantic/kafkaparse"
 	"github.com/gihongjo/nefi/internal/semantic/mysqlparse"
+	"github.com/gihongjo/nefi/internal/semantic/natsparse"
 	"github.com/gihongjo/nefi/internal/semantic/pgsqlparse"
 	"github.com/gihongjo/nefi/internal/semantic/redisparse"
 	"golang.org/x/net/http2/hpack"
@@ -166,6 +168,10 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 		return e.enrichMySQL(ev, podName)
 	case model.ProtoKafka:
 		return e.enrichKafka(ev, podName)
+	case model.ProtoAMQP:
+		return e.enrichAMQP(ev)
+	case model.ProtoNATS:
+		return e.enrichNATS(ev)
 	default:
 		return agentgrpc.EventMetadata{}
 	}
@@ -709,6 +715,60 @@ func (e *semanticEnricher) popKafka(key semanticKafkaKey) (semanticKafkaEntry, b
 	}
 	delete(e.kafkaCache, key)
 	return entry, true
+}
+
+func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent) agentgrpc.EventMetadata {
+	parsed := amqpparse.Parse(ev.Payload())
+	if parsed == nil {
+		return agentgrpc.EventMetadata{}
+	}
+	return semanticStandaloneMetadata(
+		model.SemanticProtocolAMQP,
+		parsed.Operation,
+		parsed.Resource,
+		parsed.Status,
+		parsed.StatusCode,
+		parsed.Error,
+		parsed.Truncated,
+		amqpparse.Attributes(parsed),
+	)
+}
+
+func (e *semanticEnricher) enrichNATS(ev *model.DataEvent) agentgrpc.EventMetadata {
+	parsed := natsparse.Parse(ev.Payload())
+	if parsed == nil {
+		return agentgrpc.EventMetadata{}
+	}
+	return semanticStandaloneMetadata(
+		model.SemanticProtocolNATS,
+		parsed.Operation,
+		parsed.Resource,
+		parsed.Status,
+		parsed.StatusCode,
+		parsed.Error,
+		parsed.Truncated,
+		natsparse.Attributes(parsed),
+	)
+}
+
+func semanticStandaloneMetadata(protocol string, operation string, resource string, status string, statusCode int32, isError bool, truncated bool, attrs map[string]string) agentgrpc.EventMetadata {
+	result := model.SemanticResultSuccess
+	if isError {
+		result = model.SemanticResultError
+		if statusCode == 0 {
+			statusCode = 1
+		}
+	}
+	return agentgrpc.EventMetadata{
+		SemanticProtocol:   protocol,
+		SemanticOperation:  operation,
+		SemanticResource:   resource,
+		SemanticStatusCode: statusCode,
+		SemanticStatus:     status,
+		SemanticResult:     result,
+		SemanticAttributes: attrs,
+		SemanticTruncated:  truncated,
+	}
 }
 
 func (e *semanticEnricher) setGRPC(key semanticGRPCKey, path string, ts uint64) {

@@ -25,6 +25,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 | `TM-REDIS-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `redis` | 있음 | 선택 | Redis command/OK/ERR/redacted key shape, value/key 원문 미노출 |
 | `TM-SQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `postgresql` 또는 `mysql` | 있음 | 선택 | SQL operation/query fingerprint/status, SQL 원문/bind value 미노출, 기본 off gate |
 | `TM-KAFKA-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `kafka` | 있음 | 선택 | Kafka api/topic/error summary, record payload/key/value 미노출, 기본 off gate |
+| `TM-MESSAGING-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `amqp` 또는 `nats` | 있음 | 선택 | AMQP publish/deliver, NATS pub/sub/msg summary, message body 미노출, 기본 off gate |
 | `TM-SERVICE` | workload -> service | `traffic_metric` | `metrics` | `http` 또는 `grpc` | 있음 | 없음 | Service endpoint type과 `service/<ns>/<name>` ID |
 | `TM-NODE` | node -> workload 또는 workload -> node | `traffic_metric` | `metrics` | `http` 또는 `grpc` | 있음 | 선택 | Node endpoint가 workload로 오인되지 않음 |
 | `TCP-WORKLOAD` | workload -> workload | `tcp_hint` | `conn_hint` | `tcp` | 없음 | 있음 | `observed_only=true`, metric count 0 |
@@ -52,7 +53,7 @@ Topology UI는 edge 의미를 다음 상태로 나눠 표시한다.
 
 | 상태 | 대상 | Graph label | Panel metric 표시 |
 | --- | --- | --- | --- |
-| `semantic_metric` | `traffic_metric` edge | `HTTP`, `GRPC`, `DNS`, `REDIS`, `SQL`, `KAFKA`, 기타 semantic protocol label, `METRIC` | total, success, error, success rate, method/resource, latency |
+| `semantic_metric` | `traffic_metric` edge | `HTTP`, `GRPC`, `DNS`, `REDIS`, `SQL`, `KAFKA`, `AMQP`, `NATS`, 기타 semantic protocol label, `METRIC` | total, success, error, success rate, method/resource, latency |
 | `tcp_only` | `tcp_hint` edge | `TCP` | TCP hint count와 last seen만 표시. success/latency/method는 표시하지 않음 |
 | `metadata_only` | `service_backend` edge | `BACKEND` | service selector backend 관계만 표시. request count, success rate, latency는 표시하지 않음 |
 

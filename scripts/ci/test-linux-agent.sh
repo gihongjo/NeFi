@@ -31,12 +31,14 @@ docker run --rm \
     ./internal/server/collector \
     ./internal/server/api \
     ./internal/server/k8s \
+    ./internal/semantic/amqpparse \
     ./internal/semantic/dnsparse \
     ./internal/semantic/grpcparse \
     ./internal/semantic/http2parse \
     ./internal/semantic/httpparse \
     ./internal/semantic/kafkaparse \
     ./internal/semantic/mysqlparse \
+    ./internal/semantic/natsparse \
     ./internal/semantic/pgsqlparse \
     ./internal/semantic/redisparse \
     ./internal/semantic/sqlparse \

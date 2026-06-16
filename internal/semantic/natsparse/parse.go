@@ -1,0 +1,146 @@
+// Package natsparse extracts metadata-only NATS protocol summaries.
+package natsparse
+
+import (
+	"bytes"
+	"strings"
+)
+
+const (
+	maxNATSSubjectLen = 96
+	statusObserved    = "OBSERVED"
+	statusError       = "ERROR"
+)
+
+type Message struct {
+	Operation  string
+	Resource   string
+	Subject    string
+	Queue      string
+	Status     string
+	StatusCode int32
+	Error      bool
+	Truncated  bool
+}
+
+// Parse returns metadata from a NATS protocol line. For PUB/MSG it only reads
+// the command line and never returns message body bytes.
+func Parse(payload []byte) *Message {
+	line, truncated := firstLine(payload)
+	if len(line) == 0 {
+		return nil
+	}
+	fields := strings.Fields(string(line))
+	if len(fields) == 0 {
+		return nil
+	}
+	switch strings.ToUpper(fields[0]) {
+	case "PUB":
+		if len(fields) < 3 {
+			return nil
+		}
+		return subjectMessage("PUBLISH", fields[1], "", truncated)
+	case "SUB":
+		if len(fields) < 3 {
+			return nil
+		}
+		queue := ""
+		if len(fields) >= 4 {
+			queue = fields[2]
+		}
+		return subjectMessage("SUBSCRIBE", fields[1], queue, truncated)
+	case "MSG":
+		if len(fields) < 4 {
+			return nil
+		}
+		return subjectMessage("MESSAGE", fields[1], "", truncated)
+	case "-ERR":
+		return &Message{
+			Operation:  "ERROR",
+			Resource:   "status:error",
+			Status:     statusError,
+			StatusCode: 1,
+			Error:      true,
+			Truncated:  truncated,
+		}
+	default:
+		return nil
+	}
+}
+
+func subjectMessage(operation string, subject string, queue string, truncated bool) *Message {
+	safeSubject, subjectTruncated := sanitizeNATSField([]byte(subject))
+	safeQueue, queueTruncated := sanitizeNATSField([]byte(queue))
+	resource := "(unknown)"
+	if safeSubject != "" {
+		resource = "subject:" + safeSubject
+	}
+	return &Message{
+		Operation: operation,
+		Resource:  resource,
+		Subject:   safeSubject,
+		Queue:     safeQueue,
+		Status:    statusObserved,
+		Truncated: truncated || subjectTruncated || queueTruncated,
+	}
+}
+
+func Attributes(msg *Message) map[string]string {
+	if msg == nil {
+		return nil
+	}
+	attrs := make(map[string]string, 4)
+	if msg.Operation != "" {
+		attrs["command"] = msg.Operation
+	}
+	if msg.Subject != "" {
+		attrs["subject"] = msg.Subject
+	}
+	if msg.Queue != "" {
+		attrs["queue"] = msg.Queue
+	}
+	if msg.Truncated {
+		attrs["truncated"] = "true"
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
+func firstLine(payload []byte) ([]byte, bool) {
+	if len(payload) == 0 {
+		return nil, false
+	}
+	if idx := bytes.Index(payload, []byte("\r\n")); idx >= 0 {
+		return payload[:idx], false
+	}
+	return payload, true
+}
+
+func sanitizeNATSField(raw []byte) (string, bool) {
+	truncated := false
+	if len(raw) > maxNATSSubjectLen {
+		raw = raw[:maxNATSSubjectLen]
+		truncated = true
+	}
+	out := make([]byte, 0, len(raw)+3)
+	for _, c := range raw {
+		switch {
+		case c >= 'a' && c <= 'z':
+			out = append(out, c)
+		case c >= 'A' && c <= 'Z':
+			out = append(out, c)
+		case c >= '0' && c <= '9':
+			out = append(out, c)
+		case c == '.' || c == '_' || c == '-' || c == '*' || c == '>':
+			out = append(out, c)
+		default:
+			out = append(out, '_')
+		}
+	}
+	if truncated {
+		out = append(out, "..."...)
+	}
+	return string(out), truncated
+}
