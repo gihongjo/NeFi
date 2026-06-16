@@ -8,7 +8,7 @@
 
 nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic topology다.
 
-- raw payload, SQL 원문, message body, Redis value, Kafka payload, AMQP/NATS body, MongoDB document는 agent 밖으로 보내지 않는다.
+- raw payload, SQL 원문, message body, Redis value, Kafka payload, AMQP/NATS body, MongoDB document, Cassandra CQL 원문은 agent 밖으로 보내지 않는다.
 - protocol parser는 topology와 latency 판단에 필요한 구조화 metadata만 만든다.
 - metadata도 cardinality와 민감도 기준으로 제한한다. query name, key, topic, subject, table, collection 같은 값은 cap, redaction, fingerprint를 기본으로 한다.
 - 새 protocol은 canary에서 명시 flag로 켜고, drop/reserve failure와 CPU/memory 기준을 통과한 뒤 기본 활성화 여부를 결정한다.
@@ -207,8 +207,8 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 | Redis | 기존 redis demo 확장 | Redis command summary와 TCP fallback 병합 |
 | PostgreSQL/MySQL | 경량 DB + client loop | SQL operation summary와 query 원문 미노출 |
 | Kafka | single broker + producer/consumer | Produce topic summary와 broker edge 표시 |
-| AMQP/NATS | broker + pub/sub client | queue/subject summary 표시 |
-| MongoDB/Cassandra | 경량 server + client | command/operation summary 표시 |
+| AMQP/NATS | AMQP frame smoke + NATS broker/client | routing key/subject summary 표시 |
+| MongoDB/Cassandra | MongoDB server/client + CQL frame smoke | command/operation summary 표시 |
 
 현재 SQL 검증은 기본 demo에 포함하지 않고 선택형 PostgreSQL/MySQL demo로 분리한다.
 

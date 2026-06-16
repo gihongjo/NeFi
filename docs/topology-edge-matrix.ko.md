@@ -66,6 +66,7 @@ UI summary와 filter label은 TCP hint가 병합된 metric edge와 혼동되지 
 - API matrix: `internal/server/api/handler_test.go`
 - Demo smoke: `scripts/k8s-smoke-test.sh`
 - OwnerReference smoke: `scripts/k8s-owner-smoke-test.sh`
+- Optional protocol demo manifests: `deploy/demo-sql-workloads.yaml`, `deploy/demo-kafka-workloads.yaml`, `deploy/demo-amqp-workloads.yaml`, `deploy/demo-nats-workloads.yaml`, `deploy/demo-mongo-workloads.yaml`, `deploy/demo-cassandra-workloads.yaml`
 - UI transform/detail/tooltip policy: `npm --prefix ui run test:topology`
 - UI topology semantics CI: `make ci-ui-topology`
 - UI screenshot review: `make ui-topology-screenshot`
@@ -85,6 +86,27 @@ macOS 실행 sandbox가 Chromium의 MachPort launch를 막는 경우에는 scree
 `make ci-ui-topology`는 브라우저 실행 환경이 없는 CI에서도 topology UI의
 edge 의미 분류, detail/tooltip field gate, screenshot runner assertion,
 production build를 고정한다. 실제 screenshot review를 대체하지는 않는다.
+
+## 선택형 Protocol Smoke
+
+기본 demo smoke는 HTTP, gRPC, DNS, Redis, TCP hint, Service backend edge를
+검증한다. 기본 off protocol은 canary node에서 해당 semantic flag를 명시적으로
+켠 뒤 선택형 demo smoke로 검증한다.
+
+| Protocol | Enable flag | Demo target | Smoke target | Matrix 기대값 |
+| --- | --- | --- | --- | --- |
+| PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `TM-SQL-WORKLOAD`, `protocols[]`에 `postgresql`/`mysql`, query fingerprint, SQL 원문 미노출 |
+| Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce topic summary, payload/key/value 미노출 |
+| AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary, body/header 미노출 |
+| NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `nats`, publish subject summary, body 미노출 |
+| MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `mongodb`, command/collection summary, document/filter 미노출 |
+| Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/status/latency, CQL 원문 미노출 |
+
+AMQP와 Cassandra CQL의 선택형 smoke는 1차 frame capture 검증이다. AMQP는
+RabbitMQ endpoint로 Basic.Publish method frame을 보내 topology/parser 경로를
+검증하고, Cassandra CQL은 경량 sink로 request/response correlation과 latency를
+검증한다. 실제 broker/server가 application-level publish 또는 query를 정상
+accept했는지는 별도 후속 live smoke에서 확인해야 한다.
 
 workspace-local Chromium 설치가 어렵거나 이미 설치된 Chromium 계열 브라우저를
 사용하려면 `make ui-topology-screenshot-existing-browser`를 사용한다. 예:

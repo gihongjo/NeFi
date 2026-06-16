@@ -213,7 +213,84 @@ make demo-overhead
 - DNS server remote endpoint를 제외한 unexpected namespace endpoint가 demo topology에 섞이지 않는다.
 - drop/reserve failure delta가 0이다.
 
-## 8. 로컬/CI 디스크 부족
+## 8. 선택형 Protocol Demo 확인
+
+SQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL semantic은 기본 off다.
+canary node에서 하나씩 켜고 선택형 demo smoke를 실행한다.
+
+```bash
+# PostgreSQL/MySQL
+make demo-sql-up
+make demo-sql-test
+make demo-sql-down
+
+# Kafka
+make demo-kafka-up
+make demo-kafka-test
+make demo-kafka-down
+
+# AMQP
+make demo-amqp-up
+make demo-amqp-test
+make demo-amqp-down
+
+# NATS
+make demo-nats-up
+make demo-nats-test
+make demo-nats-down
+
+# MongoDB
+make demo-mongo-up
+make demo-mongo-test
+make demo-mongo-down
+
+# Cassandra CQL
+make demo-cassandra-up
+make demo-cassandra-test
+make demo-cassandra-down
+```
+
+사전 조건:
+
+- 기본 demo가 먼저 떠 있어야 한다: `make demo-up`
+- agent canary 설정에서 해당 flag가 `"true"`여야 한다.
+  - SQL: `enable_sql_semantic`
+  - Kafka: `enable_kafka_semantic`
+  - AMQP: `enable_amqp_semantic`
+  - NATS: `enable_nats_semantic`
+  - MongoDB: `enable_mongo_semantic`
+  - Cassandra CQL: `enable_cassandra_semantic`
+- flag를 바꾼 뒤에는 agent를 재시작하고 rollout을 기다린다.
+
+```bash
+kubectl -n nefi rollout restart daemonset/nefi-agent
+kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
+```
+
+정상 기준:
+
+- 선택한 protocol label이 `/api/v1/topology` edge의 `protocols[]`에 나타난다.
+- `/api/v1/topology/edge/latency`에 protocol별 operation/resource summary가 나타난다.
+- `/api/v1/events`와 `/ws`에 raw `payload` 필드, SQL 원문, message body, MongoDB document, Cassandra CQL 원문이 노출되지 않는다.
+- `make demo-overhead`에서 drop/reserve failure delta가 0이다.
+
+문제가 있으면:
+
+- smoke 출력의 `sample_<protocol>_edge`, `<protocol>_detail`,
+  `<protocol>_latency_error`를 먼저 확인한다.
+- edge가 없으면 agent flag, demo trafficgen rollout, namespace filter를 확인한다.
+- edge는 있는데 detail이 없으면 parser/correlation 경로를 확인한다.
+- SQL/CQL에서 query 원문이 보이면 즉시 사용을 중단하고 redaction/fingerprint 경로를 수정한다.
+- Kafka, AMQP, NATS에서 payload, key/value, header, body가 보이면 사용을 중단한다.
+- MongoDB에서 document/filter/update body가 보이면 사용을 중단한다.
+
+AMQP와 Cassandra CQL demo 주의:
+
+- `make demo-amqp-test`는 RabbitMQ endpoint로 Basic.Publish method frame을 보내 parser/topology 경로를 검증한다. 실제 broker가 publish를 accept했는지는 검증하지 않는다.
+- `make demo-cassandra-test`는 Alpine 기반 CQL sink로 request/response correlation과 latency를 검증한다. 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
+- 두 protocol의 운영 승격 전에는 실제 client/server workload로 별도 live smoke를 추가해야 한다.
+
+## 9. 로컬/CI 디스크 부족
 
 증상:
 
