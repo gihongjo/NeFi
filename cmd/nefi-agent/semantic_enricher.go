@@ -35,6 +35,7 @@ const (
 	semanticSQLMaxConns     = 1024
 	semanticSQLMaxPending   = 64
 	semanticKafkaMaxEntries = 1024
+	semanticAMQPMaxEntries  = 1024
 	semanticNATSMaxEntries  = 1024
 	semanticMongoMaxEntries = 1024
 	semanticCQLMaxEntries   = 1024
@@ -128,6 +129,37 @@ type semanticKafkaEntry struct {
 	expiresAt  time.Time
 }
 
+type semanticAMQPChannelKey struct {
+	podName string
+	pid     uint32
+	fd      uint32
+	channel uint16
+}
+
+type semanticAMQPChannelState struct {
+	nextSeq   uint64
+	expiresAt time.Time
+}
+
+type semanticAMQPPublishKey struct {
+	podName string
+	pid     uint32
+	fd      uint32
+	channel uint16
+	seq     uint64
+}
+
+type semanticAMQPPublishEntry struct {
+	operation  string
+	resource   string
+	exchange   string
+	routingKey string
+	channel    uint16
+	truncated  bool
+	timestamp  uint64
+	expiresAt  time.Time
+}
+
 type semanticNATSKey struct {
 	podName string
 	pid     uint32
@@ -190,6 +222,8 @@ type semanticEnricher struct {
 	redisCache    map[semanticConnKey][]semanticRedisEntry
 	sqlCache      map[semanticSQLKey][]semanticSQLEntry
 	kafkaCache    map[semanticKafkaKey]semanticKafkaEntry
+	amqpChannels  map[semanticAMQPChannelKey]semanticAMQPChannelState
+	amqpCache     map[semanticAMQPPublishKey]semanticAMQPPublishEntry
 	natsCache     map[semanticNATSKey]semanticNATSEntry
 	mongoCache    map[semanticMongoKey]semanticMongoEntry
 	cqlCache      map[semanticCQLKey]semanticCQLEntry
@@ -205,6 +239,8 @@ func newSemanticEnricher() *semanticEnricher {
 		redisCache:    make(map[semanticConnKey][]semanticRedisEntry),
 		sqlCache:      make(map[semanticSQLKey][]semanticSQLEntry),
 		kafkaCache:    make(map[semanticKafkaKey]semanticKafkaEntry),
+		amqpChannels:  make(map[semanticAMQPChannelKey]semanticAMQPChannelState),
+		amqpCache:     make(map[semanticAMQPPublishKey]semanticAMQPPublishEntry),
 		natsCache:     make(map[semanticNATSKey]semanticNATSEntry),
 		mongoCache:    make(map[semanticMongoKey]semanticMongoEntry),
 		cqlCache:      make(map[semanticCQLKey]semanticCQLEntry),
@@ -237,7 +273,7 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 	case model.ProtoKafka:
 		return e.enrichKafka(ev, podName)
 	case model.ProtoAMQP:
-		return e.enrichAMQP(ev)
+		return e.enrichAMQP(ev, podName)
 	case model.ProtoNATS:
 		return e.enrichNATS(ev, podName)
 	case model.ProtoMongo:
@@ -787,10 +823,56 @@ func (e *semanticEnricher) popKafka(key semanticKafkaKey) (semanticKafkaEntry, b
 	return entry, true
 }
 
-func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent) agentgrpc.EventMetadata {
+func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
 	parsed := amqpparse.Parse(ev.Payload())
 	if parsed == nil {
 		return agentgrpc.EventMetadata{}
+	}
+	channelKey := semanticAMQPChannelKey{podName: podName, pid: ev.PID, fd: ev.FD, channel: parsed.Channel}
+	switch parsed.Operation {
+	case "CONFIRM_SELECT":
+		e.setAMQPChannel(channelKey, semanticAMQPChannelState{
+			nextSeq:   1,
+			expiresAt: time.Now().Add(semanticCacheTTL),
+		})
+		return agentgrpc.EventMetadata{}
+	case "CONFIRM_SELECT_OK":
+		state, ok := e.amqpChannels[channelKey]
+		if !ok || state.nextSeq == 0 {
+			state.nextSeq = 1
+		}
+		state.expiresAt = time.Now().Add(semanticCacheTTL)
+		e.setAMQPChannel(channelKey, state)
+		return agentgrpc.EventMetadata{}
+	case "PUBLISH":
+		if state, ok := e.amqpChannels[channelKey]; ok {
+			seq := state.nextSeq
+			if seq == 0 {
+				seq = 1
+			}
+			state.nextSeq = seq + 1
+			state.expiresAt = time.Now().Add(semanticCacheTTL)
+			e.setAMQPChannel(channelKey, state)
+
+			entry := semanticAMQPPublishEntry{
+				operation:  parsed.Operation,
+				resource:   parsed.Resource,
+				exchange:   parsed.Exchange,
+				routingKey: parsed.RoutingKey,
+				channel:    parsed.Channel,
+				truncated:  parsed.Truncated,
+				timestamp:  ev.TimestampNs,
+				expiresAt:  time.Now().Add(semanticCacheTTL),
+			}
+			e.setAMQPPublish(semanticAMQPPublishKey{podName: podName, pid: ev.PID, fd: ev.FD, channel: parsed.Channel, seq: seq}, entry)
+			return amqpPublishRequestMetadata(entry)
+		}
+	case "ACK", "NACK":
+		entry, ok := e.popAMQPPublish(channelKey, parsed.DeliveryTag, parsed.Multiple)
+		if !ok {
+			return agentgrpc.EventMetadata{}
+		}
+		return amqpPublishConfirmMetadata(entry, parsed, ev.TimestampNs)
 	}
 	return semanticStandaloneMetadata(
 		model.SemanticProtocolAMQP,
@@ -802,6 +884,102 @@ func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent) agentgrpc.EventMetada
 		parsed.Truncated,
 		amqpparse.Attributes(parsed),
 	)
+}
+
+func amqpPublishRequestMetadata(entry semanticAMQPPublishEntry) agentgrpc.EventMetadata {
+	return agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolAMQP,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticAttributes: amqpPublishAttributes(entry, ""),
+		SemanticTruncated:  entry.truncated,
+	}
+}
+
+func amqpPublishConfirmMetadata(entry semanticAMQPPublishEntry, resp *amqpparse.Message, responseTs uint64) agentgrpc.EventMetadata {
+	result := model.SemanticResultSuccess
+	if resp.Error {
+		result = model.SemanticResultError
+	}
+	md := agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolAMQP,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticStatusCode: resp.StatusCode,
+		SemanticStatus:     resp.Status,
+		SemanticResult:     result,
+		SemanticAttributes: amqpPublishAttributes(entry, resp.Status),
+		SemanticTruncated:  entry.truncated || resp.Truncated,
+	}
+	if entry.timestamp > 0 && responseTs >= entry.timestamp {
+		md.LatencyNs = responseTs - entry.timestamp
+	}
+	return md
+}
+
+func amqpPublishAttributes(entry semanticAMQPPublishEntry, status string) map[string]string {
+	attrs := make(map[string]string, 5)
+	if entry.operation != "" {
+		attrs["method"] = entry.operation
+	}
+	if entry.exchange != "" {
+		attrs["exchange"] = entry.exchange
+	}
+	if entry.routingKey != "" {
+		attrs["routing_key"] = entry.routingKey
+	}
+	if entry.channel > 0 {
+		attrs["channel"] = strconv.Itoa(int(entry.channel))
+	}
+	if status != "" {
+		attrs["status"] = status
+	}
+	if entry.truncated {
+		attrs["truncated"] = "true"
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
+func (e *semanticEnricher) setAMQPChannel(key semanticAMQPChannelKey, state semanticAMQPChannelState) {
+	evictOneIfFull(e.amqpChannels, key, semanticAMQPMaxEntries)
+	e.amqpChannels[key] = state
+}
+
+func (e *semanticEnricher) setAMQPPublish(key semanticAMQPPublishKey, entry semanticAMQPPublishEntry) {
+	evictOneIfFull(e.amqpCache, key, semanticAMQPMaxEntries)
+	e.amqpCache[key] = entry
+}
+
+func (e *semanticEnricher) popAMQPPublish(channelKey semanticAMQPChannelKey, deliveryTag uint64, multiple bool) (semanticAMQPPublishEntry, bool) {
+	if deliveryTag == 0 {
+		return semanticAMQPPublishEntry{}, false
+	}
+	key := semanticAMQPPublishKey{
+		podName: channelKey.podName,
+		pid:     channelKey.pid,
+		fd:      channelKey.fd,
+		channel: channelKey.channel,
+		seq:     deliveryTag,
+	}
+	entry, ok := e.amqpCache[key]
+	if multiple {
+		for k := range e.amqpCache {
+			if k.podName == channelKey.podName && k.pid == channelKey.pid &&
+				k.fd == channelKey.fd && k.channel == channelKey.channel &&
+				k.seq <= deliveryTag {
+				delete(e.amqpCache, k)
+			}
+		}
+		return entry, ok
+	}
+	if !ok {
+		return semanticAMQPPublishEntry{}, false
+	}
+	delete(e.amqpCache, key)
+	return entry, true
 }
 
 func (e *semanticEnricher) enrichNATS(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
@@ -1221,6 +1399,16 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 	for k, entry := range e.kafkaCache {
 		if now.After(entry.expiresAt) {
 			delete(e.kafkaCache, k)
+		}
+	}
+	for k, state := range e.amqpChannels {
+		if now.After(state.expiresAt) {
+			delete(e.amqpChannels, k)
+		}
+	}
+	for k, entry := range e.amqpCache {
+		if now.After(entry.expiresAt) {
+			delete(e.amqpCache, k)
 		}
 	}
 	for k, entry := range e.natsCache {

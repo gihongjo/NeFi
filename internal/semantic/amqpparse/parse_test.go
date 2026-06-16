@@ -79,6 +79,36 @@ func connectionCloseFrame(replyCode uint16, replyText string, classID uint16, me
 	return amqpFrame(0, amqpMethodBodyWithClass(classConnection, methodConnectionClose, args))
 }
 
+func confirmSelectFrame(channel uint16) []byte {
+	return amqpFrame(channel, amqpMethodBodyWithClass(classConfirm, methodConfirmSelect, []byte{0}))
+}
+
+func confirmSelectOKFrame(channel uint16) []byte {
+	return amqpFrame(channel, amqpMethodBodyWithClass(classConfirm, methodConfirmSelectOK, nil))
+}
+
+func ackFrame(channel uint16, deliveryTag uint64, multiple bool) []byte {
+	args := make([]byte, 0, 9)
+	args = binary.BigEndian.AppendUint64(args, deliveryTag)
+	if multiple {
+		args = append(args, 1)
+	} else {
+		args = append(args, 0)
+	}
+	return amqpFrame(channel, amqpMethodBody(methodAck, args))
+}
+
+func nackFrame(channel uint16, deliveryTag uint64, multiple bool) []byte {
+	args := make([]byte, 0, 9)
+	args = binary.BigEndian.AppendUint64(args, deliveryTag)
+	if multiple {
+		args = append(args, 1)
+	} else {
+		args = append(args, 0)
+	}
+	return amqpFrame(channel, amqpMethodBody(methodNack, args))
+}
+
 func TestParseBasicPublish(t *testing.T) {
 	msg := Parse(publishFrame("events", "tenant.order.created"))
 	if msg == nil {
@@ -103,6 +133,52 @@ func TestParseBasicDeliver(t *testing.T) {
 	if msg.Operation != operationDeliver || msg.Resource != "routing:tenant.order.created" ||
 		msg.Channel != 2 || msg.Status != statusObserved {
 		t.Fatalf("message = %+v", msg)
+	}
+}
+
+func TestParseConfirmSelect(t *testing.T) {
+	msg := Parse(confirmSelectFrame(1))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != operationConfirmSelect || msg.Resource != "confirm:select" ||
+		msg.Channel != 1 || msg.Status != statusObserved || msg.Error {
+		t.Fatalf("message = %+v", msg)
+	}
+
+	ok := Parse(confirmSelectOKFrame(1))
+	if ok == nil {
+		t.Fatal("Parse(SelectOk) = nil")
+	}
+	if ok.Operation != operationConfirmSelectOK || ok.Resource != "confirm:select" ||
+		ok.Channel != 1 || ok.Status != statusOK || ok.Error {
+		t.Fatalf("select-ok message = %+v", ok)
+	}
+}
+
+func TestParseBasicAckAndNack(t *testing.T) {
+	ack := Parse(ackFrame(1, 42, true))
+	if ack == nil {
+		t.Fatal("Parse(ack) = nil")
+	}
+	if ack.Operation != operationAck || ack.Resource != "delivery_tag:42" ||
+		ack.DeliveryTag != 42 || !ack.Multiple || ack.Channel != 1 ||
+		ack.Status != operationAck || ack.StatusCode != 0 || ack.Error {
+		t.Fatalf("ack = %+v", ack)
+	}
+	attrs := Attributes(ack)
+	if attrs["delivery_tag"] != "42" || attrs["multiple"] != "true" {
+		t.Fatalf("ack attributes = %+v", attrs)
+	}
+
+	nack := Parse(nackFrame(2, 43, false))
+	if nack == nil {
+		t.Fatal("Parse(nack) = nil")
+	}
+	if nack.Operation != operationNack || nack.Resource != "delivery_tag:43" ||
+		nack.DeliveryTag != 43 || nack.Multiple || nack.Channel != 2 ||
+		nack.Status != operationNack || nack.StatusCode != 1 || !nack.Error {
+		t.Fatalf("nack = %+v", nack)
 	}
 }
 

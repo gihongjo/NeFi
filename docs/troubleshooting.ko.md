@@ -284,6 +284,7 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 - Kafka, AMQP, NATS에서 payload, key/value, header, body가 보이면 사용을 중단한다.
 - MongoDB에서 document/filter/update body가 보이면 사용을 중단한다.
 - AMQP Basic.Return, Channel.Close, Connection.Close는 error status만 노출한다. reply-text 원문이 보이면 사용을 중단하고 parser redaction 경로를 수정한다.
+- AMQP publish latency는 Confirm.Select가 관측된 channel에서 Basic.Publish와 Basic.Ack/Basic.Nack을 매칭해 계산한다. edge는 있는데 latency가 0이면 publisher confirm mode가 켜졌는지와 Ack/Nack frame이 AMQP로 분류되는지 확인한다.
 - NATS request latency는 `PUB subject reply-to`와 같은 연결의 reply subject `MSG`를 매칭해 계산한다. edge는 있는데 latency가 0이면 trafficgen/responder가 reply `MSG`를 만들고 있는지와 `enable_nats_semantic` 설정을 함께 확인한다.
 - MongoDB semantic edge는 requestID/responseTo correlation으로 latency를 계산하므로, edge는 보이는데 latency가 0이면 response frame이 BPF에서 MongoDB로 분류되는지와 `enable_mongo_semantic` 설정을 함께 확인한다.
 

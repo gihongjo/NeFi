@@ -227,6 +227,40 @@ func amqpSemanticReturnFrame(replyCode uint16, replyText string, exchange string
 	return amqpSemanticFrame(1, body)
 }
 
+func amqpSemanticConfirmSelectFrame(channel uint16) []byte {
+	body := make([]byte, 4)
+	binary.BigEndian.PutUint16(body[0:2], 85)
+	binary.BigEndian.PutUint16(body[2:4], 10)
+	body = append(body, 0)
+	return amqpSemanticFrame(channel, body)
+}
+
+func amqpSemanticAckFrame(channel uint16, deliveryTag uint64, multiple bool) []byte {
+	body := make([]byte, 4)
+	binary.BigEndian.PutUint16(body[0:2], 60)
+	binary.BigEndian.PutUint16(body[2:4], 80)
+	body = binary.BigEndian.AppendUint64(body, deliveryTag)
+	if multiple {
+		body = append(body, 1)
+	} else {
+		body = append(body, 0)
+	}
+	return amqpSemanticFrame(channel, body)
+}
+
+func amqpSemanticNackFrame(channel uint16, deliveryTag uint64, multiple bool) []byte {
+	body := make([]byte, 4)
+	binary.BigEndian.PutUint16(body[0:2], 60)
+	binary.BigEndian.PutUint16(body[2:4], 120)
+	body = binary.BigEndian.AppendUint64(body, deliveryTag)
+	if multiple {
+		body = append(body, 1)
+	} else {
+		body = append(body, 0)
+	}
+	return amqpSemanticFrame(channel, body)
+}
+
 func mongoSemanticHeader(opcode int32, requestID int32, responseTo int32, body []byte) []byte {
 	payload := make([]byte, 16+len(body))
 	binary.LittleEndian.PutUint32(payload[0:4], uint32(len(payload)))
@@ -479,6 +513,23 @@ func TestSemanticEnricherCorrelationCachesAreBounded(t *testing.T) {
 	}
 	if len(enricher.kafkaCache) > semanticKafkaMaxEntries {
 		t.Fatalf("kafka cache len = %d, want <= %d", len(enricher.kafkaCache), semanticKafkaMaxEntries)
+	}
+
+	for i := 0; i < semanticAMQPMaxEntries+16; i++ {
+		enricher.setAMQPChannel(
+			semanticAMQPChannelKey{podName: "pod", pid: 1, fd: 1, channel: uint16(i + 1)},
+			semanticAMQPChannelState{nextSeq: 1, expiresAt: expiresAt},
+		)
+		enricher.setAMQPPublish(
+			semanticAMQPPublishKey{podName: "pod", pid: 1, fd: 1, channel: 1, seq: uint64(i + 1)},
+			semanticAMQPPublishEntry{operation: "PUBLISH", resource: "routing:orders", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.amqpChannels) > semanticAMQPMaxEntries {
+		t.Fatalf("amqp channel cache len = %d, want <= %d", len(enricher.amqpChannels), semanticAMQPMaxEntries)
+	}
+	if len(enricher.amqpCache) > semanticAMQPMaxEntries {
+		t.Fatalf("amqp cache len = %d, want <= %d", len(enricher.amqpCache), semanticAMQPMaxEntries)
 	}
 
 	for i := 0; i < semanticNATSMaxEntries+16; i++ {
@@ -1113,6 +1164,97 @@ func TestSemanticEnricherAMQPReturnError(t *testing.T) {
 	}
 	if strings.Contains(md.SemanticResource, "secret-token") || strings.Contains(md.SemanticStatus, "secret-token") {
 		t.Fatalf("amqp error metadata leaked reply text: %+v", md)
+	}
+}
+
+func TestSemanticEnricherAMQPConfirmAckLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "amqp-client-abc12-def34"
+
+	selectEv := dataEventWithPayload(
+		model.ProtoAMQP,
+		632,
+		63,
+		9_000,
+		amqpSemanticConfirmSelectFrame(1),
+	)
+	if md := enricher.enrich(selectEv, pod); md.SemanticProtocol != "" {
+		t.Fatalf("confirm select metadata = %+v, want empty", md)
+	}
+
+	req := dataEventWithPayload(
+		model.ProtoAMQP,
+		632,
+		63,
+		10_000,
+		amqpSemanticPublishFrame("events", "tenant.order.created"),
+	)
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolAMQP ||
+		reqMD.SemanticOperation != "PUBLISH" ||
+		reqMD.SemanticResource != "routing:tenant.order.created" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown ||
+		reqMD.SemanticAttributes["exchange"] != "events" ||
+		reqMD.SemanticAttributes["routing_key"] != "tenant.order.created" {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoAMQP,
+		632,
+		63,
+		16_500,
+		amqpSemanticAckFrame(1, 1, false),
+	)
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolAMQP ||
+		respMD.SemanticOperation != "PUBLISH" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "ACK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["status"] != "ACK" ||
+		respMD.SemanticAttributes["routing_key"] != "tenant.order.created" {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 6_500 {
+		t.Fatalf("LatencyNs = %d, want 6500", respMD.LatencyNs)
+	}
+}
+
+func TestSemanticEnricherAMQPConfirmNackAndMultipleAck(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "amqp-client-abc12-def34"
+
+	_ = enricher.enrich(dataEventWithPayload(model.ProtoAMQP, 633, 64, 10_000, amqpSemanticConfirmSelectFrame(1)), pod)
+	_ = enricher.enrich(dataEventWithPayload(model.ProtoAMQP, 633, 64, 11_000, amqpSemanticPublishFrame("events", "tenant.one")), pod)
+	_ = enricher.enrich(dataEventWithPayload(model.ProtoAMQP, 633, 64, 12_000, amqpSemanticPublishFrame("events", "tenant.two")), pod)
+
+	respMD := enricher.enrich(dataEventWithPayload(model.ProtoAMQP, 633, 64, 20_000, amqpSemanticNackFrame(1, 2, true)), pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolAMQP ||
+		respMD.SemanticOperation != "PUBLISH" ||
+		respMD.SemanticResource != "routing:tenant.two" ||
+		respMD.SemanticStatus != "NACK" ||
+		respMD.SemanticStatusCode != 1 ||
+		respMD.SemanticResult != model.SemanticResultError {
+		t.Fatalf("nack metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 8_000 {
+		t.Fatalf("LatencyNs = %d, want 8000", respMD.LatencyNs)
+	}
+	if len(enricher.amqpCache) != 0 {
+		t.Fatalf("amqp cache len = %d, want 0 after multiple nack", len(enricher.amqpCache))
+	}
+}
+
+func TestSemanticEnricherAMQPUnmatchedAckIsIgnored(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	md := enricher.enrich(
+		dataEventWithPayload(model.ProtoAMQP, 634, 65, 10_000, amqpSemanticAckFrame(1, 99, false)),
+		"amqp-client-abc12-def34",
+	)
+	if md.SemanticProtocol != "" || md.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("unmatched ack metadata = %+v, want empty", md)
 	}
 }
 

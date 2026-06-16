@@ -621,12 +621,21 @@ static __noinline u8 infer_amqp(const char *buf, u32 count)
 	// Channel.Close
 	if (class_id == 20 && method_id == 40)
 		return MSG_RESPONSE;
-	// Basic.Publish / Basic.Return / Basic.Deliver
+	// Basic.Publish / Basic.Return / Basic.Deliver / Basic.Ack / Basic.Nack
 	if (class_id == 60 && method_id == 40)
 		return MSG_REQUEST;
 	if (class_id == 60 && method_id == 50)
 		return MSG_RESPONSE;
 	if (class_id == 60 && method_id == 60)
+		return MSG_RESPONSE;
+	if (class_id == 60 && method_id == 80)
+		return MSG_RESPONSE;
+	if (class_id == 60 && method_id == 120)
+		return MSG_RESPONSE;
+	// Confirm.Select / Confirm.SelectOk
+	if (class_id == 85 && method_id == 10)
+		return MSG_REQUEST;
+	if (class_id == 85 && method_id == 11)
 		return MSG_RESPONSE;
 
 	return MSG_UNKNOWN;

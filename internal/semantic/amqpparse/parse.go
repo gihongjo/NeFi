@@ -13,17 +13,27 @@ const (
 	classConnection          = 10
 	classChannel             = 20
 	classBasic               = 60
+	classConfirm             = 85
 	methodConnectionClose    = 50
 	methodChannelClose       = 40
 	methodPublish            = 40
 	methodReturn             = 50
 	methodDeliver            = 60
+	methodAck                = 80
+	methodNack               = 120
+	methodConfirmSelect      = 10
+	methodConfirmSelectOK    = 11
 	maxAMQPFieldLen          = 96
 	resourceUnknown          = "(unknown)"
 	statusObserved           = "OBSERVED"
+	statusOK                 = "OK"
 	operationPublish         = "PUBLISH"
 	operationReturn          = "RETURN"
 	operationDeliver         = "DELIVER"
+	operationAck             = "ACK"
+	operationNack            = "NACK"
+	operationConfirmSelect   = "CONFIRM_SELECT"
+	operationConfirmSelectOK = "CONFIRM_SELECT_OK"
 	operationChannelClose    = "CHANNEL_CLOSE"
 	operationConnectionClose = "CONNECTION_CLOSE"
 )
@@ -35,6 +45,8 @@ type Message struct {
 	RoutingKey  string
 	CloseClass  uint16
 	CloseMethod uint16
+	DeliveryTag uint64
+	Multiple    bool
 	Channel     uint16
 	Status      string
 	StatusCode  int32
@@ -42,8 +54,8 @@ type Message struct {
 	Truncated   bool
 }
 
-// Parse returns metadata for AMQP Basic.Publish and Basic.Deliver method
-// frames. It never reads AMQP content body frames or message payloads.
+// Parse returns metadata for selected AMQP 0-9-1 method frames. It never
+// reads AMQP content body frames or message payloads.
 func Parse(payload []byte) *Message {
 	if len(payload) < frameHeaderLen+4 {
 		return nil
@@ -76,10 +88,18 @@ func Parse(payload []byte) *Message {
 		return parseReturn(channel, args, truncated)
 	case classID == classBasic && methodID == methodDeliver:
 		return parseDeliver(channel, args, truncated)
+	case classID == classBasic && methodID == methodAck:
+		return parseAckNack(operationAck, false, channel, args, truncated)
+	case classID == classBasic && methodID == methodNack:
+		return parseAckNack(operationNack, true, channel, args, truncated)
 	case classID == classChannel && methodID == methodChannelClose:
 		return parseClose(operationChannelClose, "channel:close", channel, args, truncated)
 	case classID == classConnection && methodID == methodConnectionClose:
 		return parseClose(operationConnectionClose, "connection:close", channel, args, truncated)
+	case classID == classConfirm && methodID == methodConfirmSelect:
+		return parseConfirmSelect(channel, args, truncated)
+	case classID == classConfirm && methodID == methodConfirmSelectOK:
+		return &Message{Operation: operationConfirmSelectOK, Resource: "confirm:select", Channel: channel, Status: statusOK, Truncated: truncated}
 	default:
 		return nil
 	}
@@ -154,6 +174,41 @@ func parseClose(operation string, resource string, channel uint16, args []byte, 
 	}
 }
 
+func parseAckNack(operation string, isError bool, channel uint16, args []byte, truncated bool) *Message {
+	if len(args) < 9 {
+		return nil
+	}
+	deliveryTag := binary.BigEndian.Uint64(args[0:8])
+	multiple := args[8]&0x1 != 0
+	status := operationAck
+	statusCode := int32(0)
+	if isError {
+		status = operationNack
+		statusCode = 1
+	}
+	return &Message{
+		Operation:   operation,
+		Resource:    "delivery_tag:" + strconv.FormatUint(deliveryTag, 10),
+		DeliveryTag: deliveryTag,
+		Multiple:    multiple,
+		Channel:     channel,
+		Status:      status,
+		StatusCode:  statusCode,
+		Error:       isError,
+		Truncated:   truncated,
+	}
+}
+
+func parseConfirmSelect(channel uint16, args []byte, truncated bool) *Message {
+	return &Message{
+		Operation: operationConfirmSelect,
+		Resource:  "confirm:select",
+		Channel:   channel,
+		Status:    statusObserved,
+		Truncated: truncated,
+	}
+}
+
 func parseDeliver(channel uint16, args []byte, truncated bool) *Message {
 	_, off, ok, t := readShortString(args, 0, truncated) // consumer-tag
 	if !ok {
@@ -213,6 +268,12 @@ func Attributes(msg *Message) map[string]string {
 	}
 	if msg.CloseMethod > 0 {
 		attrs["close_method_id"] = strconv.Itoa(int(msg.CloseMethod))
+	}
+	if msg.DeliveryTag > 0 {
+		attrs["delivery_tag"] = strconv.FormatUint(msg.DeliveryTag, 10)
+	}
+	if msg.Multiple {
+		attrs["multiple"] = "true"
 	}
 	if msg.Channel > 0 {
 		attrs["channel"] = strconv.Itoa(int(msg.Channel))
