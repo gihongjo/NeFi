@@ -210,6 +210,14 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 | AMQP/NATS | broker + pub/sub client | queue/subject summary 표시 |
 | MongoDB/Cassandra | 경량 server + client | command/operation summary 표시 |
 
+현재 SQL 검증은 기본 demo에 포함하지 않고 선택형 PostgreSQL demo로 분리한다.
+
+- `make demo-up`으로 기본 HTTP/gRPC/DNS/Redis demo를 먼저 띄운다.
+- agent canary 설정에서 `enable_sql_semantic=true`를 명시적으로 켠다.
+- `make demo-sql-up`으로 `postgres`와 `postgres-trafficgen`을 추가한다.
+- `make demo-sql-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_SQL=1`로 PostgreSQL semantic edge와 latency detail을 요구한다.
+- 검증 후 `make demo-sql-down`으로 SQL demo workload만 제거한다.
+
 공통 검증:
 
 - parser unit test: 정상 frame, truncated frame, malformed payload, redaction.
