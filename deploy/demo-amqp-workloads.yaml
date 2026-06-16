@@ -1,0 +1,93 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+  namespace: nefi-demo
+  labels:
+    app: rabbitmq
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rabbitmq
+  template:
+    metadata:
+      labels:
+        app: rabbitmq
+    spec:
+      containers:
+        - name: rabbitmq
+          image: docker.io/library/rabbitmq@sha256:d7af1c87c5f1eda13fcfca06db452bf3aeab6619fc3358b68535c0c02c4e52bc
+          ports:
+            - containerPort: 5672
+              name: amqp
+          readinessProbe:
+            tcpSocket:
+              port: 5672
+            initialDelaySeconds: 15
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: nefi-demo
+spec:
+  selector:
+    app: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: amqp-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: amqp-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: amqp-trafficgen
+  template:
+    metadata:
+      labels:
+        app: amqp-trafficgen
+    spec:
+      containers:
+        - name: amqp-publisher
+          image: docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                # AMQP 0-9-1 Basic.Publish method frame:
+                # channel=1, exchange=amq.topic, routing_key=nefi.demo, no content body.
+                printf '\001\000\001\000\000\000\033\000\074\000\050\000\000\011amq.topic\011nefi.demo\000\316' \
+                  | nc -w 2 rabbitmq 5672 >/dev/null 2>&1 || true
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi

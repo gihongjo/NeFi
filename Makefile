@@ -11,6 +11,7 @@
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
         demo-sql-up demo-sql-test demo-sql-down \
         demo-kafka-up demo-kafka-test demo-kafka-down \
+        demo-amqp-up demo-amqp-test demo-amqp-down \
         demo-nats-up demo-nats-test demo-nats-down \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
@@ -357,6 +358,17 @@ demo-kafka-test:
 demo-kafka-down:
 	$(KUBECTL) delete -f deploy/demo-kafka-workloads.yaml --ignore-not-found
 
+demo-amqp-up:
+	$(KUBECTL) apply -f deploy/demo-amqp-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/rabbitmq --timeout=240s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/amqp-trafficgen --timeout=180s
+
+demo-amqp-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_AMQP=1 scripts/k8s-smoke-test.sh
+
+demo-amqp-down:
+	$(KUBECTL) delete -f deploy/demo-amqp-workloads.yaml --ignore-not-found
+
 demo-nats-up:
 	$(KUBECTL) apply -f deploy/demo-nats-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/nats --timeout=180s
@@ -482,6 +494,9 @@ help:
 	@echo "  make demo-kafka-up               Apply optional Kafka protocol demo workloads"
 	@echo "  make demo-kafka-test             Smoke-test base demo plus Kafka; requires demo-up and enable_kafka_semantic=true"
 	@echo "  make demo-kafka-down             Delete optional Kafka protocol demo workloads"
+	@echo "  make demo-amqp-up                Apply optional AMQP protocol demo workloads"
+	@echo "  make demo-amqp-test              Smoke-test base demo plus AMQP; requires demo-up and enable_amqp_semantic=true"
+	@echo "  make demo-amqp-down              Delete optional AMQP protocol demo workloads"
 	@echo "  make demo-nats-up                Apply optional NATS protocol demo workloads"
 	@echo "  make demo-nats-test              Smoke-test base demo plus NATS; requires demo-up and enable_nats_semantic=true"
 	@echo "  make demo-nats-down              Delete optional NATS protocol demo workloads"

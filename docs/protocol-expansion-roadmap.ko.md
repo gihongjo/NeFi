@@ -226,6 +226,14 @@ Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분�
 - `make demo-kafka-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_KAFKA=1`로 Kafka Produce semantic edge와 latency detail을 요구한다.
 - 검증 후 `make demo-kafka-down`으로 Kafka demo workload만 제거한다.
 
+AMQP 검증도 기본 demo에 포함하지 않고 선택형 AMQP demo로 분리한다.
+
+- agent canary 설정에서 `enable_amqp_semantic=true`를 명시적으로 켠다.
+- `make demo-amqp-up`으로 RabbitMQ endpoint와 `amqp-trafficgen` raw Basic.Publish frame loop를 추가한다.
+- `make demo-amqp-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_AMQP=1`로 AMQP publish semantic edge와 edge detail을 요구한다.
+- 이 smoke는 parser/topology의 metadata-only frame capture를 검증하는 1차 단계이며, broker가 publish를 정상 accept했는지는 검증하지 않는다.
+- 검증 후 `make demo-amqp-down`으로 AMQP demo workload만 제거한다.
+
 NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리한다.
 
 - agent canary 설정에서 `enable_nats_semantic=true`를 명시적으로 켠다.
