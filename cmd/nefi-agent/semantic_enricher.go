@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"strconv"
 	"time"
 
 	agentgrpc "github.com/gihongjo/nefi/internal/agent/grpc"
@@ -12,12 +13,14 @@ import (
 	"github.com/gihongjo/nefi/internal/semantic/grpcparse"
 	"github.com/gihongjo/nefi/internal/semantic/http2parse"
 	"github.com/gihongjo/nefi/internal/semantic/httpparse"
+	"github.com/gihongjo/nefi/internal/semantic/redisparse"
 	"golang.org/x/net/http2/hpack"
 )
 
 const (
 	semanticCacheTTL        = 30 * time.Second
 	semanticCleanupInterval = 10 * time.Second
+	semanticRedisMaxPending = 64
 )
 
 var http2Preface = []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
@@ -63,6 +66,15 @@ type semanticDNSEntry struct {
 	expiresAt time.Time
 }
 
+type semanticRedisEntry struct {
+	operation string
+	resource  string
+	keyCount  int
+	truncated bool
+	timestamp uint64
+	expiresAt time.Time
+}
+
 type semanticHpackEntry struct {
 	decoder   *hpack.Decoder
 	expiresAt time.Time
@@ -72,6 +84,7 @@ type semanticEnricher struct {
 	httpCache     map[semanticConnKey]semanticHTTPEntry
 	grpcCache     map[semanticGRPCKey]semanticGRPCEntry
 	dnsCache      map[semanticDNSKey]semanticDNSEntry
+	redisCache    map[semanticConnKey][]semanticRedisEntry
 	hpackDecoders map[semanticConnKey]semanticHpackEntry
 	nextCleanup   time.Time
 }
@@ -81,6 +94,7 @@ func newSemanticEnricher() *semanticEnricher {
 		httpCache:     make(map[semanticConnKey]semanticHTTPEntry),
 		grpcCache:     make(map[semanticGRPCKey]semanticGRPCEntry),
 		dnsCache:      make(map[semanticDNSKey]semanticDNSEntry),
+		redisCache:    make(map[semanticConnKey][]semanticRedisEntry),
 		hpackDecoders: make(map[semanticConnKey]semanticHpackEntry),
 		nextCleanup:   time.Now().Add(semanticCleanupInterval),
 	}
@@ -101,6 +115,8 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 		return e.enrichGRPCHeader(ev, podName)
 	case model.ProtoDNS:
 		return e.enrichDNS(ev, podName)
+	case model.ProtoRedis:
+		return e.enrichRedis(ev, podName)
 	default:
 		return agentgrpc.EventMetadata{}
 	}
@@ -290,6 +306,124 @@ func dnsSemanticAttributes(parsed *dnsparse.Message) map[string]string {
 	return attrs
 }
 
+func (e *semanticEnricher) enrichRedis(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
+	parsed := redisparse.Parse(ev.Payload())
+	if parsed == nil {
+		return agentgrpc.EventMetadata{}
+	}
+
+	key := semanticConnKey{podName: podName, pid: ev.PID, fd: ev.FD}
+	if parsed.Request != nil {
+		e.pushRedis(key, semanticRedisEntry{
+			operation: parsed.Request.Command,
+			resource:  parsed.Request.Resource,
+			keyCount:  parsed.Request.KeyCount,
+			truncated: parsed.Request.Truncated,
+			timestamp: ev.TimestampNs,
+			expiresAt: time.Now().Add(semanticCacheTTL),
+		})
+		return agentgrpc.EventMetadata{
+			SemanticProtocol:   model.SemanticProtocolRedis,
+			SemanticOperation:  parsed.Request.Command,
+			SemanticResource:   parsed.Request.Resource,
+			SemanticAttributes: redisRequestAttributes(parsed.Request),
+			SemanticTruncated:  parsed.Request.Truncated,
+		}
+	}
+
+	if parsed.Response == nil {
+		return agentgrpc.EventMetadata{}
+	}
+	entry, ok := e.popRedis(key)
+	if !ok {
+		return agentgrpc.EventMetadata{}
+	}
+
+	result := model.SemanticResultSuccess
+	statusCode := int32(0)
+	if parsed.Response.Error {
+		result = model.SemanticResultError
+		statusCode = 1
+	}
+	md := agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolRedis,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticStatusCode: statusCode,
+		SemanticStatus:     parsed.Response.Status,
+		SemanticResult:     result,
+		SemanticAttributes: redisResponseAttributes(entry, parsed.Response),
+		SemanticTruncated:  entry.truncated || parsed.Response.Truncated,
+	}
+	if entry.timestamp > 0 && ev.TimestampNs >= entry.timestamp {
+		md.LatencyNs = ev.TimestampNs - entry.timestamp
+	}
+	return md
+}
+
+func redisRequestAttributes(req *redisparse.Request) map[string]string {
+	if req == nil {
+		return nil
+	}
+	attrs := make(map[string]string, 3)
+	if req.Command != "" {
+		attrs["command"] = req.Command
+	}
+	if req.KeyCount > 0 {
+		attrs["key_count"] = strconv.Itoa(req.KeyCount)
+	}
+	if req.Truncated {
+		attrs["truncated"] = "true"
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
+func redisResponseAttributes(entry semanticRedisEntry, resp *redisparse.Response) map[string]string {
+	attrs := make(map[string]string, 4)
+	if entry.operation != "" {
+		attrs["command"] = entry.operation
+	}
+	if entry.keyCount > 0 {
+		attrs["key_count"] = strconv.Itoa(entry.keyCount)
+	}
+	if resp != nil && resp.Status != "" {
+		attrs["status"] = resp.Status
+	}
+	if entry.truncated || (resp != nil && resp.Truncated) {
+		attrs["truncated"] = "true"
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
+func (e *semanticEnricher) pushRedis(key semanticConnKey, entry semanticRedisEntry) {
+	pending := e.redisCache[key]
+	if len(pending) >= semanticRedisMaxPending {
+		pending = pending[len(pending)-semanticRedisMaxPending+1:]
+	}
+	e.redisCache[key] = append(pending, entry)
+}
+
+func (e *semanticEnricher) popRedis(key semanticConnKey) (semanticRedisEntry, bool) {
+	pending := e.redisCache[key]
+	if len(pending) == 0 {
+		return semanticRedisEntry{}, false
+	}
+	entry := pending[0]
+	pending = pending[1:]
+	if len(pending) == 0 {
+		delete(e.redisCache, key)
+	} else {
+		e.redisCache[key] = pending
+	}
+	return entry, true
+}
+
 func (e *semanticEnricher) setGRPC(key semanticGRPCKey, path string, ts uint64) {
 	e.grpcCache[key] = semanticGRPCEntry{
 		path:      path,
@@ -343,6 +477,19 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 	for k, entry := range e.dnsCache {
 		if now.After(entry.expiresAt) {
 			delete(e.dnsCache, k)
+		}
+	}
+	for k, pending := range e.redisCache {
+		keep := pending[:0]
+		for _, entry := range pending {
+			if now.Before(entry.expiresAt) {
+				keep = append(keep, entry)
+			}
+		}
+		if len(keep) == 0 {
+			delete(e.redisCache, k)
+		} else {
+			e.redisCache[k] = keep
 		}
 	}
 	for k, entry := range e.hpackDecoders {

@@ -243,13 +243,21 @@ def print_success(last):
     print(json.dumps(last, indent=2, sort_keys=True))
 
 
-def is_redis_hint(edge):
+def is_redis_edge(edge):
     src = edge.get("source", "")
     dst = edge.get("target", "")
     total = edge.get("total") or 0
-    return total == 0 and "tcp" in protocols(edge) and "conn_hint" in sources(edge) and (
+    redis_source = (
         "redis-trafficgen" in src or "redis-monitor" in src
     ) and "redis" in dst
+    redis_semantic = (
+        "redis" in protocols(edge)
+        and bool(edge.get("has_semantic_metrics"))
+        and (edge.get("semantic_count") or 0) > 0
+        and total > 0
+    )
+    redis_hint = total == 0 and "tcp" in protocols(edge) and "conn_hint" in sources(edge)
+    return redis_source and (redis_semantic or redis_hint)
 
 
 def is_external_ip_edge(edge):
@@ -438,7 +446,7 @@ while time.time() < deadline:
     http_edges = [edge for edge in edges if is_http_edge(edge)]
     grpc_events = [event for event in events if is_grpc_event(event)]
     grpc_edges = [edge for edge in edges if is_grpc_edge(edge)]
-    redis_hints = [edge for edge in edges if is_redis_hint(edge)]
+    redis_hints = [edge for edge in edges if is_redis_edge(edge)]
     external_ip_edges = [edge for edge in edges if is_external_ip_edge(edge)]
     node_edges = [edge for edge in edges if is_node_edge(edge)]
     service_edges = [edge for edge in edges if is_service_edge(edge)]
@@ -502,7 +510,7 @@ while time.time() < deadline:
 
     time.sleep(5)
 
-print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, Redis TCP hint, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no non-demo namespace endpoints")
+print("[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, Redis semantic or TCP hint edge, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no non-demo namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

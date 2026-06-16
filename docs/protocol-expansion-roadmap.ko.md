@@ -1,6 +1,6 @@
 # nefi protocol 확장 로드맵
 
-이 문서는 nefi가 현재 HTTP/gRPC/DNS/TCP 중심 topology에서 Pixie 수준의 protocol coverage로 확장하기 위해 필요한 기반 기능, protocol별 구현 항목, server/API/UI 시각화 변경, 검증 기준을 정리한다.
+이 문서는 nefi가 현재 HTTP/gRPC/DNS/Redis/TCP 중심 topology에서 Pixie 수준의 protocol coverage로 확장하기 위해 필요한 기반 기능, protocol별 구현 항목, server/API/UI 시각화 변경, 검증 기준을 정리한다.
 
 기준 protocol 목록은 Pixie의 공식 지원 목록을 참고한다: HTTP, HTTP2/gRPC, DNS, Redis, MySQL, PostgreSQL, Kafka, AMQP, NATS, MongoDB, Cassandra. 참고 문서: [Pixie Data Sources](https://docs.px.dev/about-pixie/data-sources/).
 
@@ -16,13 +16,14 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 
 ## 현재 상태
 
-현재 `/api/v1/topology`의 protocol label은 네 가지다.
+현재 `/api/v1/topology`의 protocol label은 다섯 가지다.
 
 | Protocol | 현재 의미 | Semantic metric |
 | --- | --- | --- |
 | `http` | HTTP/1.x request/response metadata | method, path, status, latency |
 | `grpc` | HTTP/2/gRPC 또는 Go gRPC uprobe metadata | gRPC path, status, latency |
 | `dns` | DNS request/response metadata-only 1차 pipeline | qtype, capped query name, rcode, latency |
+| `redis` | Redis RESP metadata-only 1차 pipeline | command, redacted key shape, OK/ERR, latency |
 | `tcp` | established socket connection hint | 없음 |
 
 BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
@@ -35,7 +36,7 @@ BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
 | 4 | CQL | 감지 enum 존재, semantic pipeline 미연결 |
 | 5 | PgSQL | 감지 enum 존재, semantic pipeline 미연결 |
 | 6 | DNS | metadata-only semantic pipeline 1차 연결, demo/soak 검증 필요 |
-| 7 | Redis | 감지 enum 존재, semantic pipeline 미연결 |
+| 7 | Redis | metadata-only semantic pipeline 1차 연결, demo/soak 검증 필요 |
 | 8 | NATS | 감지 enum 존재, semantic pipeline 미연결 |
 | 9 | Mongo | 감지 enum 존재, semantic pipeline 미연결 |
 | 10 | Kafka | 감지 enum 존재, semantic pipeline 미연결 |
@@ -43,7 +44,7 @@ BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
 | 13 | TLS | uprobe 구현 존재, 기본 manifest off |
 | 14 | GRPC_HDR | Go gRPC uprobe semantic metric 사용 |
 
-현재 agent 이벤트 루프는 HTTP, HTTP2, DNS, TLS, GRPC header를 server로 보낸다. DNS 이후 protocol 확장은 BPF 감지 자체보다 agent-side metadata 승격, redaction, agent-server contract, server aggregation, UI 해석 모델을 함께 확장하는 작업이다.
+현재 agent 이벤트 루프는 HTTP, HTTP2, DNS, Redis, TLS, GRPC header를 server로 보낸다. Redis 이후 protocol 확장은 BPF 감지 자체보다 agent-side metadata 승격, redaction, agent-server contract, server aggregation, UI 해석 모델을 함께 확장하는 작업이다.
 
 ## 공통 기반 작업
 
@@ -117,7 +118,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 | 단계 | Protocol | 이유 | 기본 활성화 목표 |
 | --- | --- | --- | --- |
 | 1 | DNS | service discovery 흐름을 직접 보여주며 구현 대비 효과가 큼 | 1차 구현, demo/soak 검증 후 on 후보 |
-| 2 | Redis | 현재 demo에도 존재하지만 TCP-only로 보임 | canary 검증 후 on 후보 |
+| 2 | Redis | 현재 demo에 존재하며 TCP-only에서 semantic edge로 승격 가능 | 1차 구현, demo/soak 검증 후 on 후보 |
 | 3 | PostgreSQL, MySQL | 운영 환경에서 핵심 DB 의존성을 semantic edge로 승격 | 초기 off, 명시 enable |
 | 4 | Kafka | topic 기반 비동기 의존성 시각화 가치가 큼 | 초기 off, 명시 enable |
 | 5 | AMQP, NATS | queue/pub-sub topology 보강 | 초기 off, 명시 enable |

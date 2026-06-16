@@ -35,4 +35,5 @@ docker run --rm \
     ./internal/semantic/grpcparse \
     ./internal/semantic/http2parse \
     ./internal/semantic/httpparse \
+    ./internal/semantic/redisparse \
     ./internal/workload

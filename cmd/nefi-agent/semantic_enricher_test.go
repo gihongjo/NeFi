@@ -170,6 +170,95 @@ func TestSemanticEnricherDNSResponseErrorWithoutCache(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherRedisResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoRedis,
+		500,
+		21,
+		2_000,
+		[]byte("*3\r\n$3\r\nSET\r\n$21\r\ncustomer:tenant-12345\r\n$18\r\nsecret-token-value\r\n"),
+	)
+	reqMD := enricher.enrich(req, "redis-client-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		reqMD.SemanticOperation != "SET" ||
+		reqMD.SemanticResource != "key:len<=32" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	if reqMD.SemanticAttributes["command"] != "SET" || reqMD.SemanticAttributes["key_count"] != "1" {
+		t.Fatalf("request attributes = %+v", reqMD.SemanticAttributes)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoRedis,
+		500,
+		21,
+		9_500,
+		[]byte("+OK\r\n"),
+	)
+	respMD := enricher.enrich(resp, "redis-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		respMD.SemanticOperation != "SET" ||
+		respMD.SemanticResource != "key:len<=32" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 7_500 {
+		t.Fatalf("LatencyNs = %d, want 7500", respMD.LatencyNs)
+	}
+	if respMD.SemanticAttributes["command"] != "SET" || respMD.SemanticAttributes["status"] != "OK" {
+		t.Fatalf("response attributes = %+v", respMD.SemanticAttributes)
+	}
+}
+
+func TestSemanticEnricherRedisErrorResponse(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoRedis,
+		501,
+		22,
+		1_000,
+		[]byte("*2\r\n$3\r\nGET\r\n$9\r\nnefi-demo\r\n"),
+	)
+	_ = enricher.enrich(req, "redis-client-abc12-def34")
+
+	resp := dataEventWithPayload(
+		model.ProtoRedis,
+		501,
+		22,
+		2_000,
+		[]byte("-WRONGTYPE operation against a key holding the wrong kind of value\r\n"),
+	)
+	respMD := enricher.enrich(resp, "redis-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		respMD.SemanticOperation != "GET" ||
+		respMD.SemanticStatus != "WRONGTYPE" ||
+		respMD.SemanticStatusCode != 1 ||
+		respMD.SemanticResult != model.SemanticResultError {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherRedisSkipsUnmatchedResponse(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	resp := dataEventWithPayload(
+		model.ProtoRedis,
+		502,
+		23,
+		2_000,
+		[]byte("+OK\r\n"),
+	)
+	respMD := enricher.enrich(resp, "redis-client-abc12-def34")
+	if respMD.SemanticProtocol != "" || respMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("unmatched response metadata = %+v, want empty", respMD)
+	}
+}
+
 func TestSemanticEnricherGRPCHeaderResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 

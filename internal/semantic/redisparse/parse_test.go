@@ -1,0 +1,99 @@
+package redisparse
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParseRESPArrayRequestRedactsKeyAndValue(t *testing.T) {
+	msg := Parse([]byte("*3\r\n$3\r\nSET\r\n$21\r\ncustomer:tenant-12345\r\n$18\r\nsecret-token-value\r\n"))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Command != "SET" {
+		t.Fatalf("Command = %q, want SET", req.Command)
+	}
+	if req.Resource != "key:len<=32" {
+		t.Fatalf("Resource = %q", req.Resource)
+	}
+	if req.KeyCount != 1 || req.Truncated {
+		t.Fatalf("key/truncated = %d/%v", req.KeyCount, req.Truncated)
+	}
+	for _, forbidden := range []string{"customer", "tenant", "12345", "secret", "token"} {
+		if strings.Contains(req.Resource, forbidden) {
+			t.Fatalf("resource leaked %q: %q", forbidden, req.Resource)
+		}
+	}
+}
+
+func TestParseInlineRequest(t *testing.T) {
+	msg := Parse([]byte("GET nefi-demo\r\n"))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	if msg.Request.Command != "GET" || msg.Request.Resource != "key:len<=16" {
+		t.Fatalf("request = %+v", msg.Request)
+	}
+}
+
+func TestParseMultiKeyRequestUsesCountOnly(t *testing.T) {
+	msg := Parse([]byte("*4\r\n$3\r\nDEL\r\n$5\r\nalpha\r\n$4\r\nbeta\r\n$5\r\ngamma\r\n"))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	if msg.Request.Command != "DEL" || msg.Request.Resource != "keys:3" || msg.Request.KeyCount != 3 {
+		t.Fatalf("request = %+v", msg.Request)
+	}
+}
+
+func TestParseRedisResponses(t *testing.T) {
+	tests := []struct {
+		name   string
+		input  string
+		status string
+		err    bool
+	}{
+		{name: "simple ok", input: "+OK\r\n", status: "OK"},
+		{name: "error", input: "-WRONGTYPE operation against a key\r\n", status: "WRONGTYPE", err: true},
+		{name: "integer", input: ":1\r\n", status: "OK"},
+		{name: "nil bulk", input: "$-1\r\n", status: "NIL"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := Parse([]byte(tc.input))
+			if msg == nil || msg.Response == nil {
+				t.Fatalf("Parse() = %+v, want response", msg)
+			}
+			if msg.Response.Status != tc.status || msg.Response.Error != tc.err {
+				t.Fatalf("response = %+v", msg.Response)
+			}
+		})
+	}
+}
+
+func TestParseTruncatedArrayRequest(t *testing.T) {
+	msg := Parse([]byte("*3\r\n$3\r\nSET\r\n$9\r\npartial"))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want partial request", msg)
+	}
+	if msg.Request.Command != "SET" {
+		t.Fatalf("Command = %q, want SET", msg.Request.Command)
+	}
+	if !msg.Request.Truncated {
+		t.Fatal("Truncated = false, want true")
+	}
+	if strings.Contains(msg.Request.Resource, "partial") {
+		t.Fatalf("resource leaked partial key: %q", msg.Request.Resource)
+	}
+}
+
+func TestParseArrayResponseDoesNotBecomeUnknownCommand(t *testing.T) {
+	msg := Parse([]byte("*2\r\n$3\r\nfoo\r\n$3\r\nbar\r\n"))
+	if msg == nil || msg.Response == nil {
+		t.Fatalf("Parse() = %+v, want response", msg)
+	}
+	if msg.Response.Status != "ARRAY" {
+		t.Fatalf("response = %+v", msg.Response)
+	}
+}

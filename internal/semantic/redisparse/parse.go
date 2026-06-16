@@ -1,0 +1,330 @@
+// Package redisparse extracts metadata-only Redis RESP summaries.
+package redisparse
+
+import (
+	"bytes"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+const (
+	maxCommandLength = 32
+	maxStatusLength  = 32
+	maxArgsToParse   = 16
+)
+
+// Message is a metadata-only Redis summary. It deliberately does not expose raw
+// key names, values, bulk payloads, or MONITOR output.
+type Message struct {
+	Request  *Request
+	Response *Response
+}
+
+type Request struct {
+	Command   string
+	Resource  string
+	KeyCount  int
+	Truncated bool
+}
+
+type Response struct {
+	Status    string
+	Error     bool
+	Truncated bool
+}
+
+// Parse returns request or response metadata for a single RESP capture.
+func Parse(payload []byte) *Message {
+	payload = bytes.TrimLeft(payload, "\r\n\t ")
+	if len(payload) == 0 {
+		return nil
+	}
+
+	switch payload[0] {
+	case '*':
+		return parseArray(payload)
+	case '+', '-', ':', '$':
+		resp := parseResponse(payload)
+		if resp == nil {
+			return nil
+		}
+		return &Message{Response: resp}
+	default:
+		req := parseInlineRequest(payload)
+		if req == nil {
+			return nil
+		}
+		return &Message{Request: req}
+	}
+}
+
+func parseArray(payload []byte) *Message {
+	line, off, ok := readLine(payload, 0)
+	if !ok || len(line) < 2 {
+		return nil
+	}
+	declared, err := strconv.Atoi(string(line[1:]))
+	if err != nil || declared <= 0 {
+		return nil
+	}
+
+	items := make([][]byte, 0, min(declared, maxArgsToParse))
+	truncated := false
+	for i := 0; i < declared && i < maxArgsToParse; i++ {
+		if off >= len(payload) || payload[off] != '$' {
+			truncated = true
+			break
+		}
+		item, next, itemTruncated, itemOK := readBulkString(payload, off)
+		if !itemOK {
+			truncated = true
+			break
+		}
+		items = append(items, item)
+		off = next
+		if itemTruncated {
+			truncated = true
+			break
+		}
+	}
+	if declared > maxArgsToParse {
+		truncated = true
+	}
+	if len(items) == 0 {
+		return &Message{Response: &Response{Status: "ARRAY", Truncated: true}}
+	}
+
+	command := normalizeCommand(items[0])
+	if !isKnownCommand(command) {
+		return &Message{Response: &Response{Status: "ARRAY", Truncated: truncated}}
+	}
+
+	resource, keyCount, resourceTruncated := commandResource(command, items[1:], declared-1)
+	return &Message{Request: &Request{
+		Command:   command,
+		Resource:  resource,
+		KeyCount:  keyCount,
+		Truncated: truncated || resourceTruncated,
+	}}
+}
+
+func readBulkString(payload []byte, off int) ([]byte, int, bool, bool) {
+	line, dataOff, ok := readLine(payload, off)
+	if !ok || len(line) < 2 || line[0] != '$' {
+		return nil, off, false, false
+	}
+	n, err := strconv.Atoi(string(line[1:]))
+	if err != nil || n < -1 {
+		return nil, off, false, false
+	}
+	if n == -1 {
+		return nil, dataOff, false, true
+	}
+	if dataOff+n > len(payload) {
+		return payload[dataOff:], len(payload), true, true
+	}
+	item := payload[dataOff : dataOff+n]
+	next := dataOff + n
+	if next+2 > len(payload) || payload[next] != '\r' || payload[next+1] != '\n' {
+		return item, len(payload), true, true
+	}
+	return item, next + 2, false, true
+}
+
+func parseInlineRequest(payload []byte) *Request {
+	line, _, ok := readLine(payload, 0)
+	if !ok {
+		line = bytes.TrimSpace(payload)
+	}
+	if len(line) == 0 || line[0] == '-' {
+		return nil
+	}
+	fields := bytes.Fields(line)
+	if len(fields) == 0 {
+		return nil
+	}
+	command := normalizeCommand(fields[0])
+	if !isKnownCommand(command) {
+		return nil
+	}
+	resource, keyCount, truncated := commandResource(command, fields[1:], len(fields)-1)
+	return &Request{
+		Command:   command,
+		Resource:  resource,
+		KeyCount:  keyCount,
+		Truncated: truncated,
+	}
+}
+
+func parseResponse(payload []byte) *Response {
+	switch payload[0] {
+	case '+':
+		status := simpleStatus(payload[1:], "OK")
+		return &Response{Status: status}
+	case '-':
+		status := simpleStatus(payload[1:], "ERR")
+		return &Response{Status: status, Error: true}
+	case ':':
+		return &Response{Status: "OK"}
+	case '$':
+		line, _, ok := readLine(payload, 0)
+		if !ok {
+			return &Response{Status: "BULK", Truncated: true}
+		}
+		if bytes.Equal(line, []byte("$-1")) {
+			return &Response{Status: "NIL"}
+		}
+		return &Response{Status: "OK"}
+	default:
+		return nil
+	}
+}
+
+func simpleStatus(payload []byte, fallback string) string {
+	line, _, ok := readLine(payload, 0)
+	if !ok {
+		line = bytes.TrimSpace(payload)
+	}
+	fields := bytes.Fields(line)
+	if len(fields) == 0 {
+		return fallback
+	}
+	status := sanitizeToken(fields[0], fallback)
+	if len(status) > maxStatusLength {
+		status = status[:maxStatusLength]
+	}
+	return status
+}
+
+func commandResource(command string, args [][]byte, declaredArgCount int) (string, int, bool) {
+	if declaredArgCount <= 0 || len(args) == 0 || !commandHasKey(command) {
+		return "(no-key)", 0, false
+	}
+
+	switch command {
+	case "DEL", "EXISTS", "MGET", "UNLINK", "TOUCH":
+		count := declaredArgCount
+		truncated := len(args) < declaredArgCount
+		if count < 0 {
+			count = len(args)
+		}
+		return "keys:" + strconv.Itoa(count), count, truncated
+	case "EVAL", "EVALSHA":
+		if len(args) < 2 {
+			return "keys:unknown", 0, true
+		}
+		keyCount, err := strconv.Atoi(string(args[1]))
+		if err != nil || keyCount < 0 {
+			return "keys:unknown", 0, true
+		}
+		return "keys:" + strconv.Itoa(keyCount), keyCount, len(args) < keyCount+2
+	default:
+		return "key:" + keyShape(args[0]), 1, false
+	}
+}
+
+func commandHasKey(command string) bool {
+	switch command {
+	case "APPEND", "BITCOUNT", "BITFIELD", "BITOP", "BITPOS", "DECR", "DECRBY",
+		"DEL", "DUMP", "EXISTS", "EXPIRE", "EXPIREAT", "GET", "GETBIT", "GETDEL",
+		"GETEX", "GETRANGE", "GETSET", "HDEL", "HEXISTS", "HGET", "HGETALL",
+		"HINCRBY", "HINCRBYFLOAT", "HKEYS", "HLEN", "HMGET", "HMSET", "HRANDFIELD",
+		"HSCAN", "HSET", "HSETNX", "HSTRLEN", "HVALS", "INCR", "INCRBY",
+		"INCRBYFLOAT", "LINDEX", "LINSERT", "LLEN", "LMOVE", "LPOP", "LPOS",
+		"LPUSH", "LPUSHX", "LRANGE", "LREM", "LSET", "LTRIM", "MGET", "MOVE",
+		"PERSIST", "PEXPIRE", "PEXPIREAT", "PFADD", "PFCOUNT", "PFMERGE", "PTTL",
+		"RENAME", "RENAMENX", "RESTORE", "RPOP", "RPOPLPUSH", "RPUSH", "RPUSHX",
+		"SADD", "SCARD", "SDIFF", "SDIFFSTORE", "SET", "SETBIT", "SETEX", "SETNX",
+		"SETRANGE", "SINTER", "SINTERSTORE", "SISMEMBER", "SMEMBERS", "SMISMEMBER",
+		"SMOVE", "SORT", "SPOP", "SRANDMEMBER", "SREM", "SSCAN", "STRLEN",
+		"SUNION", "SUNIONSTORE", "TOUCH", "TTL", "TYPE", "UNLINK", "WATCH",
+		"XACK", "XADD", "XDEL", "XGROUP", "XINFO", "XLEN", "XPENDING", "XRANGE",
+		"XREAD", "XREADGROUP", "XREVRANGE", "XTRIM", "ZADD", "ZCARD", "ZCOUNT",
+		"ZDIFF", "ZDIFFSTORE", "ZINCRBY", "ZINTER", "ZINTERSTORE", "ZLEXCOUNT",
+		"ZMPOP", "ZMSCORE", "ZPOPMAX", "ZPOPMIN", "ZRANDMEMBER", "ZRANGE",
+		"ZRANGEBYLEX", "ZRANGEBYSCORE", "ZRANGESTORE", "ZRANK", "ZREM",
+		"ZREMRANGEBYLEX", "ZREMRANGEBYRANK", "ZREMRANGEBYSCORE", "ZREVRANGE",
+		"ZREVRANGEBYLEX", "ZREVRANGEBYSCORE", "ZREVRANK", "ZSCAN", "ZSCORE",
+		"ZUNION", "ZUNIONSTORE", "EVAL", "EVALSHA":
+		return true
+	default:
+		return false
+	}
+}
+
+func keyShape(key []byte) string {
+	if len(key) == 0 {
+		return "len=0"
+	}
+	return lengthBucket(len(key))
+}
+
+func lengthBucket(n int) string {
+	switch {
+	case n <= 8:
+		return "len<=8"
+	case n <= 16:
+		return "len<=16"
+	case n <= 32:
+		return "len<=32"
+	case n <= 64:
+		return "len<=64"
+	default:
+		return "len>64"
+	}
+}
+
+func normalizeCommand(raw []byte) string {
+	token := sanitizeToken(raw, "")
+	if len(token) > maxCommandLength {
+		token = token[:maxCommandLength]
+	}
+	return token
+}
+
+func sanitizeToken(raw []byte, fallback string) string {
+	if len(raw) == 0 {
+		return fallback
+	}
+	var b strings.Builder
+	b.Grow(min(len(raw), maxCommandLength))
+	for _, r := range string(raw) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' {
+			b.WriteRune(unicode.ToUpper(r))
+			continue
+		}
+		break
+	}
+	if b.Len() == 0 {
+		return fallback
+	}
+	return b.String()
+}
+
+func readLine(payload []byte, off int) ([]byte, int, bool) {
+	if off >= len(payload) {
+		return nil, off, false
+	}
+	idx := bytes.Index(payload[off:], []byte("\r\n"))
+	if idx < 0 {
+		return payload[off:], len(payload), false
+	}
+	end := off + idx
+	return payload[off:end], end + 2, true
+}
+
+func isKnownCommand(command string) bool {
+	if command == "" {
+		return false
+	}
+	switch command {
+	case "PING", "AUTH", "HELLO", "SELECT", "CLIENT", "INFO", "DBSIZE", "FLUSHDB",
+		"FLUSHALL", "MONITOR", "QUIT", "SUBSCRIBE", "PSUBSCRIBE", "UNSUBSCRIBE",
+		"PUBLISH", "COMMAND", "ACL", "CONFIG", "LATENCY", "MEMORY", "ROLE",
+		"SLOWLOG", "TIME":
+		return true
+	default:
+		return commandHasKey(command)
+	}
+}
