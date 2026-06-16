@@ -239,6 +239,24 @@ func replaceAllowedCgroups(m *ciliumebpf.Map, cgroups []uint64) error {
 	return nil
 }
 
+func replaceEnabledProtocols(m *ciliumebpf.Map, protocols []model.Protocol) error {
+	var mask uint64
+	for _, protocol := range protocols {
+		if protocol >= 64 {
+			return fmt.Errorf("protocol %d cannot fit in BPF enable mask", protocol)
+		}
+		if protocol == model.ProtoUnknown {
+			continue
+		}
+		mask |= uint64(1) << uint(protocol)
+	}
+	key := uint32(0)
+	if err := m.Put(key, mask); err != nil {
+		return fmt.Errorf("setting BPF protocol enable mask: %w", err)
+	}
+	return nil
+}
+
 // ReplaceAllowedPIDs atomically reconciles the BPF PID allowlist with pids.
 func (l *Loader) ReplaceAllowedPIDs(pids []uint32) error {
 	return replaceAllowedPIDs(l.objs.AllowedPids, pids)
@@ -247,6 +265,11 @@ func (l *Loader) ReplaceAllowedPIDs(pids []uint32) error {
 // ReplaceAllowedCgroups atomically reconciles the BPF cgroup allowlist.
 func (l *Loader) ReplaceAllowedCgroups(cgroups []uint64) error {
 	return replaceAllowedCgroups(l.objs.AllowedCgroups, cgroups)
+}
+
+// ReplaceEnabledProtocols reconciles the main tracepoint BPF protocol allowlist.
+func (l *Loader) ReplaceEnabledProtocols(protocols []model.Protocol) error {
+	return replaceEnabledProtocols(l.objs.ProtocolEnableMask, protocols)
 }
 
 // Close releases all BPF resources.

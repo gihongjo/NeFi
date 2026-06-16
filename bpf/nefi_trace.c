@@ -36,6 +36,7 @@ typedef short          s16;
 #define EVENT_STAT_SSL_SUBMITTED        4
 #define EVENT_STAT_SSL_RESERVE_FAILED   5
 #define EVENT_STAT_MAX                  6
+#define PROTOCOL_ENABLE_MASK_KEY        0
 
 // ─── Network address structs ────────────────────────────────────
 
@@ -165,6 +166,13 @@ struct {
 } event_stats SEC(".maps");
 
 struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, u32);
+	__type(value, u64);
+} protocol_enable_mask SEC(".maps");
+
+struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
 	__uint(max_entries, 131072);
 	__type(key, u32);  // host PID
@@ -254,6 +262,20 @@ static __always_inline void inc_event_stat(u32 key)
 	u64 *value = bpf_map_lookup_elem(&event_stats, &key);
 	if (value)
 		(*value)++;
+}
+
+static __always_inline u64 enabled_protocol_mask(void)
+{
+	u32 key = PROTOCOL_ENABLE_MASK_KEY;
+	u64 *mask = bpf_map_lookup_elem(&protocol_enable_mask, &key);
+	return mask ? *mask : 0;
+}
+
+static __always_inline int protocol_enabled(u64 mask, u8 protocol)
+{
+	if (protocol >= 64)
+		return 0;
+	return (mask & (1ULL << protocol)) != 0;
 }
 
 // ─── Helpers (ported from Pixie bpf_tools/utils.h) ──────────────
@@ -748,7 +770,7 @@ struct infer_result_t {
 };
 
 static __always_inline struct infer_result_t infer_protocol(
-	const char *buf, u32 count, struct conn_state_t *cs)
+	const char *buf, u32 count, struct conn_state_t *cs, u64 enabled_mask)
 {
 	struct infer_result_t r = {PROTO_UNKNOWN, MSG_UNKNOWN};
 	u8 t;
@@ -758,43 +780,56 @@ static __always_inline struct infer_result_t infer_protocol(
 	// HTTP/2를 HTTP보다 먼저 시도한다: "PRI " 는 HTTP 패턴과 겹치지 않으나
 	// 프레임 휴리스틱이 HTTP 응답("HTTP/")과 충돌할 수 있어 순서가 중요하다.
 
-	if ((t = infer_tls(buf, count)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_TLS) &&
+	    (t = infer_tls(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_TLS; r.msg_type = t; return r;
 	}
-	if ((t = infer_http2(buf, count)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_HTTP2) &&
+	    (t = infer_http2(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_HTTP2; r.msg_type = t; return r;
 	}
-	if ((t = infer_http(buf, count)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_HTTP) &&
+	    (t = infer_http(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_HTTP; r.msg_type = t; return r;
 	}
-	if ((t = infer_cql(buf, count)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_CQL) &&
+	    (t = infer_cql(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_CQL; r.msg_type = t; return r;
 	}
-	if ((t = infer_mongo(buf, count)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_MONGO) &&
+	    (t = infer_mongo(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_MONGO; r.msg_type = t; return r;
 	}
-	if ((t = infer_pgsql(buf, count)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_PGSQL) &&
+	    (t = infer_pgsql(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_PGSQL; r.msg_type = t; return r;
 	}
-	if ((t = infer_mysql(buf, count, cs)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_MYSQL) &&
+	    (t = infer_mysql(buf, count, cs)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_MYSQL; r.msg_type = t; return r;
 	}
-	if ((t = infer_mux(buf, count)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_MUX) &&
+	    (t = infer_mux(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_MUX; r.msg_type = t; return r;
 	}
-	if ((t = infer_kafka(buf, count, cs)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_KAFKA) &&
+	    (t = infer_kafka(buf, count, cs)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_KAFKA; r.msg_type = t; return r;
 	}
-	if ((t = infer_dns(buf, count)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_DNS) &&
+	    (t = infer_dns(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_DNS; r.msg_type = t; return r;
 	}
-	if ((t = infer_amqp(buf, count)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_AMQP) &&
+	    (t = infer_amqp(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_AMQP; r.msg_type = t; return r;
 	}
-	if (infer_redis(buf, count) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_REDIS) &&
+	    infer_redis(buf, count) != MSG_UNKNOWN) {
 		r.protocol = PROTO_REDIS; r.msg_type = MSG_UNKNOWN; return r;
 	}
-	if ((t = infer_nats(buf, count)) != MSG_UNKNOWN) {
+	if (protocol_enabled(enabled_mask, PROTO_NATS) &&
+	    (t = infer_nats(buf, count)) != MSG_UNKNOWN) {
 		r.protocol = PROTO_NATS; r.msg_type = t; return r;
 	}
 
@@ -811,6 +846,9 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		return 0;
 
 	u64 conn_key = ((u64)pid << 32) | (u32)a->fd;
+	u64 proto_mask = enabled_protocol_mask();
+	if (proto_mask == 0)
+		return 0;
 
 	// ── Phase 1: protocol inference on a small stack buffer ──
 	// This keeps all inference branches OUTSIDE the ringbuf alloc window
@@ -832,7 +870,7 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		proto = cs->protocol;
 		mtype = MSG_UNKNOWN;
 	} else {
-		struct infer_result_t r = infer_protocol(probe, probe_len, cs);
+		struct infer_result_t r = infer_protocol(probe, probe_len, cs, proto_mask);
 		proto = r.protocol;
 		mtype = r.msg_type;
 
@@ -844,7 +882,9 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	}
 
 	// Save prev_buf for MySQL/Kafka split-read detection
-	if (probe_len == 4 && cs == 0) {
+	if (probe_len == 4 && cs == 0 &&
+	    (protocol_enabled(proto_mask, PROTO_MYSQL) ||
+	     protocol_enabled(proto_mask, PROTO_KAFKA))) {
 		struct conn_state_t new_cs = {};
 		new_cs.prev_count = 4;
 		new_cs.prev_buf[0] = probe[0];
@@ -860,6 +900,8 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	}
 
 	if (proto == PROTO_UNKNOWN)
+		return 0;
+	if (!protocol_enabled(proto_mask, proto))
 		return 0;
 
 	// ── Phase 2: ringbuf reserve + payload copy (simple, verifier-friendly) ──

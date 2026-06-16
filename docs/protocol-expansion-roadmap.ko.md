@@ -51,7 +51,7 @@ BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
 | 13 | TLS | uprobe 구현 존재, 기본 manifest off |
 | 14 | GRPC_HDR | Go gRPC uprobe semantic metric 사용 |
 
-현재 agent 이벤트 루프는 HTTP, HTTP2, DNS, Redis, TLS, GRPC header를 기본으로 server에 보낸다. PostgreSQL/MySQL은 `--enable-sql-semantic`, Kafka는 `--enable-kafka-semantic`, AMQP는 `--enable-amqp-semantic`, NATS는 `--enable-nats-semantic`, MongoDB는 `--enable-mongo-semantic`, Cassandra는 `--enable-cassandra-semantic`을 켠 경우에만 server로 보낸다. 이후 작업은 protocol별 demo, live smoke, overhead 승격 검증을 확장하는 단계다.
+현재 agent 이벤트 루프는 HTTP, HTTP2, DNS, Redis, TLS, GRPC header를 기본으로 server에 보낸다. PostgreSQL/MySQL은 `--enable-sql-semantic`, Kafka는 `--enable-kafka-semantic`, AMQP는 `--enable-amqp-semantic`, NATS는 `--enable-nats-semantic`, MongoDB는 `--enable-mongo-semantic`, Cassandra는 `--enable-cassandra-semantic`을 켠 경우에만 server로 보낸다. main tracepoint BPF에는 같은 설정을 `protocol_enable_mask`로 주입해 opt-in protocol이 꺼진 경우 해당 protocol parser와 ringbuf submit을 건너뛴다. 이후 작업은 protocol별 demo, live smoke, overhead 승격 검증을 확장하는 단계다.
 
 ## 공통 기반 작업
 
@@ -71,6 +71,16 @@ protocol별 분산 상수를 줄이기 위해 registry를 둔다.
 | default enable | 기본 on/off, canary flag, 운영 승격 조건 |
 
 registry는 agent, server, UI가 같은 protocol label을 쓰게 하는 기준이다. UI-only label이나 server-only label을 따로 만들지 않는다.
+
+### BPF protocol gate
+
+default-off protocol은 agent가 읽은 뒤 버리는 데 그치지 않고 main tracepoint BPF의 `protocol_enable_mask`에서도 꺼야 한다.
+
+- 기본 mask는 HTTP, HTTP2, DNS, Redis, TLS만 포함한다.
+- SQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL은 각각의 enable flag가 켜진 agent에서만 mask에 포함한다.
+- Go gRPC header protocol은 별도 uprobe 경로이므로 main tracepoint BPF mask에는 포함하지 않는다.
+- disabled protocol은 protocol-specific inference branch와 ringbuf reserve/submit을 건너뛰어 canary 이전 오버헤드를 낮춘다.
+- protocol별 enable 전후 overhead 검증은 `events_read/sent`, `events_filtered`, `bpf_main_events_submitted`, `bpf_main_ringbuf_reserve_failed`, CPU/memory delta를 함께 본다.
 
 ### Generic semantic metadata
 

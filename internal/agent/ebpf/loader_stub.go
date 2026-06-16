@@ -39,4 +39,8 @@ func (l *Loader) ReplaceAllowedCgroups(_ []uint64) error {
 	return errors.New("eBPF loader is Linux-only")
 }
 
+func (l *Loader) ReplaceEnabledProtocols(_ []model.Protocol) error {
+	return errors.New("eBPF loader is Linux-only")
+}
+
 func (l *Loader) Close() {}

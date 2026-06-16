@@ -105,16 +105,17 @@ type nefiTraceProgramSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type nefiTraceMapSpecs struct {
-	ActiveAcceptArgs *ebpf.MapSpec `ebpf:"active_accept_args"`
-	ActiveRecvArgs   *ebpf.MapSpec `ebpf:"active_recv_args"`
-	ActiveSendArgs   *ebpf.MapSpec `ebpf:"active_send_args"`
-	AllowedCgroups   *ebpf.MapSpec `ebpf:"allowed_cgroups"`
-	AllowedPids      *ebpf.MapSpec `ebpf:"allowed_pids"`
-	ConnInfo         *ebpf.MapSpec `ebpf:"conn_info"`
-	ConnState        *ebpf.MapSpec `ebpf:"conn_state"`
-	EventStats       *ebpf.MapSpec `ebpf:"event_stats"`
-	Events           *ebpf.MapSpec `ebpf:"events"`
-	SocketFds        *ebpf.MapSpec `ebpf:"socket_fds"`
+	ActiveAcceptArgs   *ebpf.MapSpec `ebpf:"active_accept_args"`
+	ActiveRecvArgs     *ebpf.MapSpec `ebpf:"active_recv_args"`
+	ActiveSendArgs     *ebpf.MapSpec `ebpf:"active_send_args"`
+	AllowedCgroups     *ebpf.MapSpec `ebpf:"allowed_cgroups"`
+	AllowedPids        *ebpf.MapSpec `ebpf:"allowed_pids"`
+	ConnInfo           *ebpf.MapSpec `ebpf:"conn_info"`
+	ConnState          *ebpf.MapSpec `ebpf:"conn_state"`
+	EventStats         *ebpf.MapSpec `ebpf:"event_stats"`
+	Events             *ebpf.MapSpec `ebpf:"events"`
+	ProtocolEnableMask *ebpf.MapSpec `ebpf:"protocol_enable_mask"`
+	SocketFds          *ebpf.MapSpec `ebpf:"socket_fds"`
 }
 
 // nefiTraceVariableSpecs contains global variables before they are loaded into the kernel.
@@ -143,16 +144,17 @@ func (o *nefiTraceObjects) Close() error {
 //
 // It can be passed to loadNefiTraceObjects or ebpf.CollectionSpec.LoadAndAssign.
 type nefiTraceMaps struct {
-	ActiveAcceptArgs *ebpf.Map `ebpf:"active_accept_args"`
-	ActiveRecvArgs   *ebpf.Map `ebpf:"active_recv_args"`
-	ActiveSendArgs   *ebpf.Map `ebpf:"active_send_args"`
-	AllowedCgroups   *ebpf.Map `ebpf:"allowed_cgroups"`
-	AllowedPids      *ebpf.Map `ebpf:"allowed_pids"`
-	ConnInfo         *ebpf.Map `ebpf:"conn_info"`
-	ConnState        *ebpf.Map `ebpf:"conn_state"`
-	EventStats       *ebpf.Map `ebpf:"event_stats"`
-	Events           *ebpf.Map `ebpf:"events"`
-	SocketFds        *ebpf.Map `ebpf:"socket_fds"`
+	ActiveAcceptArgs   *ebpf.Map `ebpf:"active_accept_args"`
+	ActiveRecvArgs     *ebpf.Map `ebpf:"active_recv_args"`
+	ActiveSendArgs     *ebpf.Map `ebpf:"active_send_args"`
+	AllowedCgroups     *ebpf.Map `ebpf:"allowed_cgroups"`
+	AllowedPids        *ebpf.Map `ebpf:"allowed_pids"`
+	ConnInfo           *ebpf.Map `ebpf:"conn_info"`
+	ConnState          *ebpf.Map `ebpf:"conn_state"`
+	EventStats         *ebpf.Map `ebpf:"event_stats"`
+	Events             *ebpf.Map `ebpf:"events"`
+	ProtocolEnableMask *ebpf.Map `ebpf:"protocol_enable_mask"`
+	SocketFds          *ebpf.Map `ebpf:"socket_fds"`
 }
 
 func (m *nefiTraceMaps) Close() error {
@@ -166,6 +168,7 @@ func (m *nefiTraceMaps) Close() error {
 		m.ConnState,
 		m.EventStats,
 		m.Events,
+		m.ProtocolEnableMask,
 		m.SocketFds,
 	)
 }

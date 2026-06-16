@@ -196,6 +196,43 @@ func traceProtocolAllowed(protocol model.Protocol, cfg agentConfig) bool {
 	}
 }
 
+func enabledMainBPFProtocols(cfg agentConfig) []model.Protocol {
+	protocols := []model.Protocol{
+		model.ProtoHTTP,
+		model.ProtoHTTP2,
+		model.ProtoDNS,
+		model.ProtoRedis,
+		model.ProtoTLS,
+	}
+	if cfg.enableSQLSemantic {
+		protocols = append(protocols, model.ProtoPgSQL, model.ProtoMySQL)
+	}
+	if cfg.enableKafkaSemantic {
+		protocols = append(protocols, model.ProtoKafka)
+	}
+	if cfg.enableAMQPSemantic {
+		protocols = append(protocols, model.ProtoAMQP)
+	}
+	if cfg.enableNATSSemantic {
+		protocols = append(protocols, model.ProtoNATS)
+	}
+	if cfg.enableMongoSemantic {
+		protocols = append(protocols, model.ProtoMongo)
+	}
+	if cfg.enableCassandraSemantic {
+		protocols = append(protocols, model.ProtoCQL)
+	}
+	return protocols
+}
+
+func protocolNames(protocols []model.Protocol) string {
+	names := make([]string, 0, len(protocols))
+	for _, protocol := range protocols {
+		names = append(names, protocol.String())
+	}
+	return strings.Join(names, ",")
+}
+
 func splitCSV(s string) []string {
 	if strings.TrimSpace(s) == "" {
 		return nil
@@ -342,7 +379,12 @@ func main() {
 	}
 	defer loader.Close()
 
+	if err := loader.ReplaceEnabledProtocols(enabledMainBPFProtocols(cfg)); err != nil {
+		log.Fatalf("Failed to configure BPF protocol filter: %v", err)
+	}
+
 	fmt.Println("[+] BPF loaded and tracepoints attached!")
+	fmt.Printf("[+] BPF protocol filter: %s\n", protocolNames(enabledMainBPFProtocols(cfg)))
 	selfPID := uint32(os.Getpid())
 	fmt.Printf("[*] PID=%d\n", selfPID)
 

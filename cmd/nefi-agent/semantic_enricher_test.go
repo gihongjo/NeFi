@@ -313,6 +313,69 @@ func TestTraceProtocolAllowedOptInGates(t *testing.T) {
 	}
 }
 
+func TestEnabledMainBPFProtocolsMatchesOptInGates(t *testing.T) {
+	defaults := enabledMainBPFProtocols(agentConfig{})
+	for _, protocol := range []model.Protocol{
+		model.ProtoHTTP,
+		model.ProtoHTTP2,
+		model.ProtoDNS,
+		model.ProtoRedis,
+		model.ProtoTLS,
+	} {
+		if !protocolSliceContains(defaults, protocol) {
+			t.Fatalf("default BPF protocols missing %s: %v", protocol, defaults)
+		}
+	}
+	for _, protocol := range []model.Protocol{
+		model.ProtoPgSQL,
+		model.ProtoMySQL,
+		model.ProtoKafka,
+		model.ProtoAMQP,
+		model.ProtoNATS,
+		model.ProtoMongo,
+		model.ProtoCQL,
+		model.ProtoGRPCHeader,
+	} {
+		if protocolSliceContains(defaults, protocol) {
+			t.Fatalf("default BPF protocols should not include %s: %v", protocol, defaults)
+		}
+	}
+
+	enabled := enabledMainBPFProtocols(agentConfig{
+		enableSQLSemantic:       true,
+		enableKafkaSemantic:     true,
+		enableAMQPSemantic:      true,
+		enableNATSSemantic:      true,
+		enableMongoSemantic:     true,
+		enableCassandraSemantic: true,
+	})
+	for _, protocol := range []model.Protocol{
+		model.ProtoPgSQL,
+		model.ProtoMySQL,
+		model.ProtoKafka,
+		model.ProtoAMQP,
+		model.ProtoNATS,
+		model.ProtoMongo,
+		model.ProtoCQL,
+	} {
+		if !protocolSliceContains(enabled, protocol) {
+			t.Fatalf("enabled BPF protocols missing %s: %v", protocol, enabled)
+		}
+	}
+	if protocolSliceContains(enabled, model.ProtoGRPCHeader) {
+		t.Fatalf("GRPC header uprobe protocol should not be part of main BPF tracepoint mask: %v", enabled)
+	}
+}
+
+func protocolSliceContains(protocols []model.Protocol, want model.Protocol) bool {
+	for _, protocol := range protocols {
+		if protocol == want {
+			return true
+		}
+	}
+	return false
+}
+
 func TestSemanticEnricherHTTPResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 
