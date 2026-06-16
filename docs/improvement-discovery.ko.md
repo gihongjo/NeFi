@@ -26,7 +26,7 @@
 개선 후보를 찾을 때는 다음 입력을 함께 본다.
 
 - `/api/v1/topology`, `/api/v1/events`, `/api/v1/agents`, `/ws` 응답 샘플
-- `nefi-server` Service의 `8080` HTTP/API/UI/WebSocket port와 `9090` gRPC collector port 노출 범위
+- `nefi-server` Service의 `8080` HTTP/API/UI/WebSocket port와 `nefi-collector` Service의 `9090` gRPC collector port 노출 범위
 - `make demo-test`, `make demo-overhead`, `make demo-soak` 결과
 - agent/server 로그와 restart count
 - `kubectl top pods -n nefi`, node 수, application namespace 수, Pod 수
@@ -56,7 +56,7 @@
 
 ## 운영 노출 threat model 발굴
 
-API/UI/WebSocket을 port-forward 밖으로 노출할 때는 topology metadata 자체가 민감 정보가 될 수 있다. 또한 `nefi-server:9090` gRPC collector는 agent가 trace event와 telemetry를 push하는 write 경로이므로, 읽기 API와 별도로 무결성 및 오버헤드 리스크를 가진다. 따라서 인증 기능 유무만 보지 말고, 노출 자산, 접근자, 신뢰 경계, 오용 시나리오를 분리해서 본다.
+API/UI/WebSocket을 port-forward 밖으로 노출할 때는 topology metadata 자체가 민감 정보가 될 수 있다. 또한 `nefi-collector:9090` gRPC collector는 agent가 trace event와 telemetry를 push하는 write 경로이므로, 읽기 API와 별도로 무결성 및 오버헤드 리스크를 가진다. 따라서 인증 기능 유무만 보지 말고, 노출 자산, 접근자, 신뢰 경계, 오용 시나리오를 분리해서 본다.
 
 ### 보호 자산
 
@@ -122,7 +122,7 @@ API/UI/WebSocket을 port-forward 밖으로 노출할 때는 topology metadata �
 ### 발굴 질문
 
 - API/UI/WebSocket에 접근 가능한 주체를 Kubernetes RBAC, ingress auth, NetworkPolicy 관점에서 설명할 수 있는가.
-- `nefi-server:9090` collector에 접근 가능한 Pod를 `nefi-agent`로 제한할 수 있는가.
+- `nefi-collector:9090` collector에 접근 가능한 Pod를 `nefi-agent`로 제한할 수 있는가.
 - collector가 agent identity를 검증해야 하는 운영 요구가 있는가.
 - `/api/v1/events`, `/api/v1/topology`, `/api/v1/agents`, `/ws`에서 운영자가 필요로 하지 않는 필드가 있는가.
 - path, method, status, latency 중 tenant나 개인정보로 해석될 수 있는 값이 있는가.
@@ -140,7 +140,7 @@ kubectl kustomize deploy/overlays/canary > /tmp/nefi-deploy-canary.yaml
 kubectl kustomize deploy/overlays/prod > /tmp/nefi-deploy-prod.yaml
 rg -n -- "--send-payload|--log-payload|enable-.*uprobe|allowed-origins" /tmp/nefi-deploy-*.yaml deploy
 rg -n -- "port: 9090|type: (NodePort|LoadBalancer)" /tmp/nefi-deploy-*.yaml
-kubectl -n nefi get svc nefi-server -o yaml
+kubectl -n nefi get svc nefi-server nefi-collector -o yaml
 kubectl get networkpolicy -A | rg -n "nefi|NAME" || true
 make ci-security-privacy
 curl -fsS http://127.0.0.1:18081/api/v1/events
@@ -154,7 +154,8 @@ curl -fsS http://127.0.0.1:18081/api/v1/agents
 - host `/proc/<pid>/...` 경로가 `[redacted-proc-path]`로 치환되는가
 - UI 판단에 필요하지 않은 debug field가 노출되지 않는가
 - path와 endpoint cardinality가 운영 공유 범위를 넘지 않는가
-- `nefi-server`의 `9090` collector가 ingress, NodePort, LoadBalancer로 외부 노출되지 않는가
+- `nefi-server` Service가 HTTP/API/UI `8080`만 노출하고, `nefi-collector` Service가 collector `9090`만 노출하는가
+- `nefi-collector`의 `9090` collector가 ingress, NodePort, LoadBalancer로 외부 노출되지 않는가
 - NetworkPolicy가 있는 환경에서는 collector `9090` source가 `nefi-agent`로 제한되는가
 
 ### 후보 예시

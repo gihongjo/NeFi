@@ -52,12 +52,23 @@ spec:
   selector:
     app: nefi-server
   ports:
-    - name: grpc
-      port: 9090
-      targetPort: 9090
     - name: http
       port: 8080
       targetPort: 8080
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nefi-collector
+  namespace: nefi
+spec:
+  selector:
+    app: nefi-server
+  ports:
+    - name: grpc
+      port: 9090
+      targetPort: 9090
   type: ClusterIP
 ---
 apiVersion: apps/v1

@@ -5,7 +5,7 @@
 ## 기본 원칙
 
 - nefi UI/API/WebSocket은 topology metadata를 노출한다. raw payload가 없더라도 namespace, workload 이름, path, status, latency는 민감 정보가 될 수 있다.
-- 기본 배포의 `nefi-server` Service는 `ClusterIP`이며 `8080` HTTP/API/UI/WebSocket과 `9090` gRPC collector를 함께 노출한다. 두 port 모두 외부 공개 endpoint로 직접 노출하지 않는다.
+- 기본 배포는 HTTP/API/UI/WebSocket용 `nefi-server` Service와 gRPC collector용 `nefi-collector` Service를 분리한다. 두 Service 모두 `ClusterIP`이며 외부 공개 endpoint로 직접 노출하지 않는다.
 - 운영 기본 접근 방식은 권한 있는 운영자의 `kubectl port-forward` 또는 내부망 전용 접근이다.
 - cross-origin UI/API 배포는 `--allowed-origins`로 허용 origin을 좁힌 경우에만 사용한다.
 - 인터넷 공개 ingress는 nefi 자체 기능만으로는 허용하지 않는다. TLS, 인증, 인가, 감사 로그가 있는 외부 인증 프록시 뒤에서만 검토한다.
@@ -21,7 +21,7 @@
 | 내부 ingress | 조건부 허용 | TLS와 외부 인증/인가가 있어야 한다. `--allowed-origins`는 실제 UI origin만 허용한다. |
 | 공개 ingress | 기본 금지 | 인증 프록시, TLS, 감사 로그, 접근자 그룹 제한, 민감 필드 노출 review 없이는 사용하지 않는다. |
 | `LoadBalancer`/`NodePort` 직접 노출 | 금지 | 인증 없는 HTTP/API/WebSocket endpoint가 클러스터 외부로 노출된다. |
-| gRPC collector `9090` | 내부 agent 전용 | 외부 ingress, `NodePort`, `LoadBalancer`로 노출하지 않는다. NetworkPolicy를 도입하는 경우 source를 `nefi-agent`로 제한한다. |
+| gRPC collector `9090` | 내부 agent 전용 | `nefi-collector` Service로만 제공하고 외부 ingress, `NodePort`, `LoadBalancer`로 노출하지 않는다. NetworkPolicy를 도입하는 경우 source를 `nefi-agent`로 제한한다. |
 
 ## 노출 데이터 범위
 
@@ -88,13 +88,13 @@ server:
 
 - ServiceAccount: `nefi-server`
 - ClusterRole: Pod, Service, ReplicaSet `get`, `list`, `watch`
-- Service: `ClusterIP`, ports `9090` gRPC collector, `8080` HTTP/API/UI
+- Service: `nefi-server` `ClusterIP` port `8080` HTTP/API/UI, `nefi-collector` `ClusterIP` port `9090` gRPC collector
 
 운영 검토 기준:
 
 - agent 권한은 노드 eBPF 관측 때문에 강하다. 배포 namespace와 image provenance를 고정한다.
 - server 권한은 topology backend edge, namespace/source 판단, Deployment owner chain 계산에 필요한 read-only 범위로 유지한다. Job/StatefulSet/DaemonSet은 Pod ownerReference에서 직접 계산한다.
-- gRPC collector `9090`은 server Service에 열려 있지만 운영 접근 주체는 `nefi-agent`로 제한한다. 현재 코드 경로에 agent 인증이 없으므로 NetworkPolicy, namespace 격리, image provenance를 우선 통제한다.
+- gRPC collector `9090`은 `nefi-collector` Service에만 열고 운영 접근 주체는 `nefi-agent`로 제한한다. 현재 코드 경로에 agent 인증이 없으므로 NetworkPolicy, namespace 격리, image provenance를 우선 통제한다.
 - gRPC uprobe target에 system/CNI namespace를 넣지 않는다.
 - `exclude_namespaces`에서 system/CNI namespace를 제거하지 않는다.
 
@@ -146,7 +146,9 @@ rg -n -- "--send-payload" /tmp/nefi-deploy-*.yaml deploy
 - `--send-payload`가 기본 manifest와 render 결과에 없다.
 - `--log-payload=false`가 유지된다.
 - `--enable-openssl-uprobe=false`, `--dangerously-enable-gotls-uprobe=false`가 유지된다.
-- `nefi-server` Service는 `ClusterIP`이며 `9090` collector를 `NodePort`나 `LoadBalancer`로 노출하지 않는다.
+- `nefi-server` Service는 `ClusterIP`이며 HTTP/API/UI `8080`만 노출한다.
+- `nefi-collector` Service는 `ClusterIP`이며 collector `9090`만 노출한다.
+- `nefi-collector`는 `NodePort`나 `LoadBalancer`로 노출하지 않는다.
 - `grpc_uprobe_targets`에 system/CNI namespace가 없다.
 
 클러스터 검증:
@@ -176,7 +178,7 @@ API/WebSocket 확인:
 운영자는 다음 질문에 모두 답할 수 있어야 UI/API를 노출할 수 있다.
 
 - 누가 nefi UI/API에 접근할 수 있는가.
-- 누가 `nefi-server:9090` collector에 연결할 수 있는가.
+- 누가 `nefi-collector:9090` collector에 연결할 수 있는가.
 - 접근 로그는 어디에 남는가.
 - 외부 노출 경로에 TLS와 인증/인가가 있는가.
 - topology metadata가 조직 내부 구조로 간주될 때 공유 범위가 적절한가.

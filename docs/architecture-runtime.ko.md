@@ -134,7 +134,7 @@ store_capacity: "10000"
 conn_hint_ttl: 90s
 ```
 
-server는 ClusterIP Service `nefi-server`로 노출되고, agent는 `nefi-server.nefi.svc.cluster.local:9090`로 gRPC stream을 연결한다.
+server Pod는 두 개의 ClusterIP Service로 분리해 노출한다. `nefi-server`는 HTTP/API/UI/WebSocket `8080`만 제공하고, `nefi-collector`는 agent write 경로인 gRPC collector `9090`만 제공한다. agent는 `nefi-collector.nefi.svc.cluster.local:9090`로 gRPC stream을 연결한다.
 
 server의 Kubernetes metadata lister가 활성화되면 같은 ownerReference resolver가 topology API, semantic edge aggregator, TCP hint connstore에 함께 주입된다. 이 경로가 활성화된 경우 Deployment Pod는 ReplicaSet owner chain을 따라 Deployment 이름으로 집계되고, Job/StatefulSet/DaemonSet/standalone Pod는 Pod ownerReference 또는 Pod 이름을 기준으로 집계된다.
 

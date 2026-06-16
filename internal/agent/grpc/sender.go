@@ -68,7 +68,7 @@ type EventMetadata struct {
 }
 
 // New는 Sender를 생성하고 백그라운드 전송 고루틴을 시작한다.
-// serverAddr: nefi-server gRPC 주소 (예: "nefi-server:9090")
+// serverAddr: nefi collector gRPC 주소 (예: "nefi-collector:9090")
 // nodeName: 이 agent가 실행 중인 노드 이름
 func New(serverAddr, nodeName string, opts Options) *Sender {
 	s := &Sender{

@@ -123,7 +123,7 @@ func parseConfig() agentConfig {
 	var denyProcesses string
 	var grpcUprobeTargets string
 
-	flag.StringVar(&cfg.serverAddr, "server-addr", "", "nefi-server gRPC address (e.g. nefi-server:9090); empty = stdout only")
+	flag.StringVar(&cfg.serverAddr, "server-addr", "", "nefi collector gRPC address (e.g. nefi-collector:9090); empty = stdout only")
 	flag.StringVar(&cfg.traceScope, "trace-scope", agentpolicy.TraceScopeAllAppNamespaces, "trace scope: all-app-namespaces or namespaces")
 	flag.StringVar(&traceNamespaces, "trace-namespaces", "", "comma-separated namespaces to trace when --trace-scope=namespaces")
 	flag.StringVar(&excludeNamespaces, "exclude-namespaces", strings.Join(agentpolicy.DefaultExcludeNamespaces(), ","), "comma-separated namespaces excluded from tracing")

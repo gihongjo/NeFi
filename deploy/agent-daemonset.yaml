@@ -75,7 +75,7 @@ spec:
         - name: nefi-agent
           image: ghcr.io/gihongjo/nefi-agent:mvp-20260612124348-80c74da
           args:
-            - --server-addr=nefi-server.nefi.svc.cluster.local:9090
+            - --server-addr=nefi-collector.nefi.svc.cluster.local:9090
             - --trace-scope=$(NEFI_TRACE_SCOPE)
             - --exclude-namespaces=$(NEFI_EXCLUDE_NAMESPACES)
             - --deny-processes=$(NEFI_DENY_PROCESSES)

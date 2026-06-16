@@ -23,6 +23,17 @@ agent/server resource:
 
 `deploy/base/agent-daemonset.yaml`과 `deploy/agent-daemonset.yaml`은 compatibility 기본값을 가진다. MVP 운영 배포에서는 overlay patch를 기준으로 설정한다.
 
+## Service 노출
+
+기본 배포는 server Pod를 두 Service로 나눈다.
+
+| Service | Port | 용도 |
+| --- | --- | --- |
+| `nefi-server` | `8080` | HTTP/API/UI/WebSocket 읽기 경로 |
+| `nefi-collector` | `9090` | agent event와 telemetry write 경로 |
+
+agent `--server-addr`는 `nefi-collector.nefi.svc.cluster.local:9090`를 사용한다. `nefi-server` Service에 collector port를 다시 추가하지 않는다. 선택 적용용 [network-policy-collector-agent-only.example.yaml](../deploy/network-policy-collector-agent-only.example.yaml)은 collector source를 `nefi-agent`로 줄이는 예제지만, agent가 `hostNetwork`를 사용하므로 CNI별 동작을 canary에서 먼저 확인한다.
+
 ## Namespace 제외
 
 `exclude_namespaces`는 tracing에서 제외할 namespace 목록이다.

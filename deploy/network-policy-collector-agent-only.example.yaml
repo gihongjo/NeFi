@@ -1,0 +1,28 @@
+# Optional hardening manifest.
+#
+# Apply only after canary validation. nefi-agent uses hostNetwork, and some CNI
+# implementations do not treat hostNetwork pods as ordinary podSelector sources.
+# If this policy blocks collector traffic in your cluster, keep the service split
+# and use a CNI-specific host endpoint policy or agent identity validation instead.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nefi-collector-agent-only
+  namespace: nefi
+spec:
+  podSelector:
+    matchLabels:
+      app: nefi-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              app: nefi-agent
+      ports:
+        - protocol: TCP
+          port: 9090

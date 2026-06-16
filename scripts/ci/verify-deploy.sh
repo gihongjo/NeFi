@@ -9,6 +9,7 @@ AGENT_IMAGE="${AGENT_IMAGE:-}"
 SERVER_IMAGE="${SERVER_IMAGE:-}"
 DEMO_WORKLOADS_FILE="${DEMO_WORKLOADS_FILE:-deploy/demo-workloads.yaml}"
 OWNER_DEMO_WORKLOADS_FILE="${OWNER_DEMO_WORKLOADS_FILE:-deploy/demo-owner-workloads.yaml}"
+COLLECTOR_NETWORK_POLICY_FILE="${COLLECTOR_NETWORK_POLICY_FILE:-deploy/network-policy-collector-agent-only.example.yaml}"
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -267,9 +268,11 @@ require_agent_settings() {
   require_text "$file" '--enable-nats-semantic=$(NEFI_ENABLE_NATS_SEMANTIC)' "agent NATS semantic enable arg"
   require_text "$file" '--enable-mongo-semantic=$(NEFI_ENABLE_MONGO_SEMANTIC)' "agent Mongo semantic enable arg"
   require_text "$file" '--enable-cassandra-semantic=$(NEFI_ENABLE_CASSANDRA_SEMANTIC)' "agent Cassandra semantic enable arg"
+  require_text "$file" '--server-addr=nefi-collector.nefi.svc.cluster.local:9090' "agent collector service address"
   require_text "$file" '--enable-openssl-uprobe=false' "agent OpenSSL uprobe disabled arg"
   require_text "$file" '--dangerously-enable-gotls-uprobe=false' "agent Go TLS uprobe disabled arg"
   require_text "$file" '--log-payload=false' "agent payload logging disabled arg"
+  reject_text "$file" '--server-addr=nefi-server.nefi.svc.cluster.local:9090' "agent connection to HTTP/UI service"
   reject_text "$file" '--send-payload' "agent raw payload forwarding arg"
 
   trace_scope="$(extract_config_value "$file" trace_scope)"
@@ -330,6 +333,74 @@ require_server_settings() {
   require_duration "$conn_hint_ttl" "conn_hint_ttl"
 }
 
+require_collector_service_split() {
+  local file="$1"
+
+  python3 - "$file" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text()
+services = {}
+
+for doc in re.split(r"\n---\s*\n", text):
+    if not re.search(r"(?m)^kind:\s*Service\s*$", doc):
+        continue
+    name_match = re.search(r"(?m)^metadata:\s*\n(?:  .*\n)*?  name:\s*([A-Za-z0-9_.-]+)\s*$", doc)
+    if not name_match:
+        continue
+    name = name_match.group(1)
+    type_match = re.search(r"(?m)^\s{2}type:\s*([A-Za-z0-9_.-]+)\s*$", doc)
+    ports = [int(port) for port in re.findall(r"(?m)^\s+port:\s*([0-9]+)\s*$", doc)]
+    services[name] = {
+        "type": type_match.group(1) if type_match else "",
+        "ports": ports,
+    }
+
+errors = []
+server = services.get("nefi-server")
+collector = services.get("nefi-collector")
+
+if server is None:
+    errors.append("missing nefi-server HTTP/API/UI service")
+else:
+    if server["type"] != "ClusterIP":
+        errors.append(f"nefi-server service must be ClusterIP, got {server['type'] or '<empty>'}")
+    if 8080 not in server["ports"]:
+        errors.append("nefi-server service must expose HTTP/API/UI port 8080")
+    if 9090 in server["ports"]:
+        errors.append("nefi-server service must not expose collector port 9090")
+
+if collector is None:
+    errors.append("missing nefi-collector gRPC collector service")
+else:
+    if collector["type"] != "ClusterIP":
+        errors.append(f"nefi-collector service must be ClusterIP, got {collector['type'] or '<empty>'}")
+    if 9090 not in collector["ports"]:
+        errors.append("nefi-collector service must expose collector port 9090")
+    if 8080 in collector["ports"]:
+        errors.append("nefi-collector service must not expose HTTP/API/UI port 8080")
+
+if errors:
+    for error in errors:
+        print(f"[ci] {error}", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+require_collector_network_policy_example() {
+  local file="$1"
+
+  require_text "$file" "kind: NetworkPolicy" "collector NetworkPolicy example kind"
+  require_text "$file" "name: nefi-collector-agent-only" "collector NetworkPolicy example name"
+  require_text "$file" "app: nefi-server" "collector NetworkPolicy server selector"
+  require_text "$file" "app: nefi-agent" "collector NetworkPolicy agent source selector"
+  require_text "$file" "port: 9090" "collector NetworkPolicy collector port"
+  require_text "$file" "port: 8080" "collector NetworkPolicy HTTP/API/UI port"
+}
+
 base_render="$tmp_dir/base.yaml"
 canary_render="$tmp_dir/canary.yaml"
 prod_render="$tmp_dir/prod.yaml"
@@ -358,6 +429,7 @@ for file in "$base_render" "$canary_render" "$prod_render"; do
   require_server_settings "$file"
   reject_text "$file" "type: LoadBalancer" "public LoadBalancer service exposure"
   reject_text "$file" "type: NodePort" "public NodePort service exposure"
+  require_collector_service_split "$file"
   client_dry_run "$file"
   server_dry_run "$file"
 done
@@ -372,5 +444,9 @@ server_dry_run "$DEMO_WORKLOADS_FILE"
 require_digest_manifest_images "$OWNER_DEMO_WORKLOADS_FILE" "owner demo workloads"
 client_dry_run "$OWNER_DEMO_WORKLOADS_FILE"
 server_dry_run "$OWNER_DEMO_WORKLOADS_FILE"
+
+require_collector_network_policy_example "$COLLECTOR_NETWORK_POLICY_FILE"
+client_dry_run "$COLLECTOR_NETWORK_POLICY_FILE"
+server_dry_run "$COLLECTOR_NETWORK_POLICY_FILE"
 
 echo "[ci] deploy manifests are reproducible"

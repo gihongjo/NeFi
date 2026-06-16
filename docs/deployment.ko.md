@@ -9,6 +9,7 @@
 - live diff를 먼저 보고, 의도한 image tag와 node selector 변화인지 확인한 뒤 apply한다.
 - canary 검증에서 event drop, BPF ringbuf reserve failure, gRPC attach failure/retry, system/CNI restart 증가가 있으면 prod로 확장하지 않는다.
 - API/UI/WebSocket을 port-forward 밖으로 노출하기 전에는 [security-privacy.ko.md](security-privacy.ko.md)의 접근 경로와 민감정보 노출 기준을 확인한다.
+- agent write 경로는 `nefi-collector` Service `9090`으로 분리한다. ingress나 port-forward 대상은 기본적으로 HTTP/API/UI용 `nefi-server` Service `8080`만 사용한다.
 
 ## 1. 사전 확인
 
@@ -23,6 +24,7 @@ make deploy-verify
 
 - `make deploy-verify`가 base, canary, prod render와 client dry-run을 모두 통과한다.
 - `make deploy-verify`가 system/CNI namespace 제외, 핵심 프로세스 deny, gRPC uprobe opt-in 정책도 통과한다.
+- `make deploy-verify`가 `nefi-server` Service는 `8080`만, `nefi-collector` Service는 `9090`만 노출하는지 확인한다.
 - canary 대상은 Linux worker node 1대로 시작한다.
 - overlay image tag가 배포하려는 release tag와 일치한다.
 
@@ -42,6 +44,7 @@ kubectl -n nefi get pod -l app=nefi-agent -o wide
 - `nefi-agent` DaemonSet에 `nodeSelector: nefi-agent: enabled`가 적용된다.
 - server/agent image가 배포하려는 tag로 변경된다.
 - 그 외 securityContext, hostPID, hostNetwork, namespace exclude, gRPC allowlist 정책이 의도 없이 바뀌지 않는다.
+- `nefi-collector` Service가 `ClusterIP`로 유지되고, agent `--server-addr`가 `nefi-collector.nefi.svc.cluster.local:9090`를 가리킨다.
 
 검증된 새 image만 교체할 때는 `make server-deploy-image`와 `make agent-deploy-image`를
 사용할 수 있다. 이 target들은 현재 canary 범위를 유지하고 image만 rollout하므로,

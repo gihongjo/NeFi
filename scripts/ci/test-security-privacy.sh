@@ -38,8 +38,12 @@ require_text scripts/ci/verify-deploy.sh 'reject_text "$file" '\''--send-payload
 require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--log-payload=false'\'''
 require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--enable-openssl-uprobe=false'\'''
 require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--dangerously-enable-gotls-uprobe=false'\'''
+require_text scripts/ci/verify-deploy.sh "require_collector_service_split"
+require_text scripts/ci/verify-deploy.sh "nefi-collector.nefi.svc.cluster.local:9090"
 require_text scripts/ci/test-deploy-verifier.sh "deploy verifier rejects raw payload forwarding"
 require_text scripts/ci/test-deploy-verifier.sh "deploy verifier rejects enabled OpenSSL uprobe"
+require_text scripts/ci/test-deploy-verifier.sh "deploy verifier rejects missing collector service split"
+require_text docs/security-privacy.ko.md "nefi-collector"
 
 echo "[ci] smoke test covers payload exposure checks"
 require_text scripts/k8s-smoke-test.sh "events_payload_clean"

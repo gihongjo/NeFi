@@ -65,6 +65,12 @@ mutate_render() {
     server-missing-conn-ttl-arg)
       sed '/--conn-hint-ttl=$(NEFI_CONN_HINT_TTL)/d'
       ;;
+    collector-missing-service)
+      sed 's/name: nefi-collector/name: nefi-collector-renamed/g'
+      ;;
+    agent-collector-addr-old)
+      sed 's/nefi-collector.nefi.svc.cluster.local:9090/nefi-server.nefi.svc.cluster.local:9090/g'
+      ;;
     server-nodeport)
       sed 's/type: ClusterIP/type: NodePort/g'
       ;;
@@ -193,6 +199,12 @@ expect_failure "server-capacity-zero" "store_capacity must be a positive integer
 
 echo "[ci] deploy verifier rejects missing server connection hint TTL arg"
 expect_failure "server-missing-conn-ttl-arg" "missing server connection hint TTL arg"
+
+echo "[ci] deploy verifier rejects missing collector service split"
+expect_failure "collector-missing-service" "missing nefi-collector gRPC collector service"
+
+echo "[ci] deploy verifier rejects agent connection to HTTP/UI service"
+expect_failure "agent-collector-addr-old" "missing agent collector service address"
 
 echo "[ci] deploy verifier rejects direct NodePort exposure"
 expect_failure "server-nodeport" "unexpected public NodePort service exposure"
