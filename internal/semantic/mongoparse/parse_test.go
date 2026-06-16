@@ -86,6 +86,27 @@ func TestParseOPMsgTruncated(t *testing.T) {
 	}
 }
 
+func TestParseCapsCollectionName(t *testing.T) {
+	longCollection := strings.Repeat("tenant_", 30)
+	msg := Parse(opMsgFrame("find", longCollection, "secret-token"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if !msg.Truncated || !strings.HasSuffix(msg.Collection, "...") || len(msg.Collection) > maxMongoNameLen+3 {
+		t.Fatalf("collection/truncated = %q/%v", msg.Collection, msg.Truncated)
+	}
+	if msg.Resource != "collection:"+msg.Collection {
+		t.Fatalf("resource = %q, want capped collection resource", msg.Resource)
+	}
+	attrs := Attributes(msg)
+	if attrs["collection"] != msg.Collection || attrs["truncated"] != "true" {
+		t.Fatalf("attributes = %+v", attrs)
+	}
+	if strings.Contains(msg.Resource, "secret-token") || strings.Contains(attrs["collection"], "secret-token") {
+		t.Fatalf("metadata leaked document value: msg=%+v attrs=%+v", msg, attrs)
+	}
+}
+
 func TestParseCompressedMarksTruncated(t *testing.T) {
 	msg := Parse(mongoHeader(opCompressed, 3, 0, []byte{1, 2, 3, 4}))
 	if msg == nil {

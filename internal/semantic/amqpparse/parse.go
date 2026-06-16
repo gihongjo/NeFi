@@ -52,6 +52,9 @@ func Parse(payload []byte) *Message {
 	if end < frameHeaderLen+4 {
 		return nil
 	}
+	if !truncated && payload[end] != 0xce {
+		return nil
+	}
 	body := payload[frameHeaderLen:end]
 	classID := binary.BigEndian.Uint16(body[0:2])
 	methodID := binary.BigEndian.Uint16(body[2:4])

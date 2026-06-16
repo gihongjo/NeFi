@@ -84,6 +84,14 @@ func TestParseDoesNotReadBodyFrame(t *testing.T) {
 	}
 }
 
+func TestParseRejectsInvalidFrameEnd(t *testing.T) {
+	payload := publishFrame("events", "orders")
+	payload[len(payload)-1] = 0
+	if msg := Parse(payload); msg != nil {
+		t.Fatalf("Parse() = %+v, want nil", msg)
+	}
+}
+
 func TestParseCapsRoutingKey(t *testing.T) {
 	longKey := strings.Repeat("tenant.", 30)
 	msg := Parse(publishFrame("events", longKey))
