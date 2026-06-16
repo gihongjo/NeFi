@@ -457,16 +457,26 @@ static __noinline u8 infer_mongo(const char *buf, u32 count)
 
 	if (msg_len < 16)
 		return MSG_UNKNOWN;
+	if (msg_len > 48000000)
+		return MSG_UNKNOWN;
 	if (request_id < 0)
 		return MSG_UNKNOWN;
+	if (response_to < 0)
+		return MSG_UNKNOWN;
 
-	// Valid opcodes: OP_UPDATE(2001)..OP_KILL_CURSORS(2007), OP_COMPRESSED(2012), OP_MSG(2013)
+	// Valid request opcodes: OP_UPDATE(2001)..OP_KILL_CURSORS(2007), OP_COMPRESSED(2012), OP_MSG(2013)
 	if (opcode == 2001 || opcode == 2002 || opcode == 2003 || opcode == 2004 ||
 	    opcode == 2005 || opcode == 2006 || opcode == 2007 ||
 	    opcode == 2012 || opcode == 2013) {
 		if (response_to == 0)
 			return MSG_REQUEST;
 	}
+
+	// Response inference is enabled only when Mongo tracing itself is enabled.
+	// Require a non-zero responseTo plus common response opcodes to reduce
+	// cross-protocol false positives.
+	if (response_to != 0 && (opcode == 1 || opcode == 2012 || opcode == 2013))
+		return MSG_RESPONSE;
 
 	return MSG_UNKNOWN;
 }

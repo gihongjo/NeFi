@@ -7,12 +7,15 @@ import (
 
 const (
 	mongoHeaderLen     = 16
+	opReply            = 1
 	opQuery            = 2004
 	opMsg              = 2013
 	opCompressed       = 2012
 	opMsgSectionBody   = 0
 	maxMongoNameLen    = 96
 	statusObserved     = "OBSERVED"
+	statusOK           = "OK"
+	statusError        = "ERROR"
 	resourceUnknown    = "(unknown)"
 	bsonTypeDouble     = 0x01
 	bsonTypeString     = 0x02
@@ -36,7 +39,12 @@ type Message struct {
 	Database   string
 	Collection string
 	Status     string
+	StatusCode int32
+	Error      bool
 	Truncated  bool
+	RequestID  int32
+	ResponseTo int32
+	IsResponse bool
 }
 
 // Parse returns command-level MongoDB metadata. It never exposes BSON documents,
@@ -55,17 +63,29 @@ func Parse(payload []byte) *Message {
 		end = len(payload)
 		truncated = true
 	}
+	requestID := int32(binary.LittleEndian.Uint32(payload[4:8]))
+	responseTo := int32(binary.LittleEndian.Uint32(payload[8:12]))
 	opcode := int32(binary.LittleEndian.Uint32(payload[12:16]))
+	if responseTo != 0 {
+		return parseResponseMessage(requestID, responseTo, opcode, payload[mongoHeaderLen:end], truncated)
+	}
+
+	var msg *Message
 	switch opcode {
 	case opMsg:
-		return parseOPMsg(payload[mongoHeaderLen:end], truncated)
+		msg = parseOPMsg(payload[mongoHeaderLen:end], truncated)
 	case opQuery:
-		return parseOPQuery(payload[mongoHeaderLen:end], truncated)
+		msg = parseOPQuery(payload[mongoHeaderLen:end], truncated)
 	case opCompressed:
-		return &Message{Operation: "COMPRESSED", Resource: "command:COMPRESSED", Command: "COMPRESSED", Status: statusObserved, Truncated: true}
+		msg = &Message{Operation: "COMPRESSED", Resource: "command:COMPRESSED", Command: "COMPRESSED", Status: statusObserved, Truncated: true}
 	default:
 		return nil
 	}
+	if msg != nil {
+		msg.RequestID = requestID
+		msg.ResponseTo = responseTo
+	}
+	return msg
 }
 
 func parseOPMsg(body []byte, truncated bool) *Message {
@@ -153,6 +173,242 @@ func firstBSONCommand(doc []byte) (command string, collection string, ok bool, t
 		t = true
 	}
 	return command, collection, true, t
+}
+
+func parseResponseMessage(requestID int32, responseTo int32, opcode int32, body []byte, truncated bool) *Message {
+	status, statusCode, isError, ok, statusTruncated := responseStatus(opcode, body)
+	if !ok {
+		status = statusOK
+		statusCode = 0
+	}
+	return &Message{
+		Operation:  "RESPONSE",
+		Resource:   resourceUnknown,
+		Command:    "RESPONSE",
+		Status:     status,
+		StatusCode: statusCode,
+		Error:      isError,
+		Truncated:  truncated || statusTruncated,
+		RequestID:  requestID,
+		ResponseTo: responseTo,
+		IsResponse: true,
+	}
+}
+
+func responseStatus(opcode int32, body []byte) (status string, statusCode int32, isError bool, ok bool, truncated bool) {
+	switch opcode {
+	case opMsg:
+		return opMsgResponseStatus(body)
+	case opReply, opCompressed:
+		return statusOK, 0, false, true, false
+	default:
+		return "", 0, false, false, false
+	}
+}
+
+func opMsgResponseStatus(body []byte) (status string, statusCode int32, isError bool, ok bool, truncated bool) {
+	if len(body) < 5 {
+		return "", 0, false, false, true
+	}
+	off := 4 // flagBits
+	for off < len(body) {
+		kind := body[off]
+		off++
+		switch kind {
+		case opMsgSectionBody:
+			return bsonOKStatus(body[off:])
+		default:
+			return "", 0, false, false, true
+		}
+	}
+	return "", 0, false, false, false
+}
+
+func bsonOKStatus(doc []byte) (status string, statusCode int32, isError bool, ok bool, truncated bool) {
+	if len(doc) < 5 {
+		return "", 0, false, false, true
+	}
+	declared := int(int32(binary.LittleEndian.Uint32(doc[:4])))
+	if declared < 5 {
+		return "", 0, false, false, false
+	}
+	end := declared
+	if end > len(doc) {
+		end = len(doc)
+		truncated = true
+	}
+
+	var okValue bool
+	var okSeen bool
+	var code int32
+	for off := 4; off < end; {
+		if doc[off] == 0 {
+			break
+		}
+		elemType := doc[off]
+		off++
+		keyStart := off
+		for off < end && doc[off] != 0 {
+			off++
+		}
+		if off >= end {
+			return "", 0, false, false, true
+		}
+		key := string(doc[keyStart:off])
+		off++
+		valueOff := off
+
+		switch key {
+		case "ok":
+			value, valueOK, t := readBSONTruthy(elemType, doc, valueOff, end)
+			truncated = truncated || t
+			if valueOK {
+				okValue = value
+				okSeen = true
+			}
+		case "code":
+			if value, valueOK, t := readBSONInt32(elemType, doc, valueOff, end); valueOK {
+				code = value
+			} else {
+				truncated = truncated || t
+			}
+		}
+
+		next, skipOK, t := skipBSONValue(elemType, doc, valueOff, end)
+		truncated = truncated || t
+		if !skipOK {
+			return "", 0, false, false, truncated
+		}
+		off = next
+	}
+
+	if !okSeen {
+		return "", 0, false, false, truncated
+	}
+	if okValue {
+		return statusOK, 0, false, true, truncated
+	}
+	if code == 0 {
+		code = 1
+	}
+	return statusError, code, true, true, truncated
+}
+
+func readBSONTruthy(elemType byte, doc []byte, off int, end int) (bool, bool, bool) {
+	switch elemType {
+	case bsonTypeDouble, bsonTypeInt64:
+		if off+8 > end {
+			return false, false, true
+		}
+		return binary.LittleEndian.Uint64(doc[off:off+8]) != 0, true, false
+	case bsonTypeBool:
+		if off >= end {
+			return false, false, true
+		}
+		return doc[off] != 0, true, false
+	case bsonTypeInt32:
+		if off+4 > end {
+			return false, false, true
+		}
+		return binary.LittleEndian.Uint32(doc[off:off+4]) != 0, true, false
+	default:
+		return false, false, false
+	}
+}
+
+func readBSONInt32(elemType byte, doc []byte, off int, end int) (int32, bool, bool) {
+	switch elemType {
+	case bsonTypeInt32:
+		if off+4 > end {
+			return 0, false, true
+		}
+		return int32(binary.LittleEndian.Uint32(doc[off : off+4])), true, false
+	case bsonTypeInt64:
+		if off+8 > end {
+			return 0, false, true
+		}
+		return int32(int64(binary.LittleEndian.Uint64(doc[off : off+8]))), true, false
+	default:
+		return 0, false, false
+	}
+}
+
+func skipBSONValue(elemType byte, doc []byte, off int, end int) (int, bool, bool) {
+	switch elemType {
+	case bsonTypeDouble, bsonTypeDateTime, bsonTypeTimestamp, bsonTypeInt64:
+		return skipFixedBSONValue(off, end, 8)
+	case bsonTypeString:
+		return skipBSONStringValue(doc, off, end)
+	case bsonTypeDocument, bsonTypeArray:
+		return skipBSONDocumentValue(doc, off, end)
+	case bsonTypeBinary:
+		return skipBSONBinaryValue(doc, off, end)
+	case bsonTypeObjectID:
+		return skipFixedBSONValue(off, end, 12)
+	case bsonTypeBool:
+		return skipFixedBSONValue(off, end, 1)
+	case bsonTypeNull:
+		return off, true, false
+	case bsonTypeInt32:
+		return skipFixedBSONValue(off, end, 4)
+	case bsonTypeDecimal128:
+		return skipFixedBSONValue(off, end, 16)
+	default:
+		return off, false, true
+	}
+}
+
+func skipFixedBSONValue(off int, end int, size int) (int, bool, bool) {
+	next := off + size
+	if next > end {
+		return end, false, true
+	}
+	return next, true, false
+}
+
+func skipBSONStringValue(doc []byte, off int, end int) (int, bool, bool) {
+	if off+4 > end {
+		return end, false, true
+	}
+	n := int(int32(binary.LittleEndian.Uint32(doc[off : off+4])))
+	if n < 0 {
+		return off, false, true
+	}
+	next := off + 4 + n
+	if next > end {
+		return end, false, true
+	}
+	return next, true, false
+}
+
+func skipBSONDocumentValue(doc []byte, off int, end int) (int, bool, bool) {
+	if off+4 > end {
+		return end, false, true
+	}
+	n := int(int32(binary.LittleEndian.Uint32(doc[off : off+4])))
+	if n < 5 {
+		return off, false, true
+	}
+	next := off + n
+	if next > end {
+		return end, false, true
+	}
+	return next, true, false
+}
+
+func skipBSONBinaryValue(doc []byte, off int, end int) (int, bool, bool) {
+	if off+5 > end {
+		return end, false, true
+	}
+	n := int(int32(binary.LittleEndian.Uint32(doc[off : off+4])))
+	if n < 0 {
+		return off, false, true
+	}
+	next := off + 5 + n
+	if next > end {
+		return end, false, true
+	}
+	return next, true, false
 }
 
 func newMessage(command string, database string, collection string, truncated bool) *Message {

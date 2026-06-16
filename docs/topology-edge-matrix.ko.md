@@ -26,7 +26,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 | `TM-SQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `postgresql` 또는 `mysql` | 있음 | 선택 | SQL operation/query fingerprint/status, SQL 원문/bind value 미노출, 기본 off gate |
 | `TM-KAFKA-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `kafka` | 있음 | 선택 | Kafka api/topic/error summary, record payload/key/value 미노출, 기본 off gate |
 | `TM-MESSAGING-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `amqp` 또는 `nats` | 있음 | 선택 | AMQP publish/deliver, NATS pub/sub/msg summary, message body 미노출, 기본 off gate |
-| `TM-DOCUMENT-CQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `mongodb` 또는 `cassandra` | 있음 | 선택 | Mongo command/collection observed count, CQL query fingerprint/status/latency, document/CQL 원문 미노출, 기본 off gate |
+| `TM-DOCUMENT-CQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `mongodb` 또는 `cassandra` | 있음 | 선택 | Mongo command/collection/status/latency, CQL query fingerprint/status/latency, document/CQL 원문 미노출, 기본 off gate |
 | `TM-SERVICE` | workload -> service | `traffic_metric` | `metrics` | `http` 또는 `grpc` | 있음 | 없음 | Service endpoint type과 `service/<ns>/<name>` ID |
 | `TM-NODE` | node -> workload 또는 workload -> node | `traffic_metric` | `metrics` | `http` 또는 `grpc` | 있음 | 선택 | Node endpoint가 workload로 오인되지 않음 |
 | `TCP-WORKLOAD` | workload -> workload | `tcp_hint` | `conn_hint` | `tcp` | 없음 | 있음 | `observed_only=true`, metric count 0 |
@@ -99,7 +99,7 @@ production build를 고정한다. 실제 screenshot review를 대체하지는 �
 | Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce topic summary, payload/key/value 미노출 |
 | AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary, body/header 미노출 |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `nats`, publish subject summary, body 미노출 |
-| MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `mongodb`, command/collection summary, document/filter 미노출 |
+| MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `mongodb`, command/collection/status/latency summary, document/filter 미노출 |
 | Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/status/latency, CQL 원문 미노출 |
 
 AMQP와 Cassandra CQL의 선택형 smoke는 1차 frame capture 검증이다. AMQP는

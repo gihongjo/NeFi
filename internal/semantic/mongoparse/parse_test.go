@@ -44,6 +44,38 @@ func opMsgFrame(command string, collection string, trailingSecret string) []byte
 	return mongoHeader(opMsg, 1, 0, body)
 }
 
+func bsonStatusDocument(okValue int32, code int32, trailingSecret string) []byte {
+	body := make([]byte, 4)
+	body = append(body, bsonTypeInt32)
+	body = append(body, []byte("ok")...)
+	body = append(body, 0)
+	body = binary.LittleEndian.AppendUint32(body, uint32(okValue))
+	if code != 0 {
+		body = append(body, bsonTypeInt32)
+		body = append(body, []byte("code")...)
+		body = append(body, 0)
+		body = binary.LittleEndian.AppendUint32(body, uint32(code))
+	}
+	if trailingSecret != "" {
+		body = append(body, bsonTypeString)
+		body = append(body, []byte("errmsg")...)
+		body = append(body, 0)
+		body = binary.LittleEndian.AppendUint32(body, uint32(len(trailingSecret)+1))
+		body = append(body, []byte(trailingSecret)...)
+		body = append(body, 0)
+	}
+	body = append(body, 0)
+	binary.LittleEndian.PutUint32(body[0:4], uint32(len(body)))
+	return body
+}
+
+func opMsgResponseFrame(requestID int32, responseTo int32, okValue int32, code int32, trailingSecret string) []byte {
+	body := make([]byte, 4)
+	body = append(body, opMsgSectionBody)
+	body = append(body, bsonStatusDocument(okValue, code, trailingSecret)...)
+	return mongoHeader(opMsg, requestID, responseTo, body)
+}
+
 func TestParseOPMsgCommand(t *testing.T) {
 	msg := Parse(opMsgFrame("find", "orders", "secret-token"))
 	if msg == nil {
@@ -55,6 +87,9 @@ func TestParseOPMsgCommand(t *testing.T) {
 	}
 	if strings.Contains(msg.Resource, "secret-token") {
 		t.Fatalf("resource leaked document value: %q", msg.Resource)
+	}
+	if msg.RequestID != 1 || msg.ResponseTo != 0 || msg.IsResponse {
+		t.Fatalf("header = requestID:%d responseTo:%d response:%v", msg.RequestID, msg.ResponseTo, msg.IsResponse)
 	}
 }
 
@@ -104,6 +139,33 @@ func TestParseCapsCollectionName(t *testing.T) {
 	}
 	if strings.Contains(msg.Resource, "secret-token") || strings.Contains(attrs["collection"], "secret-token") {
 		t.Fatalf("metadata leaked document value: msg=%+v attrs=%+v", msg, attrs)
+	}
+}
+
+func TestParseOPMsgResponseStatusOK(t *testing.T) {
+	msg := Parse(opMsgResponseFrame(8, 7, 1, 0, "secret-response"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if !msg.IsResponse || msg.RequestID != 8 || msg.ResponseTo != 7 ||
+		msg.Status != statusOK || msg.StatusCode != 0 || msg.Error {
+		t.Fatalf("response = %+v", msg)
+	}
+	if strings.Contains(msg.Resource, "secret-response") || strings.Contains(msg.Status, "secret-response") {
+		t.Fatalf("response leaked document value: %+v", msg)
+	}
+}
+
+func TestParseOPMsgResponseStatusError(t *testing.T) {
+	msg := Parse(opMsgResponseFrame(8, 7, 0, 13, "secret-response"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if !msg.IsResponse || msg.Status != statusError || msg.StatusCode != 13 || !msg.Error {
+		t.Fatalf("response = %+v", msg)
+	}
+	if strings.Contains(msg.Resource, "secret-response") || strings.Contains(msg.Status, "secret-response") {
+		t.Fatalf("response leaked document value: %+v", msg)
 	}
 }
 

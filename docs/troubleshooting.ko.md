@@ -283,6 +283,7 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 - SQL/CQL에서 query 원문이 보이면 즉시 사용을 중단하고 redaction/fingerprint 경로를 수정한다.
 - Kafka, AMQP, NATS에서 payload, key/value, header, body가 보이면 사용을 중단한다.
 - MongoDB에서 document/filter/update body가 보이면 사용을 중단한다.
+- MongoDB semantic edge는 requestID/responseTo correlation으로 latency를 계산하므로, edge는 보이는데 latency가 0이면 response frame이 BPF에서 MongoDB로 분류되는지와 `enable_mongo_semantic` 설정을 함께 확인한다.
 
 AMQP와 Cassandra CQL demo 주의:
 

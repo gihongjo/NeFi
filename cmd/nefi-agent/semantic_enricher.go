@@ -35,6 +35,7 @@ const (
 	semanticSQLMaxConns     = 1024
 	semanticSQLMaxPending   = 64
 	semanticKafkaMaxEntries = 1024
+	semanticMongoMaxEntries = 1024
 	semanticCQLMaxEntries   = 1024
 	semanticHPACKMaxEntries = 1024
 )
@@ -126,6 +127,24 @@ type semanticKafkaEntry struct {
 	expiresAt  time.Time
 }
 
+type semanticMongoKey struct {
+	podName   string
+	pid       uint32
+	fd        uint32
+	requestID int32
+}
+
+type semanticMongoEntry struct {
+	operation  string
+	resource   string
+	command    string
+	database   string
+	collection string
+	truncated  bool
+	timestamp  uint64
+	expiresAt  time.Time
+}
+
 type semanticCQLKey struct {
 	podName  string
 	pid      uint32
@@ -153,6 +172,7 @@ type semanticEnricher struct {
 	redisCache    map[semanticConnKey][]semanticRedisEntry
 	sqlCache      map[semanticSQLKey][]semanticSQLEntry
 	kafkaCache    map[semanticKafkaKey]semanticKafkaEntry
+	mongoCache    map[semanticMongoKey]semanticMongoEntry
 	cqlCache      map[semanticCQLKey]semanticCQLEntry
 	hpackDecoders map[semanticConnKey]semanticHpackEntry
 	nextCleanup   time.Time
@@ -166,6 +186,7 @@ func newSemanticEnricher() *semanticEnricher {
 		redisCache:    make(map[semanticConnKey][]semanticRedisEntry),
 		sqlCache:      make(map[semanticSQLKey][]semanticSQLEntry),
 		kafkaCache:    make(map[semanticKafkaKey]semanticKafkaEntry),
+		mongoCache:    make(map[semanticMongoKey]semanticMongoEntry),
 		cqlCache:      make(map[semanticCQLKey]semanticCQLEntry),
 		hpackDecoders: make(map[semanticConnKey]semanticHpackEntry),
 		nextCleanup:   time.Now().Add(semanticCleanupInterval),
@@ -200,7 +221,7 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 	case model.ProtoNATS:
 		return e.enrichNATS(ev)
 	case model.ProtoMongo:
-		return e.enrichMongo(ev)
+		return e.enrichMongo(ev, podName)
 	case model.ProtoCQL:
 		return e.enrichCQL(ev, podName)
 	default:
@@ -800,21 +821,107 @@ func semanticStandaloneMetadata(protocol string, operation string, resource stri
 	}
 }
 
-func (e *semanticEnricher) enrichMongo(ev *model.DataEvent) agentgrpc.EventMetadata {
+func (e *semanticEnricher) enrichMongo(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
 	parsed := mongoparse.Parse(ev.Payload())
 	if parsed == nil {
 		return agentgrpc.EventMetadata{}
 	}
-	return semanticStandaloneMetadata(
-		model.SemanticProtocolMongoDB,
-		parsed.Operation,
-		parsed.Resource,
-		parsed.Status,
-		0,
-		false,
-		parsed.Truncated,
-		mongoparse.Attributes(parsed),
-	)
+	if parsed.IsResponse {
+		key := semanticMongoKey{podName: podName, pid: ev.PID, fd: ev.FD, requestID: parsed.ResponseTo}
+		entry, ok := e.popMongo(key)
+		if !ok {
+			return agentgrpc.EventMetadata{}
+		}
+		return mongoResponseMetadata(entry, parsed, ev.TimestampNs)
+	}
+
+	entry := semanticMongoEntry{
+		operation:  parsed.Operation,
+		resource:   parsed.Resource,
+		command:    parsed.Command,
+		database:   parsed.Database,
+		collection: parsed.Collection,
+		truncated:  parsed.Truncated,
+		timestamp:  ev.TimestampNs,
+		expiresAt:  time.Now().Add(semanticCacheTTL),
+	}
+	if parsed.RequestID != 0 {
+		key := semanticMongoKey{podName: podName, pid: ev.PID, fd: ev.FD, requestID: parsed.RequestID}
+		e.setMongo(key, entry)
+	}
+	return mongoRequestMetadata(entry)
+}
+
+func mongoRequestMetadata(entry semanticMongoEntry) agentgrpc.EventMetadata {
+	return agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolMongoDB,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticAttributes: mongoAttributes(entry, ""),
+		SemanticTruncated:  entry.truncated,
+	}
+}
+
+func mongoResponseMetadata(entry semanticMongoEntry, resp *mongoparse.Message, responseTs uint64) agentgrpc.EventMetadata {
+	result := model.SemanticResultSuccess
+	statusCode := resp.StatusCode
+	if resp.Error {
+		result = model.SemanticResultError
+		if statusCode == 0 {
+			statusCode = 1
+		}
+	}
+	md := agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolMongoDB,
+		SemanticOperation:  entry.operation,
+		SemanticResource:   entry.resource,
+		SemanticStatusCode: statusCode,
+		SemanticStatus:     resp.Status,
+		SemanticResult:     result,
+		SemanticAttributes: mongoAttributes(entry, resp.Status),
+		SemanticTruncated:  entry.truncated || resp.Truncated,
+	}
+	if entry.timestamp > 0 && responseTs >= entry.timestamp {
+		md.LatencyNs = responseTs - entry.timestamp
+	}
+	return md
+}
+
+func mongoAttributes(entry semanticMongoEntry, status string) map[string]string {
+	attrs := make(map[string]string, 5)
+	if entry.command != "" {
+		attrs["command"] = entry.command
+	}
+	if entry.database != "" {
+		attrs["database"] = entry.database
+	}
+	if entry.collection != "" {
+		attrs["collection"] = entry.collection
+	}
+	if status != "" {
+		attrs["status"] = status
+	}
+	if entry.truncated {
+		attrs["truncated"] = "true"
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
+func (e *semanticEnricher) setMongo(key semanticMongoKey, entry semanticMongoEntry) {
+	evictOneIfFull(e.mongoCache, key, semanticMongoMaxEntries)
+	e.mongoCache[key] = entry
+}
+
+func (e *semanticEnricher) popMongo(key semanticMongoKey) (semanticMongoEntry, bool) {
+	entry, ok := e.mongoCache[key]
+	if !ok {
+		return semanticMongoEntry{}, false
+	}
+	delete(e.mongoCache, key)
+	return entry, true
 }
 
 func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
@@ -1009,6 +1116,11 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 	for k, entry := range e.kafkaCache {
 		if now.After(entry.expiresAt) {
 			delete(e.kafkaCache, k)
+		}
+	}
+	for k, entry := range e.mongoCache {
+		if now.After(entry.expiresAt) {
+			delete(e.mongoCache, k)
 		}
 	}
 	for k, entry := range e.cqlCache {

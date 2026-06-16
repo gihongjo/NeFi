@@ -99,7 +99,7 @@ require_text scripts/k8s-smoke-test.sh "nats-trafficgen"
 
 echo "[ci] k8s smoke script supports optional MongoDB semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_MONGO"
-require_text scripts/k8s-smoke-test.sh "MongoDB semantic edge and detail"
+require_text scripts/k8s-smoke-test.sh "MongoDB semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "mongodb-trafficgen"
 
 echo "[ci] k8s smoke script supports optional Cassandra semantic checks"

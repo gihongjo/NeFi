@@ -247,10 +247,46 @@ func mongoSemanticBSONStringCommand(command string, collection string, trailingS
 }
 
 func mongoSemanticOPMsg(command string, collection string, trailingSecret string) []byte {
+	return mongoSemanticOPMsgWithIDs(1, 0, command, collection, trailingSecret)
+}
+
+func mongoSemanticOPMsgWithIDs(requestID int32, responseTo int32, command string, collection string, trailingSecret string) []byte {
 	body := make([]byte, 4)
 	body = append(body, 0)
 	body = append(body, mongoSemanticBSONStringCommand(command, collection, trailingSecret)...)
-	return mongoSemanticHeader(2013, 1, 0, body)
+	return mongoSemanticHeader(2013, requestID, responseTo, body)
+}
+
+func mongoSemanticBSONStatus(okValue int32, code int32, trailingSecret string) []byte {
+	body := make([]byte, 4)
+	body = append(body, 0x10)
+	body = append(body, []byte("ok")...)
+	body = append(body, 0)
+	body = binary.LittleEndian.AppendUint32(body, uint32(okValue))
+	if code != 0 {
+		body = append(body, 0x10)
+		body = append(body, []byte("code")...)
+		body = append(body, 0)
+		body = binary.LittleEndian.AppendUint32(body, uint32(code))
+	}
+	if trailingSecret != "" {
+		body = append(body, 0x02)
+		body = append(body, []byte("errmsg")...)
+		body = append(body, 0)
+		body = binary.LittleEndian.AppendUint32(body, uint32(len(trailingSecret)+1))
+		body = append(body, []byte(trailingSecret)...)
+		body = append(body, 0)
+	}
+	body = append(body, 0)
+	binary.LittleEndian.PutUint32(body[:4], uint32(len(body)))
+	return body
+}
+
+func mongoSemanticOPMsgResponse(requestID int32, responseTo int32, okValue int32, code int32, trailingSecret string) []byte {
+	body := make([]byte, 4)
+	body = append(body, 0)
+	body = append(body, mongoSemanticBSONStatus(okValue, code, trailingSecret)...)
+	return mongoSemanticHeader(2013, requestID, responseTo, body)
 }
 
 func cqlSemanticFrame(response bool, streamID int16, opcode byte, body []byte) []byte {
@@ -431,6 +467,16 @@ func TestSemanticEnricherCorrelationCachesAreBounded(t *testing.T) {
 	}
 	if len(enricher.kafkaCache) > semanticKafkaMaxEntries {
 		t.Fatalf("kafka cache len = %d, want <= %d", len(enricher.kafkaCache), semanticKafkaMaxEntries)
+	}
+
+	for i := 0; i < semanticMongoMaxEntries+16; i++ {
+		enricher.setMongo(
+			semanticMongoKey{podName: "pod", pid: 1, fd: 1, requestID: int32(i + 1)},
+			semanticMongoEntry{operation: "FIND", resource: "collection:orders", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.mongoCache) > semanticMongoMaxEntries {
+		t.Fatalf("mongo cache len = %d, want <= %d", len(enricher.mongoCache), semanticMongoMaxEntries)
 	}
 
 	for i := 0; i < semanticCQLMaxEntries+16; i++ {
@@ -1059,27 +1105,95 @@ func TestSemanticEnricherNATSPublishAndError(t *testing.T) {
 	}
 }
 
-func TestSemanticEnricherMongoOPMsgObserved(t *testing.T) {
+func TestSemanticEnricherMongoOPMsgResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 
-	ev := dataEventWithPayload(
+	req := dataEventWithPayload(
 		model.ProtoMongo,
 		650,
 		81,
 		12_000,
-		mongoSemanticOPMsg("find", "orders", "secret-token"),
+		mongoSemanticOPMsgWithIDs(101, 0, "find", "orders", "secret-token"),
 	)
-	md := enricher.enrich(ev, "mongo-client-abc12-def34")
-	if md.SemanticProtocol != model.SemanticProtocolMongoDB ||
-		md.SemanticOperation != "FIND" ||
-		md.SemanticResource != "collection:orders" ||
-		md.SemanticStatus != "OBSERVED" ||
-		md.SemanticResult != model.SemanticResultSuccess ||
-		md.SemanticAttributes["collection"] != "orders" {
-		t.Fatalf("metadata = %+v", md)
+	reqMD := enricher.enrich(req, "mongo-client-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
+		reqMD.SemanticOperation != "FIND" ||
+		reqMD.SemanticResource != "collection:orders" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown ||
+		reqMD.SemanticAttributes["collection"] != "orders" {
+		t.Fatalf("request metadata = %+v", reqMD)
 	}
-	if strings.Contains(md.SemanticResource, "secret-token") {
-		t.Fatalf("mongo resource leaked document value: %q", md.SemanticResource)
+	if strings.Contains(reqMD.SemanticResource, "secret-token") {
+		t.Fatalf("mongo request resource leaked document value: %q", reqMD.SemanticResource)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMongo,
+		650,
+		81,
+		18_500,
+		mongoSemanticOPMsgResponse(201, 101, 1, 0, "secret-response"),
+	)
+	respMD := enricher.enrich(resp, "mongo-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
+		respMD.SemanticOperation != "FIND" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["collection"] != "orders" ||
+		respMD.SemanticAttributes["status"] != "OK" {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 6_500 {
+		t.Fatalf("LatencyNs = %d, want 6500", respMD.LatencyNs)
+	}
+	if strings.Contains(respMD.SemanticResource, "secret-response") {
+		t.Fatalf("mongo response resource leaked document value: %q", respMD.SemanticResource)
+	}
+}
+
+func TestSemanticEnricherMongoErrorResponse(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoMongo,
+		651,
+		82,
+		12_000,
+		mongoSemanticOPMsgWithIDs(102, 0, "insert", "orders", "secret-token"),
+	)
+	_ = enricher.enrich(req, "mongo-client-abc12-def34")
+
+	resp := dataEventWithPayload(
+		model.ProtoMongo,
+		651,
+		82,
+		13_000,
+		mongoSemanticOPMsgResponse(202, 102, 0, 13, "secret-response"),
+	)
+	respMD := enricher.enrich(resp, "mongo-client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
+		respMD.SemanticOperation != "INSERT" ||
+		respMD.SemanticStatus != "ERROR" ||
+		respMD.SemanticStatusCode != 13 ||
+		respMD.SemanticResult != model.SemanticResultError {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherMongoSkipsUnmatchedResponse(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	resp := dataEventWithPayload(
+		model.ProtoMongo,
+		652,
+		83,
+		13_000,
+		mongoSemanticOPMsgResponse(203, 999, 1, 0, ""),
+	)
+	respMD := enricher.enrich(resp, "mongo-client-abc12-def34")
+	if respMD.SemanticProtocol != "" || respMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("unmatched response metadata = %+v, want empty", respMD)
 	}
 }
 
