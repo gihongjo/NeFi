@@ -290,9 +290,9 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 
 AMQP와 Cassandra CQL demo 주의:
 
-- `make demo-amqp-test`는 RabbitMQ endpoint로 Basic.Publish method frame을 보내 parser/topology 경로를 검증한다. 실제 broker가 publish를 accept했는지는 검증하지 않는다.
+- `make demo-amqp-test`는 RabbitMQ endpoint로 confirm-mode publish를 수행해 Basic.Publish/Basic.Ack latency correlation을 검증한다.
 - `make demo-cassandra-test`는 Alpine 기반 CQL sink로 request/response correlation과 latency를 검증한다. 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
-- 두 protocol의 운영 승격 전에는 실제 client/server workload로 별도 live smoke를 추가해야 한다.
+- Cassandra CQL은 운영 승격 전 실제 Cassandra server workload로 별도 live smoke를 추가해야 한다.
 
 ## 9. 로컬/CI 디스크 부족
 

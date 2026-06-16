@@ -102,11 +102,11 @@ production build를 고정한다. 실제 screenshot review를 대체하지는 �
 | MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `mongodb`, command/collection/status/latency summary, document/filter 미노출 |
 | Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/status/latency, CQL 원문 미노출 |
 
-AMQP와 Cassandra CQL의 선택형 smoke는 1차 frame capture 검증이다. AMQP는
-RabbitMQ endpoint로 Basic.Publish method frame을 보내 topology/parser 경로를
-검증하고, Cassandra CQL은 경량 sink로 request/response correlation과 latency를
-검증한다. 실제 broker/server가 application-level publish 또는 query를 정상
-accept했는지는 별도 후속 live smoke에서 확인해야 한다.
+AMQP 선택형 smoke는 RabbitMQ endpoint로 confirm-mode publish를 수행해
+Confirm.Select, Basic.Publish, Basic.Ack 기반 latency correlation을 검증한다.
+Cassandra CQL 선택형 smoke는 경량 sink로 request/response correlation과
+latency를 검증한다. Cassandra는 실제 서버가 query를 accept했는지까지는
+검증하지 않으므로 운영 승격 전 별도 live smoke가 필요하다.
 
 workspace-local Chromium 설치가 어렵거나 이미 설치된 Chromium 계열 브라우저를
 사용하려면 `make ui-topology-screenshot-existing-browser`를 사용한다. 예:

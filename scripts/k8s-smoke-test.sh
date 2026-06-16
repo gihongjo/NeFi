@@ -474,7 +474,12 @@ def is_amqp_edge(edge):
 
 
 def is_amqp_detail(detail):
-    if not detail or (detail.get("matched_events") or 0) <= 0:
+    if (
+        not detail
+        or (detail.get("matched_events") or 0) <= 0
+        or (detail.get("total_latency_samples") or 0) <= 0
+        or (detail.get("avg_latency_ms") or 0) <= 0
+    ):
         return False
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
@@ -483,6 +488,7 @@ def is_amqp_detail(detail):
             and method.get("method") == "PUBLISH"
             and "nefi.demo" in path
             and (method.get("total") or 0) > 0
+            and (method.get("avg_latency_ms") or 0) > 0
         ):
             return True
     return False
@@ -975,7 +981,7 @@ while time.time() < deadline:
 
 sql_expectation = ", PostgreSQL and MySQL semantic edges and latency details" if expect_sql else ""
 kafka_expectation = ", Kafka semantic edge and latency detail" if expect_kafka else ""
-amqp_expectation = ", AMQP semantic edge and detail" if expect_amqp else ""
+amqp_expectation = ", AMQP semantic edge and latency detail" if expect_amqp else ""
 nats_expectation = ", NATS semantic edge and latency detail" if expect_nats else ""
 mongo_expectation = ", MongoDB semantic edge and latency detail" if expect_mongo else ""
 cassandra_expectation = ", Cassandra semantic edge and latency detail" if expect_cassandra else ""

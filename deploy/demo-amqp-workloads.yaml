@@ -25,6 +25,11 @@ spec:
       containers:
         - name: rabbitmq
           image: docker.io/library/rabbitmq@sha256:d7af1c87c5f1eda13fcfca06db452bf3aeab6619fc3358b68535c0c02c4e52bc
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              value: nefi
+            - name: RABBITMQ_DEFAULT_PASS
+              value: nefi
           ports:
             - containerPort: 5672
               name: amqp
@@ -73,21 +78,110 @@ spec:
     spec:
       containers:
         - name: amqp-publisher
-          image: docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
-          command: ["/bin/sh", "-c"]
+          image: docker.io/library/python@sha256:585f88f854292ed2e4c84b96f7f5a21a20a13cb84efdde7a67639aae93f46206
+          command: ["python", "-u", "-c"]
           args:
             - |
-              while true; do
-                # AMQP 0-9-1 Basic.Publish method frame:
-                # channel=1, exchange=amq.topic, routing_key=nefi.demo, no content body.
-                printf '\001\000\001\000\000\000\033\000\074\000\050\000\000\011amq.topic\011nefi.demo\000\316' \
-                  | nc -w 2 rabbitmq 5672 >/dev/null 2>&1 || true
-                sleep 2
-              done
+              import socket
+              import struct
+              import time
+
+              FRAME_METHOD = 1
+              FRAME_HEADER = 2
+              FRAME_BODY = 3
+              FRAME_END = b"\xce"
+
+              def shortstr(value):
+                  data = value.encode("utf-8")
+                  return bytes([len(data)]) + data
+
+              def longstr(value):
+                  if isinstance(value, str):
+                      value = value.encode("utf-8")
+                  return struct.pack(">I", len(value)) + value
+
+              def frame(frame_type, channel, payload):
+                  return struct.pack(">BHI", frame_type, channel, len(payload)) + payload + FRAME_END
+
+              def method(channel, class_id, method_id, args=b""):
+                  return frame(FRAME_METHOD, channel, struct.pack(">HH", class_id, method_id) + args)
+
+              def recv_exact(sock, size):
+                  chunks = []
+                  remaining = size
+                  while remaining:
+                      chunk = sock.recv(remaining)
+                      if not chunk:
+                          raise RuntimeError("AMQP connection closed")
+                      chunks.append(chunk)
+                      remaining -= len(chunk)
+                  return b"".join(chunks)
+
+              def recv_frame(sock):
+                  header = recv_exact(sock, 7)
+                  frame_type, channel, size = struct.unpack(">BHI", header)
+                  payload = recv_exact(sock, size)
+                  end = recv_exact(sock, 1)
+                  if end != FRAME_END:
+                      raise RuntimeError("invalid AMQP frame end")
+                  return frame_type, channel, payload
+
+              def wait_method(sock, class_id, method_id, timeout=5):
+                  deadline = time.time() + timeout
+                  while time.time() < deadline:
+                      frame_type, channel, payload = recv_frame(sock)
+                      if frame_type != FRAME_METHOD or len(payload) < 4:
+                          continue
+                      got_class, got_method = struct.unpack(">HH", payload[:4])
+                      if got_class == class_id and got_method == method_id:
+                          return channel, payload[4:]
+                      if got_class == 60 and got_method == 120:
+                          raise RuntimeError("received Basic.Nack")
+                  raise TimeoutError(f"timed out waiting for AMQP {class_id}.{method_id}")
+
+              def publish_once():
+                  body = b"ping"
+                  with socket.create_connection(("rabbitmq", 5672), timeout=5) as sock:
+                      sock.settimeout(5)
+                      sock.sendall(b"AMQP\x00\x00\x09\x01")
+                      wait_method(sock, 10, 10)
+                      sock.sendall(method(
+                          0,
+                          10,
+                          11,
+                          b"\x00\x00\x00\x00"
+                          + shortstr("PLAIN")
+                          + longstr(b"\x00nefi\x00nefi")
+                          + shortstr("en_US"),
+                      ))
+                      _, tune = wait_method(sock, 10, 30)
+                      channel_max, frame_max, heartbeat = struct.unpack(">HIH", tune[:8])
+                      if channel_max == 0 or channel_max > 2047:
+                          channel_max = 2047
+                      if frame_max == 0 or frame_max > 131072:
+                          frame_max = 131072
+                      sock.sendall(method(0, 10, 31, struct.pack(">HIH", channel_max, frame_max, heartbeat)))
+                      sock.sendall(method(0, 10, 40, shortstr("/") + shortstr("") + b"\x00"))
+                      wait_method(sock, 10, 41)
+                      sock.sendall(method(1, 20, 10, shortstr("")))
+                      wait_method(sock, 20, 11)
+                      sock.sendall(method(1, 85, 10, b"\x00"))
+                      wait_method(sock, 85, 11)
+                      sock.sendall(method(1, 60, 40, b"\x00\x00" + shortstr("amq.topic") + shortstr("nefi.demo") + b"\x00"))
+                      sock.sendall(frame(FRAME_HEADER, 1, struct.pack(">HHQH", 60, 0, len(body), 0)))
+                      sock.sendall(frame(FRAME_BODY, 1, body))
+                      wait_method(sock, 60, 80)
+
+              while True:
+                  try:
+                      publish_once()
+                  except Exception as exc:
+                      print(f"amqp trafficgen error: {exc}", flush=True)
+                  time.sleep(2)
           resources:
             requests:
               cpu: 5m
-              memory: 16Mi
+              memory: 32Mi
             limits:
               cpu: 100m
-              memory: 64Mi
+              memory: 128Mi
