@@ -126,3 +126,41 @@ func TestParseUnterminatedQuotedIdentifierDoesNotPanic(t *testing.T) {
 		t.Fatalf("table = %q", msg.Request.Table)
 	}
 }
+
+func TestParseRejectsMalformedHeaders(t *testing.T) {
+	if msg := Parse([]byte{0x04, 0, 0, 1}); msg != nil {
+		t.Fatalf("short header Parse() = %+v, want nil", msg)
+	}
+
+	payload := cqlFrame(false, 12, opQuery, cqlLongString("SELECT * FROM accounts"))
+	payload[0] = 0x02
+	if msg := Parse(payload); msg != nil {
+		t.Fatalf("unsupported version Parse() = %+v, want nil", msg)
+	}
+
+	payload = cqlFrame(false, 12, opQuery, cqlLongString("SELECT * FROM accounts"))
+	payload[1] = 0xf0
+	if msg := Parse(payload); msg != nil {
+		t.Fatalf("invalid flags Parse() = %+v, want nil", msg)
+	}
+
+	payload = cqlFrame(false, 12, opQuery, cqlLongString("SELECT * FROM accounts"))
+	binary.BigEndian.PutUint32(payload[5:9], 0xffffffff)
+	if msg := Parse(payload); msg != nil {
+		t.Fatalf("negative body length Parse() = %+v, want nil", msg)
+	}
+}
+
+func TestParseRejectsMalformedLongString(t *testing.T) {
+	cases := map[string][]byte{
+		"missing length": {0, 0, 0},
+		"zero length":    {0, 0, 0, 0},
+		"negative size":  {0xff, 0xff, 0xff, 0xff},
+	}
+	for name, body := range cases {
+		msg := Parse(cqlFrame(false, 13, opQuery, body))
+		if msg != nil {
+			t.Fatalf("%s: Parse() = %+v, want nil", name, msg)
+		}
+	}
+}

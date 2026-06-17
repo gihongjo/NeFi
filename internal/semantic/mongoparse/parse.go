@@ -197,8 +197,7 @@ func firstBSONCommand(doc []byte) (command string, database string, collection s
 func parseResponseMessage(requestID int32, responseTo int32, opcode int32, body []byte, truncated bool) *Message {
 	status, statusCode, isError, ok, statusTruncated := responseStatus(opcode, body)
 	if !ok {
-		status = statusOK
-		statusCode = 0
+		return nil
 	}
 	return &Message{
 		Operation:  "RESPONSE",

@@ -358,3 +358,72 @@ func TestParseTruncatedRequest(t *testing.T) {
 		t.Fatal("Truncated = false, want true")
 	}
 }
+
+func TestParseRejectsMalformedRequestFrames(t *testing.T) {
+	cases := map[string][]byte{
+		"empty frame":           {0, 0, 0, 0},
+		"negative frame length": {0xff, 0xff, 0xff, 0xff},
+		"short request body":    {0, 0, 0, 1, 0},
+	}
+	for name, payload := range cases {
+		if msg := ParseRequest(payload); msg != nil {
+			t.Fatalf("%s: ParseRequest() = %+v, want nil", name, msg)
+		}
+	}
+
+	body := make([]byte, 0, 8)
+	body = binary.BigEndian.AppendUint16(body, uint16(APIProduce))
+	body = binary.BigEndian.AppendUint16(body, 33)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	if msg := ParseRequest(kafkaFrame(body)); msg != nil {
+		t.Fatalf("unsupported version: ParseRequest() = %+v, want nil", msg)
+	}
+
+	body = body[:0]
+	body = binary.BigEndian.AppendUint16(body, uint16(APIProduce))
+	body = binary.BigEndian.AppendUint16(body, 2)
+	body = binary.BigEndian.AppendUint32(body, 0xffffffff)
+	if msg := ParseRequest(kafkaFrame(body)); msg != nil {
+		t.Fatalf("negative correlation id: ParseRequest() = %+v, want nil", msg)
+	}
+
+	body = body[:0]
+	body = binary.BigEndian.AppendUint16(body, uint16(APIProduce))
+	body = binary.BigEndian.AppendUint16(body, 9)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = append(body, kafkaCompactNullableString("client-a")...)
+	body = append(body, 0x80) // incomplete tagged-field count varint
+	if msg := ParseRequest(kafkaFrame(body)); msg != nil {
+		t.Fatalf("malformed flexible header: ParseRequest() = %+v, want nil", msg)
+	}
+}
+
+func TestParseRejectsMalformedResponseFrames(t *testing.T) {
+	cases := map[string][]byte{
+		"empty frame":           {0, 0, 0, 0},
+		"negative frame length": {0xff, 0xff, 0xff, 0xff},
+		"short response body":   {0, 0, 0, 1, 0},
+	}
+	for name, payload := range cases {
+		if msg := ParseResponse(payload, APIProduce); msg != nil {
+			t.Fatalf("%s: ParseResponse() = %+v, want nil", name, msg)
+		}
+		if correlationID, ok := ParseResponseCorrelationID(payload); ok {
+			t.Fatalf("%s: ParseResponseCorrelationID() = %d/%v, want false", name, correlationID, ok)
+		}
+	}
+
+	body := []byte{0xff, 0xff, 0xff, 0xff}
+	payload := kafkaFrame(body)
+	if msg := ParseResponse(payload, APIProduce); msg != nil {
+		t.Fatalf("negative correlation id: ParseResponse() = %+v, want nil", msg)
+	}
+	if correlationID, ok := ParseResponseCorrelationID(payload); ok {
+		t.Fatalf("negative correlation id: ParseResponseCorrelationID() = %d/%v, want false", correlationID, ok)
+	}
+
+	body = []byte{0, 0, 0, 1, 0x80} // incomplete flexible response tagged-field count
+	if msg := ParseResponseWithVersion(kafkaFrame(body), APIProduce, 9); msg != nil {
+		t.Fatalf("malformed flexible response header: ParseResponseWithVersion() = %+v, want nil", msg)
+	}
+}

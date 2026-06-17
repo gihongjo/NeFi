@@ -191,3 +191,51 @@ func TestParseCompressedMarksTruncated(t *testing.T) {
 		t.Fatalf("message = %+v", msg)
 	}
 }
+
+func TestParseRejectsMalformedHeaders(t *testing.T) {
+	if msg := Parse([]byte{1, 2, 3}); msg != nil {
+		t.Fatalf("short header Parse() = %+v, want nil", msg)
+	}
+
+	payload := make([]byte, 16)
+	binary.LittleEndian.PutUint32(payload[0:4], 15)
+	binary.LittleEndian.PutUint32(payload[12:16], uint32(opMsg))
+	if msg := Parse(payload); msg != nil {
+		t.Fatalf("short declared message length Parse() = %+v, want nil", msg)
+	}
+
+	binary.LittleEndian.PutUint32(payload[0:4], 0xffffffff)
+	if msg := Parse(payload); msg != nil {
+		t.Fatalf("negative declared message length Parse() = %+v, want nil", msg)
+	}
+}
+
+func TestParseRejectsMalformedOPMsgBody(t *testing.T) {
+	body := make([]byte, 4)
+	body = append(body, 0x7f) // unknown OP_MSG section kind
+	if msg := Parse(mongoHeader(opMsg, 4, 0, body)); msg != nil {
+		t.Fatalf("unknown section kind Parse() = %+v, want nil", msg)
+	}
+
+	body = make([]byte, 4)
+	body = append(body, opMsgSectionBody)
+	body = binary.LittleEndian.AppendUint32(body, 4) // invalid BSON document length
+	if msg := Parse(mongoHeader(opMsg, 5, 0, body)); msg != nil {
+		t.Fatalf("invalid BSON body Parse() = %+v, want nil", msg)
+	}
+}
+
+func TestParseRejectsMalformedOPMsgResponse(t *testing.T) {
+	body := make([]byte, 4)
+	body = append(body, opMsgSectionBody)
+	body = binary.LittleEndian.AppendUint32(body, 4) // invalid BSON document length
+	if msg := Parse(mongoHeader(opMsg, 8, 7, body)); msg != nil {
+		t.Fatalf("invalid BSON response Parse() = %+v, want nil", msg)
+	}
+
+	body = make([]byte, 4)
+	body = append(body, 0x7f) // unknown OP_MSG section kind
+	if msg := Parse(mongoHeader(opMsg, 9, 7, body)); msg != nil {
+		t.Fatalf("unknown response section kind Parse() = %+v, want nil", msg)
+	}
+}
