@@ -229,6 +229,7 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 - `make demo-sql-up`으로 `postgres`, `postgres-trafficgen`, `mysql`, `mysql-trafficgen`을 추가한다.
 - MySQL client demo는 plaintext parser 검증을 위해 `--ssl-mode=DISABLED`를 명시한다.
 - `make demo-sql-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_SQL=1`로 PostgreSQL/MySQL semantic edge와 latency detail을 요구한다.
+- `make demo-sql-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-sql-down`으로 SQL demo workload만 제거한다.
 
 Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분리한다.
@@ -236,6 +237,7 @@ Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분�
 - agent canary 설정에서 `enable_kafka_semantic=true`를 명시적으로 켠다.
 - `make demo-kafka-up`으로 plaintext single broker와 `kafka-trafficgen` producer loop를 추가한다.
 - `make demo-kafka-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_KAFKA=1`로 Kafka Produce semantic edge와 latency detail을 요구한다.
+- `make demo-kafka-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-kafka-down`으로 Kafka demo workload만 제거한다.
 
 AMQP 검증도 기본 demo에 포함하지 않고 선택형 AMQP demo로 분리한다.
@@ -244,6 +246,7 @@ AMQP 검증도 기본 demo에 포함하지 않고 선택형 AMQP demo로 분리�
 - `make demo-amqp-up`으로 RabbitMQ endpoint와 `amqp-trafficgen` confirm-mode publish loop를 추가한다.
 - `make demo-amqp-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_AMQP=1`로 AMQP publish semantic edge와 latency detail을 요구한다.
 - 이 smoke는 Confirm.Select, Basic.Publish, Basic.Ack 기반 metadata-only correlation을 실제 broker 경로에서 검증한다.
+- `make demo-amqp-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-amqp-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-amqp-down`으로 AMQP demo workload만 제거한다.
 
 NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리한다.
@@ -251,6 +254,7 @@ NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리�
 - agent canary 설정에서 `enable_nats_semantic=true`를 명시적으로 켠다.
 - `make demo-nats-up`으로 plaintext NATS server와 `nats-trafficgen` request-reply loop를 추가한다.
 - `make demo-nats-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_NATS=1`로 NATS request semantic edge와 latency detail을 요구한다.
+- `make demo-nats-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-nats-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-nats-down`으로 NATS demo workload만 제거한다.
 
 MongoDB 검증도 기본 demo에 포함하지 않고 선택형 MongoDB demo로 분리한다.
@@ -258,6 +262,7 @@ MongoDB 검증도 기본 demo에 포함하지 않고 선택형 MongoDB demo로 �
 - agent canary 설정에서 `enable_mongo_semantic=true`를 명시적으로 켠다.
 - `make demo-mongo-up`으로 plaintext MongoDB server와 `mongodb-trafficgen` `mongosh` loop를 추가한다.
 - `make demo-mongo-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_MONGO=1`로 MongoDB command semantic edge, `demo_items` collection detail, latency detail을 요구한다.
+- `make demo-mongo-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-mongo-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-mongo-down`으로 MongoDB demo workload만 제거한다.
 
 Cassandra 검증도 기본 demo에 포함하지 않고 선택형 Cassandra CQL demo로 분리한다.
@@ -266,6 +271,7 @@ Cassandra 검증도 기본 demo에 포함하지 않고 선택형 Cassandra CQL d
 - `make demo-cassandra-up`으로 Alpine 기반 `cassandra-sink`와 `cassandra-trafficgen` CQL frame loop를 추가한다.
 - `make demo-cassandra-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_CASSANDRA=1`로 CQL request/response correlation, latency sample, `query:` fingerprint detail을 요구한다.
 - 이 smoke는 parser/topology의 metadata-only CQL frame capture와 request/response correlation을 검증하는 1차 단계이며, 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
+- `make demo-cassandra-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-cassandra-down`으로 Cassandra CQL demo workload만 제거한다.
 
 Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smoke를 별도로 실행한다.
@@ -273,6 +279,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 - `make demo-cassandra-live-up`으로 `cassandra-live` server와 `cassandra-live-trafficgen` `cqlsh` loop를 추가한다.
 - `make demo-cassandra-live-test`는 같은 smoke 기준을 `cassandra-live-trafficgen -> cassandra-live` edge에 적용해 실제 Cassandra가 `CREATE KEYSPACE`, `CREATE TABLE`, `INSERT`, `SELECT`를 accept하는 경로를 검증한다.
 - live target은 Cassandra JVM 비용이 크므로 기본 선택형 demo와 분리하고, canary node와 short soak에서만 사용한다.
+- `make demo-cassandra-live-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-live-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-cassandra-live-down`으로 live Cassandra workload만 제거한다.
 
 공통 검증:

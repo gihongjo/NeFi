@@ -156,8 +156,8 @@ expect_amqp = sys.argv[7] == "1"
 expect_nats = sys.argv[8] == "1"
 expect_mongo = sys.argv[9] == "1"
 expect_cassandra = sys.argv[10] == "1"
-cassandra_src = os.environ.get("NEFI_SMOKE_CASSANDRA_SRC", f"{demo_ns}/cassandra-trafficgen")
-cassandra_dst_contains = os.environ.get("NEFI_SMOKE_CASSANDRA_DST_CONTAINS", "cassandra-sink")
+cassandra_src = os.environ.get("NEFI_SMOKE_CASSANDRA_SRC") or f"{demo_ns}/cassandra-trafficgen"
+cassandra_dst_contains = os.environ.get("NEFI_SMOKE_CASSANDRA_DST_CONTAINS") or "cassandra-sink"
 base = f"http://127.0.0.1:{port}"
 deadline = time.time() + wait_seconds
 

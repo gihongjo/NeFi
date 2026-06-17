@@ -9,13 +9,13 @@
         ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
-        demo-sql-up demo-sql-test demo-sql-down \
-        demo-kafka-up demo-kafka-test demo-kafka-down \
-        demo-amqp-up demo-amqp-test demo-amqp-down \
-        demo-nats-up demo-nats-test demo-nats-down \
-        demo-mongo-up demo-mongo-test demo-mongo-down \
-        demo-cassandra-up demo-cassandra-test demo-cassandra-down \
-        demo-cassandra-live-up demo-cassandra-live-test demo-cassandra-live-down \
+        demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
+        demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
+        demo-amqp-up demo-amqp-test demo-amqp-overhead demo-amqp-soak demo-amqp-down \
+        demo-nats-up demo-nats-test demo-nats-overhead demo-nats-soak demo-nats-down \
+        demo-mongo-up demo-mongo-test demo-mongo-overhead demo-mongo-soak demo-mongo-down \
+        demo-cassandra-up demo-cassandra-test demo-cassandra-overhead demo-cassandra-soak demo-cassandra-down \
+        demo-cassandra-live-up demo-cassandra-live-test demo-cassandra-live-overhead demo-cassandra-live-soak demo-cassandra-live-down \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -347,6 +347,12 @@ demo-sql-up:
 demo-sql-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_SQL=1 scripts/k8s-smoke-test.sh
 
+demo-sql-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) scripts/k8s-overhead-check.sh
+
+demo-sql-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_SQL=1 scripts/k8s-soak-test.sh
+
 demo-sql-down:
 	$(KUBECTL) delete -f deploy/demo-sql-workloads.yaml --ignore-not-found
 
@@ -357,6 +363,12 @@ demo-kafka-up:
 
 demo-kafka-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_KAFKA=1 scripts/k8s-smoke-test.sh
+
+demo-kafka-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) scripts/k8s-overhead-check.sh
+
+demo-kafka-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_KAFKA=1 scripts/k8s-soak-test.sh
 
 demo-kafka-down:
 	$(KUBECTL) delete -f deploy/demo-kafka-workloads.yaml --ignore-not-found
@@ -369,6 +381,12 @@ demo-amqp-up:
 demo-amqp-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_AMQP=1 scripts/k8s-smoke-test.sh
 
+demo-amqp-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) scripts/k8s-overhead-check.sh
+
+demo-amqp-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_AMQP=1 scripts/k8s-soak-test.sh
+
 demo-amqp-down:
 	$(KUBECTL) delete -f deploy/demo-amqp-workloads.yaml --ignore-not-found
 
@@ -379,6 +397,12 @@ demo-nats-up:
 
 demo-nats-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_NATS=1 scripts/k8s-smoke-test.sh
+
+demo-nats-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) scripts/k8s-overhead-check.sh
+
+demo-nats-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_NATS=1 scripts/k8s-soak-test.sh
 
 demo-nats-down:
 	$(KUBECTL) delete -f deploy/demo-nats-workloads.yaml --ignore-not-found
@@ -391,6 +415,12 @@ demo-mongo-up:
 demo-mongo-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_MONGO=1 scripts/k8s-smoke-test.sh
 
+demo-mongo-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) scripts/k8s-overhead-check.sh
+
+demo-mongo-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_MONGO=1 scripts/k8s-soak-test.sh
+
 demo-mongo-down:
 	$(KUBECTL) delete -f deploy/demo-mongo-workloads.yaml --ignore-not-found
 
@@ -402,6 +432,12 @@ demo-cassandra-up:
 demo-cassandra-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_CASSANDRA=1 scripts/k8s-smoke-test.sh
 
+demo-cassandra-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) scripts/k8s-overhead-check.sh
+
+demo-cassandra-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_CASSANDRA=1 scripts/k8s-soak-test.sh
+
 demo-cassandra-down:
 	$(KUBECTL) delete -f deploy/demo-cassandra-workloads.yaml --ignore-not-found
 
@@ -412,6 +448,12 @@ demo-cassandra-live-up:
 
 demo-cassandra-live-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_WAIT_SECONDS=$${NEFI_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SMOKE_CASSANDRA_SRC=$(DEMO_NAMESPACE)/cassandra-live-trafficgen NEFI_SMOKE_CASSANDRA_DST_CONTAINS=cassandra-live scripts/k8s-smoke-test.sh
+
+demo-cassandra-live-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) scripts/k8s-overhead-check.sh
+
+demo-cassandra-live-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SOAK_SMOKE_WAIT_SECONDS=$${NEFI_SOAK_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SMOKE_CASSANDRA_SRC=$(DEMO_NAMESPACE)/cassandra-live-trafficgen NEFI_SMOKE_CASSANDRA_DST_CONTAINS=cassandra-live scripts/k8s-soak-test.sh
 
 demo-cassandra-live-down:
 	$(KUBECTL) delete -f deploy/demo-cassandra-live-workloads.yaml --ignore-not-found
@@ -526,24 +568,38 @@ help:
 	@echo "  make demo-down                   Delete demo workloads"
 	@echo "  make demo-sql-up                 Apply optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL/MySQL; requires demo-up and enable_sql_semantic=true"
+	@echo "  make demo-sql-overhead           Check overhead after PostgreSQL/MySQL protocol demo traffic"
+	@echo "  make demo-sql-soak               Run soak with PostgreSQL/MySQL smoke expectations"
 	@echo "  make demo-sql-down               Delete optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-kafka-up               Apply optional Kafka protocol demo workloads"
 	@echo "  make demo-kafka-test             Smoke-test base demo plus Kafka; requires demo-up and enable_kafka_semantic=true"
+	@echo "  make demo-kafka-overhead         Check overhead after Kafka protocol demo traffic"
+	@echo "  make demo-kafka-soak             Run soak with Kafka smoke expectations"
 	@echo "  make demo-kafka-down             Delete optional Kafka protocol demo workloads"
 	@echo "  make demo-amqp-up                Apply optional AMQP protocol demo workloads"
 	@echo "  make demo-amqp-test              Smoke-test base demo plus AMQP; requires demo-up and enable_amqp_semantic=true"
+	@echo "  make demo-amqp-overhead          Check overhead after AMQP protocol demo traffic"
+	@echo "  make demo-amqp-soak              Run soak with AMQP smoke expectations"
 	@echo "  make demo-amqp-down              Delete optional AMQP protocol demo workloads"
 	@echo "  make demo-nats-up                Apply optional NATS protocol demo workloads"
 	@echo "  make demo-nats-test              Smoke-test base demo plus NATS; requires demo-up and enable_nats_semantic=true"
+	@echo "  make demo-nats-overhead          Check overhead after NATS protocol demo traffic"
+	@echo "  make demo-nats-soak              Run soak with NATS smoke expectations"
 	@echo "  make demo-nats-down              Delete optional NATS protocol demo workloads"
 	@echo "  make demo-mongo-up               Apply optional MongoDB protocol demo workloads"
 	@echo "  make demo-mongo-test             Smoke-test base demo plus MongoDB; requires demo-up and enable_mongo_semantic=true"
+	@echo "  make demo-mongo-overhead         Check overhead after MongoDB protocol demo traffic"
+	@echo "  make demo-mongo-soak             Run soak with MongoDB smoke expectations"
 	@echo "  make demo-mongo-down             Delete optional MongoDB protocol demo workloads"
 	@echo "  make demo-cassandra-up           Apply optional Cassandra CQL protocol demo workloads"
 	@echo "  make demo-cassandra-test         Smoke-test base demo plus Cassandra CQL; requires demo-up and enable_cassandra_semantic=true"
+	@echo "  make demo-cassandra-overhead     Check overhead after Cassandra CQL protocol demo traffic"
+	@echo "  make demo-cassandra-soak         Run soak with Cassandra CQL smoke expectations"
 	@echo "  make demo-cassandra-down         Delete optional Cassandra CQL protocol demo workloads"
 	@echo "  make demo-cassandra-live-up      Apply optional live Cassandra server/client protocol demo workloads"
 	@echo "  make demo-cassandra-live-test    Smoke-test base demo plus live Cassandra CQL; requires demo-up and enable_cassandra_semantic=true"
+	@echo "  make demo-cassandra-live-overhead  Check overhead after live Cassandra CQL traffic"
+	@echo "  make demo-cassandra-live-soak    Run soak with live Cassandra CQL smoke expectations"
 	@echo "  make demo-cassandra-live-down    Delete optional live Cassandra CQL protocol demo workloads"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"

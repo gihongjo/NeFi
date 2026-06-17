@@ -222,36 +222,50 @@ canary node에서 하나씩 켜고 선택형 demo smoke를 실행한다.
 # PostgreSQL/MySQL
 make demo-sql-up
 make demo-sql-test
+make demo-sql-overhead
+NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak
 make demo-sql-down
 
 # Kafka
 make demo-kafka-up
 make demo-kafka-test
+make demo-kafka-overhead
+NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-soak
 make demo-kafka-down
 
 # AMQP
 make demo-amqp-up
 make demo-amqp-test
+make demo-amqp-overhead
+NEFI_SOAK_DURATION_SECONDS=60 make demo-amqp-soak
 make demo-amqp-down
 
 # NATS
 make demo-nats-up
 make demo-nats-test
+make demo-nats-overhead
+NEFI_SOAK_DURATION_SECONDS=60 make demo-nats-soak
 make demo-nats-down
 
 # MongoDB
 make demo-mongo-up
 make demo-mongo-test
+make demo-mongo-overhead
+NEFI_SOAK_DURATION_SECONDS=60 make demo-mongo-soak
 make demo-mongo-down
 
 # Cassandra CQL
 make demo-cassandra-up
 make demo-cassandra-test
+make demo-cassandra-overhead
+NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-soak
 make demo-cassandra-down
 
 # Cassandra CQL live server/client smoke
 make demo-cassandra-live-up
 make demo-cassandra-live-test
+make demo-cassandra-live-overhead
+NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-live-soak
 make demo-cassandra-live-down
 ```
 
@@ -277,7 +291,7 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 - 선택한 protocol label이 `/api/v1/topology` edge의 `protocols[]`에 나타난다.
 - `/api/v1/topology/edge/latency`에 protocol별 operation/resource summary가 나타난다.
 - `/api/v1/events`와 `/ws`에 raw `payload` 필드, SQL 원문, message body, MongoDB document, Cassandra CQL 원문이 노출되지 않는다.
-- `make demo-overhead`에서 drop/reserve failure delta가 0이다.
+- protocol별 `*-overhead`와 짧은 `*-soak`에서 drop/reserve failure delta가 0이다.
 
 문제가 있으면:
 

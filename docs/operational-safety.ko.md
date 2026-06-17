@@ -119,6 +119,20 @@ server subscriber/client drop counter는 운영 metrics가 연결된 경로에�
 NEFI_SOAK_DURATION_SECONDS=60 make demo-soak
 ```
 
+선택형 protocol을 canary에서 켠 경우에는 protocol별 smoke expectation을 포함한
+target을 사용한다. 예를 들어 Kafka는 다음처럼 실행한다.
+
+```bash
+make demo-kafka-test
+make demo-kafka-overhead
+NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-soak
+```
+
+PostgreSQL/MySQL, AMQP, NATS, MongoDB, Cassandra CQL도 같은 패턴의
+`demo-<protocol>-overhead`와 `demo-<protocol>-soak` target을 가진다.
+live Cassandra 검증은 `demo-cassandra-live-*` target을 사용하며, JVM 비용이
+크므로 canary node와 짧은 soak에서만 실행한다.
+
 환경변수:
 
 - `NEFI_SOAK_DURATION_SECONDS`: 기본 1800초

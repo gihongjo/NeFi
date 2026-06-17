@@ -157,15 +157,15 @@ make demo-test
 구현되어 있지만 운영 기본값은 꺼져 있다. 이 protocol들은 canary에서 명시
 flag를 켠 뒤 선택형 demo로 검증한다.
 
-| Protocol | Enable flag | Demo | Smoke |
-| --- | --- | --- | --- |
-| PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` |
-| Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` |
-| AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` |
-| NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` |
-| MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` |
-| Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` |
-| Cassandra CQL live | `enable_cassandra_semantic=true` | `make demo-cassandra-live-up` | `make demo-cassandra-live-test` |
+| Protocol | Enable flag | Demo | Smoke | Overhead/soak |
+| --- | --- | --- | --- | --- |
+| PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `make demo-sql-overhead`, `make demo-sql-soak` |
+| Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `make demo-kafka-overhead`, `make demo-kafka-soak` |
+| AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `make demo-amqp-overhead`, `make demo-amqp-soak` |
+| NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `make demo-nats-overhead`, `make demo-nats-soak` |
+| MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `make demo-mongo-overhead`, `make demo-mongo-soak` |
+| Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` | `make demo-cassandra-overhead`, `make demo-cassandra-soak` |
+| Cassandra CQL live | `enable_cassandra_semantic=true` | `make demo-cassandra-live-up` | `make demo-cassandra-live-test` | `make demo-cassandra-live-overhead`, `make demo-cassandra-live-soak` |
 
 공통 절차:
 
@@ -191,7 +191,7 @@ make demo-sql-down
 - 선택한 protocol label이 `/api/v1/topology` edge의 `protocols[]`에 나타난다.
 - `/api/v1/topology/edge/latency`에 operation/resource/status/latency summary가 나타난다.
 - SQL 원문, message body, Redis value, Kafka payload/key/value, AMQP/NATS body, MongoDB document, Cassandra CQL 원문은 `/api/v1/events`, `/ws`, UI detail에 노출되지 않는다.
-- `make demo-overhead`에서 drop/reserve failure delta가 0이다.
+- protocol별 `*-overhead`와 짧은 `NEFI_SOAK_DURATION_SECONDS=60 make <protocol>-soak`에서 drop/reserve failure delta가 0이다.
 
 AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlation을
 검증한다. Cassandra 기본 demo는 경량 CQL sink로 parser/topology 경로를 빠르게
