@@ -84,8 +84,9 @@ require_text scripts/k8s-smoke-test.sh "mysql-trafficgen"
 
 echo "[ci] k8s smoke script supports optional Kafka semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_KAFKA"
-require_text scripts/k8s-smoke-test.sh "Kafka semantic edge and latency detail"
+require_text scripts/k8s-smoke-test.sh "Kafka Produce/FETCH semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "kafka-trafficgen"
+require_text scripts/k8s-smoke-test.sh '"PRODUCE", "FETCH"'
 
 echo "[ci] k8s smoke script supports optional AMQP semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_AMQP"
@@ -113,6 +114,7 @@ echo "[ci] optional protocol demo manifests are digest-pinned and wired to Makef
 require_text deploy/demo-sql-workloads.yaml "docker.io/library/postgres@sha256:"
 require_text deploy/demo-sql-workloads.yaml "docker.io/library/mysql@sha256:"
 require_text deploy/demo-kafka-workloads.yaml "docker.io/apache/kafka@sha256:"
+require_text deploy/demo-kafka-workloads.yaml "kafka-consumer"
 require_text deploy/demo-amqp-workloads.yaml "docker.io/library/rabbitmq@sha256:"
 require_text deploy/demo-amqp-workloads.yaml "docker.io/library/python@sha256:"
 require_text deploy/demo-nats-workloads.yaml "docker.io/library/nats@sha256:"

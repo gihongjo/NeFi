@@ -572,7 +572,7 @@ help:
 	@echo "  make demo-sql-soak               Run soak with PostgreSQL/MySQL smoke expectations"
 	@echo "  make demo-sql-down               Delete optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-kafka-up               Apply optional Kafka protocol demo workloads"
-	@echo "  make demo-kafka-test             Smoke-test base demo plus Kafka; requires demo-up and enable_kafka_semantic=true"
+	@echo "  make demo-kafka-test             Smoke-test base demo plus Kafka Produce/FETCH; requires demo-up and enable_kafka_semantic=true"
 	@echo "  make demo-kafka-overhead         Check overhead after Kafka protocol demo traffic"
 	@echo "  make demo-kafka-soak             Run soak with Kafka smoke expectations"
 	@echo "  make demo-kafka-down             Delete optional Kafka protocol demo workloads"

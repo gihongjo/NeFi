@@ -141,3 +141,33 @@ spec:
             limits:
               cpu: 300m
               memory: 384Mi
+        - name: kafka-consumer
+          image: docker.io/apache/kafka@sha256:4ceccc577f03f51f6af8dbfda55194d0d892f4fa7913ffbded567ce3895622ed
+          env:
+            - name: KAFKA_HEAP_OPTS
+              value: -Xms64m -Xmx128m
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              until /opt/kafka/bin/kafka-topics.sh \
+                --bootstrap-server kafka:9092 \
+                --describe \
+                --topic nefi-demo >/dev/null 2>&1; do
+                sleep 2
+              done
+              while true; do
+                /opt/kafka/bin/kafka-console-consumer.sh \
+                  --bootstrap-server kafka:9092 \
+                  --topic nefi-demo \
+                  --group nefi-demo-consumer \
+                  --timeout-ms 30000 >/dev/null || true
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 384Mi

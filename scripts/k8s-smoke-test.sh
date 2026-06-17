@@ -455,16 +455,17 @@ def is_kafka_edge(edge):
 def is_kafka_latency_detail(detail):
     if not detail or (detail.get("sample_count") or 0) <= 0:
         return False
+    found_methods = set()
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
         if (
             method.get("protocol") == "kafka"
-            and method.get("method") == "PRODUCE"
+            and method.get("method") in ("PRODUCE", "FETCH")
             and "nefi-demo" in path
             and (method.get("total") or 0) > 0
         ):
-            return True
-    return False
+            found_methods.add(method.get("method"))
+    return {"PRODUCE", "FETCH"}.issubset(found_methods)
 
 
 def is_amqp_edge(edge):
@@ -986,7 +987,7 @@ while time.time() < deadline:
     time.sleep(5)
 
 sql_expectation = ", PostgreSQL and MySQL semantic edges and latency details" if expect_sql else ""
-kafka_expectation = ", Kafka semantic edge and latency detail" if expect_kafka else ""
+kafka_expectation = ", Kafka Produce/FETCH semantic edge and latency detail" if expect_kafka else ""
 amqp_expectation = ", AMQP semantic edge and latency detail" if expect_amqp else ""
 nats_expectation = ", NATS semantic edge and latency detail" if expect_nats else ""
 mongo_expectation = ", MongoDB semantic edge and latency detail" if expect_mongo else ""

@@ -218,7 +218,7 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 | DNS | dnsutils 또는 busybox nslookup loop | DNS semantic edge와 rcode summary 표시 |
 | Redis | 기존 redis demo 확장 | Redis command summary와 TCP fallback 병합 |
 | PostgreSQL/MySQL | 경량 DB + client loop | SQL operation summary와 query 원문 미노출 |
-| Kafka | single broker + producer 우선, consumer live smoke는 후속 | Produce topic summary와 broker edge 표시. FETCH consumer direction은 parser/agent 단위에서 먼저 고정 |
+| Kafka | single broker + producer/consumer | Produce/FETCH topic summary와 broker edge 표시 |
 | AMQP/NATS | AMQP confirm-mode publisher + NATS broker/client | AMQP/NATS latency summary 표시 |
 | MongoDB/Cassandra | MongoDB server/client + CQL frame smoke + optional live Cassandra | command/operation summary 표시 |
 
@@ -235,9 +235,9 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분리한다.
 
 - agent canary 설정에서 `enable_kafka_semantic=true`를 명시적으로 켠다.
-- `make demo-kafka-up`으로 plaintext single broker와 `kafka-trafficgen` producer loop를 추가한다.
-- `make demo-kafka-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_KAFKA=1`로 Kafka Produce semantic edge와 latency detail을 요구한다.
-- Kafka parser와 agent semantic enricher는 Produce/FETCH를 metadata-only로 처리하고 `direction=producer|consumer` attribute를 생성한다. 현재 Kubernetes smoke는 Produce live 경로를 우선 검증하며, consumer Fetch workload smoke는 후속 단계에서 추가한다.
+- `make demo-kafka-up`으로 plaintext single broker와 `kafka-trafficgen` producer/consumer loop를 추가한다.
+- `make demo-kafka-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_KAFKA=1`로 Kafka Produce/FETCH semantic edge와 latency detail을 요구한다.
+- Kafka parser와 agent semantic enricher는 Produce/FETCH를 metadata-only로 처리하고 `direction=producer|consumer` attribute를 생성한다.
 - `make demo-kafka-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-kafka-down`으로 Kafka demo workload만 제거한다.
 
