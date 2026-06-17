@@ -193,6 +193,37 @@ func TestSemanticProtocolAttributeKeys(t *testing.T) {
 	}
 }
 
+func TestRangeSemanticProtocolAttributeKeys(t *testing.T) {
+	var got []string
+	ok := RangeSemanticProtocolAttributeKeys(SemanticProtocolKafka, func(key string) bool {
+		got = append(got, key)
+		return true
+	})
+	want := []string{"api", "direction", "topic", "status", "truncated"}
+	if !ok || !reflect.DeepEqual(got, want) {
+		t.Fatalf("RangeSemanticProtocolAttributeKeys(kafka) ok=%v keys=%+v, want %+v", ok, got, want)
+	}
+
+	calls := 0
+	ok = RangeSemanticProtocolAttributeKeys(SemanticProtocolKafka, func(key string) bool {
+		calls++
+		return false
+	})
+	if !ok || calls != 1 {
+		t.Fatalf("RangeSemanticProtocolAttributeKeys stop ok=%v calls=%d, want ok=true calls=1", ok, calls)
+	}
+
+	if RangeSemanticProtocolAttributeKeys(SemanticProtocolHTTP, func(string) bool { return true }) {
+		t.Fatalf("HTTP has no protocol-specific attribute allowlist")
+	}
+	if RangeSemanticProtocolAttributeKeys("unknown", func(string) bool { return true }) {
+		t.Fatalf("unknown protocol should not have attribute keys")
+	}
+	if RangeSemanticProtocolAttributeKeys(SemanticProtocolKafka, nil) {
+		t.Fatalf("nil callback should not be accepted")
+	}
+}
+
 func protocolSliceContains(protocols []Protocol, want Protocol) bool {
 	for _, protocol := range protocols {
 		if protocol == want {

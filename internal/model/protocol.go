@@ -141,7 +141,7 @@ func SemanticProtocolLabels() []string {
 
 // SemanticProtocolLabel returns the product-level semantic label for a BPF protocol.
 func SemanticProtocolLabel(protocol Protocol) string {
-	spec, ok := ProtocolSpecByBPF(protocol)
+	spec, ok := protocolSpecByBPF[protocol]
 	if !ok {
 		return ""
 	}
@@ -164,10 +164,25 @@ func SemanticProtocolAttributeKeys(label string) []string {
 	return cloneStringSlice(spec.AttributeKeys)
 }
 
+// RangeSemanticProtocolAttributeKeys calls fn for each allowed latency-detail
+// attribute key without exposing or copying the registry backing slice.
+func RangeSemanticProtocolAttributeKeys(label string, fn func(string) bool) bool {
+	spec, ok := protocolSpecBySemanticLabel[label]
+	if !ok || len(spec.AttributeKeys) == 0 || fn == nil {
+		return false
+	}
+	for _, key := range spec.AttributeKeys {
+		if !fn(key) {
+			return true
+		}
+	}
+	return true
+}
+
 // ProtocolAllowed reports whether a protocol should be accepted by the agent
 // under the given opt-in groups.
 func ProtocolAllowed(protocol Protocol, enabledGroups map[ProtocolEnableGroup]bool) bool {
-	spec, ok := ProtocolSpecByBPF(protocol)
+	spec, ok := protocolSpecByBPF[protocol]
 	if !ok {
 		return false
 	}

@@ -1086,10 +1086,10 @@ func recordEdgeMethodAttributes(acc *edgeMethodAccumulator, protocol string, att
 	if acc == nil || len(attrs) == 0 {
 		return
 	}
-	for _, key := range model.SemanticProtocolAttributeKeys(protocol) {
+	model.RangeSemanticProtocolAttributeKeys(protocol, func(key string) bool {
 		value := strings.TrimSpace(attrs[key])
 		if value == "" {
-			continue
+			return true
 		}
 		if len(value) > edgeMethodAttributeValueLimit {
 			value = value[:edgeMethodAttributeValueLimit] + "..."
@@ -1101,13 +1101,14 @@ func recordEdgeMethodAttributes(acc *edgeMethodAccumulator, protocol string, att
 			if existing != value {
 				acc.attributes[key] = "(multiple)"
 			}
-			continue
+			return true
 		}
 		if len(acc.attributes) >= edgeMethodAttributeKeyLimit {
-			continue
+			return false
 		}
 		acc.attributes[key] = value
-	}
+		return true
+	})
 }
 
 func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, status int32, success, failed, ok bool) {
