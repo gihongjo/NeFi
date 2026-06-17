@@ -16,6 +16,13 @@ func TestParseHeaderWithoutValue(t *testing.T) {
 	}
 }
 
+func TestParseHeaderIgnoresMalformedExtraSegments(t *testing.T) {
+	name, value := ParseHeader([]byte(":path\x00/pkg.Service/Call\x00secret-token"))
+	if name != ":path" || value != "/pkg.Service/Call" {
+		t.Fatalf("ParseHeader = %q/%q, want :path//pkg.Service/Call", name, value)
+	}
+}
+
 func TestParseStatus(t *testing.T) {
 	for _, tc := range []struct {
 		value string
