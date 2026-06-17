@@ -58,6 +58,19 @@ func TestParseDNSResponseRCode(t *testing.T) {
 	}
 }
 
+func TestParseRejectsUnsupportedQuestionShape(t *testing.T) {
+	multiQuestion := dnsQuery(0x7, 0, "example.com", 1)
+	multiQuestion[5] = 2
+	if got := Parse(multiQuestion); got != nil {
+		t.Fatalf("Parse(multi-question) = %+v, want nil", got)
+	}
+
+	statusOpcode := dnsQuery(0x7, 0x0800, "example.com", 1)
+	if got := Parse(statusOpcode); got != nil {
+		t.Fatalf("Parse(non-query opcode) = %+v, want nil", got)
+	}
+}
+
 func TestParseCapsLongQueryNames(t *testing.T) {
 	got := Parse(dnsQuery(0x8, 0, "one.two.three.four.five.six.seven.eight.nine.example.com", 33))
 	if got == nil {

@@ -783,6 +783,29 @@ func TestSemanticEnricherDNSResponseLatency(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherDNSRejectsUnsupportedQuestionShape(t *testing.T) {
+	enricher := newSemanticEnricher()
+	payload := dnsSemanticPayload(0x24, 0, "example.com", 1)
+	payload[5] = 2
+
+	req := dataEventWithPayload(
+		model.ProtoDNS,
+		402,
+		53,
+		1_000,
+		payload,
+	)
+	req.RemoteIP = 0x0a60000a
+	req.RemotePort = 53
+	md := enricher.enrich(req, "client-abc12-def34")
+	if md.SemanticProtocol != "" || md.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("multi-question dns metadata = %+v, want empty", md)
+	}
+	if len(enricher.dnsCache) != 0 {
+		t.Fatalf("dns cache len = %d, want 0", len(enricher.dnsCache))
+	}
+}
+
 func TestSemanticEnricherDNSResponseErrorWithoutCache(t *testing.T) {
 	enricher := newSemanticEnricher()
 

@@ -37,7 +37,8 @@ func Parse(payload []byte) *Message {
 
 	flags := binary.BigEndian.Uint16(payload[2:4])
 	qdCount := binary.BigEndian.Uint16(payload[4:6])
-	if qdCount == 0 {
+	opcode := (flags >> 11) & 0x0f
+	if qdCount != 1 || opcode != 0 {
 		return nil
 	}
 
