@@ -643,7 +643,7 @@ def is_cassandra_latency_detail(detail):
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
         attrs = method.get("attributes") or {}
-        keyspace_ok = attrs.get("keyspace") in ("", "nefi_demo")
+        keyspace_ok = attrs.get("keyspace", "") in ("", "nefi_demo")
         if (
             method.get("protocol") == "cassandra"
             and path.startswith("query:")
