@@ -156,6 +156,7 @@ spec:
                       self.sock.sendall(op_msg(request_id, doc))
                       return self.recv_message()
 
+              successes = 0
               while True:
                   conn = None
                   try:
@@ -163,6 +164,9 @@ spec:
                       conn.call(hello_doc())
                       while True:
                           conn.call(command_doc("find", "demo_items", "nefi"))
+                          successes += 1
+                          if successes == 1 or successes % 10 == 0:
+                              print(f"mongodb trafficgen command count={successes}", flush=True)
                           time.sleep(2)
                   except Exception as exc:
                       print(f"mongodb trafficgen error: {exc}", flush=True)

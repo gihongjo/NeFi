@@ -271,6 +271,10 @@ runner는 `enable -> up -> test -> overhead -> optional soak -> down -> disable`
 순서를 사용하고, 중간 단계가 실패해도 protocol demo workload 제거와 semantic flag
 disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassandra-live`로
 선택하며 toggle flag는 Cassandra CQL과 같은 `enable_cassandra_semantic`을 사용한다.
+모든 선택형 `demo-<protocol>-up` target은 rollout 완료만으로 통과하지 않고
+trafficgen의 protocol별 성공 로그를 기다린다. 이 gate는 smoke 실패가 demo traffic
+미발생인지, BPF event emission/parser/server aggregation 문제인지 먼저 분리하기
+위한 preflight다.
 
 | 단계 | Demo workload | Smoke 기준 |
 | --- | --- | --- |
@@ -286,6 +290,7 @@ disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassa
 - `make demo-up`으로 기본 HTTP/gRPC/DNS/Redis demo를 먼저 띄운다.
 - agent canary 설정에서 `enable_sql_semantic=true`를 명시적으로 켠다.
 - `make demo-sql-up`으로 `postgres`, `postgres-trafficgen`, `mysql`, `mysql-trafficgen`을 추가한다.
+- `demo-sql-up`은 `postgres trafficgen query count=`, `mysql trafficgen query count=` 로그를 기다려 양쪽 SQL traffic이 실제로 성공했음을 확인한다.
 - PostgreSQL은 live DB/client loop로 검증한다.
 - MySQL은 auth/TLS/driver split-read 변수를 제거한 frame-aware sink/client로 `COM_QUERY` metadata path를 먼저 검증한다. trafficgen은 Kubernetes service IP 환경변수로 접속해 SQL smoke 중 불필요한 DNS edge를 만들지 않고, response는 `recv(4096)` 기반 buffered read로 받아 latency completion frame을 한 syscall에서 관측하게 한다.
 - 실제 MySQL server/client 조합은 이후 live canary 단계에서 별도로 검증한다. 이때 MySQL 8.x `caching_sha2_password`, TLS, client가 header/body를 나누어 쓰는 split syscall이 semantic parser 입력에 미치는 영향을 따로 확인한다.
@@ -296,7 +301,7 @@ disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassa
 Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분리한다.
 
 - agent canary 설정에서 `enable_kafka_semantic=true`를 명시적으로 켠다.
-- `make demo-kafka-up`으로 frame-aware plaintext Kafka sink와 `kafka-trafficgen` producer/consumer loop를 추가한다.
+- `make demo-kafka-up`으로 frame-aware plaintext Kafka sink와 `kafka-trafficgen` producer/consumer loop를 추가하고, `kafka trafficgen request count=` 로그를 기다려 Produce/FETCH request-response가 살아 있음을 확인한다.
 - `make demo-kafka-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_KAFKA=1`로 Kafka Produce/FETCH semantic edge와 latency detail을 요구한다.
 - Kafka parser와 agent semantic enricher는 Produce/FETCH를 metadata-only로 처리하고 `direction=producer|consumer` attribute를 생성한다.
 - 이 smoke는 실제 Kafka broker 기능 전체가 아니라 Produce/FETCH frame inference, response correlation, topic/direction metadata, raw payload 미노출을 먼저 검증한다.
@@ -319,7 +324,7 @@ AMQP 검증도 기본 demo에 포함하지 않고 선택형 AMQP demo로 분리�
 NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리한다.
 
 - agent canary 설정에서 `enable_nats_semantic=true`를 명시적으로 켠다.
-- `make demo-nats-up`으로 plaintext NATS server와 `nats-trafficgen` request-reply loop를 추가한다.
+- `make demo-nats-up`으로 plaintext NATS server와 `nats-trafficgen` request-reply loop를 추가하고, `nats trafficgen request count=` 로그를 기다려 request-reply가 완료됨을 확인한다.
 - `nats-trafficgen`은 BPF frame inference와 request-reply latency correlation을 검증하기 위해 `CONNECT`, `SUB`, `PUB`을 같은 socket에서 별도 send로 전송하고, 같은 fd에서 reply `MSG`를 buffered read로 수신한다. 한 바이트 단위 read는 BPF가 `MSG` frame을 인식하지 못하므로 사용하지 않는다.
 - `make demo-nats-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_NATS=1`로 NATS request semantic edge와 latency detail을 요구한다.
 - parser와 agent 단위 테스트는 PUB/REQUEST의 `direction=producer`, SUB/MSG의 `direction=consumer` metadata와 request-reply latency correlation을 검증한다.
@@ -329,7 +334,7 @@ NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리�
 MongoDB 검증도 기본 demo에 포함하지 않고 선택형 MongoDB demo로 분리한다.
 
 - agent canary 설정에서 `enable_mongo_semantic=true`를 명시적으로 켠다.
-- `make demo-mongo-up`으로 plaintext MongoDB server와 `mongodb-trafficgen` raw OP_MSG loop를 추가한다. `mongodb-trafficgen`은 BPF frame inference와 response latency correlation을 검증하기 위해 짧은 BSON `find` command를 같은 socket에서 전송하고, 같은 fd에서 response OP_MSG를 buffered read로 수신한다. 드라이버/쉘이 만드는 압축 frame이나 분할 read에 의존하지 않는다.
+- `make demo-mongo-up`으로 plaintext MongoDB server와 `mongodb-trafficgen` raw OP_MSG loop를 추가하고, `mongodb trafficgen command count=` 로그를 기다린다. `mongodb-trafficgen`은 BPF frame inference와 response latency correlation을 검증하기 위해 짧은 BSON `find` command를 같은 socket에서 전송하고, 같은 fd에서 response OP_MSG를 buffered read로 수신한다. 드라이버/쉘이 만드는 압축 frame이나 분할 read에 의존하지 않는다.
 - `make demo-mongo-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_MONGO=1`로 MongoDB command semantic edge, `demo_items` collection detail, latency detail을 요구한다.
 - parser와 agent 단위 테스트는 OP_MSG top-level `$db` database metadata와 collection metadata를 검증하고, filter/update document value가 노출되지 않는지 확인한다.
 - `make demo-mongo-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-mongo-soak`로 drop/reserve failure와 short soak를 확인한다.
@@ -338,7 +343,7 @@ MongoDB 검증도 기본 demo에 포함하지 않고 선택형 MongoDB demo로 �
 Cassandra 검증도 기본 demo에 포함하지 않고 선택형 Cassandra CQL demo로 분리한다.
 
 - agent canary 설정에서 `enable_cassandra_semantic=true`를 명시적으로 켠다.
-- `make demo-cassandra-up`으로 Alpine 기반 `cassandra-sink`와 `cassandra-trafficgen` CQL frame loop를 추가한다. synthetic frame loop는 같은 connection에서 `SELECT`, `PREPARE`, `EXECUTE`를 순서대로 만들어 prepared execution correlation을 검증한다.
+- `make demo-cassandra-up`으로 Alpine 기반 `cassandra-sink`와 `cassandra-trafficgen` CQL frame loop를 추가하고, `cassandra trafficgen frame count=` 로그를 기다린다. synthetic frame loop는 같은 connection에서 `SELECT`, `PREPARE`, `EXECUTE`를 순서대로 만들어 prepared execution correlation을 검증한다.
 - `make demo-cassandra-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_CASSANDRA=1`로 CQL request/response correlation, latency sample, `SELECT`/`INSERT` `query:` fingerprint detail을 요구한다.
 - parser와 agent 단위 테스트는 CQL `SELECT`, `INSERT`, `CREATE TABLE`의 keyspace/table metadata를 cap/sanitize해 추정하고, `PREPARE` 성공 후 같은 connection의 `EXECUTE`는 prepared id hash 기반으로 기존 query fingerprint/keyspace/table을 복원하는지 검증한다. cache miss 시에는 `EXECUTE`/`prepared` fallback을 유지하며, CQL 원문, prepared id, literal/bind value가 resource/attributes에 노출되지 않는지 검증한다.
 - 이 smoke는 parser/topology의 metadata-only CQL frame capture와 request/response correlation을 검증하는 1차 단계이며, 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
@@ -347,7 +352,7 @@ Cassandra 검증도 기본 demo에 포함하지 않고 선택형 Cassandra CQL d
 
 Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smoke를 별도로 실행한다.
 
-- `make demo-cassandra-live-up`으로 `cassandra-live` server와 `cassandra-live-trafficgen` raw CQL frame loop를 추가한다. `cassandra-live-trafficgen`은 실제 Cassandra server에 native protocol v4 `STARTUP`/`QUERY` frame을 보내되, BPF frame inference와 response latency correlation을 검증하기 위해 같은 socket에서 짧은 `INSERT`/`SELECT` query와 buffered response read를 반복한다.
+- `make demo-cassandra-live-up`으로 `cassandra-live` server와 `cassandra-live-trafficgen` raw CQL frame loop를 추가하고, `cassandra live trafficgen query count=` 로그를 기다린다. `cassandra-live-trafficgen`은 실제 Cassandra server에 native protocol v4 `STARTUP`/`QUERY` frame을 보내되, BPF frame inference와 response latency correlation을 검증하기 위해 같은 socket에서 짧은 `INSERT`/`SELECT` query와 buffered response read를 반복한다.
 - `make demo-cassandra-live-test`는 같은 smoke 기준을 `cassandra-live-trafficgen -> cassandra-live` edge에 적용해 실제 Cassandra가 `CREATE KEYSPACE`, `CREATE TABLE`, `INSERT`, `SELECT`를 accept하는 경로를 검증한다.
 - live target은 Cassandra JVM 비용이 크므로 기본 선택형 demo와 분리하고, canary node와 short soak에서만 사용한다.
 - `make demo-cassandra-live-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-live-soak`로 drop/reserve failure와 short soak를 확인한다.

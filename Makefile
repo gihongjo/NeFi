@@ -8,7 +8,7 @@
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-semantics \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
-        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate \
+        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-wait-log demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
         demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
         demo-amqp-up demo-amqp-test demo-amqp-overhead demo-amqp-soak demo-amqp-down \
@@ -40,6 +40,9 @@ RUN_CHECKS ?= 1
 RUN_SLOW_CHECKS ?= 0
 RUN_IMAGE_BUILD ?= 0
 RUN_SOAK ?= 1
+DEMO_WAIT_LOG_ATTEMPTS ?= 60
+DEMO_WAIT_LOG_SLEEP_SECONDS ?= 2
+DEMO_WAIT_LOG_TAIL ?= 120
 AGENT_SCOPE ?= mvp
 SERVER_SCOPE ?= mvp
 PLAYWRIGHT_BROWSERS_PATH ?= 0
@@ -341,6 +344,23 @@ demo-soak:
 demo-down:
 	$(KUBECTL) delete -f deploy/demo-workloads.yaml --ignore-not-found
 
+demo-wait-log:
+	@test -n "$(DEPLOYMENT)" || { echo "DEPLOYMENT is required"; exit 1; }
+	@test -n "$(LOG_PATTERN)" || { echo "LOG_PATTERN is required"; exit 1; }
+	@echo "waiting for $(if $(LABEL),$(LABEL),$(DEPLOYMENT)) traffic confirmation"
+	@ok=0; \
+	for _ in $$(seq 1 $(DEMO_WAIT_LOG_ATTEMPTS)); do \
+		if $(KUBECTL) -n $(DEMO_NAMESPACE) logs deployment/$(DEPLOYMENT) --tail=$(DEMO_WAIT_LOG_TAIL) 2>/dev/null | grep -Fq -- "$(LOG_PATTERN)"; then \
+			ok=1; \
+			break; \
+		fi; \
+		sleep $(DEMO_WAIT_LOG_SLEEP_SECONDS); \
+	done; \
+	if [ "$$ok" != "1" ]; then \
+		$(KUBECTL) -n $(DEMO_NAMESPACE) logs deployment/$(DEPLOYMENT) --tail=$(DEMO_WAIT_LOG_TAIL) || true; \
+		exit 1; \
+	fi
+
 demo-protocol-check:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) PROTOCOL=$(PROTOCOL) scripts/k8s-demo-protocol-toggle.sh check
 
@@ -362,6 +382,8 @@ demo-sql-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/postgres-trafficgen --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mysql --timeout=240s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mysql-trafficgen --timeout=240s
+	$(MAKE) demo-wait-log DEPLOYMENT=postgres-trafficgen LOG_PATTERN="postgres trafficgen query count=" LABEL=PostgreSQL KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+	$(MAKE) demo-wait-log DEPLOYMENT=mysql-trafficgen LOG_PATTERN="mysql trafficgen query count=" LABEL=MySQL KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
 
 demo-sql-test:
 	$(MAKE) demo-protocol-require-enabled PROTOCOL=sql KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
@@ -383,6 +405,7 @@ demo-kafka-up:
 	$(KUBECTL) apply -f deploy/demo-kafka-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/kafka --timeout=240s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/kafka-trafficgen --timeout=240s
+	$(MAKE) demo-wait-log DEPLOYMENT=kafka-trafficgen LOG_PATTERN="kafka trafficgen request count=" LABEL=Kafka KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
 
 demo-kafka-test:
 	$(MAKE) demo-protocol-require-enabled PROTOCOL=kafka KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
@@ -404,19 +427,7 @@ demo-amqp-up:
 	$(KUBECTL) apply -f deploy/demo-amqp-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/rabbitmq --timeout=240s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/amqp-trafficgen --timeout=180s
-	@echo "waiting for AMQP trafficgen publish confirmation"
-	@ok=0; \
-	for _ in $$(seq 1 60); do \
-		if $(KUBECTL) -n $(DEMO_NAMESPACE) logs deployment/amqp-trafficgen --tail=80 2>/dev/null | grep -q "amqp trafficgen published count="; then \
-			ok=1; \
-			break; \
-		fi; \
-		sleep 2; \
-	done; \
-	if [ "$$ok" != "1" ]; then \
-		$(KUBECTL) -n $(DEMO_NAMESPACE) logs deployment/amqp-trafficgen --tail=120 || true; \
-		exit 1; \
-	fi
+	$(MAKE) demo-wait-log DEPLOYMENT=amqp-trafficgen LOG_PATTERN="amqp trafficgen published count=" LABEL=AMQP KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE) DEMO_WAIT_LOG_TAIL=80
 
 demo-amqp-test:
 	$(MAKE) demo-protocol-require-enabled PROTOCOL=amqp KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
@@ -438,6 +449,7 @@ demo-nats-up:
 	$(KUBECTL) apply -f deploy/demo-nats-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/nats --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/nats-trafficgen --timeout=180s
+	$(MAKE) demo-wait-log DEPLOYMENT=nats-trafficgen LOG_PATTERN="nats trafficgen request count=" LABEL=NATS KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
 
 demo-nats-test:
 	$(MAKE) demo-protocol-require-enabled PROTOCOL=nats KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
@@ -459,6 +471,7 @@ demo-mongo-up:
 	$(KUBECTL) apply -f deploy/demo-mongo-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mongodb --timeout=240s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mongodb-trafficgen --timeout=180s
+	$(MAKE) demo-wait-log DEPLOYMENT=mongodb-trafficgen LOG_PATTERN="mongodb trafficgen command count=" LABEL=MongoDB KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
 
 demo-mongo-test:
 	$(MAKE) demo-protocol-require-enabled PROTOCOL=mongo KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
@@ -480,6 +493,7 @@ demo-cassandra-up:
 	$(KUBECTL) apply -f deploy/demo-cassandra-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/cassandra-sink --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/cassandra-trafficgen --timeout=180s
+	$(MAKE) demo-wait-log DEPLOYMENT=cassandra-trafficgen LOG_PATTERN="cassandra trafficgen frame count=" LABEL="Cassandra CQL" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
 
 demo-cassandra-test:
 	$(MAKE) demo-protocol-require-enabled PROTOCOL=cassandra KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
@@ -501,6 +515,7 @@ demo-cassandra-live-up:
 	$(KUBECTL) apply -f deploy/demo-cassandra-live-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/cassandra-live --timeout=600s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/cassandra-live-trafficgen --timeout=240s
+	$(MAKE) demo-wait-log DEPLOYMENT=cassandra-live-trafficgen LOG_PATTERN="cassandra live trafficgen query count=" LABEL="Cassandra live" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE) DEMO_WAIT_LOG_ATTEMPTS=120
 
 demo-cassandra-live-test:
 	$(MAKE) demo-protocol-require-enabled PROTOCOL=cassandra KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)

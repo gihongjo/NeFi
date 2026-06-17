@@ -93,16 +93,22 @@ spec:
               until pg_isready -h postgres -U nefi -d nefi >/dev/null 2>&1; do
                 sleep 1
               done
+              count=0
               while true; do
+                if psql "host=postgres port=5432 dbname=nefi user=nefi sslmode=disable" \
+                  -v ON_ERROR_STOP=1 \
+                  -c "CREATE TABLE IF NOT EXISTS demo_items (id integer primary key, note text);" >/dev/null && \
                 psql "host=postgres port=5432 dbname=nefi user=nefi sslmode=disable" \
                   -v ON_ERROR_STOP=1 \
-                  -c "CREATE TABLE IF NOT EXISTS demo_items (id integer primary key, note text);" >/dev/null || true
+                  -c "INSERT INTO demo_items (id, note) VALUES (1, 'nefi') ON CONFLICT (id) DO UPDATE SET note = EXCLUDED.note;" >/dev/null && \
                 psql "host=postgres port=5432 dbname=nefi user=nefi sslmode=disable" \
                   -v ON_ERROR_STOP=1 \
-                  -c "INSERT INTO demo_items (id, note) VALUES (1, 'nefi') ON CONFLICT (id) DO UPDATE SET note = EXCLUDED.note;" >/dev/null || true
-                psql "host=postgres port=5432 dbname=nefi user=nefi sslmode=disable" \
-                  -v ON_ERROR_STOP=1 \
-                  -c "SELECT id FROM demo_items WHERE id = 1;" >/dev/null || true
+                  -c "SELECT id FROM demo_items WHERE id = 1;" >/dev/null; then
+                  count=$((count + 1))
+                  if [ "$count" -eq 1 ] || [ $((count % 10)) -eq 0 ]; then
+                    echo "postgres trafficgen query count=$count"
+                  fi
+                fi
                 sleep 2
               done
           resources:
@@ -273,6 +279,7 @@ spec:
               def connect():
                   return MySQLDemoConn()
 
+              successes = 0
               while True:
                   conn = None
                   try:
@@ -282,6 +289,9 @@ spec:
                               conn.send_query(query)
                               conn.recv_packet()
                               time.sleep(0.2)
+                          successes += 1
+                          if successes == 1 or successes % 10 == 0:
+                              print(f"mysql trafficgen query count={successes}", flush=True)
                           time.sleep(2)
                   except Exception as exc:
                       print(f"mysql trafficgen error: {exc}", flush=True)

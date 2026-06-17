@@ -240,6 +240,7 @@ spec:
                       self.correlation_id += 1
                       return value
 
+              successes = 0
               while True:
                   conn = None
                   try:
@@ -247,6 +248,9 @@ spec:
                       while True:
                           conn.call(produce_request(conn.next_correlation_id()))
                           conn.call(fetch_request(conn.next_correlation_id()))
+                          successes += 1
+                          if successes == 1 or successes % 10 == 0:
+                              print(f"kafka trafficgen request count={successes}", flush=True)
                           time.sleep(2)
                   except Exception as exc:
                       print(f"kafka trafficgen error: {exc}", flush=True)

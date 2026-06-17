@@ -163,10 +163,14 @@ spec:
 
               threading.Thread(target=responder, daemon=True).start()
               i = 0
+              successes = 0
               while True:
                   i += 1
                   try:
                       request_once(i)
+                      successes += 1
+                      if successes == 1 or successes % 10 == 0:
+                          print(f"nats trafficgen request count={successes}", flush=True)
                   except Exception as exc:
                       print(f"nats request error: {exc}", flush=True)
                   time.sleep(2)

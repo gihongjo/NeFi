@@ -178,6 +178,7 @@ spec:
                       raise RuntimeError(f"unexpected startup response opcode: {resp[4]}")
                   return conn
 
+              successes = 0
               while True:
                   conn = None
                   try:
@@ -197,6 +198,9 @@ spec:
                           conn.call(OP_QUERY, query_body(
                               "SELECT id FROM nefi_demo.demo_items WHERE id = 1"
                           ))
+                          successes += 1
+                          if successes == 1 or successes % 10 == 0:
+                              print(f"cassandra live trafficgen query count={successes}", flush=True)
                           time.sleep(5)
                   except Exception as exc:
                       print(f"cassandra live trafficgen error: {exc}", flush=True)

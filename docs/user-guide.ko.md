@@ -186,6 +186,12 @@ make demo-sql-down
 make demo-protocol-disable PROTOCOL=sql
 ```
 
+선택형 `demo-<protocol>-up` target은 rollout 후 trafficgen의 성공 로그를
+기다린다. 예를 들어 SQL은 `postgres trafficgen query count=`와
+`mysql trafficgen query count=`, NATS는 `nats trafficgen request count=`를
+확인한다. 이 단계에서 실패하면 nefi smoke를 보기 전에 demo traffic 자체부터
+복구해야 한다.
+
 정상 기준:
 
 - 선택한 protocol label이 `/api/v1/topology` edge의 `protocols[]`에 나타난다.
