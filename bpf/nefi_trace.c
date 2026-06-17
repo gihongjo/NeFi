@@ -699,26 +699,17 @@ static __noinline u8 infer_nats(const char *buf, u32 count)
 	if ((u8)buf[idx] != '\r' || (u8)buf[idx + 1] != '\n')
 		return MSG_UNKNOWN;
 
-	// Client commands
-	if (buf[0] == 'C' && buf[1] == 'O' && buf[2] == 'N' &&
-	    buf[3] == 'N' && buf[4] == 'E' && buf[5] == 'C' && buf[6] == 'T')
-		return MSG_REQUEST;
+	// Client commands parsed into metadata.
 	if (buf[0] == 'S' && buf[1] == 'U' && buf[2] == 'B')
-		return MSG_REQUEST;
-	if (buf[0] == 'U' && buf[1] == 'N' && buf[2] == 'S' &&
-	    buf[3] == 'U' && buf[4] == 'B')
 		return MSG_REQUEST;
 	if (buf[0] == 'P' && buf[1] == 'U' && buf[2] == 'B')
 		return MSG_REQUEST;
 
-	// Server commands
-	if (buf[0] == 'I' && buf[1] == 'N' && buf[2] == 'F' && buf[3] == 'O')
-		return MSG_RESPONSE;
+	// Server commands parsed into metadata.
 	if (buf[0] == 'M' && buf[1] == 'S' && buf[2] == 'G')
 		return MSG_RESPONSE;
-	if (buf[0] == '+' && buf[1] == 'O' && buf[2] == 'K')
-		return MSG_RESPONSE;
-	if (buf[0] == '-' && buf[1] == 'E' && buf[2] == 'R' && buf[3] == 'R')
+	if (count >= 4 && buf[0] == '-' && buf[1] == 'E' &&
+	    buf[2] == 'R' && buf[3] == 'R')
 		return MSG_RESPONSE;
 
 	return MSG_UNKNOWN;
