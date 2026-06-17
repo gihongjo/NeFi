@@ -425,16 +425,13 @@ static __noinline u8 infer_cql(const char *buf, u32 count)
 	if (length > 10000)
 		return MSG_UNKNOWN;
 
-	// Request opcodes
-	if (opcode == 0x01 || opcode == 0x05 || opcode == 0x07 ||
-	    opcode == 0x09 || opcode == 0x0a || opcode == 0x0b ||
-	    opcode == 0x0d || opcode == 0x0f)
+	// Metadata parser supports QUERY/PREPARE/EXECUTE/BATCH requests.
+	if (opcode == 0x07 || opcode == 0x09 ||
+	    opcode == 0x0a || opcode == 0x0d)
 		return request ? MSG_REQUEST : MSG_UNKNOWN;
 
-	// Response opcodes
-	if (opcode == 0x00 || opcode == 0x02 || opcode == 0x03 ||
-	    opcode == 0x06 || opcode == 0x08 || opcode == 0x0c ||
-	    opcode == 0x0e || opcode == 0x10)
+	// Metadata parser supports ERROR/RESULT responses.
+	if (opcode == 0x00 || opcode == 0x08)
 		return !request ? MSG_RESPONSE : MSG_UNKNOWN;
 
 	return MSG_UNKNOWN;
