@@ -5,6 +5,15 @@ metadata:
   labels:
     app.kubernetes.io/part-of: nefi-demo
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-live-init
+  namespace: nefi-demo
+data:
+  01-native-auth.sql: |
+    ALTER USER 'nefi'@'%' IDENTIFIED WITH mysql_native_password BY 'nefi-demo';
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -25,6 +34,8 @@ spec:
       containers:
         - name: mysql
           image: docker.io/library/mysql@sha256:563602a18ffd5be220968e8508d84c9dcd80fbffe69e28af51572db29e3285b2
+          args:
+            - --mysql-native-password=ON
           env:
             - name: MYSQL_DATABASE
               value: nefi
@@ -37,6 +48,11 @@ spec:
           ports:
             - containerPort: 3306
               name: mysql
+          volumeMounts:
+            - name: init-sql
+              mountPath: /docker-entrypoint-initdb.d/01-native-auth.sql
+              subPath: 01-native-auth.sql
+              readOnly: true
           readinessProbe:
             exec:
               command:
@@ -53,6 +69,10 @@ spec:
             limits:
               cpu: 700m
               memory: 768Mi
+      volumes:
+        - name: init-sql
+          configMap:
+            name: mysql-live-init
 ---
 apiVersion: v1
 kind: Service
@@ -96,7 +116,7 @@ spec:
               set -eu
               host="${MYSQL_LIVE_SERVICE_HOST:-mysql-live}"
               port="${MYSQL_LIVE_SERVICE_PORT_MYSQL:-3306}"
-              auth_flags="--ssl-mode=DISABLED --get-server-public-key"
+              auth_flags="--ssl-mode=DISABLED"
               mysql_base="mysql --protocol=TCP -h ${host} -P ${port} -u nefi ${auth_flags} --database=nefi --batch --skip-column-names"
               until mysqladmin ping --protocol=TCP -h "${host}" -P "${port}" -u nefi ${auth_flags} --silent >/dev/null 2>&1; do
                 sleep 1
