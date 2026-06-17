@@ -327,6 +327,7 @@ def summarize_smoke(last):
             "service_backend_edges": len(last.get("service_backend_edges") or []),
             "events_payload_clean": bool(last.get("events_payload_clean")),
             "events_semantic_attributes_clean": bool(last.get("events_semantic_attributes_clean")),
+            "events_semantic_fields_clean": bool(last.get("events_semantic_fields_clean")),
             "websocket_payload_clean": bool(last.get("websocket_payload_clean")),
             "unexpected_edges": len(last.get("unexpected_edges") or []),
             "unexpected_nodes": len(last.get("unexpected_nodes") or []),
@@ -716,6 +717,13 @@ FORBIDDEN_PAYLOAD_FRAGMENTS = (
     "Set-Cookie:",
     "bearer-token",
 )
+FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS = FORBIDDEN_PAYLOAD_FRAGMENTS + (
+    "secret-token",
+    "secret-payload",
+    "secret-response",
+    "record-payload",
+    "raw-value",
+)
 FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS = {
     "payload",
     "body",
@@ -740,7 +748,20 @@ def semantic_attributes_clean(message):
         if normalized_key in FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS:
             return False
         text = str(value)
-        if any(fragment in text for fragment in FORBIDDEN_PAYLOAD_FRAGMENTS):
+        if any(fragment in text for fragment in FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
+            return False
+    return True
+
+
+def semantic_fields_clean(message):
+    if not isinstance(message, dict):
+        return True
+    for key in ("semantic_operation", "semantic_resource", "semantic_status"):
+        value = message.get(key)
+        if value is None:
+            continue
+        text = str(value)
+        if any(fragment in text for fragment in FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
             return False
     return True
 
@@ -757,6 +778,11 @@ def events_payload_clean(events_resp):
 def events_semantic_attributes_clean(events_resp):
     events = events_resp.get("events") or []
     return all(semantic_attributes_clean(event) for event in events if isinstance(event, dict))
+
+
+def events_semantic_fields_clean(events_resp):
+    events = events_resp.get("events") or []
+    return all(semantic_fields_clean(event) for event in events if isinstance(event, dict))
 
 
 def recv_exact(sock, size):
@@ -833,6 +859,8 @@ def websocket_payload_clean():
                 return False, "websocket event exposed payload field"
             if not semantic_attributes_clean(msg):
                 return False, "websocket event exposed unsafe semantic attributes"
+            if not semantic_fields_clean(msg):
+                return False, "websocket event exposed unsafe semantic fields"
             return True, ""
     return False, "websocket event message not observed"
 
@@ -886,6 +914,7 @@ while time.time() < deadline:
     nodes = topo_resp.get("nodes") or []
     payload_clean = events_payload_clean(events_resp)
     semantic_attrs_clean = events_semantic_attributes_clean(events_resp)
+    semantic_fields_clean_result = events_semantic_fields_clean(events_resp)
     ws_payload_clean, ws_payload_error = websocket_payload_clean()
 
     http_edges = [edge for edge in edges if is_http_edge(edge)]
@@ -1042,6 +1071,7 @@ while time.time() < deadline:
         "service_backend_edges": service_backend_edges[:5],
         "events_payload_clean": payload_clean,
         "events_semantic_attributes_clean": semantic_attrs_clean,
+        "events_semantic_fields_clean": semantic_fields_clean_result,
         "websocket_payload_clean": ws_payload_clean,
         "websocket_payload_error": ws_payload_error,
         "unexpected_edges": unexpected_edges[:10],
@@ -1080,6 +1110,7 @@ while time.time() < deadline:
         and service_backend_edges
         and payload_clean
         and semantic_attrs_clean
+        and semantic_fields_clean_result
         and ws_payload_clean
         and not unexpected_edges
         and not unexpected_nodes
