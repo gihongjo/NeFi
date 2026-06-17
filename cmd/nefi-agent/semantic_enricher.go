@@ -25,23 +25,25 @@ import (
 )
 
 const (
-	semanticCacheTTL                = 30 * time.Second
-	semanticCleanupInterval         = 10 * time.Second
-	semanticHTTPMaxEntries          = 1024
-	semanticGRPCMaxEntries          = 2048
-	semanticDNSMaxEntries           = 2048
-	semanticRedisMaxConns           = 1024
-	semanticRedisMaxPending         = 64
-	semanticSQLMaxConns             = 1024
-	semanticSQLMaxPending           = 64
-	semanticMySQLPreparedTTL        = 5 * time.Minute
-	semanticMySQLPreparedMaxEntries = 2048
-	semanticKafkaMaxEntries         = 1024
-	semanticAMQPMaxEntries          = 1024
-	semanticNATSMaxEntries          = 1024
-	semanticMongoMaxEntries         = 1024
-	semanticCQLMaxEntries           = 1024
-	semanticHPACKMaxEntries         = 1024
+	semanticCacheTTL                     = 30 * time.Second
+	semanticCleanupInterval              = 10 * time.Second
+	semanticHTTPMaxEntries               = 1024
+	semanticGRPCMaxEntries               = 2048
+	semanticDNSMaxEntries                = 2048
+	semanticRedisMaxConns                = 1024
+	semanticRedisMaxPending              = 64
+	semanticSQLMaxConns                  = 1024
+	semanticSQLMaxPending                = 64
+	semanticMySQLPreparedTTL             = 5 * time.Minute
+	semanticMySQLPreparedMaxEntries      = 2048
+	semanticPostgreSQLPreparedTTL        = 5 * time.Minute
+	semanticPostgreSQLPreparedMaxEntries = 2048
+	semanticKafkaMaxEntries              = 1024
+	semanticAMQPMaxEntries               = 1024
+	semanticNATSMaxEntries               = 1024
+	semanticMongoMaxEntries              = 1024
+	semanticCQLMaxEntries                = 1024
+	semanticHPACKMaxEntries              = 1024
 )
 
 var http2Preface = []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
@@ -104,14 +106,33 @@ type semanticSQLKey struct {
 }
 
 type semanticSQLEntry struct {
-	protocol  string
-	operation string
-	resource  string
-	command   string
-	table     string
-	truncated bool
-	timestamp uint64
-	expiresAt time.Time
+	protocol        string
+	operation       string
+	resource        string
+	command         string
+	table           string
+	statementKey    uint64
+	hasStatementKey bool
+	portalKey       uint64
+	hasPortalKey    bool
+	control         bool
+	truncated       bool
+	timestamp       uint64
+	expiresAt       time.Time
+}
+
+type semanticPostgreSQLStatementKey struct {
+	podName      string
+	pid          uint32
+	fd           uint32
+	statementKey uint64
+}
+
+type semanticPostgreSQLPortalKey struct {
+	podName   string
+	pid       uint32
+	fd        uint32
+	portalKey uint64
 }
 
 type semanticMySQLPreparedKey struct {
@@ -232,6 +253,8 @@ type semanticEnricher struct {
 	dnsCache      map[semanticDNSKey]semanticDNSEntry
 	redisCache    map[semanticConnKey][]semanticRedisEntry
 	sqlCache      map[semanticSQLKey][]semanticSQLEntry
+	pgStatements  map[semanticPostgreSQLStatementKey]semanticSQLEntry
+	pgPortals     map[semanticPostgreSQLPortalKey]semanticSQLEntry
 	mysqlPrepared map[semanticMySQLPreparedKey]semanticSQLEntry
 	kafkaCache    map[semanticKafkaKey]semanticKafkaEntry
 	amqpChannels  map[semanticAMQPChannelKey]semanticAMQPChannelState
@@ -250,6 +273,8 @@ func newSemanticEnricher() *semanticEnricher {
 		dnsCache:      make(map[semanticDNSKey]semanticDNSEntry),
 		redisCache:    make(map[semanticConnKey][]semanticRedisEntry),
 		sqlCache:      make(map[semanticSQLKey][]semanticSQLEntry),
+		pgStatements:  make(map[semanticPostgreSQLStatementKey]semanticSQLEntry),
+		pgPortals:     make(map[semanticPostgreSQLPortalKey]semanticSQLEntry),
 		mysqlPrepared: make(map[semanticMySQLPreparedKey]semanticSQLEntry),
 		kafkaCache:    make(map[semanticKafkaKey]semanticKafkaEntry),
 		amqpChannels:  make(map[semanticAMQPChannelKey]semanticAMQPChannelState),
@@ -648,15 +673,41 @@ func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string)
 
 	key := semanticSQLKey{podName: podName, pid: ev.PID, fd: ev.FD, protocol: ev.Protocol}
 	if parsed.Request != nil {
+		if parsed.Request.Control {
+			if parsed.Request.Command == "BIND" && parsed.Request.HasStatementKey && parsed.Request.HasPortalKey {
+				now := time.Now()
+				if statement, ok := e.lookupPostgreSQLStatement(key, parsed.Request.StatementKey, now); ok {
+					entry := statement
+					entry.command = "BIND"
+					entry.statementKey = parsed.Request.StatementKey
+					entry.hasStatementKey = true
+					entry.portalKey = parsed.Request.PortalKey
+					entry.hasPortalKey = true
+					entry.control = true
+					entry.timestamp = 0
+					entry.expiresAt = now.Add(semanticCacheTTL)
+					e.pushSQL(key, entry)
+				}
+			}
+			return agentgrpc.EventMetadata{}
+		}
+		now := time.Now()
 		entry := semanticSQLEntry{
-			protocol:  model.SemanticProtocolPostgreSQL,
-			operation: parsed.Request.Operation,
-			resource:  parsed.Request.Resource,
-			command:   parsed.Request.Command,
-			table:     parsed.Request.Table,
-			truncated: parsed.Request.Truncated,
-			timestamp: ev.TimestampNs,
-			expiresAt: time.Now().Add(semanticCacheTTL),
+			protocol:        model.SemanticProtocolPostgreSQL,
+			operation:       parsed.Request.Operation,
+			resource:        parsed.Request.Resource,
+			command:         parsed.Request.Command,
+			table:           parsed.Request.Table,
+			statementKey:    parsed.Request.StatementKey,
+			hasStatementKey: parsed.Request.HasStatementKey,
+			truncated:       parsed.Request.Truncated,
+			timestamp:       ev.TimestampNs,
+			expiresAt:       now.Add(semanticCacheTTL),
+		}
+		if parsed.Request.Command == "EXECUTE" && parsed.Request.HasPortalKey {
+			if prepared, ok := e.lookupPostgreSQLPortal(key, parsed.Request.PortalKey, now); ok {
+				entry = postgreSQLPreparedExecuteEntry(prepared, parsed.Request, ev.TimestampNs, now.Add(semanticCacheTTL))
+			}
 		}
 		e.pushSQL(key, entry)
 		return sqlRequestMetadata(entry)
@@ -667,6 +718,15 @@ func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string)
 	entry, ok := e.popSQL(key)
 	if !ok {
 		return agentgrpc.EventMetadata{}
+	}
+	if entry.command == "BIND" && entry.control {
+		if !parsed.Response.Error && entry.hasPortalKey {
+			e.rememberPostgreSQLPortal(key, entry.portalKey, entry)
+		}
+		return agentgrpc.EventMetadata{}
+	}
+	if entry.command == "PARSE" && !parsed.Response.Error && entry.hasStatementKey {
+		e.rememberPostgreSQLStatement(key, entry.statementKey, entry)
 	}
 	return sqlResponseMetadata(entry, parsed.Response.Status, parsed.Response.StatusCode, parsed.Response.Error, parsed.Response.Truncated, ev.TimestampNs)
 }
@@ -794,6 +854,60 @@ func (e *semanticEnricher) popSQL(key semanticSQLKey) (semanticSQLEntry, bool) {
 		delete(e.sqlCache, key)
 	} else {
 		e.sqlCache[key] = pending
+	}
+	return entry, true
+}
+
+func postgreSQLPreparedExecuteEntry(prepared semanticSQLEntry, req *pgsqlparse.Request, timestamp uint64, expiresAt time.Time) semanticSQLEntry {
+	entry := prepared
+	entry.command = req.Command
+	entry.control = false
+	entry.timestamp = timestamp
+	entry.expiresAt = expiresAt
+	entry.truncated = prepared.truncated || req.Truncated
+	return entry
+}
+
+func (e *semanticEnricher) rememberPostgreSQLStatement(key semanticSQLKey, statementKey uint64, entry semanticSQLEntry) {
+	preparedKey := semanticPostgreSQLStatementKey{podName: key.podName, pid: key.pid, fd: key.fd, statementKey: statementKey}
+	prepared := entry
+	prepared.timestamp = 0
+	prepared.expiresAt = time.Now().Add(semanticPostgreSQLPreparedTTL)
+	evictOneIfFull(e.pgStatements, preparedKey, semanticPostgreSQLPreparedMaxEntries)
+	e.pgStatements[preparedKey] = prepared
+}
+
+func (e *semanticEnricher) lookupPostgreSQLStatement(key semanticSQLKey, statementKey uint64, now time.Time) (semanticSQLEntry, bool) {
+	preparedKey := semanticPostgreSQLStatementKey{podName: key.podName, pid: key.pid, fd: key.fd, statementKey: statementKey}
+	entry, ok := e.pgStatements[preparedKey]
+	if !ok {
+		return semanticSQLEntry{}, false
+	}
+	if now.After(entry.expiresAt) {
+		delete(e.pgStatements, preparedKey)
+		return semanticSQLEntry{}, false
+	}
+	return entry, true
+}
+
+func (e *semanticEnricher) rememberPostgreSQLPortal(key semanticSQLKey, portalKey uint64, entry semanticSQLEntry) {
+	preparedKey := semanticPostgreSQLPortalKey{podName: key.podName, pid: key.pid, fd: key.fd, portalKey: portalKey}
+	prepared := entry
+	prepared.timestamp = 0
+	prepared.expiresAt = time.Now().Add(semanticPostgreSQLPreparedTTL)
+	evictOneIfFull(e.pgPortals, preparedKey, semanticPostgreSQLPreparedMaxEntries)
+	e.pgPortals[preparedKey] = prepared
+}
+
+func (e *semanticEnricher) lookupPostgreSQLPortal(key semanticSQLKey, portalKey uint64, now time.Time) (semanticSQLEntry, bool) {
+	preparedKey := semanticPostgreSQLPortalKey{podName: key.podName, pid: key.pid, fd: key.fd, portalKey: portalKey}
+	entry, ok := e.pgPortals[preparedKey]
+	if !ok {
+		return semanticSQLEntry{}, false
+	}
+	if now.After(entry.expiresAt) {
+		delete(e.pgPortals, preparedKey)
+		return semanticSQLEntry{}, false
 	}
 	return entry, true
 }
@@ -1547,6 +1661,16 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 			delete(e.sqlCache, k)
 		} else {
 			e.sqlCache[k] = keep
+		}
+	}
+	for k, entry := range e.pgStatements {
+		if now.After(entry.expiresAt) {
+			delete(e.pgStatements, k)
+		}
+	}
+	for k, entry := range e.pgPortals {
+		if now.After(entry.expiresAt) {
+			delete(e.pgPortals, k)
 		}
 	}
 	for k, entry := range e.mysqlPrepared {

@@ -3,6 +3,7 @@ package pgsqlparse
 
 import (
 	"encoding/binary"
+	"hash/fnv"
 
 	"github.com/gihongjo/nefi/internal/semantic/sqlparse"
 )
@@ -15,12 +16,17 @@ type Message struct {
 }
 
 type Request struct {
-	Operation   string
-	Fingerprint string
-	Resource    string
-	Command     string
-	Table       string
-	Truncated   bool
+	Operation       string
+	Fingerprint     string
+	Resource        string
+	Command         string
+	Table           string
+	StatementKey    uint64
+	HasStatementKey bool
+	PortalKey       uint64
+	HasPortalKey    bool
+	Control         bool
+	Truncated       bool
 }
 
 type Response struct {
@@ -30,9 +36,9 @@ type Response struct {
 	Truncated  bool
 }
 
-// Parse returns metadata for PostgreSQL simple query or Parse requests and
-// completion or error responses. It does not expose SQL text, statement names,
-// or bind values.
+// Parse returns metadata for PostgreSQL simple query, Parse, and Execute
+// requests plus completion or error responses. It does not expose SQL text,
+// statement names, portal names, or bind values.
 func Parse(payload []byte) *Message {
 	if len(payload) < pgMessageHeaderLen {
 		return nil
@@ -65,17 +71,50 @@ func parseRequest(payload []byte) *Request {
 	if queryStart >= end {
 		return nil
 	}
-	query := payload[queryStart:end]
+	body := payload[queryStart:end]
+	query := body
 	command := "QUERY"
+	var statementKey uint64
+	hasStatementKey := false
+	var portalKey uint64
 	switch typ {
 	case 'Q':
 	case 'P':
 		var ok bool
-		query, ok = parseQueryFromParseBody(query)
+		query, statementKey, ok = parseParseBody(body)
 		if !ok {
 			return nil
 		}
 		command = "PARSE"
+		hasStatementKey = true
+	case 'B':
+		portalKey, statementKey, ok := parseBindBody(body)
+		if !ok {
+			return nil
+		}
+		return &Request{
+			Command:         "BIND",
+			StatementKey:    statementKey,
+			HasStatementKey: true,
+			PortalKey:       portalKey,
+			HasPortalKey:    true,
+			Control:         true,
+			Truncated:       truncated,
+		}
+	case 'E':
+		var ok bool
+		portalKey, ok = parseExecuteBody(body)
+		if !ok {
+			return nil
+		}
+		return &Request{
+			Operation:    "EXECUTE",
+			Resource:     "prepared",
+			Command:      "EXECUTE",
+			PortalKey:    portalKey,
+			HasPortalKey: true,
+			Truncated:    truncated,
+		}
 	default:
 		return nil
 	}
@@ -84,22 +123,50 @@ func parseRequest(payload []byte) *Request {
 		return nil
 	}
 	return &Request{
-		Operation:   summary.Operation,
-		Fingerprint: summary.Fingerprint,
-		Resource:    summary.Resource,
-		Command:     command,
-		Table:       summary.Table,
-		Truncated:   summary.Truncated,
+		Operation:       summary.Operation,
+		Fingerprint:     summary.Fingerprint,
+		Resource:        summary.Resource,
+		Command:         command,
+		Table:           summary.Table,
+		StatementKey:    statementKey,
+		HasStatementKey: hasStatementKey,
+		Truncated:       summary.Truncated,
 	}
 }
 
-func parseQueryFromParseBody(body []byte) ([]byte, bool) {
-	_, next, ok := readNullString(body, 0)
+func parseParseBody(body []byte) ([]byte, uint64, bool) {
+	statementName, next, ok := readNullString(body, 0)
 	if !ok {
-		return nil, false
+		return nil, 0, false
 	}
 	query, _, ok := readNullString(body, next)
-	return query, ok
+	return query, stableKey(statementName), ok
+}
+
+func parseBindBody(body []byte) (uint64, uint64, bool) {
+	portalName, next, ok := readNullString(body, 0)
+	if !ok {
+		return 0, 0, false
+	}
+	statementName, next, ok := readNullString(body, next)
+	if !ok || next+2 > len(body) {
+		return 0, 0, false
+	}
+	return stableKey(portalName), stableKey(statementName), true
+}
+
+func parseExecuteBody(body []byte) (uint64, bool) {
+	portalName, next, ok := readNullString(body, 0)
+	if !ok || next+4 != len(body) {
+		return 0, false
+	}
+	return stableKey(portalName), true
+}
+
+func stableKey(value []byte) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write(value)
+	return h.Sum64()
 }
 
 func readNullString(body []byte, off int) ([]byte, int, bool) {
@@ -130,6 +197,11 @@ func parseResponse(payload []byte) *Response {
 		body := payload[off+pgMessageHeaderLen : end]
 		switch typ {
 		case '1':
+			if len(body) != 0 {
+				return nil
+			}
+			return &Response{Status: "OK", Truncated: truncated}
+		case '2':
 			if len(body) != 0 {
 				return nil
 			}

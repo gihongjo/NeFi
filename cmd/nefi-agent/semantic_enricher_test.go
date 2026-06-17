@@ -13,6 +13,7 @@ import (
 	agentgrpc "github.com/gihongjo/nefi/internal/agent/grpc"
 	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/semantic/kafkaparse"
+	"github.com/gihongjo/nefi/internal/semantic/pgsqlparse"
 	"golang.org/x/net/http2/hpack"
 )
 
@@ -87,6 +88,24 @@ func pgSemanticParseBody(statementName string, query string) []byte {
 	body = append(body, []byte(query)...)
 	body = append(body, 0)
 	body = binary.BigEndian.AppendUint16(body, 0)
+	return body
+}
+
+func pgSemanticBindBody(portalName string, statementName string) []byte {
+	body := make([]byte, 0, len(portalName)+len(statementName)+4)
+	body = append(body, []byte(portalName)...)
+	body = append(body, 0)
+	body = append(body, []byte(statementName)...)
+	body = append(body, 0)
+	body = binary.BigEndian.AppendUint16(body, 0)
+	return body
+}
+
+func pgSemanticExecuteBody(portalName string) []byte {
+	body := make([]byte, 0, len(portalName)+5)
+	body = append(body, []byte(portalName)...)
+	body = append(body, 0)
+	body = binary.BigEndian.AppendUint32(body, 0)
 	return body
 }
 
@@ -669,6 +688,19 @@ func TestSemanticEnricherCorrelationCachesAreBounded(t *testing.T) {
 		t.Fatalf("sql cache len = %d, want <= %d", len(enricher.sqlCache), semanticSQLMaxConns)
 	}
 
+	for i := 0; i < semanticPostgreSQLPreparedMaxEntries+16; i++ {
+		key := semanticSQLKey{podName: "pod", pid: uint32(i + 1), fd: 1, protocol: model.ProtoPgSQL}
+		entry := semanticSQLEntry{protocol: model.SemanticProtocolPostgreSQL, operation: "SELECT", resource: "query:abc", expiresAt: expiresAt}
+		enricher.rememberPostgreSQLStatement(key, uint64(i+1), entry)
+		enricher.rememberPostgreSQLPortal(key, uint64(i+1), entry)
+	}
+	if len(enricher.pgStatements) > semanticPostgreSQLPreparedMaxEntries {
+		t.Fatalf("postgres statement cache len = %d, want <= %d", len(enricher.pgStatements), semanticPostgreSQLPreparedMaxEntries)
+	}
+	if len(enricher.pgPortals) > semanticPostgreSQLPreparedMaxEntries {
+		t.Fatalf("postgres portal cache len = %d, want <= %d", len(enricher.pgPortals), semanticPostgreSQLPreparedMaxEntries)
+	}
+
 	for i := 0; i < semanticMySQLPreparedMaxEntries+16; i++ {
 		enricher.rememberMySQLPrepared(
 			semanticSQLKey{podName: "pod", pid: uint32(i + 1), fd: 1, protocol: model.ProtoMySQL},
@@ -1167,6 +1199,190 @@ func TestSemanticEnricherPostgreSQLParseResponseLatency(t *testing.T) {
 			strings.Contains(respMD.SemanticAttributes["status"], forbidden) {
 			t.Fatalf("response metadata leaked %q: %+v", forbidden, respMD)
 		}
+	}
+}
+
+func TestSemanticEnricherPostgreSQLBindExecuteUsesParsedMetadata(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "postgres-client-abc12-def34"
+
+	parseReq := dataEventWithPayload(
+		model.ProtoPgSQL,
+		604,
+		35,
+		20_000,
+		pgSemanticMessage('P', pgSemanticParseBody("stmt-secret-name", "INSERT INTO accounts VALUES (1, 'secret-token')")),
+	)
+	parseReqMD := enricher.enrich(parseReq, pod)
+	if parseReqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		parseReqMD.SemanticOperation != "INSERT" ||
+		!strings.HasPrefix(parseReqMD.SemanticResource, "query:") ||
+		parseReqMD.SemanticAttributes["command"] != "PARSE" ||
+		parseReqMD.SemanticAttributes["table"] != "accounts" {
+		t.Fatalf("parse request metadata = %+v", parseReqMD)
+	}
+
+	parseResp := dataEventWithPayload(
+		model.ProtoPgSQL,
+		604,
+		35,
+		22_000,
+		pgSemanticMessage('1', nil),
+	)
+	parseRespMD := enricher.enrich(parseResp, pod)
+	if parseRespMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		parseRespMD.SemanticOperation != "INSERT" ||
+		parseRespMD.SemanticResource != parseReqMD.SemanticResource ||
+		parseRespMD.SemanticAttributes["command"] != "PARSE" ||
+		parseRespMD.LatencyNs != 2_000 {
+		t.Fatalf("parse response metadata = %+v", parseRespMD)
+	}
+	if len(enricher.pgStatements) != 1 {
+		t.Fatalf("postgres statement cache len = %d, want 1", len(enricher.pgStatements))
+	}
+
+	bindReq := dataEventWithPayload(
+		model.ProtoPgSQL,
+		604,
+		35,
+		23_000,
+		pgSemanticMessage('B', pgSemanticBindBody("portal-secret-name", "stmt-secret-name")),
+	)
+	bindMD := enricher.enrich(bindReq, pod)
+	if bindMD.SemanticProtocol != "" || bindMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("bind metadata = %+v, want empty", bindMD)
+	}
+	if len(enricher.pgPortals) != 0 {
+		t.Fatalf("postgres portal cache len after bind request = %d, want 0", len(enricher.pgPortals))
+	}
+
+	bindResp := dataEventWithPayload(
+		model.ProtoPgSQL,
+		604,
+		35,
+		24_000,
+		pgSemanticMessage('2', nil),
+	)
+	bindRespMD := enricher.enrich(bindResp, pod)
+	if bindRespMD.SemanticProtocol != "" || bindRespMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("bind response metadata = %+v, want empty", bindRespMD)
+	}
+	if len(enricher.pgPortals) != 1 {
+		t.Fatalf("postgres portal cache len after bind complete = %d, want 1", len(enricher.pgPortals))
+	}
+
+	execReq := dataEventWithPayload(
+		model.ProtoPgSQL,
+		604,
+		35,
+		30_000,
+		pgSemanticMessage('E', pgSemanticExecuteBody("portal-secret-name")),
+	)
+	execReqMD := enricher.enrich(execReq, pod)
+	if execReqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		execReqMD.SemanticOperation != "INSERT" ||
+		execReqMD.SemanticResource != parseReqMD.SemanticResource ||
+		execReqMD.SemanticAttributes["command"] != "EXECUTE" ||
+		execReqMD.SemanticAttributes["table"] != "accounts" ||
+		execReqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("execute request metadata = %+v", execReqMD)
+	}
+	for _, forbidden := range []string{"stmt-secret-name", "portal-secret-name", "secret-token", "secret", "1"} {
+		if strings.Contains(execReqMD.SemanticResource, forbidden) ||
+			strings.Contains(execReqMD.SemanticAttributes["command"], forbidden) ||
+			strings.Contains(execReqMD.SemanticAttributes["table"], forbidden) {
+			t.Fatalf("execute request metadata leaked %q: %+v", forbidden, execReqMD)
+		}
+	}
+
+	execResp := dataEventWithPayload(
+		model.ProtoPgSQL,
+		604,
+		35,
+		36_000,
+		pgSemanticMessage('C', []byte("INSERT 0 1\x00")),
+	)
+	execRespMD := enricher.enrich(execResp, pod)
+	if execRespMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		execRespMD.SemanticOperation != "INSERT" ||
+		execRespMD.SemanticResource != parseReqMD.SemanticResource ||
+		execRespMD.SemanticStatus != "OK" ||
+		execRespMD.SemanticAttributes["command"] != "EXECUTE" ||
+		execRespMD.SemanticAttributes["table"] != "accounts" ||
+		execRespMD.SemanticResult != model.SemanticResultSuccess ||
+		execRespMD.LatencyNs != 6_000 {
+		t.Fatalf("execute response metadata = %+v", execRespMD)
+	}
+	for _, forbidden := range []string{"stmt-secret-name", "portal-secret-name", "secret-token", "secret"} {
+		if strings.Contains(execRespMD.SemanticResource, forbidden) ||
+			strings.Contains(execRespMD.SemanticAttributes["command"], forbidden) ||
+			strings.Contains(execRespMD.SemanticAttributes["table"], forbidden) {
+			t.Fatalf("execute response metadata leaked %q: %+v", forbidden, execRespMD)
+		}
+	}
+}
+
+func TestSemanticEnricherPostgreSQLExecuteFallsBackWithoutPortal(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "postgres-client-abc12-def34"
+
+	execReq := dataEventWithPayload(
+		model.ProtoPgSQL,
+		605,
+		36,
+		40_000,
+		pgSemanticMessage('E', pgSemanticExecuteBody("portal-secret-name")),
+	)
+	execMD := enricher.enrich(execReq, pod)
+	if execMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		execMD.SemanticOperation != "EXECUTE" ||
+		execMD.SemanticResource != "prepared" ||
+		execMD.SemanticAttributes["command"] != "EXECUTE" {
+		t.Fatalf("execute metadata without portal = %+v", execMD)
+	}
+}
+
+func TestSemanticEnricherPostgreSQLBindErrorDoesNotCreatePortal(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "postgres-client-abc12-def34"
+	key := semanticSQLKey{podName: pod, pid: 606, fd: 37, protocol: model.ProtoPgSQL}
+	statementKey := pgsqlparse.Parse(pgSemanticMessage('P', pgSemanticParseBody("stmt-secret-name", "SELECT * FROM accounts"))).Request.StatementKey
+	enricher.rememberPostgreSQLStatement(key, statementKey, semanticSQLEntry{
+		protocol:        model.SemanticProtocolPostgreSQL,
+		operation:       "SELECT",
+		resource:        "query:prepared",
+		command:         "PARSE",
+		table:           "accounts",
+		statementKey:    statementKey,
+		hasStatementKey: true,
+		expiresAt:       time.Now().Add(semanticPostgreSQLPreparedTTL),
+	})
+
+	bindReq := dataEventWithPayload(
+		model.ProtoPgSQL,
+		606,
+		37,
+		50_000,
+		pgSemanticMessage('B', pgSemanticBindBody("portal-secret-name", "stmt-secret-name")),
+	)
+	bindMD := enricher.enrich(bindReq, pod)
+	if bindMD.SemanticProtocol != "" || bindMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("bind metadata = %+v, want empty", bindMD)
+	}
+
+	bindErr := dataEventWithPayload(
+		model.ProtoPgSQL,
+		606,
+		37,
+		51_000,
+		pgSemanticMessage('E', []byte("SERROR\x00C26000\x00Mmissing statement\x00\x00")),
+	)
+	errMD := enricher.enrich(bindErr, pod)
+	if errMD.SemanticProtocol != "" || errMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("bind error metadata = %+v, want empty", errMD)
+	}
+	if len(enricher.pgPortals) != 0 {
+		t.Fatalf("postgres portal cache len = %d, want 0", len(enricher.pgPortals))
 	}
 }
 
