@@ -9,8 +9,8 @@ NEFI_AGENT_CONFIGMAP="${NEFI_AGENT_CONFIGMAP:-nefi-agent-config}"
 NEFI_AGENT_ROLLOUT_TIMEOUT="${NEFI_AGENT_ROLLOUT_TIMEOUT:-180s}"
 
 usage() {
-  echo "usage: PROTOCOL=sql|kafka|amqp|nats|mongo|cassandra $0 check|enable|disable" >&2
-  echo "       $0 check|enable|disable sql|kafka|amqp|nats|mongo|cassandra" >&2
+  echo "usage: PROTOCOL=sql|kafka|amqp|nats|mongo|cassandra $0 check|require-enabled|enable|disable" >&2
+  echo "       $0 check|require-enabled|enable|disable sql|kafka|amqp|nats|mongo|cassandra" >&2
 }
 
 action="${1:-}"
@@ -20,6 +20,10 @@ case "$action" in
   check)
     desired=""
     action_label="checking"
+    ;;
+  require-enabled)
+    desired=""
+    action_label="checking enabled"
     ;;
   enable)
     desired="true"
@@ -94,7 +98,9 @@ python3 - \
   "$NEFI_AGENT_CONTAINER" \
   "$NEFI_AGENT_CONFIGMAP" \
   "$NEFI_NAMESPACE" \
-  "$NEFI_AGENT_DAEMONSET" <<'PY'
+  "$NEFI_AGENT_DAEMONSET" \
+  "$action" \
+  "$canonical_protocol" <<'PY'
 import json
 import sys
 
@@ -108,6 +114,8 @@ import sys
     configmap_name,
     namespace,
     daemonset_name,
+    action,
+    canonical_protocol,
 ) = sys.argv[1:]
 
 with open(configmap_path, "r", encoding="utf-8") as f:
@@ -115,12 +123,12 @@ with open(configmap_path, "r", encoding="utf-8") as f:
 with open(daemonset_path, "r", encoding="utf-8") as f:
     daemonset = json.load(f)
 
-errors = []
+manifest_errors = []
 data = configmap.get("data") or {}
 if config_key not in data:
-    errors.append(f"ConfigMap {configmap_name} is missing data.{config_key}")
+    manifest_errors.append(f"ConfigMap {configmap_name} is missing data.{config_key}")
 elif str(data.get(config_key)).lower() not in ("true", "false"):
-    errors.append(
+    manifest_errors.append(
         f"ConfigMap {configmap_name} data.{config_key} must be true or false, got {data.get(config_key)!r}"
     )
 
@@ -132,32 +140,44 @@ containers = (
 )
 container = next((c for c in containers if c.get("name") == container_name), None)
 if container is None:
-    errors.append(f"DaemonSet {daemonset_name} is missing container {container_name}")
+    manifest_errors.append(f"DaemonSet {daemonset_name} is missing container {container_name}")
 else:
     args = container.get("args") or []
     if arg_name not in args:
-        errors.append(f"missing arg {arg_name}")
+        manifest_errors.append(f"missing arg {arg_name}")
 
     env = next((e for e in container.get("env") or [] if e.get("name") == env_name), None)
     if env is None:
-        errors.append(f"missing env {env_name}")
+        manifest_errors.append(f"missing env {env_name}")
     else:
         ref = (
             env.get("valueFrom", {})
             .get("configMapKeyRef", {})
         )
         if ref.get("name") != configmap_name or ref.get("key") != config_key:
-            errors.append(
+            manifest_errors.append(
                 f"env {env_name} must read ConfigMap {configmap_name} key {config_key}, "
                 f"got name={ref.get('name')!r} key={ref.get('key')!r}"
             )
 
-if errors:
+if manifest_errors:
     print(f"[demo] manifest preflight failed for {namespace}/{daemonset_name}:", file=sys.stderr)
-    for error in errors:
+    for error in manifest_errors:
         print(f"[demo]   - {error}", file=sys.stderr)
     print(
         "[demo] Apply the current deploy overlay with make deploy-canary or make deploy-prod before enabling optional protocol semantics.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+if action == "require-enabled" and str(data.get(config_key)).lower() != "true":
+    print(f"[demo] protocol enable preflight failed for {namespace}/{daemonset_name}:", file=sys.stderr)
+    print(
+        f"[demo]   - ConfigMap {configmap_name} data.{config_key} is {data.get(config_key)!r}, want 'true'",
+        file=sys.stderr,
+    )
+    print(
+        f"[demo] Run make demo-protocol-enable PROTOCOL={canonical_protocol} before optional protocol smoke/overhead/soak.",
         file=sys.stderr,
     )
     sys.exit(1)
@@ -168,7 +188,7 @@ print(
 )
 PY
 
-if [[ "$action" == "check" ]]; then
+if [[ "$action" == "check" || "$action" == "require-enabled" ]]; then
   exit 0
 fi
 

@@ -243,6 +243,11 @@ live `nefi-agent` DaemonSet이 해당 `--enable-*-semantic=$(NEFI_ENABLE_*)`
 인자와 ConfigMap env binding을 실제로 가지고 있는지 먼저 확인한다. 이 검사는
 이미지나 ConfigMap만 갱신되고 manifest가 오래된 상태에서 protocol이 켜진 것처럼
 보이는 drift를 smoke 실행 전에 막기 위한 필수 절차다.
+선택형 `make demo-<protocol>-test`, `make demo-<protocol>-overhead`,
+`make demo-<protocol>-soak`는 실행 전에 `make demo-protocol-require-enabled`를
+통해 해당 ConfigMap flag가 실제로 `true`인지 확인한다. flag가 꺼진 경우 긴
+smoke timeout까지 기다리지 않고 `make demo-protocol-enable PROTOCOL=<name>`을
+먼저 실행하라는 오류로 종료한다.
 
 | 단계 | Demo workload | Smoke 기준 |
 | --- | --- | --- |

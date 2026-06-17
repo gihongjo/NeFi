@@ -8,7 +8,7 @@
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-semantics \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
-        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-protocol-check demo-protocol-enable demo-protocol-disable \
+        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
         demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
         demo-amqp-up demo-amqp-test demo-amqp-overhead demo-amqp-soak demo-amqp-down \
@@ -343,6 +343,9 @@ demo-down:
 demo-protocol-check:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) PROTOCOL=$(PROTOCOL) scripts/k8s-demo-protocol-toggle.sh check
 
+demo-protocol-require-enabled:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) PROTOCOL=$(PROTOCOL) scripts/k8s-demo-protocol-toggle.sh require-enabled
+
 demo-protocol-enable:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) PROTOCOL=$(PROTOCOL) scripts/k8s-demo-protocol-toggle.sh enable
 
@@ -357,12 +360,15 @@ demo-sql-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mysql-trafficgen --timeout=240s
 
 demo-sql-test:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=sql KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_SQL=1 scripts/k8s-smoke-test.sh
 
 demo-sql-overhead:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=sql KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=sql scripts/k8s-overhead-check.sh
 
 demo-sql-soak:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=sql KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_SQL=1 NEFI_SOAK_OVERHEAD_PROTOCOL=sql scripts/k8s-soak-test.sh
 
 demo-sql-down:
@@ -375,12 +381,15 @@ demo-kafka-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/kafka-trafficgen --timeout=240s
 
 demo-kafka-test:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=kafka KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_KAFKA=1 scripts/k8s-smoke-test.sh
 
 demo-kafka-overhead:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=kafka KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=kafka scripts/k8s-overhead-check.sh
 
 demo-kafka-soak:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=kafka KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_KAFKA=1 NEFI_SOAK_OVERHEAD_PROTOCOL=kafka scripts/k8s-soak-test.sh
 
 demo-kafka-down:
@@ -393,12 +402,15 @@ demo-amqp-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/amqp-trafficgen --timeout=180s
 
 demo-amqp-test:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=amqp KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_AMQP=1 scripts/k8s-smoke-test.sh
 
 demo-amqp-overhead:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=amqp KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=amqp scripts/k8s-overhead-check.sh
 
 demo-amqp-soak:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=amqp KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_AMQP=1 NEFI_SOAK_OVERHEAD_PROTOCOL=amqp scripts/k8s-soak-test.sh
 
 demo-amqp-down:
@@ -411,12 +423,15 @@ demo-nats-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/nats-trafficgen --timeout=180s
 
 demo-nats-test:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=nats KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_NATS=1 scripts/k8s-smoke-test.sh
 
 demo-nats-overhead:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=nats KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=nats scripts/k8s-overhead-check.sh
 
 demo-nats-soak:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=nats KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_NATS=1 NEFI_SOAK_OVERHEAD_PROTOCOL=nats scripts/k8s-soak-test.sh
 
 demo-nats-down:
@@ -429,12 +444,15 @@ demo-mongo-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mongodb-trafficgen --timeout=180s
 
 demo-mongo-test:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=mongo KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_MONGO=1 scripts/k8s-smoke-test.sh
 
 demo-mongo-overhead:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=mongo KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=mongo scripts/k8s-overhead-check.sh
 
 demo-mongo-soak:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=mongo KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_MONGO=1 NEFI_SOAK_OVERHEAD_PROTOCOL=mongo scripts/k8s-soak-test.sh
 
 demo-mongo-down:
@@ -447,12 +465,15 @@ demo-cassandra-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/cassandra-trafficgen --timeout=180s
 
 demo-cassandra-test:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=cassandra KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_CASSANDRA=1 scripts/k8s-smoke-test.sh
 
 demo-cassandra-overhead:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=cassandra KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=cassandra scripts/k8s-overhead-check.sh
 
 demo-cassandra-soak:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=cassandra KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SOAK_OVERHEAD_PROTOCOL=cassandra scripts/k8s-soak-test.sh
 
 demo-cassandra-down:
@@ -465,12 +486,15 @@ demo-cassandra-live-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/cassandra-live-trafficgen --timeout=240s
 
 demo-cassandra-live-test:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=cassandra KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_WAIT_SECONDS=$${NEFI_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SMOKE_CASSANDRA_SRC=$(DEMO_NAMESPACE)/cassandra-live-trafficgen NEFI_SMOKE_CASSANDRA_DST_CONTAINS=cassandra-live scripts/k8s-smoke-test.sh
 
 demo-cassandra-live-overhead:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=cassandra KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=cassandra-live scripts/k8s-overhead-check.sh
 
 demo-cassandra-live-soak:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=cassandra KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SOAK_SMOKE_WAIT_SECONDS=$${NEFI_SOAK_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SMOKE_CASSANDRA_SRC=$(DEMO_NAMESPACE)/cassandra-live-trafficgen NEFI_SMOKE_CASSANDRA_DST_CONTAINS=cassandra-live NEFI_SOAK_OVERHEAD_PROTOCOL=cassandra-live scripts/k8s-soak-test.sh
 
 demo-cassandra-live-down:
@@ -587,6 +611,7 @@ help:
 	@echo "  make demo-soak                   Run topology smoke, overhead, and restart soak checks"
 	@echo "  make demo-down                   Delete demo workloads"
 	@echo "  make demo-protocol-check PROTOCOL=kafka     Check live agent manifest consumes optional protocol flag"
+	@echo "  make demo-protocol-require-enabled PROTOCOL=kafka  Check live optional protocol flag is enabled"
 	@echo "  make demo-protocol-enable PROTOCOL=kafka    Enable optional protocol semantic flag and restart agent"
 	@echo "  make demo-protocol-disable PROTOCOL=kafka   Disable optional protocol semantic flag and restart agent"
 	@echo "  make demo-sql-up                 Apply optional PostgreSQL/MySQL protocol demo workloads"

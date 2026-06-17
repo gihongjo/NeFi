@@ -193,6 +193,7 @@ require_text Makefile "demo-cassandra-live-up:"
 require_text Makefile "demo-cassandra-live-overhead:"
 require_text Makefile "demo-cassandra-live-soak:"
 require_text Makefile "demo-protocol-check:"
+require_text Makefile "demo-protocol-require-enabled:"
 require_text Makefile "demo-protocol-enable:"
 require_text Makefile "demo-protocol-disable:"
 reject_text Makefile "delete -f deploy/demo-sql-workloads.yaml"
@@ -207,7 +208,15 @@ require_text scripts/k8s-demo-protocol-toggle.sh "manifest preflight failed"
 require_text scripts/k8s-demo-protocol-toggle.sh "missing arg"
 require_text scripts/k8s-demo-protocol-toggle.sh "missing env"
 require_text scripts/k8s-demo-protocol-toggle.sh "make deploy-canary or make deploy-prod"
+require_text scripts/k8s-demo-protocol-toggle.sh "protocol enable preflight failed"
+require_text scripts/k8s-demo-protocol-toggle.sh "Run make demo-protocol-enable PROTOCOL="
 require_text scripts/k8s-demo-protocol-toggle.sh "rollout restart"
+require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=sql" 3
+require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=kafka" 3
+require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=amqp" 3
+require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=nats" 3
+require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=mongo" 3
+require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=cassandra" 6
 require_text Makefile "NEFI_SMOKE_EXPECT_SQL=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_KAFKA=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_AMQP=1"
@@ -252,9 +261,15 @@ fi
 
 case "${1:-} ${2:-} ${3:-}" in
   "get configmap nefi-agent-config")
-    cat <<'JSON'
+    if [[ "$mode" == "enabled" ]]; then
+      cat <<'JSON'
+{"data":{"enable_kafka_semantic":"true"}}
+JSON
+    else
+      cat <<'JSON'
 {"data":{"enable_kafka_semantic":"false"}}
 JSON
+    fi
     ;;
   "get daemonset nefi-agent")
     if [[ "$mode" == "missing_arg" ]]; then
@@ -286,6 +301,16 @@ chmod +x "$fake_kubectl"
 
 KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh check >"$tmp_dir/protocol-check.out"
 grep -Fq "preflight OK" "$tmp_dir/protocol-check.out"
+
+FAKE_KUBECTL_MODE=enabled KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh require-enabled >"$tmp_dir/protocol-required.out"
+grep -Fq "preflight OK" "$tmp_dir/protocol-required.out"
+
+if KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh require-enabled >"$tmp_dir/protocol-disabled.out" 2>&1; then
+  echo "[ci] expected protocol require-enabled to fail when ConfigMap flag is false" >&2
+  exit 1
+fi
+grep -Fq "protocol enable preflight failed" "$tmp_dir/protocol-disabled.out"
+grep -Fq "Run make demo-protocol-enable PROTOCOL=kafka" "$tmp_dir/protocol-disabled.out"
 
 KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh enable >"$tmp_dir/protocol-enable.out"
 grep -Fq "enabling kafka semantic via enable_kafka_semantic" "$tmp_dir/protocol-enable.out"
