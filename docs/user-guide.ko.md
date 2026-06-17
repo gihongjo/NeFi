@@ -161,7 +161,7 @@ flag를 켠 뒤 선택형 demo로 검증한다.
 | --- | --- | --- | --- | --- |
 | PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `make demo-sql-overhead`, `make demo-sql-soak` |
 | Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `make demo-kafka-overhead`, `make demo-kafka-soak` |
-| AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | 현재 live optional smoke 미통과. AMQP semantic edge가 0이면 overhead/soak로 진행하지 말고 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md)의 AMQP BPF event emission 분석 항목을 먼저 처리한다. |
+| AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `make demo-amqp-overhead`, `make demo-amqp-soak` |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `make demo-nats-overhead`, `make demo-nats-soak` |
 | MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `make demo-mongo-overhead`, `make demo-mongo-soak` |
 | Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` | `make demo-cassandra-overhead`, `make demo-cassandra-soak` |
@@ -200,7 +200,8 @@ make demo-protocol-disable PROTOCOL=sql
 - protocol별 `demo-<protocol>-overhead`와 짧은 `NEFI_SOAK_DURATION_SECONDS=60 make demo-<protocol>-soak`에서 drop/reserve failure delta가 0이다.
 
 AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlation을
-검증한다. Cassandra 기본 demo는 경량 CQL sink로 parser/topology 경로를 빠르게
+검증한다. AMQP trafficgen은 ACK/NACK frame이 BPF에서 분할되지 않도록
+`recv(4096)` 기반 buffered read를 사용한다. Cassandra 기본 demo는 경량 CQL sink로 parser/topology 경로를 빠르게
 검증하고, `make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서
 query accept와 latency correlation을 검증한다. live Cassandra demo는 JVM 비용이
 크므로 canary node와 짧은 soak에서만 실행하고 검증 후 제거한다.

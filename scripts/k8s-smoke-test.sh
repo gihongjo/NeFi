@@ -358,6 +358,23 @@ def event_semantic_protocol_counts(events):
     return sorted_counts(counts)
 
 
+def event_semantic_operation_counts(events):
+    counts = {}
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        protocol = event.get("semantic_protocol")
+        if not protocol:
+            continue
+        operation = event.get("semantic_operation") or "(none)"
+        protocol_counts = counts.setdefault(protocol, {})
+        protocol_counts[operation] = protocol_counts.get(operation, 0) + 1
+    return {
+        protocol: sorted_counts(protocol_counts)
+        for protocol, protocol_counts in sorted(counts.items())
+    }
+
+
 def topology_protocol_counts(edges):
     counts = {}
     for edge in edges:
@@ -482,6 +499,7 @@ def summarize_smoke(last):
         "edge_count": last.get("edge_count", 0),
         "event_protocol_counts": last.get("event_protocol_counts", {}),
         "event_semantic_protocol_counts": last.get("event_semantic_protocol_counts", {}),
+        "event_semantic_operation_counts": last.get("event_semantic_operation_counts", {}),
         "topology_protocol_counts": last.get("topology_protocol_counts", {}),
         "agent_telemetry": last.get("agent_telemetry"),
         "agent_telemetry_error": last.get("agent_telemetry_error"),
@@ -1265,6 +1283,7 @@ while time.time() < deadline:
         "edge_count": len(edges),
         "event_protocol_counts": event_protocol_counts(events),
         "event_semantic_protocol_counts": event_semantic_protocol_counts(events),
+        "event_semantic_operation_counts": event_semantic_operation_counts(events),
         "topology_protocol_counts": topology_protocol_counts(edges),
         "agent_telemetry": summarize_agent_telemetry(agents_resp),
         "agent_telemetry_error": agents_error,

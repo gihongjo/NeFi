@@ -106,30 +106,33 @@ spec:
               def method(channel, class_id, method_id, args=b""):
                   return frame(FRAME_METHOD, channel, struct.pack(">HH", class_id, method_id) + args)
 
-              def recv_exact(sock, size):
-                  chunks = []
-                  remaining = size
-                  while remaining:
-                      chunk = sock.recv(remaining)
-                      if not chunk:
-                          raise RuntimeError("AMQP connection closed")
-                      chunks.append(chunk)
-                      remaining -= len(chunk)
-                  return b"".join(chunks)
+              def recv_more(sock, buf):
+                  chunk = sock.recv(4096)
+                  if not chunk:
+                      raise RuntimeError("AMQP connection closed")
+                  buf.extend(chunk)
 
-              def recv_frame(sock):
-                  header = recv_exact(sock, 7)
+              def recv_frame(sock, buf):
+                  while len(buf) < 7:
+                      recv_more(sock, buf)
+                  header = bytes(buf[:7])
                   frame_type, channel, size = struct.unpack(">BHI", header)
-                  payload = recv_exact(sock, size)
-                  end = recv_exact(sock, 1)
+                  if size < 0 or size > 131072:
+                      raise RuntimeError(f"invalid AMQP frame size: {size}")
+                  need = 7 + size + 1
+                  while len(buf) < need:
+                      recv_more(sock, buf)
+                  payload = bytes(buf[7:7 + size])
+                  end = bytes(buf[7 + size:need])
+                  del buf[:need]
                   if end != FRAME_END:
                       raise RuntimeError("invalid AMQP frame end")
                   return frame_type, channel, payload
 
-              def wait_method(sock, class_id, method_id, timeout=5):
+              def wait_method(sock, buf, class_id, method_id, timeout=5):
                   deadline = time.time() + timeout
                   while time.time() < deadline:
-                      frame_type, channel, payload = recv_frame(sock)
+                      frame_type, channel, payload = recv_frame(sock, buf)
                       if frame_type != FRAME_METHOD or len(payload) < 4:
                           continue
                       got_class, got_method = struct.unpack(">HH", payload[:4])
@@ -143,8 +146,9 @@ spec:
                   body = b"ping"
                   with socket.create_connection(("rabbitmq", 5672), timeout=5) as sock:
                       sock.settimeout(5)
+                      buf = bytearray()
                       sock.sendall(b"AMQP\x00\x00\x09\x01")
-                      wait_method(sock, 10, 10)
+                      wait_method(sock, buf, 10, 10)
                       sock.sendall(method(
                           0,
                           10,
@@ -154,7 +158,7 @@ spec:
                           + longstr(b"\x00nefi\x00nefi")
                           + shortstr("en_US"),
                       ))
-                      _, tune = wait_method(sock, 10, 30)
+                      _, tune = wait_method(sock, buf, 10, 30)
                       channel_max, frame_max, heartbeat = struct.unpack(">HIH", tune[:8])
                       if channel_max == 0 or channel_max > 2047:
                           channel_max = 2047
@@ -162,15 +166,15 @@ spec:
                           frame_max = 131072
                       sock.sendall(method(0, 10, 31, struct.pack(">HIH", channel_max, frame_max, heartbeat)))
                       sock.sendall(method(0, 10, 40, shortstr("/") + shortstr("") + b"\x00"))
-                      wait_method(sock, 10, 41)
+                      wait_method(sock, buf, 10, 41)
                       sock.sendall(method(1, 20, 10, shortstr("")))
-                      wait_method(sock, 20, 11)
+                      wait_method(sock, buf, 20, 11)
                       sock.sendall(method(1, 85, 10, b"\x00"))
-                      wait_method(sock, 85, 11)
+                      wait_method(sock, buf, 85, 11)
                       sock.sendall(method(1, 60, 40, b"\x00\x00" + shortstr("amq.topic") + shortstr("nefi.demo") + b"\x00"))
                       sock.sendall(frame(FRAME_HEADER, 1, struct.pack(">HHQH", 60, 0, len(body), 0)))
                       sock.sendall(frame(FRAME_BODY, 1, body))
-                      wait_method(sock, 60, 80)
+                      wait_method(sock, buf, 60, 80)
 
               successes = 0
               while True:
