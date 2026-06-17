@@ -59,6 +59,33 @@ func TestParseCOMStmtPrepareRequest(t *testing.T) {
 	}
 }
 
+func TestParseCOMStmtExecuteRequest(t *testing.T) {
+	body := append([]byte{
+		mysqlCommandStmtExec,
+		0x44, 0x33, 0x22, 0x11,
+		0x00,
+		0x01, 0x00, 0x00, 0x00,
+		0x00,
+		0x01,
+	}, []byte("secret-bind-value")...)
+	msg := Parse(mysqlPacket(body))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Command != "COM_STMT_EXECUTE" || req.Operation != "EXECUTE" || req.Resource != "prepared" || req.Table != "" {
+		t.Fatalf("request = %+v", req)
+	}
+	for _, forbidden := range []string{"secret", "bind", "11223344"} {
+		if strings.Contains(req.Resource, forbidden) ||
+			strings.Contains(req.Fingerprint, forbidden) ||
+			strings.Contains(req.Command, forbidden) ||
+			strings.Contains(req.Table, forbidden) {
+			t.Fatalf("request leaked %q: %+v", forbidden, req)
+		}
+	}
+}
+
 func TestParseOKResponse(t *testing.T) {
 	msg := Parse(mysqlPacketWithSeq(1, []byte{mysqlOKPacket, 0, 0}))
 	if msg == nil || msg.Response == nil {
@@ -126,7 +153,7 @@ func TestParseRejectsMalformedResponses(t *testing.T) {
 	}
 }
 
-func TestParseUnsupportedSequenceZeroCommandIsIgnored(t *testing.T) {
+func TestParseShortCOMStmtExecuteRequestIsIgnored(t *testing.T) {
 	msg := Parse(mysqlPacket([]byte{0x17, 0, 0, 0, 1}))
 	if msg != nil {
 		t.Fatalf("Parse() = %+v, want nil", msg)

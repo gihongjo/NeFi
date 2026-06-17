@@ -33,7 +33,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `dns` | DNS request/response metadata-only 1차 pipeline | qtype, capped query name, rcode, latency |
 | `redis` | Redis RESP metadata-only 1차 pipeline | command, redacted `key_shape`, `key_count`, OK/ERR, latency |
 | `postgresql` | PostgreSQL simple query/Parse metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, capped table metadata, SQLSTATE, latency |
-| `mysql` | MySQL COM_QUERY/COM_STMT_PREPARE metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, capped table metadata, error code/SQLSTATE, latency |
+| `mysql` | MySQL COM_QUERY/COM_STMT_PREPARE/COM_STMT_EXECUTE fallback metadata-only 1차 pipeline, 기본 off | operation, query fingerprint 또는 prepared execution marker, capped table metadata, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only 1차 pipeline, confirm-mode publish latency correlation, 기본 off | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
@@ -168,7 +168,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 | DNS | redacted query name, qtype, rcode, latency | full packet, raw domain list 무제한 저장 | workload -> DNS server edge detail에 query summary 표시. domain node는 후순위 | UDP/TCP DNS 처리, query cardinality |
 | Redis | command, redacted `key_shape`, key count, OK/ERR, latency | value, full key 원문, MONITOR payload | workload -> redis edge에 command/key_shape summary 표시 | pipelining, RESP partial frame, unknown RESP array는 direction-aware 처리 전까지 TCP-only fallback |
 | PostgreSQL | operation, normalized query fingerprint, optional table, SQLSTATE, latency | SQL 원문, statement name, bind value | workload -> database edge에 operation/fingerprint summary 표시 | startup/auth, Bind/Execute statement correlation |
-| MySQL | command, normalized query fingerprint, optional table, error code, latency | SQL 원문, bind value | PostgreSQL과 같은 SQL summary UI 사용 | packet split, prepared statement execute |
+| MySQL | command, normalized query fingerprint 또는 prepared execution marker, optional table, error code, latency | SQL 원문, statement id, bind value | PostgreSQL과 같은 SQL summary UI 사용 | packet split, prepared statement ID -> query metadata correlation |
 | Kafka | api key, topic, producer/consumer 방향, error code, latency | record payload, key/value | workload -> broker edge 우선. topic virtual node는 후순위 | correlation id, batching, topic cardinality |
 | AMQP | publish/deliver/return/close/ack/nack, exchange, queue/routing key redacted, error status, confirm-mode publish latency | message body, headers 원문, reply-text 원문 | workload -> broker edge와 queue/exchange/error/latency summary | frame 분할, routing metadata 민감도, confirm correlation |
 | NATS | publish/subscribe/message/request, subject/reply-to redacted, OK/error status, latency | message body | workload -> broker edge와 subject/status summary | subject cardinality, request-reply correlation |

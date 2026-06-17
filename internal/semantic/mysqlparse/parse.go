@@ -11,6 +11,7 @@ const (
 	mysqlHeaderLen       = 4
 	mysqlCommandQuery    = 0x03
 	mysqlCommandStmtPrep = 0x16
+	mysqlCommandStmtExec = 0x17
 	mysqlOKPacket        = 0x00
 	mysqlERRPacket       = 0xff
 	mysqlEOFPacket       = 0xfe
@@ -37,8 +38,8 @@ type Response struct {
 	Truncated  bool
 }
 
-// Parse returns metadata for MySQL COM_QUERY requests and first response
-// packets. It never exposes SQL text or bind values.
+// Parse returns metadata for MySQL query/statement requests and first response
+// packets. It never exposes SQL text, statement ids, or bind values.
 func Parse(payload []byte) *Message {
 	body, sequenceID, truncated, ok := packetBody(payload)
 	if !ok || len(body) == 0 {
@@ -78,11 +79,25 @@ func packetBody(payload []byte) ([]byte, byte, bool, bool) {
 }
 
 func parseRequest(body []byte, truncated bool) *Request {
-	if len(body) < 2 {
+	if len(body) == 0 {
 		return nil
 	}
 	command := body[0]
+	if command == mysqlCommandStmtExec {
+		if len(body) < 10 {
+			return nil
+		}
+		return &Request{
+			Operation: "EXECUTE",
+			Resource:  "prepared",
+			Command:   "COM_STMT_EXECUTE",
+			Truncated: truncated,
+		}
+	}
 	if command != mysqlCommandQuery && command != mysqlCommandStmtPrep {
+		return nil
+	}
+	if len(body) < 2 {
 		return nil
 	}
 	summary := sqlparse.Summarize(body[1:], truncated)

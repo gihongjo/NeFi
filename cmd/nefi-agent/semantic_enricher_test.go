@@ -1309,6 +1309,67 @@ func TestSemanticEnricherMySQLStmtPrepareResponseLatency(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherMySQLStmtExecuteResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mysql-client-abc12-def34"
+	execBody := append([]byte{
+		0x17,
+		0x44, 0x33, 0x22, 0x11,
+		0x00,
+		0x01, 0x00, 0x00, 0x00,
+		0x00,
+		0x01,
+	}, []byte("secret-bind-value")...)
+
+	req := dataEventWithPayload(
+		model.ProtoMySQL,
+		614,
+		46,
+		21_000,
+		mysqlSemanticPacket(execBody),
+	)
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		reqMD.SemanticOperation != "EXECUTE" ||
+		reqMD.SemanticResource != "prepared" ||
+		reqMD.SemanticAttributes["command"] != "COM_STMT_EXECUTE" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	for _, forbidden := range []string{"secret-bind-value", "secret", "bind", "11223344"} {
+		if strings.Contains(reqMD.SemanticResource, forbidden) ||
+			strings.Contains(reqMD.SemanticAttributes["command"], forbidden) ||
+			strings.Contains(reqMD.SemanticAttributes["status"], forbidden) {
+			t.Fatalf("request metadata leaked %q: %+v", forbidden, reqMD)
+		}
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMySQL,
+		614,
+		46,
+		25_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
+	)
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		respMD.SemanticOperation != "EXECUTE" ||
+		respMD.SemanticResource != "prepared" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticAttributes["command"] != "COM_STMT_EXECUTE" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 4_000 {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	for _, forbidden := range []string{"secret-bind-value", "secret", "bind", "11223344"} {
+		if strings.Contains(respMD.SemanticResource, forbidden) ||
+			strings.Contains(respMD.SemanticAttributes["command"], forbidden) ||
+			strings.Contains(respMD.SemanticAttributes["status"], forbidden) {
+			t.Fatalf("response metadata leaked %q: %+v", forbidden, respMD)
+		}
+	}
+}
+
 func TestSemanticEnricherMySQLErrorResponse(t *testing.T) {
 	enricher := newSemanticEnricher()
 
@@ -1361,7 +1422,7 @@ func TestSemanticEnricherMySQLUnsupportedCommandDoesNotPopPending(t *testing.T) 
 		612,
 		43,
 		6_000,
-		mysqlSemanticPacket([]byte{0x17, 0, 0, 0, 1}),
+		mysqlSemanticPacket([]byte{0x19, 0, 0, 0, 1}),
 	)
 	unsupportedMD := enricher.enrich(unsupported, pod)
 	if unsupportedMD.SemanticProtocol != "" || unsupportedMD.SemanticResult != model.SemanticResultUnknown {
