@@ -128,6 +128,23 @@ func TestParseCapsSubject(t *testing.T) {
 	}
 }
 
+func TestParseSanitizesSubjectMetadata(t *testing.T) {
+	msg := Parse([]byte("PUB tenant/orders 0\r\n\r\n"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Subject != "tenant_orders" || msg.Resource != "subject:tenant_orders" {
+		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["subject"] != "tenant_orders" {
+		t.Fatalf("attributes = %+v", attrs)
+	}
+	if strings.Contains(msg.Resource, "/") || strings.Contains(attrs["subject"], "/") {
+		t.Fatalf("subject metadata kept forbidden slash: msg=%+v attrs=%+v", msg, attrs)
+	}
+}
+
 func TestParseTruncatedLine(t *testing.T) {
 	msg := Parse([]byte("PUB tenant.orders 14"))
 	if msg == nil {

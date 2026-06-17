@@ -331,6 +331,22 @@ func TestParseRequestCapsTopic(t *testing.T) {
 	}
 }
 
+func TestParseRequestSanitizesTopicMetadata(t *testing.T) {
+	msg := ParseRequest(produceRequest(42, "orders tenant/secret\npayload"))
+	if msg == nil {
+		t.Fatal("ParseRequest() = nil")
+	}
+	if msg.Topic != "orders_tenant_secret_payload" ||
+		msg.Resource != "topic:orders_tenant_secret_payload" {
+		t.Fatalf("topic/resource = %q/%q", msg.Topic, msg.Resource)
+	}
+	for _, forbidden := range []string{" ", "/", "\n"} {
+		if strings.Contains(msg.Topic, forbidden) || strings.Contains(msg.Resource, forbidden) {
+			t.Fatalf("topic metadata kept forbidden %q: %+v", forbidden, msg)
+		}
+	}
+}
+
 func TestParseTruncatedRequest(t *testing.T) {
 	payload := produceRequest(42, "orders")
 	payload = payload[:len(payload)-3]

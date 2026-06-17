@@ -271,6 +271,28 @@ func TestParseCapsRoutingKey(t *testing.T) {
 	}
 }
 
+func TestParseSanitizesRoutingMetadata(t *testing.T) {
+	msg := Parse(publishFrame("events prod", "tenant/order\ncreated"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Exchange != "events_prod" || msg.RoutingKey != "tenant_order_created" ||
+		msg.Resource != "routing:tenant_order_created" {
+		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["exchange"] != "events_prod" || attrs["routing_key"] != "tenant_order_created" {
+		t.Fatalf("attributes = %+v", attrs)
+	}
+	for _, forbidden := range []string{" ", "/", "\n"} {
+		if strings.Contains(msg.Resource, forbidden) ||
+			strings.Contains(attrs["exchange"], forbidden) ||
+			strings.Contains(attrs["routing_key"], forbidden) {
+			t.Fatalf("routing metadata kept forbidden %q: msg=%+v attrs=%+v", forbidden, msg, attrs)
+		}
+	}
+}
+
 func TestParseTruncatedFrame(t *testing.T) {
 	payload := publishFrame("events", "orders")
 	payload = payload[:len(payload)-3]
