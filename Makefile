@@ -8,7 +8,7 @@
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-semantics \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
-        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable \
+        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
         demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
         demo-amqp-up demo-amqp-test demo-amqp-overhead demo-amqp-soak demo-amqp-down \
@@ -39,6 +39,7 @@ REMOTE_TAG_CHECK_TIMEOUT_SECONDS ?= 15
 RUN_CHECKS ?= 1
 RUN_SLOW_CHECKS ?= 0
 RUN_IMAGE_BUILD ?= 0
+RUN_SOAK ?= 1
 AGENT_SCOPE ?= mvp
 SERVER_SCOPE ?= mvp
 PLAYWRIGHT_BROWSERS_PATH ?= 0
@@ -352,6 +353,9 @@ demo-protocol-enable:
 demo-protocol-disable:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) PROTOCOL=$(PROTOCOL) scripts/k8s-demo-protocol-toggle.sh disable
 
+demo-protocol-validate:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) PROTOCOL=$(PROTOCOL) RUN_SOAK=$(RUN_SOAK) scripts/k8s-demo-protocol-validate.sh
+
 demo-sql-up:
 	$(KUBECTL) apply -f deploy/demo-sql-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/postgres --timeout=180s
@@ -614,6 +618,7 @@ help:
 	@echo "  make demo-protocol-require-enabled PROTOCOL=kafka  Check live optional protocol flag is enabled"
 	@echo "  make demo-protocol-enable PROTOCOL=kafka    Enable optional protocol semantic flag and restart agent"
 	@echo "  make demo-protocol-disable PROTOCOL=kafka   Disable optional protocol semantic flag and restart agent"
+	@echo "  make demo-protocol-validate PROTOCOL=kafka RUN_SOAK=0  Run enable/up/test/overhead/optional soak/down/disable"
 	@echo "  make demo-sql-up                 Apply optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL/MySQL; requires demo-up and enable_sql_semantic=true"
 	@echo "  make demo-sql-overhead           Check overhead after PostgreSQL/MySQL protocol demo traffic"

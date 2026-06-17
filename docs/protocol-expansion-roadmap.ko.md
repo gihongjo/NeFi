@@ -248,6 +248,12 @@ live `nefi-agent` DaemonSet이 해당 `--enable-*-semantic=$(NEFI_ENABLE_*)`
 통해 해당 ConfigMap flag가 실제로 `true`인지 확인한다. flag가 꺼진 경우 긴
 smoke timeout까지 기다리지 않고 `make demo-protocol-enable PROTOCOL=<name>`을
 먼저 실행하라는 오류로 종료한다.
+반복 가능한 end-to-end 검증은
+`make demo-protocol-validate PROTOCOL=<name> RUN_SOAK=0|1`로 실행한다. 이
+runner는 `enable -> up -> test -> overhead -> optional soak -> down -> disable`
+순서를 사용하고, 중간 단계가 실패해도 protocol demo workload 제거와 semantic flag
+disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassandra-live`로
+선택하며 toggle flag는 Cassandra CQL과 같은 `enable_cassandra_semantic`을 사용한다.
 
 | 단계 | Demo workload | Smoke 기준 |
 | --- | --- | --- |

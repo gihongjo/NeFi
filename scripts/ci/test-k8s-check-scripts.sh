@@ -21,6 +21,7 @@ require_invalid_output_mode() {
 }
 
 bash -n \
+  scripts/k8s-demo-protocol-validate.sh \
   scripts/k8s-demo-protocol-toggle.sh \
   scripts/k8s-smoke-test.sh \
   scripts/k8s-owner-smoke-test.sh \
@@ -32,6 +33,7 @@ python3 - <<'PY'
 from pathlib import Path
 
 scripts = [
+    "scripts/k8s-demo-protocol-validate.sh",
     "scripts/k8s-demo-protocol-toggle.sh",
     "scripts/k8s-smoke-test.sh",
     "scripts/k8s-owner-smoke-test.sh",
@@ -196,6 +198,7 @@ require_text Makefile "demo-protocol-check:"
 require_text Makefile "demo-protocol-require-enabled:"
 require_text Makefile "demo-protocol-enable:"
 require_text Makefile "demo-protocol-disable:"
+require_text Makefile "demo-protocol-validate:"
 reject_text Makefile "delete -f deploy/demo-sql-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-kafka-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-amqp-workloads.yaml"
@@ -211,6 +214,11 @@ require_text scripts/k8s-demo-protocol-toggle.sh "make deploy-canary or make dep
 require_text scripts/k8s-demo-protocol-toggle.sh "protocol enable preflight failed"
 require_text scripts/k8s-demo-protocol-toggle.sh "Run make demo-protocol-enable PROTOCOL="
 require_text scripts/k8s-demo-protocol-toggle.sh "rollout restart"
+require_text scripts/k8s-demo-protocol-validate.sh "demo-protocol-enable"
+require_text scripts/k8s-demo-protocol-validate.sh "demo-protocol-disable"
+require_text scripts/k8s-demo-protocol-validate.sh "MAKE_BIN"
+require_text scripts/k8s-demo-protocol-validate.sh "cleanup"
+require_text scripts/k8s-demo-protocol-validate.sh "cassandra-live"
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=sql" 3
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=kafka" 3
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=amqp" 3
@@ -247,6 +255,16 @@ require_invalid_output_mode \
   demo-protocol-name \
   "unsupported PROTOCOL=bad" \
   env PROTOCOL=bad scripts/k8s-demo-protocol-toggle.sh check
+
+require_invalid_output_mode \
+  demo-protocol-validate-run-soak \
+  "RUN_SOAK must be 0/1 or true/false" \
+  env PROTOCOL=kafka RUN_SOAK=bad scripts/k8s-demo-protocol-validate.sh
+
+require_invalid_output_mode \
+  demo-protocol-validate-name \
+  "unsupported PROTOCOL=bad" \
+  env PROTOCOL=bad scripts/k8s-demo-protocol-validate.sh
 
 echo "[ci] demo protocol toggle preflight catches manifest drift"
 fake_kubectl="$tmp_dir/fake-kubectl"
@@ -321,6 +339,87 @@ if FAKE_KUBECTL_MODE=missing_arg KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/
   exit 1
 fi
 grep -Fq 'missing arg --enable-kafka-semantic=$(NEFI_ENABLE_KAFKA_SEMANTIC)' "$tmp_dir/protocol-missing.out"
+
+echo "[ci] demo protocol validate runner sequences optional protocol checks"
+fake_make="$tmp_dir/fake-make"
+fake_make_log="$tmp_dir/fake-make.log"
+cat >"$fake_make" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "$*" >>"${FAKE_MAKE_LOG:?}"
+if [[ "${FAKE_MAKE_FAIL_TARGET:-}" != "" && " $* " == *" ${FAKE_MAKE_FAIL_TARGET} "* ]]; then
+  exit 44
+fi
+SH
+chmod +x "$fake_make"
+
+FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate.out"
+python3 - "$fake_make_log" <<'PY'
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    targets = [line.split()[0] for line in f if line.strip()]
+want = [
+    "demo-protocol-enable",
+    "demo-kafka-up",
+    "demo-kafka-test",
+    "demo-kafka-overhead",
+    "demo-kafka-soak",
+    "demo-kafka-down",
+    "demo-protocol-disable",
+]
+if targets != want:
+    raise SystemExit(f"validate targets = {targets!r}, want {want!r}")
+PY
+
+: >"$fake_make_log"
+FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=nats RUN_SOAK=0 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate-no-soak.out"
+python3 - "$fake_make_log" <<'PY'
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    targets = [line.split()[0] for line in f if line.strip()]
+want = [
+    "demo-protocol-enable",
+    "demo-nats-up",
+    "demo-nats-test",
+    "demo-nats-overhead",
+    "demo-nats-down",
+    "demo-protocol-disable",
+]
+if targets != want:
+    raise SystemExit(f"validate no-soak targets = {targets!r}, want {want!r}")
+PY
+
+: >"$fake_make_log"
+if FAKE_MAKE_FAIL_TARGET=demo-kafka-test FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=0 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate-fail.out" 2>&1; then
+  echo "[ci] expected protocol validate runner to return the failed target status" >&2
+  exit 1
+fi
+python3 - "$fake_make_log" <<'PY'
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    targets = [line.split()[0] for line in f if line.strip()]
+want_suffix = ["demo-kafka-down", "demo-protocol-disable"]
+if targets[-2:] != want_suffix:
+    raise SystemExit(f"failed validate cleanup suffix = {targets[-2:]!r}, want {want_suffix!r}")
+PY
+
+: >"$fake_make_log"
+if FAKE_MAKE_FAIL_TARGET=demo-kafka-down FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=0 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate-cleanup-fail.out" 2>&1; then
+  echo "[ci] expected protocol validate runner to fail when cleanup fails after a successful validation" >&2
+  exit 1
+fi
+python3 - "$fake_make_log" <<'PY'
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    targets = [line.split()[0] for line in f if line.strip()]
+if targets[-2:] != ["demo-kafka-down", "demo-protocol-disable"]:
+    raise SystemExit(f"cleanup-fail targets = {targets!r}")
+PY
 
 require_invalid_output_mode \
   smoke-expect-sql \
