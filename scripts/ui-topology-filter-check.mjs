@@ -7,6 +7,7 @@ import {
   edgeTooltipDisplay,
 } from '../ui/src/lib/topologyGraph.js';
 import {
+  protocolAttributesText,
   protocolFilterOptions,
   protocolSelectionMatches,
   protocolSummaryLabels,
@@ -305,6 +306,24 @@ assert.equal(protocolSummaryLabels(['amqp']).section, 'Action / Exchange');
 assert.equal(protocolSummaryLabels(['nats']).section, 'Action / Subject');
 assert.equal(protocolSummaryLabels(['mongodb']).count, 'commands');
 assert.equal(protocolSummaryLabels(['cassandra', 'tcp']).cap, 'CQL operation/resource 상세 일부가 cap으로 생략됐습니다.');
+
+const attributeCases = [
+  ['dns', { qtype: 'A', rcode: 'NOERROR', raw_packet: 'secret' }, 'qtype=A · rcode=NOERROR'],
+  ['redis', { command: 'GET', key_shape: 'key:*', status: 'OK', value: 'secret' }, 'command=GET · key_shape=key:* · status=OK'],
+  ['postgresql', { operation: 'SELECT', table: 'orders', status: 'OK', query: 'SELECT secret' }, 'operation=SELECT · table=orders · status=OK'],
+  ['mysql', { command: 'COM_QUERY', table: 'orders', status: 'OK', query: 'SELECT secret' }, 'command=COM_QUERY · table=orders · status=OK'],
+  ['kafka', { api: 'PRODUCE', direction: 'producer', topic: 'orders', payload: 'secret', key: 'tenant' }, 'api=PRODUCE · direction=producer · topic=orders'],
+  ['amqp', { method: 'PUBLISH', direction: 'producer', exchange: 'events', routing_key: 'orders.created', body: 'secret', headers: 'token' }, 'method=PUBLISH · direction=producer · exchange=events · routing_key=orders.created'],
+  ['nats', { command: 'REQUEST', direction: 'producer', subject: 'svc.lookup', reply_to: '_INBOX.1', body: 'secret' }, 'command=REQUEST · direction=producer · subject=svc.lookup · reply_to=_INBOX.1'],
+  ['mongodb', { command: 'FIND', database: 'shop', collection: 'orders', document: 'secret', filter: 'token' }, 'command=FIND · database=shop · collection=orders'],
+  ['cassandra', { operation: 'SELECT', keyspace: 'shop', table: 'orders', query: 'SELECT secret' }, 'operation=SELECT · keyspace=shop · table=orders'],
+];
+for (const [protocol, attrs, want] of attributeCases) {
+  const got = protocolAttributesText(protocol, attrs);
+  assert.equal(got, want, protocol);
+  assert.doesNotMatch(got, /secret|token|payload|body|document|query|headers|filter|raw_packet/);
+}
+assert.equal(protocolAttributesText('unknown', { token: 'secret' }), '');
 
 const undefinedNamespace = graph({ namespaceFilter: undefined });
 assert.equal(undefinedNamespace.summary.edges, all.summary.edges);

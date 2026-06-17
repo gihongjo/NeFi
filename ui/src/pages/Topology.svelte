@@ -5,7 +5,7 @@
   import { settings } from '../lib/settings.svelte.js';
   import { THEMES } from '../lib/themes.js';
   import { nsFilter } from '../lib/ns.svelte.js';
-  import { protocolDisplayLabel, protocolFilterOptions, protocolSummaryLabels } from '../lib/protocols.js';
+  import { protocolAttributesText, protocolDisplayLabel, protocolFilterOptions, protocolSummaryLabels } from '../lib/protocols.js';
   import {
     buildTopologyGraph,
     edgeHasMetricDetails,
@@ -114,11 +114,7 @@
   }
 
   function methodAttributesText(method) {
-    const attrs = method?.attributes ?? {};
-    return Object.keys(attrs)
-      .sort()
-      .map(key => `${key}=${attrs[key]}`)
-      .join(' · ');
+    return protocolAttributesText(method?.protocol, method?.attributes);
   }
 
   function methodCountText(edge) {

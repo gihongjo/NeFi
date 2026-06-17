@@ -19,16 +19,20 @@ require_text ui/src/lib/topologyGraph.js "metadata_only" "metadata-only edge sta
 require_text ui/src/lib/topologyGraph.js "tcp_only" "TCP-only edge state"
 require_text ui/src/lib/topologyGraph.js "semantic_metric" "semantic metric edge state"
 require_text ui/src/lib/topologyGraph.js "service_backend" "service backend edge classification"
+require_text ui/src/lib/protocols.js "PROTOCOL_ATTRIBUTE_KEYS" "protocol attribute allowlist"
 
 require_text ui/src/pages/Topology.svelte "TCP-only" "TCP-only UI label"
 require_text ui/src/pages/Topology.svelte "service backend" "service backend UI label"
 require_text ui/src/pages/Topology.svelte "topology-edge-panel" "edge detail panel test hook"
 require_text ui/src/pages/Topology.svelte "method-attrs" "topology method attributes UI row"
+require_text ui/src/pages/Topology.svelte "protocolAttributesText" "topology protocol attribute allowlist usage"
 require_text ui/src/pages/Latency.svelte "method-attrs" "latency method attributes UI row"
+require_text ui/src/pages/Latency.svelte "protocolAttributesText" "latency protocol attribute allowlist usage"
 
 require_text scripts/ui-topology-filter-check.mjs "observed_by: 'service_backend'" "service backend fallback fixture"
 require_text scripts/ui-topology-filter-check.mjs "metric_state, 'metadata_only'" "metadata-only assertion"
 require_text scripts/ui-topology-filter-check.mjs "tcpOnlyEdges" "TCP-only summary assertion"
+require_text scripts/ui-topology-filter-check.mjs "protocolAttributesText" "protocol attribute allowlist assertion"
 
 require_text scripts/ui-topology-screenshot-check.mjs "coloredPixels" "canvas nonblank screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "TCP-only" "TCP-only screenshot assertion"

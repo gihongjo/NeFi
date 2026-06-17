@@ -125,6 +125,18 @@ const SUMMARY_LABELS = {
 
 const DEFAULT_SUMMARY_LABELS = SUMMARY_LABELS.http;
 
+const PROTOCOL_ATTRIBUTE_KEYS = {
+  dns: ['qtype', 'rcode', 'truncated'],
+  redis: ['command', 'key', 'key_shape', 'status', 'truncated'],
+  postgresql: ['operation', 'command', 'table', 'status', 'truncated'],
+  mysql: ['operation', 'command', 'table', 'status', 'truncated'],
+  kafka: ['api', 'direction', 'topic', 'status', 'truncated'],
+  amqp: ['method', 'direction', 'exchange', 'routing_key', 'status', 'status_code', 'truncated'],
+  nats: ['command', 'direction', 'subject', 'reply_to', 'queue', 'truncated'],
+  mongodb: ['command', 'database', 'collection', 'status', 'truncated'],
+  cassandra: ['operation', 'keyspace', 'table', 'status', 'truncated'],
+};
+
 function normalizeProtocol(protocol) {
   return String(protocol || '').trim().toLowerCase();
 }
@@ -167,6 +179,21 @@ export function protocolLabelStyle(protocols) {
 export function protocolSummaryLabels(protocols) {
   const protocol = primarySemanticProtocol(protocols);
   return SUMMARY_LABELS[protocol] || DEFAULT_SUMMARY_LABELS;
+}
+
+export function protocolAttributeEntries(protocol, attrs) {
+  const normalized = normalizeProtocol(protocol);
+  const allowedKeys = PROTOCOL_ATTRIBUTE_KEYS[normalized] || [];
+  if (!attrs || allowedKeys.length === 0) return [];
+  return allowedKeys
+    .map(key => [key, String(attrs[key] ?? '').trim()])
+    .filter(([, value]) => value !== '');
+}
+
+export function protocolAttributesText(protocol, attrs) {
+  return protocolAttributeEntries(protocol, attrs)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(' · ');
 }
 
 export function protocolSelectionMatches(protocols, selectedProtocols) {

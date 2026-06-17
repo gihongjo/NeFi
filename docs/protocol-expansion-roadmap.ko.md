@@ -119,6 +119,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 - `total`, `success`, `error`, `success_rate`, `avg_latency_ms`, `semantic_count`, `method_count`는 protocol 공통 metric으로 유지한다.
 - method/path summary는 `operation/resource/status` summary로 확장한다.
 - `/api/v1/topology/edge/latency`의 `methods[]`에는 protocol별 allowlist를 통과한 `attributes`를 optional로 포함해 UI detail이 topic, direction, database, keyspace/table 같은 metadata를 표시할 수 있게 한다.
+- UI detail도 `methods[].attributes`를 그대로 모두 표시하지 않고 protocol별 allowlist helper를 통해 표시한다.
 - 기존 HTTP/gRPC 클라이언트를 깨지 않도록 새 필드는 optional로 추가한다.
 - high-cardinality resource는 cap에 도달해도 edge aggregate는 전체 이벤트 기준으로 유지한다.
 
@@ -180,6 +181,11 @@ Topology UI는 현재 `semantic_metric`, `tcp_only`, `metadata_only` 구분을 �
 | latency panel | protocol별 operation/resource summary와 status distribution 표시 |
 | truncation 표시 | resource summary cap, sample cap, method/resource key cap을 명확히 표시 |
 | legend | semantic protocol edge, TCP-only edge, service backend edge를 계속 구분 |
+
+UI는 server가 이미 allowlist한 `methods[].attributes`만 기대하지만, 방어적으로
+protocol별 표시 allowlist를 한 번 더 적용한다. 따라서 `query`, `document`,
+`payload`, `body`, `headers`, `filter` 같은 원문성 key가 응답에 섞여도
+detail 문자열에는 표시하지 않는다.
 
 공통 detail:
 

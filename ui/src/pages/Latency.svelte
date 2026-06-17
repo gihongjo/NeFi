@@ -3,6 +3,7 @@
   import { fetchTopology, fetchEdgeLatency } from '../api/client.js';
   import { nsFilter } from '../lib/ns.svelte.js';
   import {
+    protocolAttributesText,
     protocolDisplayLabel,
     protocolFilterOptions,
     protocolSelectionMatches,
@@ -95,11 +96,7 @@
     return counts.map(s => `${s.status}:${s.count}`).join(' ');
   }
   function methodAttributesText(method) {
-    const attrs = method?.attributes ?? {};
-    return Object.keys(attrs)
-      .sort()
-      .map(key => `${key}=${attrs[key]}`)
-      .join(' · ');
+    return protocolAttributesText(method?.protocol, method?.attributes);
   }
   function methodSummaryLabels(methods) {
     return protocolSummaryLabels((methods || []).map(m => m.protocol));
