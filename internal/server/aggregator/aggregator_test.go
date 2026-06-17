@@ -2,6 +2,7 @@ package aggregator
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -247,6 +248,49 @@ func TestAggregator_GenericDNSSemanticResponse(t *testing.T) {
 	}
 	if edge.HTTPCount != 0 || edge.GRPCCount != 0 {
 		t.Fatalf("legacy protocol counts = http:%d grpc:%d, want 0/0", edge.HTTPCount, edge.GRPCCount)
+	}
+}
+
+func TestAggregatorCapsGenericSemanticFields(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	longResource := strings.Repeat("topic-", 80)
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:          uint32(model.ProtoKafka),
+			Namespace:         "default",
+			PodName:           "client-abcdef123-abcde",
+			RemoteNs:          "default",
+			RemotePod:         "kafka-abcdef123-abcde",
+			RemoteKind:        model.EndpointKindWorkload,
+			Direction:         1,
+			SemanticProtocol:  model.SemanticProtocolKafka,
+			SemanticOperation: " PRODUCE ",
+			SemanticResource:  longResource,
+			SemanticStatus:    " OK ",
+			SemanticResult:    uint32(model.SemanticResultSuccess),
+			LatencyNs:         1_000_000,
+		},
+	})
+
+	stats := a.Snapshot(DefaultWindowSec)
+	if len(stats) != 1 {
+		t.Fatalf("stats = %+v, want 1", stats)
+	}
+	if stats[0].Method != "PRODUCE" {
+		t.Fatalf("stat method = %q, want PRODUCE", stats[0].Method)
+	}
+	if len(stats[0].Path) <= model.SemanticFieldValueLimit || !strings.HasSuffix(stats[0].Path, "...") {
+		t.Fatalf("stat path was not capped: len=%d value=%q", len(stats[0].Path), stats[0].Path)
+	}
+
+	edges := a.SnapshotEdges(DefaultWindowSec)
+	edge := edges[EdgeKey{Src: "default/client", Dst: "default/kafka"}]
+	cappedKey := "PRODUCE" + "\x00" + stats[0].Path
+	if _, ok := edge.MethodKeys[cappedKey]; !ok {
+		t.Fatalf("edge method keys missing capped key %q in %+v", cappedKey, edge.MethodKeys)
 	}
 }
 

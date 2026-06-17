@@ -1951,6 +1951,26 @@ func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
 	}
 }
 
+func TestEdgeSemanticFieldsCapsGenericSemanticFields(t *testing.T) {
+	longResource := strings.Repeat("topic-", 80)
+	protocol, method, path, _, success, failed, ok := edgeSemanticFields(&nefiv1.TraceEvent{
+		SemanticProtocol:  model.SemanticProtocolKafka,
+		SemanticOperation: " PRODUCE ",
+		SemanticResource:  longResource,
+		SemanticResult:    uint32(model.SemanticResultSuccess),
+	})
+
+	if !ok || protocol != model.SemanticProtocolKafka || !success || failed {
+		t.Fatalf("edgeSemanticFields protocol/result = protocol:%q ok:%v success:%v failed:%v", protocol, ok, success, failed)
+	}
+	if method != "PRODUCE" {
+		t.Fatalf("method = %q, want PRODUCE", method)
+	}
+	if len(path) <= model.SemanticFieldValueLimit || !strings.HasSuffix(path, "...") {
+		t.Fatalf("path was not capped: len=%d value=%q", len(path), path)
+	}
+}
+
 func TestGetEdgeLatencyUsesOwnerWorkloadResolver(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
 		{

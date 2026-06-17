@@ -504,6 +504,7 @@ func semanticRecordFields(ev *nefiv1.TraceEvent) (protocol, method, path string,
 }
 
 func semanticOperationOrDefault(operation string) string {
+	operation = model.FilterSemanticFieldValue(operation)
 	if operation == "" {
 		return "operation"
 	}
@@ -511,6 +512,7 @@ func semanticOperationOrDefault(operation string) string {
 }
 
 func semanticResourceOrDefault(resource string) string {
+	resource = model.FilterSemanticFieldValue(resource)
 	if resource == "" {
 		return "(unknown)"
 	}
