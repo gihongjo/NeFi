@@ -99,6 +99,9 @@ func Parse(payload []byte) *Message {
 	case classID == classConfirm && methodID == methodConfirmSelect:
 		return parseConfirmSelect(channel, args, truncated)
 	case classID == classConfirm && methodID == methodConfirmSelectOK:
+		if len(args) != 0 {
+			return nil
+		}
 		return &Message{Operation: operationConfirmSelectOK, Resource: "confirm:select", Channel: channel, Status: statusOK, Truncated: truncated}
 	default:
 		return nil
@@ -115,8 +118,11 @@ func parsePublish(channel uint16, args []byte, truncated bool) *Message {
 		return nil
 	}
 	off = next
-	routingKey, _, ok, t := readShortString(args, off, t)
+	routingKey, next, ok, t := readShortString(args, off, t)
 	if !ok {
+		return nil
+	}
+	if next >= len(args) {
 		return nil
 	}
 	return newMessage(operationPublish, channel, exchange, routingKey, t)
@@ -175,7 +181,7 @@ func parseClose(operation string, resource string, channel uint16, args []byte, 
 }
 
 func parseAckNack(operation string, isError bool, channel uint16, args []byte, truncated bool) *Message {
-	if len(args) < 9 {
+	if len(args) != 9 {
 		return nil
 	}
 	deliveryTag := binary.BigEndian.Uint64(args[0:8])
@@ -200,6 +206,9 @@ func parseAckNack(operation string, isError bool, channel uint16, args []byte, t
 }
 
 func parseConfirmSelect(channel uint16, args []byte, truncated bool) *Message {
+	if len(args) != 1 {
+		return nil
+	}
 	return &Message{
 		Operation: operationConfirmSelect,
 		Resource:  "confirm:select",

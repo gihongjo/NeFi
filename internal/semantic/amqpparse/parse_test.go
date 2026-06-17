@@ -277,6 +277,29 @@ func TestParseRejectsInvalidFrameEnd(t *testing.T) {
 	}
 }
 
+func TestParseRejectsMalformedRequiredFields(t *testing.T) {
+	publishArgs := make([]byte, 2)
+	publishArgs = append(publishArgs, amqpShortString("events")...)
+	publishArgs = append(publishArgs, amqpShortString("orders")...)
+	if msg := Parse(amqpFrame(1, amqpMethodBody(methodPublish, publishArgs))); msg != nil {
+		t.Fatalf("publish without flags Parse() = %+v, want nil", msg)
+	}
+
+	if msg := Parse(amqpFrame(1, amqpMethodBodyWithClass(classConfirm, methodConfirmSelect, nil))); msg != nil {
+		t.Fatalf("confirm select without nowait Parse() = %+v, want nil", msg)
+	}
+
+	if msg := Parse(amqpFrame(1, amqpMethodBodyWithClass(classConfirm, methodConfirmSelectOK, []byte{0}))); msg != nil {
+		t.Fatalf("confirm select-ok with args Parse() = %+v, want nil", msg)
+	}
+
+	ackArgs := binary.BigEndian.AppendUint64(nil, 42)
+	ackArgs = append(ackArgs, 0, 0)
+	if msg := Parse(amqpFrame(1, amqpMethodBody(methodAck, ackArgs))); msg != nil {
+		t.Fatalf("ack with extra args Parse() = %+v, want nil", msg)
+	}
+}
+
 func TestParseCapsRoutingKey(t *testing.T) {
 	longKey := strings.Repeat("tenant.", 30)
 	msg := Parse(publishFrame("events", longKey))
@@ -312,7 +335,7 @@ func TestParseSanitizesRoutingMetadata(t *testing.T) {
 
 func TestParseTruncatedFrame(t *testing.T) {
 	payload := publishFrame("events", "orders")
-	payload = payload[:len(payload)-3]
+	payload = payload[:len(payload)-1]
 	msg := Parse(payload)
 	if msg == nil {
 		t.Fatal("Parse() = nil")
