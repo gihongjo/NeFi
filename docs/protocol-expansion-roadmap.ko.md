@@ -41,7 +41,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `mysql` | MySQL COM_QUERY/COM_STMT_PREPARE/COM_STMT_EXECUTE metadata-only 1차 pipeline, prepare OK statement id 기반 execute fingerprint correlation, 기본 off | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only parser/enricher와 confirm-mode publish latency correlation 구현, 기본 off. 2026-06-18 RabbitMQ live optional smoke와 AMQP overhead gate 통과 | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
-| `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
+| `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off. 2026-06-18 NATS live optional smoke와 NATS overhead gate 통과 | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off | command, capped database/collection, status, latency |
 | `cassandra` | Cassandra CQL QUERY/PREPARE/EXECUTE metadata-only 1차 pipeline, prepared id hash 기반 execute fingerprint correlation, 기본 off | operation, query fingerprint 또는 prepared execution marker fallback, capped keyspace/table, status, latency |
 | `tcp` | established socket connection hint | 없음 |
@@ -328,6 +328,7 @@ NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리�
 - `make demo-nats-up`으로 plaintext NATS server와 `nats-trafficgen` request-reply loop를 추가하고, `nats trafficgen request count=` 로그를 기다려 request-reply가 완료됨을 확인한다.
 - `nats-trafficgen`은 BPF frame inference와 request-reply latency correlation을 검증하기 위해 `CONNECT`, `SUB`, `PUB`을 같은 socket에서 별도 send로 전송하고, 같은 fd에서 reply `MSG`를 buffered read로 수신한다. 한 바이트 단위 read는 BPF가 `MSG` frame을 인식하지 못하므로 사용하지 않는다.
 - `make demo-nats-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_NATS=1`로 NATS request semantic edge와 latency detail을 요구한다.
+- 2026-06-18 live 재검증에서 `make demo-protocol-validate PROTOCOL=nats RUN_SOAK=0`가 통과했다. smoke summary에서 `topology_protocol_counts.nats=2`, NATS latency detail `status=OK`, NATS overhead `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`을 확인했다.
 - parser와 agent 단위 테스트는 PUB/REQUEST의 `direction=producer`, SUB/MSG의 `direction=consumer` metadata와 request-reply latency correlation을 검증한다.
 - `make demo-nats-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-nats-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-nats-down`으로 NATS demo workload만 제거한다.
