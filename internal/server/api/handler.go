@@ -392,7 +392,8 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 			latencyMs = float64(ev.LatencyNs) / 1e6
 		}
 		var grpcStatus *int32
-		if ev.GrpcPath != "" && ev.GrpcStatus >= 0 {
+		grpcPath := model.FilterGRPCPath(ev.GrpcPath)
+		if grpcPath != "" && ev.GrpcStatus >= 0 {
 			status := ev.GrpcStatus
 			grpcStatus = &status
 		}
@@ -408,11 +409,11 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 			PodName:            ev.PodName,
 			NodeName:           ev.NodeName,
 			HttpMethod:         ev.HttpMethod,
-			HttpPath:           ev.HttpPath,
+			HttpPath:           model.FilterHTTPPath(ev.HttpPath),
 			HttpStatus:         ev.HttpStatus,
 			HttpContentType:    ev.HttpContentType,
 			LatencyMs:          latencyMs,
-			GrpcPath:           ev.GrpcPath,
+			GrpcPath:           grpcPath,
 			GrpcStatus:         grpcStatus,
 			GrpcStreamId:       ev.GrpcStreamId,
 			SemanticProtocol:   ev.SemanticProtocol,
@@ -1127,9 +1128,13 @@ func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, s
 
 	switch {
 	case ev.HttpStatus != 0:
-		return "http", ev.HttpMethod, ev.HttpPath, ev.HttpStatus, ev.HttpStatus >= 200 && ev.HttpStatus < 400, ev.HttpStatus >= 400, true
+		return "http", ev.HttpMethod, model.FilterHTTPPath(ev.HttpPath), ev.HttpStatus, ev.HttpStatus >= 200 && ev.HttpStatus < 400, ev.HttpStatus >= 400, true
 	case ev.GrpcStatus >= 0 && ev.GrpcPath != "":
-		return "grpc", "gRPC", ev.GrpcPath, ev.GrpcStatus, ev.GrpcStatus == 0, ev.GrpcStatus > 0, true
+		path := model.FilterGRPCPath(ev.GrpcPath)
+		if path == "" {
+			return "", "", "", 0, false, false, false
+		}
+		return "grpc", "gRPC", path, ev.GrpcStatus, ev.GrpcStatus == 0, ev.GrpcStatus > 0, true
 	default:
 		return "", "", "", 0, false, false, false
 	}

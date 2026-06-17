@@ -73,8 +73,10 @@ func TestMarshalEventDoesNotExposePayload(t *testing.T) {
 		Namespace:  "default",
 		PodName:    "client-abc12-def34",
 		HttpMethod: "GET",
-		HttpPath:   "/api",
+		HttpPath:   "/api?token=secret",
 		HttpStatus: 200,
+		GrpcPath:   "/pkg.Service/Call?token=secret",
+		GrpcStatus: 0,
 		Payload:    []byte("GET /secret HTTP/1.1\r\nAuthorization: bearer-token\r\n\r\n"),
 	})
 	if err != nil {
@@ -90,6 +92,16 @@ func TestMarshalEventDoesNotExposePayload(t *testing.T) {
 	}
 	if strings.Contains(string(data), "bearer-token") {
 		t.Fatalf("payload bytes leaked in websocket event: %s", string(data))
+	}
+	var ev WsEvent
+	if err := json.Unmarshal(data, &ev); err != nil {
+		t.Fatalf("unmarshal event: %v", err)
+	}
+	if ev.HttpPath != "/api" || ev.GrpcPath != "/pkg.Service/Call" {
+		t.Fatalf("path metadata was not filtered: %+v", ev)
+	}
+	if strings.Contains(string(data), "token=secret") {
+		t.Fatalf("path query leaked in websocket event: %s", string(data))
 	}
 }
 

@@ -425,8 +425,11 @@ func TestProcessTraceEventStripsPayloadBeforeStore(t *testing.T) {
 		Namespace:          "default",
 		PodName:            "client-abc12-def34",
 		HttpMethod:         "GET",
-		HttpPath:           "/api",
+		HttpPath:           "/api?token=secret",
 		HttpStatus:         200,
+		GrpcPath:           "/pkg.Service/Call?token=secret",
+		GrpcStatus:         0,
+		GrpcStreamId:       7,
 		SemanticProtocol:   model.SemanticProtocolDNS,
 		SemanticOperation:  " A ",
 		SemanticResource:   strings.Repeat("api.", 100),
@@ -442,8 +445,12 @@ func TestProcessTraceEventStripsPayloadBeforeStore(t *testing.T) {
 	if len(recent[0].Payload) != 0 {
 		t.Fatalf("stored payload length = %d, want 0", len(recent[0].Payload))
 	}
-	if recent[0].HttpMethod != "GET" || recent[0].HttpPath != "/api" || recent[0].HttpStatus != 200 {
+	if recent[0].HttpMethod != "GET" || recent[0].HttpPath != "/api" || recent[0].HttpStatus != 200 ||
+		recent[0].GrpcPath != "/pkg.Service/Call" || recent[0].GrpcStatus != 0 || recent[0].GrpcStreamId != 7 {
 		t.Fatalf("metadata not preserved after payload strip: %+v", recent[0])
+	}
+	if strings.Contains(recent[0].HttpPath, "secret") || strings.Contains(recent[0].GrpcPath, "secret") {
+		t.Fatalf("stored path leaked query string: %+v", recent[0])
 	}
 	if recent[0].SemanticAttributes["qtype"] != "A" || recent[0].SemanticAttributes["payload"] != "" {
 		t.Fatalf("semantic attributes were not filtered before store: %+v", recent[0].SemanticAttributes)

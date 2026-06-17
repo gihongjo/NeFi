@@ -57,9 +57,12 @@ func TestSenderSendsMetadataWithoutPayloadByDefault(t *testing.T) {
 
 	s.SendWithMetadata(ev, "default", "client", "default", "server", model.EndpointKindWorkload, EventMetadata{
 		HTTPMethod:      "GET",
-		HTTPPath:        "/api",
+		HTTPPath:        "/api?token=secret",
 		HTTPStatus:      200,
 		HTTPContentType: "application/json",
+		GRPCPath:        "/pkg.Service/Call?token=secret",
+		GRPCStatus:      0,
+		GRPCStreamID:    9,
 		LatencyNs:       10_000,
 	})
 
@@ -68,8 +71,12 @@ func TestSenderSendsMetadataWithoutPayloadByDefault(t *testing.T) {
 		t.Fatalf("Payload length = %d, want 0", len(got.Payload))
 	}
 	if got.HttpMethod != "GET" || got.HttpPath != "/api" || got.HttpStatus != 200 ||
-		got.HttpContentType != "application/json" || got.LatencyNs != 10_000 {
+		got.HttpContentType != "application/json" || got.GrpcPath != "/pkg.Service/Call" ||
+		got.GrpcStatus != 0 || got.GrpcStreamId != 9 || got.LatencyNs != 10_000 {
 		t.Fatalf("metadata not propagated: %+v", got)
+	}
+	if strings.Contains(got.HttpPath, "secret") || strings.Contains(got.GrpcPath, "secret") {
+		t.Fatalf("metadata leaked query string: %+v", got)
 	}
 }
 

@@ -104,6 +104,8 @@ func (s *Service) processTraceEvent(event *nefiv1.TraceEvent) {
 	s.enrichGRPC(event)
 	s.enrichGRPCHeader(event)
 	s.enrichGRPCPeer(event)
+	event.HttpPath = model.FilterHTTPPath(event.HttpPath)
+	event.GrpcPath = model.FilterGRPCPath(event.GrpcPath)
 	event.SemanticOperation = model.FilterSemanticFieldValue(event.SemanticOperation)
 	event.SemanticResource = model.FilterSemanticFieldValue(event.SemanticResource)
 	event.SemanticStatus = model.FilterSemanticFieldValue(event.SemanticStatus)

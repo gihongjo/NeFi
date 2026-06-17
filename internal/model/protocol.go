@@ -1,6 +1,9 @@
 package model
 
-import "strings"
+import (
+	"net/url"
+	"strings"
+)
 
 const (
 	SemanticProtocolHTTP       = "http"
@@ -219,6 +222,48 @@ func FilterSemanticFieldValue(value string) string {
 		value = value[:SemanticFieldValueLimit] + "..."
 	}
 	return value
+}
+
+// FilterHTTPPath returns path-only HTTP metadata suitable for API/UI exposure.
+// Query strings and overlong values are removed before crossing process
+// boundaries. Absolute-form request targets are reduced to their escaped path.
+func FilterHTTPPath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+		if parsed, err := url.Parse(path); err == nil {
+			path = parsed.EscapedPath()
+			if path == "" {
+				path = "/"
+			}
+		}
+	}
+	return filterPathOnly(path, true)
+}
+
+// FilterGRPCPath returns path-only gRPC method metadata suitable for API/UI
+// exposure. Invalid non-absolute gRPC paths are dropped.
+func FilterGRPCPath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" || path[0] != '/' {
+		return ""
+	}
+	return filterPathOnly(path, false)
+}
+
+func filterPathOnly(path string, allowRootDefault bool) string {
+	if idx := strings.IndexByte(path, '?'); idx >= 0 {
+		path = path[:idx]
+		if path == "" && allowRootDefault {
+			path = "/"
+		}
+	}
+	if len(path) > SemanticFieldValueLimit {
+		path = path[:SemanticFieldValueLimit] + "..."
+	}
+	return path
 }
 
 // ProtocolAllowed reports whether a protocol should be accepted by the agent

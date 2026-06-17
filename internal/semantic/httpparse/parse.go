@@ -11,12 +11,11 @@ import (
 	"bufio"
 	"bytes"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
-)
 
-const maxHTTPPathLength = 256
+	"github.com/gihongjo/nefi/internal/model"
+)
 
 // Result는 HTTP payload에서 추출한 메타데이터다.
 type Result struct {
@@ -56,7 +55,7 @@ func parseRequest(payload []byte) *Result {
 
 	return &Result{
 		Method:      r.Method,
-		Path:        sanitizeRequestTarget(r.URL.RequestURI()),
+		Path:        model.FilterHTTPPath(r.URL.RequestURI()),
 		ContentType: mimeType(r.Header.Get("Content-Type")),
 	}
 }
@@ -69,7 +68,7 @@ func parseRequestLine(payload []byte) *Result {
 	}
 	return &Result{
 		Method: parts[0],
-		Path:   sanitizeRequestTarget(parts[1]),
+		Path:   model.FilterHTTPPath(parts[1]),
 	}
 }
 
@@ -114,34 +113,6 @@ func firstLine(payload []byte) string {
 		return string(payload)
 	}
 	return strings.TrimRight(string(payload[:idx]), "\r")
-}
-
-func sanitizeRequestTarget(target string) string {
-	if target == "" {
-		return ""
-	}
-	if isAbsoluteHTTPURL(target) {
-		if u, err := url.Parse(target); err == nil {
-			target = u.EscapedPath()
-			if target == "" {
-				target = "/"
-			}
-		}
-	}
-	if idx := strings.IndexByte(target, '?'); idx >= 0 {
-		target = target[:idx]
-		if target == "" {
-			target = "/"
-		}
-	}
-	if len(target) > maxHTTPPathLength {
-		return target[:maxHTTPPathLength] + "..."
-	}
-	return target
-}
-
-func isAbsoluteHTTPURL(target string) bool {
-	return strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://")
 }
 
 var httpMethods = []string{

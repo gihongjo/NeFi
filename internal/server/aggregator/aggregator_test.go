@@ -423,6 +423,71 @@ func TestAggregator_GRPCAndHTTPIsolated(t *testing.T) {
 	}
 }
 
+func TestAggregator_FiltersHTTPAndGRPCPathQueries(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:   1,
+			Namespace:  "ns",
+			PodName:    "client-aaa11-bbb22",
+			RemoteNs:   "ns",
+			RemotePod:  "server-aaa11-bbb22",
+			Direction:  1,
+			HttpMethod: "GET",
+			HttpPath:   "/api?token=secret",
+			HttpStatus: 200,
+		},
+		{
+			Protocol:   2,
+			Namespace:  "ns",
+			PodName:    "client-aaa11-bbb22",
+			RemoteNs:   "ns",
+			RemotePod:  "server-aaa11-bbb22",
+			Direction:  1,
+			GrpcPath:   "/pkg.Service/Call?token=secret",
+			GrpcStatus: 0,
+		},
+	})
+
+	stats := a.Snapshot(DefaultWindowSec)
+	paths := map[string]bool{}
+	for _, stat := range stats {
+		paths[stat.Path] = true
+		if strings.Contains(stat.Path, "secret") {
+			t.Fatalf("stat path leaked query string: %+v", stat)
+		}
+	}
+	if !paths["/api"] || !paths["/pkg.Service/Call"] {
+		t.Fatalf("filtered stats paths = %+v, want /api and /pkg.Service/Call", paths)
+	}
+
+	edges := a.SnapshotEdges(DefaultWindowSec)
+	foundHTTP := false
+	foundGRPC := false
+	for _, edge := range edges {
+		for key := range edge.MethodKeys {
+			if strings.Contains(key, "secret") {
+				t.Fatalf("edge method key leaked query string: %q", key)
+			}
+			if key == "GET\x00/api" {
+				foundHTTP = true
+			}
+			if key == "gRPC\x00/pkg.Service/Call" {
+				foundGRPC = true
+			}
+		}
+	}
+	if !foundHTTP {
+		t.Fatalf("edge missing filtered HTTP method key in edges: %+v", edges)
+	}
+	if !foundGRPC {
+		t.Fatalf("edge missing filtered gRPC method key in edges: %+v", edges)
+	}
+}
+
 func TestWorkloadName(t *testing.T) {
 	cases := []struct {
 		pod  string

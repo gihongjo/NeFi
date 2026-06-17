@@ -354,7 +354,7 @@ func TestGetEvents_GRPCFields(t *testing.T) {
 			Namespace:    "default",
 			PodName:      "greeter-abc12-xyz01",
 			GrpcStreamId: 1,
-			GrpcPath:     "/helloworld.Greeter/SayHello",
+			GrpcPath:     "/helloworld.Greeter/SayHello?token=secret",
 			GrpcStatus:   0,
 			LatencyNs:    5_000_000,
 		},
@@ -379,6 +379,9 @@ func TestGetEvents_GRPCFields(t *testing.T) {
 	ev := resp.Events[0]
 	if ev.GrpcPath != "/helloworld.Greeter/SayHello" {
 		t.Errorf("grpc_path: got %q", ev.GrpcPath)
+	}
+	if strings.Contains(ev.GrpcPath, "secret") {
+		t.Fatalf("grpc_path leaked query string: %q", ev.GrpcPath)
 	}
 	if ev.GrpcStreamId != 1 {
 		t.Errorf("grpc_stream_id: got %d, want 1", ev.GrpcStreamId)
@@ -448,7 +451,7 @@ func TestGetEventsDoesNotExposePayload(t *testing.T) {
 			Namespace:  "default",
 			PodName:    "client-abc12-def34",
 			HttpMethod: "GET",
-			HttpPath:   "/api",
+			HttpPath:   "/api?token=secret",
 			HttpStatus: 200,
 			Payload:    []byte("GET /secret HTTP/1.1\r\nAuthorization: bearer-token\r\n\r\n"),
 		},
@@ -480,6 +483,9 @@ func TestGetEventsDoesNotExposePayload(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "bearer-token") {
 		t.Fatalf("payload bytes leaked in response body: %s", w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "token=secret") {
+		t.Fatalf("http query string leaked in response body: %s", w.Body.String())
 	}
 }
 

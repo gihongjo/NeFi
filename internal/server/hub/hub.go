@@ -58,6 +58,9 @@ type WsEvent struct {
 	HttpPath        string `json:"http_path,omitempty"`
 	HttpStatus      int32  `json:"http_status,omitempty"`
 	HttpContentType string `json:"http_content_type,omitempty"`
+	GrpcPath        string `json:"grpc_path,omitempty"`
+	GrpcStatus      *int32 `json:"grpc_status,omitempty"`
+	GrpcStreamID    uint32 `json:"grpc_stream_id,omitempty"`
 
 	SemanticProtocol   string            `json:"semantic_protocol,omitempty"`
 	SemanticOperation  string            `json:"semantic_operation,omitempty"`
@@ -280,6 +283,12 @@ func marshalStats(stats []aggregator.EndpointStat) ([]byte, error) {
 }
 
 func marshalEvent(ev *nefiv1.TraceEvent) ([]byte, error) {
+	grpcPath := model.FilterGRPCPath(ev.GrpcPath)
+	var grpcStatus *int32
+	if grpcPath != "" && ev.GrpcStatus >= 0 {
+		status := ev.GrpcStatus
+		grpcStatus = &status
+	}
 	ws := WsEvent{
 		Type:               "event",
 		TimestampNs:        ev.TimestampNs,
@@ -298,9 +307,12 @@ func marshalEvent(ev *nefiv1.TraceEvent) ([]byte, error) {
 		RemoteNs:           ev.RemoteNs,
 		RemotePod:          ev.RemotePod,
 		HttpMethod:         ev.HttpMethod,
-		HttpPath:           ev.HttpPath,
+		HttpPath:           model.FilterHTTPPath(ev.HttpPath),
 		HttpStatus:         ev.HttpStatus,
 		HttpContentType:    ev.HttpContentType,
+		GrpcPath:           grpcPath,
+		GrpcStatus:         grpcStatus,
+		GrpcStreamID:       ev.GrpcStreamId,
 		SemanticProtocol:   ev.SemanticProtocol,
 		SemanticOperation:  model.FilterSemanticFieldValue(ev.SemanticOperation),
 		SemanticResource:   model.FilterSemanticFieldValue(ev.SemanticResource),

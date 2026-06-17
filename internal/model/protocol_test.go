@@ -400,6 +400,43 @@ func TestFilterSemanticFieldValue(t *testing.T) {
 	}
 }
 
+func TestFilterHTTPPath(t *testing.T) {
+	if got := FilterHTTPPath(" /api/users?token=secret "); got != "/api/users" {
+		t.Fatalf("FilterHTTPPath query = %q, want /api/users", got)
+	}
+	if got := FilterHTTPPath("http://example.com/api/users?token=secret"); got != "/api/users" {
+		t.Fatalf("FilterHTTPPath absolute-form = %q, want /api/users", got)
+	}
+	if got := FilterHTTPPath("?token=secret"); got != "/" {
+		t.Fatalf("FilterHTTPPath empty query target = %q, want /", got)
+	}
+	longValue := "/" + strings.Repeat("segment-", 80)
+	got := FilterHTTPPath(longValue + "?token=secret")
+	if len(got) <= SemanticFieldValueLimit || !strings.HasSuffix(got, "...") {
+		t.Fatalf("FilterHTTPPath did not cap long path: len=%d value=%q", len(got), got)
+	}
+	if strings.Contains(got, "secret") {
+		t.Fatalf("FilterHTTPPath leaked query: %q", got)
+	}
+}
+
+func TestFilterGRPCPath(t *testing.T) {
+	if got := FilterGRPCPath(" /pkg.Service/Call?token=secret "); got != "/pkg.Service/Call" {
+		t.Fatalf("FilterGRPCPath query = %q, want /pkg.Service/Call", got)
+	}
+	if got := FilterGRPCPath("pkg.Service/Call"); got != "" {
+		t.Fatalf("FilterGRPCPath relative = %q, want empty", got)
+	}
+	longValue := "/" + strings.Repeat("segment-", 80)
+	got := FilterGRPCPath(longValue + "?token=secret")
+	if len(got) <= SemanticFieldValueLimit || !strings.HasSuffix(got, "...") {
+		t.Fatalf("FilterGRPCPath did not cap long path: len=%d value=%q", len(got), got)
+	}
+	if strings.Contains(got, "secret") {
+		t.Fatalf("FilterGRPCPath leaked query: %q", got)
+	}
+}
+
 func protocolSliceContains(protocols []Protocol, want Protocol) bool {
 	for _, protocol := range protocols {
 		if protocol == want {

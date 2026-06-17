@@ -328,6 +328,7 @@ def summarize_smoke(last):
             "events_payload_clean": bool(last.get("events_payload_clean")),
             "events_semantic_attributes_clean": bool(last.get("events_semantic_attributes_clean")),
             "events_semantic_fields_clean": bool(last.get("events_semantic_fields_clean")),
+            "events_path_fields_clean": bool(last.get("events_path_fields_clean")),
             "websocket_payload_clean": bool(last.get("websocket_payload_clean")),
             "unexpected_edges": len(last.get("unexpected_edges") or []),
             "unexpected_nodes": len(last.get("unexpected_nodes") or []),
@@ -771,6 +772,23 @@ def semantic_fields_clean(message):
     return True
 
 
+def path_fields_clean(message):
+    if not isinstance(message, dict):
+        return True
+    for key in ("http_path", "grpc_path"):
+        value = message.get(key)
+        if value is None:
+            continue
+        text = str(value)
+        if "?" in text:
+            return False
+        if any(fragment in text for fragment in FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
+            return False
+        if len(text) > MAX_SEMANTIC_FIELD_VALUE_LEN:
+            return False
+    return True
+
+
 def events_payload_clean(events_resp):
     events = events_resp.get("events") or []
     for event in events:
@@ -788,6 +806,11 @@ def events_semantic_attributes_clean(events_resp):
 def events_semantic_fields_clean(events_resp):
     events = events_resp.get("events") or []
     return all(semantic_fields_clean(event) for event in events if isinstance(event, dict))
+
+
+def events_path_fields_clean(events_resp):
+    events = events_resp.get("events") or []
+    return all(path_fields_clean(event) for event in events if isinstance(event, dict))
 
 
 def recv_exact(sock, size):
@@ -866,6 +889,8 @@ def websocket_payload_clean():
                 return False, "websocket event exposed unsafe semantic attributes"
             if not semantic_fields_clean(msg):
                 return False, "websocket event exposed unsafe semantic fields"
+            if not path_fields_clean(msg):
+                return False, "websocket event exposed unfiltered HTTP/gRPC path"
             return True, ""
     return False, "websocket event message not observed"
 
@@ -920,6 +945,7 @@ while time.time() < deadline:
     payload_clean = events_payload_clean(events_resp)
     semantic_attrs_clean = events_semantic_attributes_clean(events_resp)
     semantic_fields_clean_result = events_semantic_fields_clean(events_resp)
+    path_fields_clean_result = events_path_fields_clean(events_resp)
     ws_payload_clean, ws_payload_error = websocket_payload_clean()
 
     http_edges = [edge for edge in edges if is_http_edge(edge)]
@@ -1077,6 +1103,7 @@ while time.time() < deadline:
         "events_payload_clean": payload_clean,
         "events_semantic_attributes_clean": semantic_attrs_clean,
         "events_semantic_fields_clean": semantic_fields_clean_result,
+        "events_path_fields_clean": path_fields_clean_result,
         "websocket_payload_clean": ws_payload_clean,
         "websocket_payload_error": ws_payload_error,
         "unexpected_edges": unexpected_edges[:10],
@@ -1116,6 +1143,7 @@ while time.time() < deadline:
         and payload_clean
         and semantic_attrs_clean
         and semantic_fields_clean_result
+        and path_fields_clean_result
         and ws_payload_clean
         and not unexpected_edges
         and not unexpected_nodes
@@ -1132,7 +1160,7 @@ amqp_expectation = ", AMQP semantic edge and latency detail" if expect_amqp else
 nats_expectation = ", NATS semantic edge and latency detail" if expect_nats else ""
 mongo_expectation = ", MongoDB semantic edge and latency detail" if expect_mongo else ""
 cassandra_expectation = ", Cassandra semantic edge and latency detail" if expect_cassandra else ""
-print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free and allowlisted events/websocket messages, and no unexpected namespace endpoints")
+print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free, path-only, and allowlisted events/websocket messages, and no unexpected namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY
