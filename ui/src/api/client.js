@@ -28,8 +28,16 @@ export async function fetchEvents(limit = 100, namespace = '') {
   return r.json();
 }
 
-export async function fetchEdgeLatency(src, dst, window = 300) {
-  const url = `${base()}/api/v1/topology/edge/latency?src=${encodeURIComponent(src)}&dst=${encodeURIComponent(dst)}&window=${window}`;
+export async function fetchEdgeLatency(src, dst, window = 300, protocols = []) {
+  const params = new URLSearchParams({
+    src,
+    dst,
+    window: `${window}`,
+  });
+  for (const protocol of protocols || []) {
+    params.append('protocol', protocol);
+  }
+  const url = `${base()}/api/v1/topology/edge/latency?${params.toString()}`;
   const r = await fetch(url);
   if (!r.ok) throw new Error(`edge-latency ${r.status}`);
   return r.json();

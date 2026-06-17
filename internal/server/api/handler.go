@@ -943,7 +943,7 @@ type edgeMethodAccumulator struct {
 	attributes   map[string]string
 }
 
-// GET /api/v1/topology/edge/latency?src=ns/wl-a&dst=ns/wl-b&window=300
+// GET /api/v1/topology/edge/latency?src=ns/wl-a&dst=ns/wl-b&window=300&protocol=http
 //
 // raw 이벤트는 scan limit까지 훑고, latency percentile은 최신 sample limit 안에서 계산한다.
 // 시계열 평균은 aggregator edgeBucket에서 가져온다.
@@ -955,6 +955,11 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	}
 	if q.Window == 0 {
 		q.Window = 300
+	}
+	protocolFilter, protocolFilterActive, protocolFilterErr := edgeLatencyProtocolFilter(c)
+	if protocolFilterErr != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": protocolFilterErr})
+		return
 	}
 
 	srcNs := namespaceFromID(q.Src)
@@ -1005,6 +1010,15 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 		if !matched {
 			continue
 		}
+		if protocolFilterActive {
+			protocol, _, _, _, _, _, ok := edgeSemanticFields(ev)
+			if !ok {
+				continue
+			}
+			if _, ok := protocolFilter[protocol]; !ok {
+				continue
+			}
+		}
 		matchedEvents++
 		recordEdgeMethod(methods, ev)
 		// LatencyNs == 0이면 connTracker miss → 카운트만 하고 latency 샘플은 제외
@@ -1029,7 +1043,10 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 		avg = sum / float64(len(latencies))
 	}
 
-	ts := h.agg.SnapshotEdgeTimeseries(q.Src, q.Dst, q.Window)
+	ts := make([]aggregator.TimeseriesPoint, 0)
+	if !protocolFilterActive {
+		ts = h.agg.SnapshotEdgeTimeseries(q.Src, q.Dst, q.Window)
+	}
 	methodSummaryCount := len(methods)
 
 	c.JSON(http.StatusOK, edgeLatencyResponse{
@@ -1053,6 +1070,28 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 		Methods:                  edgeMethodResponses(methods, edgeLatencyMethodSummaryLimit),
 		Timeseries:               ts,
 	})
+}
+
+func edgeLatencyProtocolFilter(c *gin.Context) (map[string]struct{}, bool, string) {
+	out := make(map[string]struct{})
+	active := false
+	for _, raw := range c.QueryArray("protocol") {
+		for _, part := range strings.Split(raw, ",") {
+			protocol := strings.ToLower(strings.TrimSpace(part))
+			if protocol == "" {
+				continue
+			}
+			active = true
+			if protocol == model.SemanticProtocolTCP {
+				continue
+			}
+			if !model.IsSemanticProtocolLabel(protocol) {
+				return nil, false, "unknown protocol filter: " + protocol
+			}
+			out[protocol] = struct{}{}
+		}
+	}
+	return out, active, ""
 }
 
 func recordEdgeMethod(methods map[edgeMethodKey]edgeMethodAccumulator, ev *nefiv1.TraceEvent) {

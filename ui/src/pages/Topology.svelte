@@ -161,7 +161,7 @@
     if (!shouldFetchLatency) return;
 
     try {
-      const data = await fetchEdgeLatency(src, dst, 300);
+      const data = await fetchEdgeLatency(src, dst, 300, selectedProtocols);
       panel = { ...panel, loading: false, data };
     } catch {
       panel = { ...panel, loading: false };

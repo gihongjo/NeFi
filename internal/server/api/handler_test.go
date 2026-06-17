@@ -1957,6 +1957,112 @@ func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
 	}
 }
 
+func TestGetEdgeLatencyFiltersByProtocol(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   uint32(model.ProtoHTTP),
+			Namespace:  "ns",
+			PodName:    "server-abcdef123-abcde",
+			RemoteNs:   "ns",
+			RemotePod:  "client-abcdef123-abcde",
+			Direction:  0,
+			HttpMethod: "GET",
+			HttpPath:   "/ready",
+			HttpStatus: 200,
+			LatencyNs:  10_000_000,
+		},
+		{
+			Protocol:           uint32(model.ProtoKafka),
+			Namespace:          "ns",
+			PodName:            "client-abcdef123-abcde",
+			RemoteNs:           "ns",
+			RemotePod:          "server-abcdef123-abcde",
+			RemoteKind:         model.EndpointKindWorkload,
+			Direction:          1,
+			SemanticProtocol:   model.SemanticProtocolKafka,
+			SemanticOperation:  "PRODUCE",
+			SemanticResource:   "topic:orders",
+			SemanticStatusCode: 0,
+			SemanticStatus:     "OK",
+			SemanticAttributes: map[string]string{
+				"api":       "PRODUCE",
+				"direction": "producer",
+				"topic":     "orders",
+			},
+			SemanticResult: uint32(model.SemanticResultSuccess),
+			LatencyNs:      20_000_000,
+		},
+	}}
+	r := newRouter(s)
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology/edge/latency?src=ns/client&dst=ns/server&protocol=kafka", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+	var resp edgeLatencyResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.MatchedEvents != 1 || resp.SampleCount != 1 || resp.AvgLatencyMs != 20 {
+		t.Fatalf("filtered summary = matched:%d samples:%d avg:%.1f, want 1/1/20", resp.MatchedEvents, resp.SampleCount, resp.AvgLatencyMs)
+	}
+	if len(resp.Methods) != 1 || resp.Methods[0].Protocol != model.SemanticProtocolKafka {
+		t.Fatalf("filtered methods = %+v, want only kafka", resp.Methods)
+	}
+	if len(resp.Timeseries) != 0 {
+		t.Fatalf("filtered timeseries = %+v, want empty because edge buckets are not protocol-scoped", resp.Timeseries)
+	}
+
+	w = httptest.NewRecorder()
+	req, _ = http.NewRequest("GET", "/api/v1/topology/edge/latency?src=ns/client&dst=ns/server&protocol=HTTP,kafka", nil)
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("multi protocol filter status: got %d, want 200", w.Code)
+	}
+	resp = edgeLatencyResponse{}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("multi protocol unmarshal: %v", err)
+	}
+	if resp.MatchedEvents != 2 || resp.SampleCount != 2 || resp.AvgLatencyMs != 15 {
+		t.Fatalf("multi protocol summary = matched:%d samples:%d avg:%.1f, want 2/2/15", resp.MatchedEvents, resp.SampleCount, resp.AvgLatencyMs)
+	}
+	gotProtocols := make(map[string]bool, len(resp.Methods))
+	for _, method := range resp.Methods {
+		gotProtocols[method.Protocol] = true
+	}
+	if !gotProtocols[model.SemanticProtocolHTTP] || !gotProtocols[model.SemanticProtocolKafka] {
+		t.Fatalf("multi protocol methods = %+v, want http and kafka", resp.Methods)
+	}
+
+	w = httptest.NewRecorder()
+	req, _ = http.NewRequest("GET", "/api/v1/topology/edge/latency?src=ns/client&dst=ns/server&protocol=tcp", nil)
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("tcp filter status: got %d, want 200", w.Code)
+	}
+	resp = edgeLatencyResponse{}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("tcp unmarshal: %v", err)
+	}
+	if resp.MatchedEvents != 0 || resp.SampleCount != 0 || len(resp.Methods) != 0 {
+		t.Fatalf("tcp filtered summary = matched:%d samples:%d methods:%+v, want empty semantic latency", resp.MatchedEvents, resp.SampleCount, resp.Methods)
+	}
+}
+
+func TestGetEdgeLatencyRejectsUnknownProtocolFilter(t *testing.T) {
+	r := newRouter(&fakeStore{})
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology/edge/latency?src=ns/client&dst=ns/server&protocol=unknown", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status: got %d, want 400", w.Code)
+	}
+}
+
 func TestEdgeSemanticFieldsCapsGenericSemanticFields(t *testing.T) {
 	longResource := strings.Repeat("topic-", 80)
 	protocol, method, path, _, success, failed, ok := edgeSemanticFields(&nefiv1.TraceEvent{

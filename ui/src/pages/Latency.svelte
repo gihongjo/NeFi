@@ -46,7 +46,7 @@
     selected = e;
     panel = { loading: true, data: null };
     try {
-      const data = await fetchEdgeLatency(e.source, e.target, 300);
+      const data = await fetchEdgeLatency(e.source, e.target, 300, selectedProtocols);
       panel = { loading: false, data };
     } catch {
       panel = { loading: false, data: null };
