@@ -66,9 +66,7 @@ Web UI
 | `bpf/grpc_trace.c` | Go gRPC HTTP/2 header uprobe. Go gRPC 내부 함수에서 이미 디코딩된 `:path`, `grpc-status` 헤더를 캡처한다. |
 | `bpf/ssl_trace.c` | OpenSSL/Go TLS plaintext uprobe. 현재 manifest 기본값에서는 꺼져 있다. |
 | `internal/model` | BPF C 구조체와 Go 구조체가 공유하는 이벤트 레이아웃과 endpoint kind 상수를 정의한다. |
-| `internal/semantic/grpcparse` | Go gRPC uprobe header payload와 `grpc-status` 값을 파싱하는 공용 parser다. |
-| `internal/semantic/http2parse` | HTTP/2 frame과 HPACK header에서 gRPC path/status를 best-effort로 추출하는 공용 parser다. agent-side metadata 생성과 server fallback에서 함께 사용한다. |
-| `internal/semantic/httpparse` | HTTP/1.x payload에서 method/path/status/content-type을 추출하는 공용 parser다. agent-side metadata 생성과 server fallback에서 함께 사용한다. |
+| `internal/semantic/*parse` | HTTP/gRPC/DNS/Redis/SQL/Kafka/AMQP/NATS/MongoDB/Cassandra CQL payload에서 metadata-only semantic summary를 추출하는 parser들이다. |
 | `internal/agent/ebpf` | bpf2go 생성물, BPF object 로딩, tracepoint/uprobe attach, ring buffer read, attach 상태 추적을 담당한다. |
 | `internal/agent/k8s` | host PID와 remote IP를 Kubernetes Pod, Service, Node로 해석한다. |
 | `internal/agent/policy` | namespace/process 기반 trace 허용 정책을 평가한다. |
@@ -78,7 +76,7 @@ Web UI
 | `internal/server/store` | server의 단일 event source 인터페이스. |
 | `internal/server/store/memory` | 인메모리 ring buffer store 구현. |
 | `internal/server/connstore` | TCP-only connection hint edge를 TTL 기반으로 유지한다. |
-| `internal/server/aggregator` | HTTP/gRPC 응답 이벤트를 1초 bucket과 최대 5분 window로 집계한다. |
+| `internal/server/aggregator` | semantic response event를 1초 bucket과 최대 5분 window로 집계한다. |
 | `internal/server/k8s` | Pod/Service와 ReplicaSet ownerReference를 읽어 service backend와 workload identity metadata를 제공한다. |
 | `internal/workload` | Kubernetes client에 직접 의존하지 않는 workload identity와 resolver 인터페이스를 정의한다. |
 | `internal/server/api` | `/api/v1/*` REST API와 topology 응답 모델을 제공한다. |
@@ -162,6 +160,7 @@ agent 시작 시 `internal/agent/ebpf.New()`가 `bpf/nefi_trace.c`에서 생성�
 - `socket_fds`: socket으로 확인된 `(pid, fd)` 목록.
 - `conn_info`: `(pid, fd)`별 remote IP/port.
 - `conn_state`: HTTP/2 등 stateful protocol 감지를 위한 연결 상태.
+- `protocol_enable_mask`: main tracepoint BPF에서 submit할 protocol bitmask. 기본 protocol은 켜고, SQL/Kafka/AMQP/NATS/MongoDB/Cassandra CQL은 canary flag가 켜진 경우에만 포함한다.
 
 `bpf/nefi_trace.c`, `bpf/grpc_trace.c`, `bpf/ssl_trace.c`는 모두 같은 `data_event_t` 레이아웃을 사용한다. Go 쪽 `internal/model.DataEvent`와 C 쪽 `data_event_t`는 4143 bytes packed layout이 정확히 일치해야 한다.
 
@@ -192,11 +191,13 @@ policy 평가 흐름:
 
 1. `connect`/`accept` 계열 tracepoint에서 socket fd와 remote endpoint를 기록한다.
 2. `write`/`read`/`sendto`/`sendmsg`/`recvfrom`/`recvmsg`/`writev`/`readv` 계열 tracepoint에서 socket payload를 최대 4096 bytes 캡처한다.
-3. protocol heuristic으로 HTTP/1.x, HTTP/2, Redis 등 Pixie-compatible protocol number를 부여한다.
+3. protocol heuristic으로 HTTP/1.x, HTTP/2/gRPC, DNS, Redis, SQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL 등 Pixie-compatible protocol number를 부여한다.
 4. `close`에서 socket 관련 map 상태를 정리한다.
 5. ring buffer에 `data_event_t`를 제출한다.
 
-agent 이벤트 루프는 현재 HTTP/1.x, HTTP/2, TLS, Go gRPC header 이벤트만 server로 전송한다. HTTP/1.x, HTTP/2/gRPC, Go gRPC header 이벤트는 agent에서 semantic metadata로 승격한 뒤 구조화 필드로 전송한다. TLS uprobe 이벤트는 기능을 켠 경우에도 현재 기본 topology metric 경로가 아니며, 나머지 protocol은 BPF에서 감지되더라도 현재 MVP topology metric에는 쓰지 않는다.
+agent 이벤트 루프는 protocol registry를 기준으로 이벤트를 server에 보낸다. HTTP/1.x, HTTP/2/gRPC, DNS, Redis, TLS, Go gRPC header는 기본 경로에 포함된다. PostgreSQL/MySQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL은 각각의 `enable_*_semantic` flag가 켜진 agent에서만 user-space filter와 BPF `protocol_enable_mask`에 포함된다.
+
+HTTP/1.x, HTTP/2/gRPC, Go gRPC header와 DNS/Redis 이후 non-HTTP protocol은 agent에서 semantic metadata로 승격한 뒤 구조화 필드로 전송한다. 기본 배포에서는 raw payload forwarding을 사용하지 않는다. TLS uprobe 이벤트는 기능을 켠 경우에도 현재 기본 topology metric 경로가 아니며, TLS 위 protocol parsing은 plaintext parser와 redaction 정책을 먼저 검증한 뒤 별도 canary 단계에서 다룬다.
 
 ### 4. gRPC semantic uprobe
 
@@ -339,14 +340,14 @@ memory store는 최근 이벤트를 ring buffer로 보관하고, subscriber에�
 
 ### 4. aggregator
 
-aggregator는 store를 구독하고 HTTP/gRPC response event만 집계한다.
+aggregator는 store를 구독하고 semantic response event를 집계한다. HTTP/gRPC는 legacy 전용 필드도 지원하고, DNS/Redis/SQL/Kafka/AMQP/NATS/MongoDB/Cassandra CQL은 generic semantic metadata를 사용한다.
 
 - bucket 단위: 1초
 - 최대 window: 300초
 - 기본 WebSocket stats window: 60초
-- endpoint stat: namespace, workload, pod, method, path, total, success, error, avg latency
-- edge stat: src, dst, total, success, error, HTTP count, gRPC count, method key set
-- edge별 method/path key cap: 64개
+- endpoint stat: namespace, workload, pod, operation/resource, total, success, error, avg latency
+- edge stat: src, dst, total, success, error, protocol counts, method/resource key set
+- edge별 method/resource key cap: 64개
 - K8s metadata resolver가 있으면 endpoint stat의 `workload_name`과 edge endpoint ID는 ownerReference 기반 workload identity를 우선 사용하고, resolver가 없으면 기존 Pod 이름 heuristic fallback을 사용한다.
 
 요청 이벤트는 아직 status와 latency가 확정되지 않았기 때문에 집계에서 제외한다. response 이벤트가 들어올 때 성공률과 latency가 계산된다.
@@ -413,7 +414,7 @@ topology edge는 세 출처를 합쳐 만든다.
 
 | kind | 출처 | 의미 |
 | --- | --- | --- |
-| `traffic_metric` | aggregator | HTTP/gRPC response에서 나온 semantic metric edge |
+| `traffic_metric` | aggregator | semantic response event에서 나온 metric edge |
 | `tcp_hint` | connstore | established socket scan으로 확인한 TCP-only edge |
 | `service_backend` | server K8s lister | 관측된 Service와 backend workload 사이의 보조 edge |
 
@@ -421,11 +422,11 @@ edge 응답의 중요한 필드:
 
 - `observed_by`: `metrics`, `conn_hint`, `both`, `service_backend`
 - `observation_sources`: edge를 만든 source 목록
-- `protocols`: `http`, `grpc`, `tcp`
+- `protocols`: `http`, `grpc`, `dns`, `redis`, `postgresql`, `mysql`, `kafka`, `amqp`, `nats`, `mongodb`, `cassandra`, `tcp`
 - `has_semantic_metrics`: method/status/latency metric이 있는지 여부
-- `semantic_count`: HTTP/gRPC response count
+- `semantic_count`: semantic response count
 - `tcp_hint_count`: TCP hint 존재 여부
-- `method_count`: edge에서 관측된 method/path key 수
+- `method_count`: edge에서 관측된 method/resource key 수
 - `success_rate`, `avg_latency_ms`: semantic metric이 있을 때 의미가 있다.
 
 ### 방향 계산
