@@ -6,7 +6,7 @@
         deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
         release-preflight release-image-check release-pin release-commit-manifests release-evidence release-status release-gate \
         deploy-history rollback-server rollback-agent rollback \
-        ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy \
+        ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-semantics \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
@@ -270,6 +270,9 @@ ci-roadmap:
 ci-security-privacy:
 	scripts/ci/test-security-privacy.sh
 
+ci-protocol-semantics:
+	scripts/ci/test-protocol-semantics.sh
+
 ci-ui-topology:
 	scripts/ci/test-ui-topology.sh
 
@@ -279,7 +282,7 @@ ci-ui-audit:
 ci-build:
 	scripts/ci/build-images.sh
 
-ci: ci-test ci-linux-agent ci-linux-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-roadmap ci-security-privacy ci-ui-topology ci-ui-audit ci-build
+ci: ci-test ci-linux-agent ci-linux-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-roadmap ci-security-privacy ci-protocol-semantics ci-ui-topology ci-ui-audit ci-build
 
 ## BCC Test
 
@@ -550,6 +553,7 @@ help:
 	@echo "  make ci-k8s-check-scripts        Test Kubernetes check script validation without a cluster"
 	@echo "  make ci-roadmap                  Validate improvement roadmap structure and independent axes"
 	@echo "  make ci-security-privacy         Validate payload-free and redacted diagnostic exposure"
+	@echo "  make ci-protocol-semantics       Validate protocol registry and semantic parser/enricher paths"
 	@echo "  make ci-ui-topology              Validate topology UI edge semantics and production build"
 	@echo "  make ci-ui-audit                 Run npm audit for UI dependencies"
 	@echo "  make ci-build                    Build agent/server images locally without pushing"

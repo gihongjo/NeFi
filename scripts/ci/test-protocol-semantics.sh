@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/nefi-protocol-semantics.XXXXXX")"
+trap 'rm -rf "$tmp_dir"' EXIT
+mkdir -p "$tmp_dir/gotmp" "$tmp_dir/gocache"
+export GOTMPDIR="${GOTMPDIR:-$tmp_dir/gotmp}"
+export GOCACHE="${GOCACHE:-$tmp_dir/gocache}"
+GO_TEST_PARALLELISM="${GO_TEST_PARALLELISM:-2}"
+
+echo "[ci] protocol registry drift"
+scripts/ci/test-protocol-registry-drift.sh
+
+echo "[ci] protocol semantic Go regression tests"
+go test -p="$GO_TEST_PARALLELISM" \
+  ./internal/model \
+  ./internal/agent/grpc \
+  ./internal/server/aggregator \
+  ./internal/server/api \
+  ./internal/server/hub \
+  ./internal/semantic/...
+
+echo "[ci] host-safe semantic tests complete; run make ci-linux-agent for Linux agent semantic enricher tests"
+echo "[ci] protocol semantics PASS"

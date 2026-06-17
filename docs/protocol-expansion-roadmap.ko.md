@@ -299,6 +299,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 
 공통 검증:
 
+- 빠른 host-safe protocol semantic 회귀: `make ci-protocol-semantics`. Linux agent semantic enricher 실행 검증은 `make ci-linux-agent`로 확인한다.
 - parser unit test: 정상 frame, truncated frame, malformed payload, redaction.
 - agent test: protocol filter, metadata-only 전송, sender queue drop 없음.
 - server test: generic semantic aggregation, latency summary, method/resource cap.
