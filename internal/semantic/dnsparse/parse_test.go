@@ -87,6 +87,31 @@ func TestParseCapsLongQueryNames(t *testing.T) {
 	}
 }
 
+func TestParseTruncatedQuestionKeepsPartialMetadata(t *testing.T) {
+	payload := dnsQuery(0x9, 0x8002, "api.default.svc.cluster.local", 1)
+	payload = payload[:len(payload)-3]
+
+	got := Parse(payload)
+	if got == nil {
+		t.Fatal("Parse() = nil, want partial metadata")
+	}
+	if !got.IsResponse || got.ID != 0x9 {
+		t.Fatalf("header = id=%x response=%v", got.ID, got.IsResponse)
+	}
+	if got.QueryName != "api.default.svc.cluster.local" {
+		t.Fatalf("QueryName = %q", got.QueryName)
+	}
+	if got.QType != 0 || got.QTypeName != "" {
+		t.Fatalf("qtype = %d/%q, want unavailable", got.QType, got.QTypeName)
+	}
+	if got.RCode != 2 || got.RCodeName != "SERVFAIL" {
+		t.Fatalf("rcode = %d/%q, want SERVFAIL", got.RCode, got.RCodeName)
+	}
+	if !got.Truncated || !got.ParsePartial {
+		t.Fatalf("truncated/partial = %v/%v, want true/true", got.Truncated, got.ParsePartial)
+	}
+}
+
 func TestParseRejectsMalformedPacket(t *testing.T) {
 	if got := Parse([]byte{0, 1, 2}); got != nil {
 		t.Fatalf("Parse(short) = %+v, want nil", got)

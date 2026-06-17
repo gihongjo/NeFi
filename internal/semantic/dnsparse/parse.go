@@ -29,7 +29,7 @@ type Message struct {
 }
 
 // Parse returns DNS header/question metadata. It accepts truncated captures as
-// long as the question name and type are still available.
+// partial metadata as long as the question name is available.
 func Parse(payload []byte) *Message {
 	if len(payload) < headerLen {
 		return nil
