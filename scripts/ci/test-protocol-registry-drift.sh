@@ -18,8 +18,9 @@ import (
 )
 
 type protocolOption struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID           string `json:"id"`
+	DisplayLabel string `json:"display_label"`
+	FilterLabel  string `json:"filter_label"`
 }
 
 type driftPayload struct {
@@ -39,13 +40,17 @@ func main() {
 			continue
 		}
 		seen[spec.SemanticLabel] = struct{}{}
-		options = append(options, protocolOption{ID: spec.SemanticLabel, Label: spec.DisplayLabel})
+		filterLabel := spec.FilterLabel
+		if filterLabel == "" {
+			filterLabel = spec.DisplayLabel
+		}
+		options = append(options, protocolOption{ID: spec.SemanticLabel, DisplayLabel: spec.DisplayLabel, FilterLabel: filterLabel})
 		keys := model.SemanticProtocolAttributeKeys(spec.SemanticLabel)
 		if len(keys) > 0 {
 			attributeKeys[spec.SemanticLabel] = keys
 		}
 	}
-	options = append(options, protocolOption{ID: model.SemanticProtocolTCP, Label: "TCP"})
+	options = append(options, protocolOption{ID: model.SemanticProtocolTCP, DisplayLabel: "TCP", FilterLabel: "TCP"})
 
 	payload, err := json.Marshal(driftPayload{
 		Protocols:     options,
@@ -62,16 +67,20 @@ go_protocol_registry="$(go run "${tmp_dir}/main.go")"
 GO_PROTOCOL_REGISTRY="$go_protocol_registry" node --input-type=module <<'NODE'
 import assert from 'node:assert/strict';
 
-import { protocolAttributeKeys, protocolFilterOptions } from './ui/src/lib/protocols.js';
+import { protocolAttributeKeys, protocolDisplayLabel, protocolFilterOptions } from './ui/src/lib/protocols.js';
 
 const goRegistry = JSON.parse(process.env.GO_PROTOCOL_REGISTRY || '{}');
 const goProtocols = goRegistry.protocols || [];
-const uiProtocols = protocolFilterOptions().map(({ id, label }) => ({ id, label }));
+const uiFilterProtocols = protocolFilterOptions().map(({ id, label }) => ({ id, filter_label: label }));
+const goFilterProtocols = goProtocols.map(({ id, filter_label }) => ({ id, filter_label }));
+const uiDisplayProtocols = goProtocols.map(({ id }) => ({ id, display_label: protocolDisplayLabel(id) }));
+const goDisplayProtocols = goProtocols.map(({ id, display_label }) => ({ id, display_label }));
 
-assert.deepEqual(uiProtocols, goProtocols);
+assert.deepEqual(uiFilterProtocols, goFilterProtocols);
+assert.deepEqual(uiDisplayProtocols, goDisplayProtocols);
 
 const uiAttributeKeys = Object.fromEntries(
-  uiProtocols
+  uiFilterProtocols
     .map(({ id }) => [id, protocolAttributeKeys(id)])
     .filter(([, keys]) => keys.length > 0),
 );

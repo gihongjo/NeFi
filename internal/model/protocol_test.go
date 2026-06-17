@@ -68,6 +68,21 @@ func TestProtocolSpecByBPFIsImmutable(t *testing.T) {
 	}
 }
 
+func TestProtocolSpecsSeparateDisplayAndFilterLabels(t *testing.T) {
+	postgres := mustProtocolSpec(t, ProtoPgSQL)
+	if postgres.DisplayLabel != "SQL" || postgres.FilterLabel != "PostgreSQL" {
+		t.Fatalf("PostgreSQL labels = display %q filter %q, want SQL/PostgreSQL", postgres.DisplayLabel, postgres.FilterLabel)
+	}
+	mysql := mustProtocolSpec(t, ProtoMySQL)
+	if mysql.DisplayLabel != "SQL" || mysql.FilterLabel != "MySQL" {
+		t.Fatalf("MySQL labels = display %q filter %q, want SQL/MySQL", mysql.DisplayLabel, mysql.FilterLabel)
+	}
+	kafka := mustProtocolSpec(t, ProtoKafka)
+	if kafka.DisplayLabel != "KAFKA" || kafka.FilterLabel != "" {
+		t.Fatalf("Kafka labels = display %q filter %q, want KAFKA/empty", kafka.DisplayLabel, kafka.FilterLabel)
+	}
+}
+
 func TestSemanticProtocolLabel(t *testing.T) {
 	tests := []struct {
 		protocol Protocol
@@ -392,6 +407,15 @@ func protocolSliceContains(protocols []Protocol, want Protocol) bool {
 		}
 	}
 	return false
+}
+
+func mustProtocolSpec(t *testing.T, protocol Protocol) ProtocolSpec {
+	t.Helper()
+	spec, ok := ProtocolSpecByBPF(protocol)
+	if !ok {
+		t.Fatalf("ProtocolSpecByBPF(%s) not found", protocol)
+	}
+	return spec
 }
 
 func TestSemanticResultWireValues(t *testing.T) {

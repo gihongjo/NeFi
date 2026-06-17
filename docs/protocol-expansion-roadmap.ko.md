@@ -63,7 +63,8 @@ protocol별 분산 상수를 줄이기 위해 registry를 둔다.
 | --- | --- |
 | protocol id | BPF/model/proto numeric protocol 값 |
 | API label | topology `protocols[]`에 들어갈 소문자 label |
-| UI label | graph badge와 filter label |
+| badge label | graph edge badge와 detail chip에 쓰는 짧은 label |
+| filter label | protocol filter에서 구분성을 높이기 위한 label. 예: badge는 `SQL`, filter는 `PostgreSQL`/`MySQL` |
 | category | `http`, `grpc`, `dns`, `cache`, `database`, `queue`, `document`, `tcp` |
 | parser | `internal/semantic/<protocol>parse` parser |
 | redaction policy | 원문 금지, segment masking, hash/fingerprint, allowlist 여부 |

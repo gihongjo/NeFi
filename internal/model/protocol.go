@@ -50,6 +50,7 @@ type ProtocolSpec struct {
 	Protocol       Protocol
 	SemanticLabel  string
 	DisplayLabel   string
+	FilterLabel    string
 	Category       ProtocolCategory
 	MainTracepoint bool
 	DefaultEnabled bool
@@ -70,8 +71,8 @@ var protocolRegistry = []ProtocolSpec{
 	{Protocol: ProtoHTTP2, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC", Category: ProtocolCategoryGRPC, MainTracepoint: true, DefaultEnabled: true},
 	{Protocol: ProtoDNS, SemanticLabel: SemanticProtocolDNS, DisplayLabel: "DNS", Category: ProtocolCategoryDNS, MainTracepoint: true, DefaultEnabled: true, AttributeKeys: []string{"qtype", "rcode", "truncated"}},
 	{Protocol: ProtoRedis, SemanticLabel: SemanticProtocolRedis, DisplayLabel: "REDIS", Category: ProtocolCategoryCache, MainTracepoint: true, DefaultEnabled: true, AttributeKeys: []string{"command", "key_shape", "key_count", "status", "truncated"}},
-	{Protocol: ProtoPgSQL, SemanticLabel: SemanticProtocolPostgreSQL, DisplayLabel: "PostgreSQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}},
-	{Protocol: ProtoMySQL, SemanticLabel: SemanticProtocolMySQL, DisplayLabel: "MySQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}},
+	{Protocol: ProtoPgSQL, SemanticLabel: SemanticProtocolPostgreSQL, DisplayLabel: "SQL", FilterLabel: "PostgreSQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}},
+	{Protocol: ProtoMySQL, SemanticLabel: SemanticProtocolMySQL, DisplayLabel: "SQL", FilterLabel: "MySQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}},
 	{Protocol: ProtoKafka, SemanticLabel: SemanticProtocolKafka, DisplayLabel: "KAFKA", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupKafka, AttributeKeys: []string{"api", "direction", "topic", "status", "truncated"}},
 	{Protocol: ProtoAMQP, SemanticLabel: SemanticProtocolAMQP, DisplayLabel: "AMQP", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupAMQP, AttributeKeys: []string{"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"}},
 	{Protocol: ProtoNATS, SemanticLabel: SemanticProtocolNATS, DisplayLabel: "NATS", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupNATS, AttributeKeys: []string{"command", "direction", "subject", "reply_to", "queue", "status", "truncated"}},
