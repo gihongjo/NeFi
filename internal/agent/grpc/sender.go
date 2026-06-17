@@ -131,7 +131,7 @@ func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remot
 		SemanticStatusCode: metadata.SemanticStatusCode,
 		SemanticStatus:     metadata.SemanticStatus,
 		SemanticResult:     uint32(metadata.SemanticResult),
-		SemanticAttributes: metadata.SemanticAttributes,
+		SemanticAttributes: cloneSemanticAttributes(metadata.SemanticAttributes),
 		SemanticTruncated:  metadata.SemanticTruncated,
 	}
 	if s.sendPayload {
@@ -144,6 +144,17 @@ func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remot
 	default:
 		s.metrics.IncEventsDropped()
 	}
+}
+
+func cloneSemanticAttributes(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
 }
 
 // SendConnHint sends a payload-free TCP connection hint. These hints let the

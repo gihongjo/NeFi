@@ -275,6 +275,46 @@ func TestSenderSendsExpandedSemanticMetadataWithoutPayload(t *testing.T) {
 	}
 }
 
+func TestSenderCopiesSemanticAttributesBeforeQueue(t *testing.T) {
+	counters := &agentmetrics.Counters{}
+	ev := &model.DataEvent{
+		TimestampNs: 123,
+		PID:         42,
+		FD:          7,
+		MsgSize:     4,
+		Protocol:    model.ProtoKafka,
+	}
+	copy(ev.Msg[:], []byte("body"))
+	s := &Sender{
+		nodeName: "node-a",
+		ch:       make(chan *nefiv1.TraceEvent, 1),
+		metrics:  counters,
+	}
+	attrs := map[string]string{
+		"api":       "PRODUCE",
+		"direction": "producer",
+		"topic":     "orders",
+	}
+
+	s.SendWithMetadata(ev, "default", "client", "default", "kafka", model.EndpointKindWorkload, EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolKafka,
+		SemanticOperation:  "PRODUCE",
+		SemanticResource:   "topic:orders",
+		SemanticResult:     model.SemanticResultSuccess,
+		SemanticAttributes: attrs,
+	})
+	attrs["topic"] = "mutated"
+	attrs["payload"] = "secret"
+
+	got := <-s.ch
+	if got.SemanticAttributes["topic"] != "orders" {
+		t.Fatalf("queued topic attribute = %q, want original value", got.SemanticAttributes["topic"])
+	}
+	if got.SemanticAttributes["payload"] != "" {
+		t.Fatalf("queued attributes picked up post-send mutation: %+v", got.SemanticAttributes)
+	}
+}
+
 func TestSenderCountsSentByMessageType(t *testing.T) {
 	counters := &agentmetrics.Counters{}
 	s := &Sender{metrics: counters}
