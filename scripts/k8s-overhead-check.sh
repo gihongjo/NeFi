@@ -7,6 +7,7 @@ LOCAL_PORT="${NEFI_OVERHEAD_LOCAL_PORT:-18089}"
 DURATION_SECONDS="${NEFI_OVERHEAD_DURATION_SECONDS:-30}"
 MAX_DROP_DELTA="${NEFI_OVERHEAD_MAX_DROP_DELTA:-0}"
 OUTPUT="${NEFI_OVERHEAD_OUTPUT:-full}"
+PROTOCOL_CONTEXT="${NEFI_OVERHEAD_PROTOCOL:-base}"
 MAX_AGENT_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES:-}"
 MAX_AGENT_MEMORY_MIB="${NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB:-}"
 MAX_SERVER_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES:-}"
@@ -20,6 +21,11 @@ case "$OUTPUT" in
     exit 2
     ;;
 esac
+
+if [[ ! "$PROTOCOL_CONTEXT" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+  echo "[overhead] NEFI_OVERHEAD_PROTOCOL must be a safe label matching [A-Za-z0-9_.-]+, got: ${PROTOCOL_CONTEXT}" >&2
+  exit 2
+fi
 
 validate_optional_nonnegative_number() {
   local name="$1"
@@ -52,6 +58,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "[overhead] checking nefi-server service in namespace ${NEFI_NAMESPACE}"
+echo "[overhead] protocol context: ${PROTOCOL_CONTEXT}"
 "$KUBECTL" -n "$NEFI_NAMESPACE" get svc nefi-server >/dev/null
 
 echo "[overhead] current nefi pod resources, if metrics-server is available"
@@ -75,7 +82,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" "$KUBECTL" "$NEFI_NAMESPACE" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" <<'PY'
+python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" "$KUBECTL" "$NEFI_NAMESPACE" "$PROTOCOL_CONTEXT" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" <<'PY'
 import json
 import subprocess
 import sys
@@ -88,6 +95,7 @@ max_drop_delta = int(sys.argv[3])
 output = sys.argv[4]
 kubectl = sys.argv[5]
 namespace = sys.argv[6]
+protocol_context = sys.argv[7]
 base = f"http://127.0.0.1:{port}"
 
 if output not in ("full", "summary"):
@@ -111,10 +119,10 @@ def optional_nonnegative_float(name, value):
 
 
 resource_thresholds = {
-    "agent_cpu_millicores": optional_nonnegative_float("NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES", sys.argv[7]),
-    "agent_memory_mib": optional_nonnegative_float("NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB", sys.argv[8]),
-    "server_cpu_millicores": optional_nonnegative_float("NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES", sys.argv[9]),
-    "server_memory_mib": optional_nonnegative_float("NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB", sys.argv[10]),
+    "agent_cpu_millicores": optional_nonnegative_float("NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES", sys.argv[8]),
+    "agent_memory_mib": optional_nonnegative_float("NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB", sys.argv[9]),
+    "server_cpu_millicores": optional_nonnegative_float("NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES", sys.argv[10]),
+    "server_memory_mib": optional_nonnegative_float("NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB", sys.argv[11]),
 }
 
 
@@ -315,6 +323,7 @@ def server_deltas(before, after):
 def summarize_overhead(summary):
     after_agents = summary["after"]["agents"]
     return {
+        "protocol": summary["protocol"],
         "duration_seconds": summary["duration_seconds"],
         "max_drop_delta": summary["max_drop_delta"],
         "agents": {
@@ -399,6 +408,7 @@ for node, values in after["agents"].items():
         failures.append(f"{node}:grpc_uprobe_retry_pending={values['grpc_uprobe_retry_pending']}")
 
 summary = {
+    "protocol": protocol_context,
     "duration_seconds": duration,
     "max_drop_delta": max_drop_delta,
     "before": before,

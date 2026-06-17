@@ -106,7 +106,7 @@ make demo-soak
 - `grpc_uprobe_failed > 0`
 - `grpc_uprobe_retry_pending > 0`
 
-summary 출력은 실패 조건 외에도 protocol gate와 event rate 판단에 필요한 비교용 telemetry를 포함한다. `events_read`, `events_filtered`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted`, `bpf_grpc_events_submitted`, `bpf_ssl_events_submitted`는 node별 delta와 per-second rate로 보고, 선택형 protocol enable 전후에 BPF 제출량과 agent filtering 비율이 어떻게 변했는지 확인한다. 이 값들은 drop/reserve failure처럼 단독 실패 조건은 아니며, canary에서 기준선을 비교하는 입력으로 사용한다.
+summary 출력은 실패 조건 외에도 protocol gate와 event rate 판단에 필요한 비교용 telemetry를 포함한다. 출력의 `protocol` 필드는 이 overhead run이 기본 경로(`base`)인지 `sql`, `kafka`, `amqp`, `nats`, `mongo`, `cassandra` 같은 선택형 protocol 검증인지 표시한다. `events_read`, `events_filtered`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted`, `bpf_grpc_events_submitted`, `bpf_ssl_events_submitted`는 node별 delta와 per-second rate로 보고, 선택형 protocol enable 전후에 BPF 제출량과 agent filtering 비율이 어떻게 변했는지 확인한다. 이 값들은 drop/reserve failure처럼 단독 실패 조건은 아니며, canary에서 기준선을 비교하는 입력으로 사용한다.
 
 server subscriber/client drop counter는 운영 metrics가 연결된 경로에서 증가해야
 하고, test/embedding처럼 metrics가 없는 경로에서는 drop 발생 시에도 panic이
@@ -145,6 +145,7 @@ live Cassandra 검증은 `demo-cassandra-live-*` target을 사용하며, JVM 비
 - `NEFI_SOAK_SMOKE_LOCAL_PORT`: 기본 18080
 - `NEFI_SOAK_SMOKE_OUTPUT`: 기본 `summary`. `full`이면 soak 전후 smoke의 상세 JSON을 출력한다.
 - `NEFI_OVERHEAD_OUTPUT`: `make demo-overhead` 상세 수준. 기본 `full`, `summary`로 줄일 수 있다.
+- `NEFI_OVERHEAD_PROTOCOL`: overhead summary의 protocol context label. 기본 `base`이며 `demo-<protocol>-overhead` target은 이 값을 자동으로 설정한다.
 - `NEFI_SMOKE_OUTPUT`: `make demo-test` 상세 수준. 기본 `full`, `summary`로 줄일 수 있다.
 
 ## 운영 규모별 resource budget

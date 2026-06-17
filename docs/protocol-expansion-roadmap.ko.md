@@ -255,7 +255,7 @@ canary ConfigMap을 patch하고 agent rollout을 기다린다. 검증이 끝나�
 - `make demo-sql-up`으로 `postgres`, `postgres-trafficgen`, `mysql`, `mysql-trafficgen`을 추가한다.
 - MySQL client demo는 plaintext parser 검증을 위해 `--ssl-mode=DISABLED`를 명시한다.
 - `make demo-sql-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_SQL=1`로 PostgreSQL/MySQL semantic edge와 latency detail을 요구한다.
-- `make demo-sql-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak`로 drop/reserve failure와 short soak를 확인한다.
+- `make demo-sql-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak`로 drop/reserve failure와 short soak를 확인한다. protocol별 overhead target은 summary의 `protocol` 필드를 해당 protocol label로 남겨 enable 전후 비교 evidence가 섞이지 않게 한다.
 - 검증 후 `make demo-sql-down`으로 SQL demo workload만 제거한다.
 
 Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분리한다.
@@ -322,7 +322,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 - server test: generic semantic aggregation, latency summary, protocol/operation/resource cap.
 - UI test: protocol badge/filter/detail panel, truncation 표시.
 - Kubernetes smoke: 기본 protocol은 `make demo-test`, 선택형 protocol은 `make demo-<protocol>-test`; payload-free/API-WebSocket semantic attribute allowlist 확인 후 `make demo-overhead` 또는 protocol별 `*-overhead`, short soak를 실행.
-- 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory 비교.
+- 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory를 비교하고, overhead summary의 `protocol` field가 검증 대상과 일치하는지 확인한다.
 - system/CNI namespace exclusion 유지 확인.
 
 ## 완료 기준

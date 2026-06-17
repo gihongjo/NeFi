@@ -106,10 +106,12 @@ canary 절차:
 ```bash
 # 예: Kafka semantic만 canary에서 활성화
 make demo-protocol-enable PROTOCOL=kafka
-make demo-test
-make demo-overhead
+make demo-kafka-up
+make demo-kafka-test
+make demo-kafka-overhead
 
 # 검증 후 원복
+make demo-kafka-down
 make demo-protocol-disable PROTOCOL=kafka
 ```
 

@@ -247,13 +247,29 @@ require_invalid_output_mode \
   "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES must be a non-negative number" \
   env NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=bad scripts/k8s-overhead-check.sh
 
+require_invalid_output_mode \
+  overhead-protocol-context \
+  "NEFI_OVERHEAD_PROTOCOL must be a safe label" \
+  env NEFI_OVERHEAD_PROTOCOL='bad/protocol' scripts/k8s-overhead-check.sh
+
 echo "[ci] overhead script exposes protocol gate telemetry"
+require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_PROTOCOL'
+require_text scripts/k8s-overhead-check.sh '"protocol": protocol_context'
+require_text scripts/k8s-overhead-check.sh '"protocol": summary["protocol"]'
 require_text scripts/k8s-overhead-check.sh '"events_filtered"'
 require_text scripts/k8s-overhead-check.sh '"events_enqueued"'
 require_text scripts/k8s-overhead-check.sh '"bpf_main_events_submitted"'
 require_text scripts/k8s-overhead-check.sh '"bpf_grpc_events_submitted"'
 require_text scripts/k8s-overhead-check.sh '"bpf_ssl_events_submitted"'
 require_text scripts/k8s-overhead-check.sh 'key + "_per_sec"'
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=base"
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=sql"
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=kafka"
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=amqp"
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=nats"
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=mongo"
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=cassandra"
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=cassandra-live"
 
 require_invalid_output_mode \
   soak-smoke-output \

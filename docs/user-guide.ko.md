@@ -191,7 +191,7 @@ make demo-protocol-disable PROTOCOL=sql
 - 선택한 protocol label이 `/api/v1/topology` edge의 `protocols[]`에 나타난다.
 - `/api/v1/topology/edge/latency`에 operation/resource/status/latency summary와 protocol별 allowlist metadata(`methods[].attributes`)가 나타난다.
 - SQL 원문, message body, Redis value, Kafka payload/key/value, AMQP/NATS body, MongoDB document/filter, Cassandra CQL 원문은 `/api/v1/events`, `/ws`, UI detail에 노출되지 않는다.
-- protocol별 `*-overhead`와 짧은 `NEFI_SOAK_DURATION_SECONDS=60 make <protocol>-soak`에서 drop/reserve failure delta가 0이다.
+- protocol별 `demo-<protocol>-overhead`와 짧은 `NEFI_SOAK_DURATION_SECONDS=60 make demo-<protocol>-soak`에서 drop/reserve failure delta가 0이다.
 
 AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlation을
 검증한다. Cassandra 기본 demo는 경량 CQL sink로 parser/topology 경로를 빠르게
