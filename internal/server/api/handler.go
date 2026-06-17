@@ -1133,6 +1133,18 @@ func edgeMethodAttributeKeys(protocol string) []string {
 	}
 }
 
+// EdgeMethodAttributeKeysForProtocol returns a defensive copy of the
+// protocol-specific latency detail attribute allowlist.
+func EdgeMethodAttributeKeysForProtocol(protocol string) []string {
+	keys := edgeMethodAttributeKeys(protocol)
+	if len(keys) == 0 {
+		return nil
+	}
+	out := make([]string, len(keys))
+	copy(out, keys)
+	return out
+}
+
 func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, status int32, success, failed, ok bool) {
 	if ev.SemanticProtocol != "" && ev.SemanticResult != uint32(model.SemanticResultUnknown) {
 		if !model.IsSemanticProtocolLabel(ev.SemanticProtocol) {

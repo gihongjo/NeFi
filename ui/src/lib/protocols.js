@@ -190,6 +190,11 @@ export function protocolAttributeEntries(protocol, attrs) {
     .filter(([, value]) => value !== '');
 }
 
+export function protocolAttributeKeys(protocol) {
+  const normalized = normalizeProtocol(protocol);
+  return [...(PROTOCOL_ATTRIBUTE_KEYS[normalized] || [])];
+}
+
 export function protocolAttributesText(protocol, attrs) {
   return protocolAttributeEntries(protocol, attrs)
     .map(([key, value]) => `${key}=${value}`)
