@@ -118,6 +118,163 @@ func TestSenderSendsGenericSemanticMetadata(t *testing.T) {
 	}
 }
 
+func TestSenderSendsExpandedSemanticMetadataWithoutPayload(t *testing.T) {
+	cases := []struct {
+		name       string
+		protocol   model.Protocol
+		semantic   EventMetadata
+		wantAttrs  map[string]string
+		wantResult model.SemanticResult
+	}{
+		{
+			name:     "postgresql",
+			protocol: model.ProtoPgSQL,
+			semantic: EventMetadata{
+				SemanticProtocol:   model.SemanticProtocolPostgreSQL,
+				SemanticOperation:  "SELECT",
+				SemanticResource:   "query:pg-fingerprint",
+				SemanticStatus:     "OK",
+				SemanticResult:     model.SemanticResultSuccess,
+				SemanticAttributes: map[string]string{"operation": "SELECT", "table": "orders", "status": "OK"},
+			},
+			wantAttrs:  map[string]string{"operation": "SELECT", "table": "orders", "status": "OK"},
+			wantResult: model.SemanticResultSuccess,
+		},
+		{
+			name:     "mysql",
+			protocol: model.ProtoMySQL,
+			semantic: EventMetadata{
+				SemanticProtocol:   model.SemanticProtocolMySQL,
+				SemanticOperation:  "SELECT",
+				SemanticResource:   "query:mysql-fingerprint",
+				SemanticStatusCode: 1,
+				SemanticStatus:     "ERROR",
+				SemanticResult:     model.SemanticResultError,
+				SemanticAttributes: map[string]string{"command": "COM_QUERY", "table": "orders", "status": "ERROR"},
+			},
+			wantAttrs:  map[string]string{"command": "COM_QUERY", "table": "orders", "status": "ERROR"},
+			wantResult: model.SemanticResultError,
+		},
+		{
+			name:     "kafka",
+			protocol: model.ProtoKafka,
+			semantic: EventMetadata{
+				SemanticProtocol:   model.SemanticProtocolKafka,
+				SemanticOperation:  "PRODUCE",
+				SemanticResource:   "topic:orders",
+				SemanticStatus:     "OK",
+				SemanticResult:     model.SemanticResultSuccess,
+				SemanticAttributes: map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders"},
+			},
+			wantAttrs:  map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders"},
+			wantResult: model.SemanticResultSuccess,
+		},
+		{
+			name:     "amqp",
+			protocol: model.ProtoAMQP,
+			semantic: EventMetadata{
+				SemanticProtocol:   model.SemanticProtocolAMQP,
+				SemanticOperation:  "PUBLISH",
+				SemanticResource:   "routing:orders.created",
+				SemanticStatus:     "ACK",
+				SemanticResult:     model.SemanticResultSuccess,
+				SemanticAttributes: map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created"},
+			},
+			wantAttrs:  map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created"},
+			wantResult: model.SemanticResultSuccess,
+		},
+		{
+			name:     "nats",
+			protocol: model.ProtoNATS,
+			semantic: EventMetadata{
+				SemanticProtocol:   model.SemanticProtocolNATS,
+				SemanticOperation:  "REQUEST",
+				SemanticResource:   "subject:svc.lookup",
+				SemanticStatus:     "OK",
+				SemanticResult:     model.SemanticResultSuccess,
+				SemanticAttributes: map[string]string{"command": "REQUEST", "direction": "producer", "subject": "svc.lookup", "reply_to": "_INBOX.reply.1"},
+			},
+			wantAttrs:  map[string]string{"command": "REQUEST", "direction": "producer", "subject": "svc.lookup", "reply_to": "_INBOX.reply.1"},
+			wantResult: model.SemanticResultSuccess,
+		},
+		{
+			name:     "mongodb",
+			protocol: model.ProtoMongo,
+			semantic: EventMetadata{
+				SemanticProtocol:   model.SemanticProtocolMongoDB,
+				SemanticOperation:  "FIND",
+				SemanticResource:   "collection:orders",
+				SemanticStatus:     "OK",
+				SemanticResult:     model.SemanticResultSuccess,
+				SemanticAttributes: map[string]string{"command": "FIND", "database": "shop", "collection": "orders"},
+			},
+			wantAttrs:  map[string]string{"command": "FIND", "database": "shop", "collection": "orders"},
+			wantResult: model.SemanticResultSuccess,
+		},
+		{
+			name:     "cassandra",
+			protocol: model.ProtoCQL,
+			semantic: EventMetadata{
+				SemanticProtocol:   model.SemanticProtocolCassandra,
+				SemanticOperation:  "SELECT",
+				SemanticResource:   "query:cql-fingerprint",
+				SemanticStatus:     "OK",
+				SemanticResult:     model.SemanticResultSuccess,
+				SemanticAttributes: map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders"},
+			},
+			wantAttrs:  map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders"},
+			wantResult: model.SemanticResultSuccess,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			counters := &agentmetrics.Counters{}
+			rawPayload := []byte("secret raw payload")
+			ev := &model.DataEvent{
+				TimestampNs: 123,
+				PID:         42,
+				FD:          7,
+				MsgSize:     uint32(len(rawPayload)),
+				Protocol:    tc.protocol,
+			}
+			copy(ev.Msg[:], rawPayload)
+			s := &Sender{
+				nodeName: "node-a",
+				ch:       make(chan *nefiv1.TraceEvent, 1),
+				metrics:  counters,
+			}
+
+			tc.semantic.LatencyNs = 1_000
+			s.SendWithMetadata(ev, "default", "client", "default", "server", model.EndpointKindWorkload, tc.semantic)
+
+			got := <-s.ch
+			if len(got.Payload) != 0 {
+				t.Fatalf("Payload length = %d, want 0", len(got.Payload))
+			}
+			if got.SemanticProtocol != tc.semantic.SemanticProtocol ||
+				got.SemanticOperation != tc.semantic.SemanticOperation ||
+				got.SemanticResource != tc.semantic.SemanticResource ||
+				got.SemanticStatus != tc.semantic.SemanticStatus ||
+				got.SemanticResult != uint32(tc.wantResult) ||
+				got.LatencyNs != 1_000 {
+				t.Fatalf("semantic metadata = %+v, want %+v", got, tc.semantic)
+			}
+			if got.SemanticStatusCode != tc.semantic.SemanticStatusCode {
+				t.Fatalf("SemanticStatusCode = %d, want %d", got.SemanticStatusCode, tc.semantic.SemanticStatusCode)
+			}
+			if len(got.SemanticAttributes) != len(tc.wantAttrs) {
+				t.Fatalf("SemanticAttributes = %+v, want %+v", got.SemanticAttributes, tc.wantAttrs)
+			}
+			for key, want := range tc.wantAttrs {
+				if got.SemanticAttributes[key] != want {
+					t.Fatalf("SemanticAttributes[%s] = %q, want %q in %+v", key, got.SemanticAttributes[key], want, got.SemanticAttributes)
+				}
+			}
+		})
+	}
+}
+
 func TestSenderCountsSentByMessageType(t *testing.T) {
 	counters := &agentmetrics.Counters{}
 	s := &Sender{metrics: counters}
