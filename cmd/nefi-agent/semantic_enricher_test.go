@@ -79,10 +79,15 @@ func pgSemanticMessage(typ byte, body []byte) []byte {
 }
 
 func mysqlSemanticPacket(body []byte) []byte {
+	return mysqlSemanticPacketWithSeq(0, body)
+}
+
+func mysqlSemanticPacketWithSeq(sequenceID byte, body []byte) []byte {
 	payload := make([]byte, 4+len(body))
 	payload[0] = byte(len(body))
 	payload[1] = byte(len(body) >> 8)
 	payload[2] = byte(len(body) >> 16)
+	payload[3] = sequenceID
 	copy(payload[4:], body)
 	return payload
 }
@@ -1030,7 +1035,7 @@ func TestSemanticEnricherMySQLResponseLatency(t *testing.T) {
 		610,
 		41,
 		12_000,
-		mysqlSemanticPacket([]byte{0x00, 0x00, 0x00}),
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
 	)
 	respMD := enricher.enrich(resp, "mysql-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
@@ -1063,7 +1068,7 @@ func TestSemanticEnricherMySQLErrorResponse(t *testing.T) {
 		611,
 		42,
 		6_000,
-		mysqlSemanticPacket([]byte{0xff, 0x62, 0x04, '#', '2', '3', '0', '0', '0'}),
+		mysqlSemanticPacketWithSeq(1, []byte{0xff, 0x62, 0x04, '#', '2', '3', '0', '0', '0'}),
 	)
 	respMD := enricher.enrich(resp, "mysql-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
@@ -1072,6 +1077,55 @@ func TestSemanticEnricherMySQLErrorResponse(t *testing.T) {
 		respMD.SemanticStatusCode != 1122 ||
 		respMD.SemanticResult != model.SemanticResultError {
 		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherMySQLUnsupportedCommandDoesNotPopPending(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mysql-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoMySQL,
+		612,
+		43,
+		5_000,
+		mysqlSemanticPacket(append([]byte{0x03}, []byte("SELECT * FROM accounts WHERE id = 1")...)),
+	)
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		reqMD.SemanticOperation != "SELECT" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	unsupported := dataEventWithPayload(
+		model.ProtoMySQL,
+		612,
+		43,
+		6_000,
+		mysqlSemanticPacket([]byte{0x17, 0, 0, 0, 1}),
+	)
+	unsupportedMD := enricher.enrich(unsupported, pod)
+	if unsupportedMD.SemanticProtocol != "" || unsupportedMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("unsupported command metadata = %+v, want empty", unsupportedMD)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMySQL,
+		612,
+		43,
+		9_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
+	)
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		respMD.SemanticOperation != "SELECT" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 4_000 {
+		t.Fatalf("LatencyNs = %d, want 4000", respMD.LatencyNs)
 	}
 }
 

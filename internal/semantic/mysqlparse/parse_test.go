@@ -6,10 +6,15 @@ import (
 )
 
 func mysqlPacket(body []byte) []byte {
+	return mysqlPacketWithSeq(0, body)
+}
+
+func mysqlPacketWithSeq(sequenceID byte, body []byte) []byte {
 	payload := make([]byte, 4+len(body))
 	payload[0] = byte(len(body))
 	payload[1] = byte(len(body) >> 8)
 	payload[2] = byte(len(body) >> 16)
+	payload[3] = sequenceID
 	copy(payload[4:], body)
 	return payload
 }
@@ -35,7 +40,7 @@ func TestParseCOMQueryRequest(t *testing.T) {
 }
 
 func TestParseOKResponse(t *testing.T) {
-	msg := Parse(mysqlPacket([]byte{mysqlOKPacket, 0, 0}))
+	msg := Parse(mysqlPacketWithSeq(1, []byte{mysqlOKPacket, 0, 0}))
 	if msg == nil || msg.Response == nil {
 		t.Fatalf("Parse() = %+v, want response", msg)
 	}
@@ -45,7 +50,7 @@ func TestParseOKResponse(t *testing.T) {
 }
 
 func TestParseERRResponse(t *testing.T) {
-	msg := Parse(mysqlPacket([]byte{mysqlERRPacket, 0x62, 0x04, '#', '2', '3', '0', '0', '0'}))
+	msg := Parse(mysqlPacketWithSeq(1, []byte{mysqlERRPacket, 0x62, 0x04, '#', '2', '3', '0', '0', '0'}))
 	if msg == nil || msg.Response == nil {
 		t.Fatalf("Parse() = %+v, want response", msg)
 	}
@@ -55,12 +60,19 @@ func TestParseERRResponse(t *testing.T) {
 }
 
 func TestParseResultsetHeaderAsSuccess(t *testing.T) {
-	msg := Parse(mysqlPacket([]byte{0x01}))
+	msg := Parse(mysqlPacketWithSeq(1, []byte{0x01}))
 	if msg == nil || msg.Response == nil {
 		t.Fatalf("Parse() = %+v, want response", msg)
 	}
 	if msg.Response.Status != "OK" || msg.Response.Error {
 		t.Fatalf("response = %+v", msg.Response)
+	}
+}
+
+func TestParseUnsupportedSequenceZeroCommandIsIgnored(t *testing.T) {
+	msg := Parse(mysqlPacket([]byte{0x17, 0, 0, 0, 1}))
+	if msg != nil {
+		t.Fatalf("Parse() = %+v, want nil", msg)
 	}
 }
 

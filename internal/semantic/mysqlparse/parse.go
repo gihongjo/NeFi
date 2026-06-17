@@ -40,12 +40,15 @@ type Response struct {
 // Parse returns metadata for MySQL COM_QUERY requests and first response
 // packets. It never exposes SQL text or bind values.
 func Parse(payload []byte) *Message {
-	body, truncated, ok := packetBody(payload)
+	body, sequenceID, truncated, ok := packetBody(payload)
 	if !ok || len(body) == 0 {
 		return nil
 	}
-	if req := parseRequest(body, truncated); req != nil {
-		return &Message{Request: req}
+	if sequenceID == 0 {
+		if req := parseRequest(body, truncated); req != nil {
+			return &Message{Request: req}
+		}
+		return nil
 	}
 	if resp := parseResponse(body, truncated); resp != nil {
 		return &Message{Response: resp}
@@ -53,14 +56,15 @@ func Parse(payload []byte) *Message {
 	return nil
 }
 
-func packetBody(payload []byte) ([]byte, bool, bool) {
+func packetBody(payload []byte) ([]byte, byte, bool, bool) {
 	if len(payload) < mysqlHeaderLen {
-		return nil, false, false
+		return nil, 0, false, false
 	}
 	declared := int(payload[0]) | int(payload[1])<<8 | int(payload[2])<<16
 	if declared <= 0 {
-		return nil, false, false
+		return nil, 0, false, false
 	}
+	sequenceID := payload[3]
 	end := mysqlHeaderLen + declared
 	truncated := false
 	if end > len(payload) {
@@ -68,9 +72,9 @@ func packetBody(payload []byte) ([]byte, bool, bool) {
 		truncated = true
 	}
 	if end <= mysqlHeaderLen {
-		return nil, truncated, false
+		return nil, sequenceID, truncated, false
 	}
-	return payload[mysqlHeaderLen:end], truncated, true
+	return payload[mysqlHeaderLen:end], sequenceID, truncated, true
 }
 
 func parseRequest(body []byte, truncated bool) *Request {
