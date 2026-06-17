@@ -228,7 +228,7 @@ NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak
 make demo-sql-down
 make demo-protocol-disable PROTOCOL=sql
 
-# MySQL live server/client
+# MySQL live server/client known gap canary
 make demo-protocol-enable PROTOCOL=sql
 make demo-mysql-live-up
 make demo-mysql-live-test
@@ -291,6 +291,11 @@ NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-live-soak
 make demo-cassandra-live-down
 make demo-protocol-disable PROTOCOL=cassandra
 ```
+
+현재 MySQL live canary는 trafficgen query 성공 뒤 semantic smoke가 실패하는 known
+gap을 재현한다. 실패 summary에서 MySQL live 관련 event가 `tls(13)`로 집계되고
+`sample_protocol_events.mysql`이 비어 있으면, BPF protocol inference가 MySQL 8.x
+auth/handshake 이후 COM_QUERY frame을 MySQL semantic 경로로 승격하지 못한 것이다.
 
 사전 조건:
 

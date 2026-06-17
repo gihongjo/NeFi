@@ -160,7 +160,7 @@ flag를 켠 뒤 선택형 demo로 검증한다.
 | Protocol | Enable flag | Demo | Smoke | Overhead/soak |
 | --- | --- | --- | --- | --- |
 | PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `make demo-sql-overhead`, `make demo-sql-soak` |
-| MySQL live server/client | `enable_sql_semantic=true` | `make demo-mysql-live-up` | `make demo-mysql-live-test` | `make demo-mysql-live-overhead`, `make demo-mysql-live-soak` |
+| MySQL live server/client gap canary | `enable_sql_semantic=true` | `make demo-mysql-live-up` | `make demo-mysql-live-test` | `make demo-mysql-live-overhead`, `make demo-mysql-live-soak` |
 | Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `make demo-kafka-overhead`, `make demo-kafka-soak` |
 | AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `make demo-amqp-overhead`, `make demo-amqp-soak` |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `make demo-nats-overhead`, `make demo-nats-soak` |
@@ -188,7 +188,9 @@ make demo-protocol-disable PROTOCOL=sql
 ```
 
 실제 MySQL server/client 조합만 별도로 확인하려면 같은 SQL flag를 켠 뒤
-`demo-mysql-live-*` target을 사용한다.
+`demo-mysql-live-*` target을 사용한다. 현재 이 target은 MySQL 8.x auth/handshake
+경로의 known gap을 재현하는 canary다. trafficgen query는 성공하지만 semantic
+smoke는 MySQL event가 `tls(13)`로 분류되는 문제를 잡아내도록 실패해야 한다.
 
 ```bash
 make demo-protocol-enable PROTOCOL=sql
@@ -217,7 +219,7 @@ AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlati
 `recv(4096)` 기반 buffered read를 사용한다. MySQL 기본 demo는 frame-aware
 sink/client로 parser/topology 경로를 빠르게 검증하고,
 `make demo-mysql-live-test`는 실제 MySQL 8.x server/client 경로에서 command와
-latency correlation을 검증한다. Cassandra 기본 demo는 경량 CQL sink로
+latency correlation이 아직 되지 않는 known gap을 검증한다. Cassandra 기본 demo는 경량 CQL sink로
 parser/topology 경로를 빠르게 검증하고, `make demo-cassandra-live-test`는 실제
 Cassandra server/client 경로에서 query accept와 latency correlation을 검증한다.
 live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서만 실행하고

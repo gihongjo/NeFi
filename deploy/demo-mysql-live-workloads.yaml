@@ -96,8 +96,9 @@ spec:
               set -eu
               host="${MYSQL_LIVE_SERVICE_HOST:-mysql-live}"
               port="${MYSQL_LIVE_SERVICE_PORT_MYSQL:-3306}"
-              mysql_base="mysql --protocol=TCP -h ${host} -P ${port} -u nefi --ssl-mode=DISABLED --database=nefi --batch --skip-column-names"
-              until mysqladmin ping --protocol=TCP -h "${host}" -P "${port}" -u nefi --ssl-mode=DISABLED --silent >/dev/null 2>&1; do
+              auth_flags="--ssl-mode=DISABLED --get-server-public-key"
+              mysql_base="mysql --protocol=TCP -h ${host} -P ${port} -u nefi ${auth_flags} --database=nefi --batch --skip-column-names"
+              until mysqladmin ping --protocol=TCP -h "${host}" -P "${port}" -u nefi ${auth_flags} --silent >/dev/null 2>&1; do
                 sleep 1
               done
               count=0
