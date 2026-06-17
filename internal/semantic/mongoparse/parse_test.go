@@ -167,6 +167,10 @@ func TestParseOPMsgResponseStatusOK(t *testing.T) {
 	if strings.Contains(msg.Resource, "secret-response") || strings.Contains(msg.Status, "secret-response") {
 		t.Fatalf("response leaked document value: %+v", msg)
 	}
+	attrs := Attributes(msg)
+	if attrs["command"] != "RESPONSE" || attrs["status"] != statusOK {
+		t.Fatalf("attributes = %+v", attrs)
+	}
 }
 
 func TestParseOPMsgResponseStatusError(t *testing.T) {
@@ -179,6 +183,13 @@ func TestParseOPMsgResponseStatusError(t *testing.T) {
 	}
 	if strings.Contains(msg.Resource, "secret-response") || strings.Contains(msg.Status, "secret-response") {
 		t.Fatalf("response leaked document value: %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["command"] != "RESPONSE" || attrs["status"] != statusError {
+		t.Fatalf("attributes = %+v", attrs)
+	}
+	if strings.Contains(attrs["status"], "secret-response") {
+		t.Fatalf("attributes leaked document value: %+v", attrs)
 	}
 }
 

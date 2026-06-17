@@ -474,7 +474,7 @@ func Attributes(msg *Message) map[string]string {
 	if msg == nil {
 		return nil
 	}
-	attrs := make(map[string]string, 4)
+	attrs := make(map[string]string, 5)
 	if msg.Command != "" {
 		attrs["command"] = msg.Command
 	}
@@ -483,6 +483,9 @@ func Attributes(msg *Message) map[string]string {
 	}
 	if msg.Collection != "" {
 		attrs["collection"] = msg.Collection
+	}
+	if msg.Status != "" && msg.Status != statusObserved {
+		attrs["status"] = msg.Status
 	}
 	if msg.Truncated {
 		attrs["truncated"] = "true"
