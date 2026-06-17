@@ -4,6 +4,13 @@
 
 기준 protocol 목록은 Pixie의 공식 지원 목록을 참고한다: HTTP, HTTP2/gRPC, DNS, Redis, MySQL, PostgreSQL, Kafka, AMQP, NATS, MongoDB, Cassandra. 참고 문서: [Pixie Data Sources](https://docs.px.dev/about-pixie/data-sources/).
 
+이 문서는 2026-06-17 현재 코드 기준의 로드맵이다. 초기 비교 기준에서는
+topology 제품 기능을 `http`, `grpc`, `tcp` 중심으로 보았지만, 현재 구현은
+DNS/Redis 기본 semantic path와 SQL/Kafka/AMQP/NATS/MongoDB/Cassandra의
+기본 off canary pipeline까지 진행된 상태다. 따라서 아래의 순서는 “무엇을
+처음부터 만들 것인가”가 아니라 “Pixie-like coverage를 metadata-only 정책으로
+어떤 순서로 검증하고 운영 승격할 것인가”를 의미한다.
+
 ## 기본 방향
 
 nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic topology다.
@@ -140,6 +147,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 ## 구현 순서
 
 우선순위는 Kubernetes topology 가치, 구현 난이도, 오버헤드, 프라이버시 리스크를 함께 본다.
+고정 확장/승격 순서는 `DNS -> Redis -> PostgreSQL/MySQL -> Kafka -> AMQP/NATS -> MongoDB -> Cassandra`로 둔다.
 
 | 단계 | Protocol | 이유 | 기본 활성화 목표 |
 | --- | --- | --- | --- |
