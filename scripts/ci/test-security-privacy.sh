@@ -36,6 +36,18 @@ require_text internal/server/collector/collector.go "FilterSemanticProtocolAttri
 require_text internal/server/api/handler.go "FilterSemanticProtocolAttributes"
 require_text internal/server/hub/hub.go "FilterSemanticProtocolAttributes"
 
+echo "[ci] security/privacy tests cover semantic operation/resource/status caps"
+require_text internal/model/protocol.go "SemanticFieldValueLimit"
+require_text internal/model/protocol_test.go "TestFilterSemanticFieldValue"
+require_text internal/agent/grpc/sender.go "FilterSemanticFieldValue"
+require_text internal/server/collector/collector.go "FilterSemanticFieldValue"
+require_text internal/server/aggregator/aggregator.go "FilterSemanticFieldValue"
+require_text internal/server/api/handler.go "FilterSemanticFieldValue"
+require_text internal/server/hub/hub.go "FilterSemanticFieldValue"
+require_text scripts/k8s-smoke-test.sh "MAX_SEMANTIC_FIELD_VALUE_LEN"
+require_text docs/security-privacy.ko.md "semantic_operation"
+require_text docs/security-privacy.ko.md "최대 256바이트 + \`...\` suffix"
+
 echo "[ci] security/privacy tests cover /api/v1/agents diagnostic redaction"
 require_text internal/server/api/handler.go "redactDiagnosticString"
 require_text internal/server/api/handler.go "[redacted-proc-path]"
