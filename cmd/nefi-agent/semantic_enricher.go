@@ -303,7 +303,17 @@ func hasSemanticTraceMetadata(metadata agentgrpc.EventMetadata) bool {
 		metadata.SemanticStatusCode != 0 ||
 		model.FilterSemanticFieldValue(metadata.SemanticStatus) != "" ||
 		metadata.SemanticResult != model.SemanticResultUnknown ||
-		len(model.FilterSemanticProtocolAttributes(metadata.SemanticProtocol, metadata.SemanticAttributes)) != 0
+		hasUsefulSemanticAttributes(metadata.SemanticProtocol, metadata.SemanticAttributes)
+}
+
+func hasUsefulSemanticAttributes(protocol string, attrs map[string]string) bool {
+	filtered := model.FilterSemanticProtocolAttributes(protocol, attrs)
+	for key := range filtered {
+		if key != "truncated" {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {

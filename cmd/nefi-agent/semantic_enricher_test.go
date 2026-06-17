@@ -482,6 +482,7 @@ func TestShouldSendTraceEventDropsEmptyOptInProtocolMetadata(t *testing.T) {
 		{SemanticProtocol: model.SemanticProtocolKafka, SemanticTruncated: true},
 		{SemanticProtocol: model.SemanticProtocolKafka, SemanticOperation: "  ", SemanticResource: "  ", SemanticStatus: "  "},
 		{SemanticProtocol: model.SemanticProtocolKafka, SemanticAttributes: map[string]string{"payload": "secret-record"}},
+		{SemanticProtocol: model.SemanticProtocolKafka, SemanticAttributes: map[string]string{"truncated": "true"}},
 	} {
 		if shouldSendTraceEvent(model.ProtoKafka, metadata) {
 			t.Fatalf("shouldSendTraceEvent(kafka, %+v) = true, want false", metadata)
