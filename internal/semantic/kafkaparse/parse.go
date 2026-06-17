@@ -33,6 +33,7 @@ type Request struct {
 
 type Response struct {
 	CorrelationID int32
+	Topic         string
 	Status        string
 	StatusCode    int32
 	Error         bool
@@ -130,8 +131,11 @@ func ParseResponseWithVersion(payload []byte, apiKey int16, apiVersion int16) *R
 			return nil
 		}
 	}
-	statusCode, found, errorTruncated := responseErrorCode(apiKey, apiVersion, frame[bodyOff:])
+	topic, statusCode, found, errorTruncated := responseErrorCode(apiKey, apiVersion, frame[bodyOff:])
 	truncated = truncated || errorTruncated
+	if !found {
+		return nil
+	}
 	status := "OK"
 	isError := false
 	if found && statusCode != 0 {
@@ -140,6 +144,7 @@ func ParseResponseWithVersion(payload []byte, apiKey int16, apiVersion int16) *R
 	}
 	return &Response{
 		CorrelationID: correlationID,
+		Topic:         topic,
 		Status:        status,
 		StatusCode:    int32(statusCode),
 		Error:         isError,
@@ -313,7 +318,7 @@ func firstTopicFromArray(frame []byte, off int) (string, bool) {
 	return topic, truncated
 }
 
-func responseErrorCode(apiKey int16, apiVersion int16, body []byte) (int16, bool, bool) {
+func responseErrorCode(apiKey int16, apiVersion int16, body []byte) (string, int16, bool, bool) {
 	switch apiKey {
 	case APIProduce:
 		if apiVersion >= 9 {
@@ -326,108 +331,108 @@ func responseErrorCode(apiKey int16, apiVersion int16, body []byte) (int16, bool
 		}
 		if apiVersion >= 1 {
 			if len(body) < 4 {
-				return 0, false, true
+				return "", 0, false, true
 			}
 			body = body[4:] // throttle_time_ms
 		}
 		return firstTopicPartitionError(body)
 	default:
-		return 0, false, false
+		return "", 0, false, false
 	}
 }
 
-func firstTopicPartitionError(body []byte) (int16, bool, bool) {
+func firstTopicPartitionError(body []byte) (string, int16, bool, bool) {
 	topicCount, off, ok := readInt32(body, 0)
 	if !ok {
-		return 0, false, true
+		return "", 0, false, true
 	}
 	if topicCount <= 0 {
-		return 0, false, false
+		return "", 0, false, false
 	}
-	_, off, ok, truncated := readString(body, off, false)
+	topic, off, ok, truncated := readString(body, off, false)
 	if !ok {
-		return 0, false, truncated
+		return "", 0, false, truncated
 	}
 	partitionCount, off, ok := readInt32(body, off)
 	if !ok {
-		return 0, false, true
+		return topic, 0, false, true
 	}
 	if partitionCount <= 0 {
-		return 0, false, false
+		return topic, 0, false, false
 	}
 	if off+6 > len(body) {
-		return 0, false, true
+		return topic, 0, false, true
 	}
 	off += 4 // partition INT32
-	return int16(binary.BigEndian.Uint16(body[off : off+2])), true, false
+	return topic, int16(binary.BigEndian.Uint16(body[off : off+2])), true, false
 }
 
-func firstFlexibleTopicPartitionError(body []byte) (int16, bool, bool) {
+func firstFlexibleTopicPartitionError(body []byte) (string, int16, bool, bool) {
 	if len(body) < 4 {
-		return 0, false, true
+		return "", 0, false, true
 	}
 	off := 4 // throttle_time_ms INT32
 	topicCount, next, ok, truncated := readCompactArrayLength(body, off, false)
 	if !ok {
-		return 0, false, truncated
+		return "", 0, false, truncated
 	}
 	off = next
 	if topicCount <= 0 {
-		return 0, false, truncated
+		return "", 0, false, truncated
 	}
-	_, off, ok, truncated = readCompactString(body, off, truncated)
+	topic, off, ok, truncated := readCompactString(body, off, truncated)
 	if !ok {
-		return 0, false, truncated
+		return "", 0, false, truncated
 	}
 	partitionCount, off, ok, truncated := readCompactArrayLength(body, off, truncated)
 	if !ok {
-		return 0, false, truncated
+		return topic, 0, false, truncated
 	}
 	if partitionCount <= 0 {
-		return 0, false, truncated
+		return topic, 0, false, truncated
 	}
 	if off+6 > len(body) {
-		return 0, false, true
+		return topic, 0, false, true
 	}
 	off += 4 // partition_index INT32
-	return int16(binary.BigEndian.Uint16(body[off : off+2])), true, truncated
+	return topic, int16(binary.BigEndian.Uint16(body[off : off+2])), true, truncated
 }
 
-func firstFlexibleFetchError(body []byte) (int16, bool, bool) {
+func firstFlexibleFetchError(body []byte) (string, int16, bool, bool) {
 	if len(body) < 10 {
-		return 0, false, true
+		return "", 0, false, true
 	}
 	off := 4 // throttle_time_ms
 	topLevelError := int16(binary.BigEndian.Uint16(body[off : off+2]))
 	off += 2
 	off += 4 // session_id
 	if topLevelError != 0 {
-		return topLevelError, true, false
+		return "", topLevelError, true, false
 	}
 	topicCount, next, ok, truncated := readCompactArrayLength(body, off, false)
 	if !ok {
-		return 0, false, truncated
+		return "", 0, false, truncated
 	}
 	off = next
 	if topicCount <= 0 {
-		return 0, true, truncated
+		return "", 0, true, truncated
 	}
-	_, off, ok, truncated = readCompactString(body, off, truncated)
+	topic, off, ok, truncated := readCompactString(body, off, truncated)
 	if !ok {
-		return 0, false, truncated
+		return "", 0, false, truncated
 	}
 	partitionCount, off, ok, truncated := readCompactArrayLength(body, off, truncated)
 	if !ok {
-		return 0, false, truncated
+		return topic, 0, false, truncated
 	}
 	if partitionCount <= 0 {
-		return 0, true, truncated
+		return topic, 0, true, truncated
 	}
 	if off+6 > len(body) {
-		return 0, false, true
+		return topic, 0, false, true
 	}
 	off += 4 // partition_index
-	return int16(binary.BigEndian.Uint16(body[off : off+2])), true, truncated
+	return topic, int16(binary.BigEndian.Uint16(body[off : off+2])), true, truncated
 }
 
 func readInt32(buf []byte, off int) (int32, int, bool) {

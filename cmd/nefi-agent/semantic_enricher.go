@@ -744,12 +744,12 @@ func (e *semanticEnricher) enrichKafka(ev *model.DataEvent, podName string) agen
 	}
 	if correlationID, ok := kafkaparse.ParseResponseCorrelationID(ev.Payload()); ok {
 		key := semanticKafkaKey{podName: podName, pid: ev.PID, fd: ev.FD, correlationID: correlationID}
-		if entry, found := e.popKafka(key); found {
+		if entry, found := e.kafkaCache[key]; found {
 			resp := kafkaparse.ParseResponseWithVersion(ev.Payload(), entry.apiKey, entry.apiVersion)
-			if resp == nil {
-				return agentgrpc.EventMetadata{}
+			if resp != nil && kafkaResponseMatchesEntry(entry, resp) {
+				delete(e.kafkaCache, key)
+				return kafkaResponseMetadata(entry, resp, ev.TimestampNs)
 			}
-			return kafkaResponseMetadata(entry, resp, ev.TimestampNs)
 		}
 	}
 	return e.enrichKafkaRequest(ev, podName)
@@ -802,6 +802,16 @@ func kafkaResponseMetadata(entry semanticKafkaEntry, resp *kafkaparse.Response, 
 	return md
 }
 
+func kafkaResponseMatchesEntry(entry semanticKafkaEntry, resp *kafkaparse.Response) bool {
+	if resp == nil {
+		return false
+	}
+	if entry.topic == "" || resp.Topic == "" {
+		return true
+	}
+	return entry.topic == resp.Topic
+}
+
 func kafkaAttributes(entry semanticKafkaEntry, status string, truncated bool) map[string]string {
 	attrs := make(map[string]string, 5)
 	if entry.operation != "" {
@@ -839,15 +849,6 @@ func kafkaDirection(operation string) string {
 func (e *semanticEnricher) setKafka(key semanticKafkaKey, entry semanticKafkaEntry) {
 	evictOneIfFull(e.kafkaCache, key, semanticKafkaMaxEntries)
 	e.kafkaCache[key] = entry
-}
-
-func (e *semanticEnricher) popKafka(key semanticKafkaKey) (semanticKafkaEntry, bool) {
-	entry, ok := e.kafkaCache[key]
-	if !ok {
-		return semanticKafkaEntry{}, false
-	}
-	delete(e.kafkaCache, key)
-	return entry, true
 }
 
 func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {

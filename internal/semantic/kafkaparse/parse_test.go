@@ -285,8 +285,19 @@ func TestParseProduceResponseOK(t *testing.T) {
 	if msg == nil {
 		t.Fatal("ParseResponse() = nil")
 	}
-	if msg.CorrelationID != 77 || msg.Status != "OK" || msg.StatusCode != 0 || msg.Error {
+	if msg.CorrelationID != 77 || msg.Topic != "orders" ||
+		msg.Status != "OK" || msg.StatusCode != 0 || msg.Error {
 		t.Fatalf("response = %+v", msg)
+	}
+}
+
+func TestParseRequestPayloadResponseTopicDoesNotMatchRequestTopic(t *testing.T) {
+	msg := ParseResponseWithVersion(produceRequest(2, "orders"), APIProduce, 2)
+	if msg == nil {
+		t.Fatal("ParseResponseWithVersion(request payload) = nil")
+	}
+	if msg.Topic == "orders" {
+		t.Fatalf("request payload response topic = %q, want mismatch", msg.Topic)
 	}
 }
 
@@ -295,7 +306,8 @@ func TestParseFlexibleProduceResponseOK(t *testing.T) {
 	if msg == nil {
 		t.Fatal("ParseResponseWithVersion() = nil")
 	}
-	if msg.CorrelationID != 77 || msg.Status != "OK" || msg.StatusCode != 0 || msg.Error {
+	if msg.CorrelationID != 77 || msg.Topic != "orders" ||
+		msg.Status != "OK" || msg.StatusCode != 0 || msg.Error {
 		t.Fatalf("response = %+v", msg)
 	}
 }

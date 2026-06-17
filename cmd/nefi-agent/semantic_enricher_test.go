@@ -1245,6 +1245,49 @@ func TestSemanticEnricherKafkaRequestMsgTypeAvoidsResponseMisclassification(t *t
 	}
 }
 
+func TestSemanticEnricherKafkaUnknownMsgTypeKeepsRequestCorrelation(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "kafka-client-abc12-def34"
+
+	pending := dataEventWithPayload(
+		model.ProtoKafka,
+		627,
+		58,
+		1_000,
+		kafkaSemanticProduceRequest(2, "old-topic"),
+	)
+	_ = enricher.enrich(pending, pod)
+
+	req := dataEventWithPayload(
+		model.ProtoKafka,
+		627,
+		58,
+		2_000,
+		kafkaSemanticProduceRequest(100, "new-topic"),
+	)
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		reqMD.SemanticResource != "topic:new-topic" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("unknown msg_type request metadata = %+v", reqMD)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoKafka,
+		627,
+		58,
+		3_000,
+		kafkaSemanticProduceResponse(2, "old-topic", 0),
+	)
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		respMD.SemanticResource != "topic:old-topic" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.LatencyNs != 2_000 {
+		t.Fatalf("old response metadata = %+v", respMD)
+	}
+}
+
 func TestSemanticEnricherKafkaSkipsUnsupportedSemanticAPI(t *testing.T) {
 	enricher := newSemanticEnricher()
 
