@@ -39,7 +39,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `redis` | Redis RESP metadata-only 1차 pipeline | command, redacted `key_shape`, `key_count`, OK/ERR, latency |
 | `postgresql` | PostgreSQL simple query/Parse/Bind/Execute metadata-only 1차 pipeline, statement/portal hash key 기반 execute fingerprint correlation, 기본 off | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, SQLSTATE, latency |
 | `mysql` | MySQL COM_QUERY/COM_STMT_PREPARE/COM_STMT_EXECUTE metadata-only 1차 pipeline, prepare OK statement id 기반 execute fingerprint correlation, 기본 off | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, error code/SQLSTATE, latency |
-| `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
+| `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off. 2026-06-18 Kafka live optional smoke, overhead gate, 60초 short soak 통과 | api key, capped topic, producer/consumer direction, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only parser/enricher와 confirm-mode publish latency correlation 구현, 기본 off. 2026-06-18 RabbitMQ live optional smoke, overhead gate, 60초 short soak 통과 | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off. 2026-06-18 NATS live optional smoke, overhead gate, 60초 short soak 통과 | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off. 2026-06-18 MongoDB live optional smoke, overhead gate, 60초 short soak 통과 | command, capped database/collection, status, latency |
@@ -309,6 +309,7 @@ Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분�
 - Kafka parser와 agent semantic enricher는 Produce/FETCH를 metadata-only로 처리하고 `direction=producer|consumer` attribute를 생성한다.
 - 이 smoke는 실제 Kafka broker 기능 전체가 아니라 Produce/FETCH frame inference, response correlation, topic/direction metadata, raw payload 미노출을 먼저 검증한다.
 - 실제 Kafka broker/client 조합은 이후 live canary 단계에서 별도로 검증한다. 이때 ApiVersions/Metadata negotiation, batch record, compression, split frame, consumer group traffic이 semantic parser 입력에 미치는 영향을 따로 확인한다.
+- 2026-06-18 short soak 재검증에서 `NEFI_SMOKE_OUTPUT=summary NEFI_SOAK_DURATION_SECONDS=60 RUN_SOAK=1 make demo-protocol-validate PROTOCOL=kafka`가 통과했다. soak summary는 `status=pass`, restart failure 0, Kafka `PRODUCE`/`FETCH` semantic events와 `topic=nefi-demo`, `status=OK` latency detail, `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`, server `hub_client_drops=0`, `store_subscriber_drops=0`을 보고했다.
 - `make demo-kafka-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-kafka-down`으로 Kafka demo workload만 제거한다.
 
