@@ -190,7 +190,7 @@ policy 평가 흐름:
 주요 흐름:
 
 1. `connect`/`accept` 계열 tracepoint에서 socket fd와 remote endpoint를 기록한다.
-2. `write`/`read`/`sendto`/`sendmsg`/`recvfrom`/`recvmsg`/`writev`/`readv` 계열 tracepoint에서 socket payload를 최대 4096 bytes 캡처한다.
+2. `write`/`read`/`sendto`/`recvfrom` 계열 tracepoint는 socket payload를 최대 4096 bytes 캡처한다. `sendmsg`/`recvmsg`/`writev`/`readv` 같은 iovec 경로는 verifier 안전성과 오버헤드 제한을 위해 앞쪽 iovec 4개에서 protocol inference/metadata parsing용 prefix 최대 63 bytes만 이어 붙인다.
 3. protocol heuristic으로 HTTP/1.x, HTTP/2/gRPC, DNS, Redis, SQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL 등 Pixie-compatible protocol number를 부여한다.
 4. `close`에서 socket 관련 map 상태를 정리한다.
 5. ring buffer에 `data_event_t`를 제출한다.

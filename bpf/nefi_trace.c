@@ -852,98 +852,92 @@ static __always_inline u32 copy_iovecs_probe(char *dst, u64 iov_ptr,
 		target = PROBE_BUF_SIZE - 1;
 	target &= (PROBE_BUF_SIZE - 1);
 
-	u32 copied = 0;
-	if (iovcnt > MAX_IOVEC_COPY)
-		iovcnt = MAX_IOVEC_COPY;
+	struct user_iovec_t iov0 = {};
+	struct user_iovec_t iov1 = {};
+	struct user_iovec_t iov2 = {};
+	struct user_iovec_t iov3 = {};
 
-#pragma unroll
-	for (int i = 0; i < MAX_IOVEC_COPY; i++) {
-		if ((u32)i >= iovcnt)
-			continue;
-		if (copied >= target)
-			continue;
-
-		struct user_iovec_t iov = {};
-		bpf_probe_read_user(&iov, sizeof(iov),
-				    (void *)(iov_ptr + (u64)i * sizeof(iov)));
-		if (!iov.iov_base || iov.iov_len == 0)
-			continue;
-
-		u32 remaining = target - copied;
-		remaining &= (PROBE_BUF_SIZE - 1);
-		u32 to_copy = remaining;
-		if (iov.iov_len < (u64)remaining)
-			to_copy = (u32)iov.iov_len;
-		if (to_copy > PROBE_BUF_SIZE - 1)
-			to_copy = PROBE_BUF_SIZE - 1;
-		to_copy &= (PROBE_BUF_SIZE - 1);
-		if (to_copy == 0)
-			continue;
-		if (copied + to_copy > PROBE_BUF_SIZE - 1)
-			to_copy = PROBE_BUF_SIZE - 1 - copied;
-		if (to_copy == 0)
-			continue;
-
-		bpf_probe_read_user(dst + copied, to_copy, (void *)iov.iov_base);
-		copied += to_copy;
-		copied &= (PROBE_BUF_SIZE - 1);
-	}
-
-	if (copied < PROBE_BUF_SIZE)
-		dst[copied] = 0;
-	return copied;
-}
-
-static __always_inline u32 copy_iovecs_msg(char *dst, u64 iov_ptr,
-					   u32 iovcnt, u32 target)
-{
-	if (!dst || !iov_ptr)
+	if (iovcnt > 0)
+		bpf_probe_read_user(&iov0, sizeof(iov0), (void *)iov_ptr);
+	if (target == 0)
 		return 0;
+	if (iov0.iov_base && iov0.iov_len >= (u64)target) {
+		bpf_probe_read_user(dst, target, (void *)iov0.iov_base);
+		dst[target] = 0;
+		return target;
+	}
+	if (iovcnt > 1)
+		bpf_probe_read_user(&iov1, sizeof(iov1),
+				    (void *)(iov_ptr + sizeof(iov0)));
+	if (iovcnt > 2)
+		bpf_probe_read_user(&iov2, sizeof(iov2),
+				    (void *)(iov_ptr + 2 * sizeof(iov0)));
+	if (iovcnt > 3)
+		bpf_probe_read_user(&iov3, sizeof(iov3),
+				    (void *)(iov_ptr + 3 * sizeof(iov0)));
 
-	if (target > MAX_MSG_SIZE - 1)
-		target = MAX_MSG_SIZE - 1;
-	target &= (MAX_MSG_SIZE - 1);
+	u32 remaining = target;
+	u32 len0 = 0;
+	u32 len1 = 0;
+	u32 len2 = 0;
+	u32 len3 = 0;
 
-	u32 copied = 0;
-	if (iovcnt > MAX_IOVEC_COPY)
-		iovcnt = MAX_IOVEC_COPY;
-
-#pragma unroll
-	for (int i = 0; i < MAX_IOVEC_COPY; i++) {
-		if ((u32)i >= iovcnt)
-			continue;
-		if (copied >= target)
-			continue;
-
-		struct user_iovec_t iov = {};
-		bpf_probe_read_user(&iov, sizeof(iov),
-				    (void *)(iov_ptr + (u64)i * sizeof(iov)));
-		if (!iov.iov_base || iov.iov_len == 0)
-			continue;
-
-		u32 remaining = target - copied;
-		remaining &= (MAX_MSG_SIZE - 1);
-		u32 to_copy = remaining;
-		if (iov.iov_len < (u64)remaining)
-			to_copy = (u32)iov.iov_len;
-		if (to_copy > MAX_MSG_SIZE - 1)
-			to_copy = MAX_MSG_SIZE - 1;
-		to_copy &= (MAX_MSG_SIZE - 1);
-		if (to_copy == 0)
-			continue;
-		if (copied + to_copy > MAX_MSG_SIZE - 1)
-			to_copy = MAX_MSG_SIZE - 1 - copied;
-		if (to_copy == 0)
-			continue;
-
-		bpf_probe_read_user(dst + copied, to_copy, (void *)iov.iov_base);
-		copied += to_copy;
-		copied &= (MAX_MSG_SIZE - 1);
+	if (iov0.iov_base && remaining > 0) {
+		len0 = remaining;
+		if (iov0.iov_len < (u64)remaining)
+			len0 = (u32)iov0.iov_len;
+		len0 &= (PROBE_BUF_SIZE - 1);
+		remaining -= len0;
+	}
+	if (iov1.iov_base && remaining > 0) {
+		len1 = remaining;
+		if (iov1.iov_len < (u64)remaining)
+			len1 = (u32)iov1.iov_len;
+		len1 &= (PROBE_BUF_SIZE - 1);
+		remaining -= len1;
+	}
+	if (iov2.iov_base && remaining > 0) {
+		len2 = remaining;
+		if (iov2.iov_len < (u64)remaining)
+			len2 = (u32)iov2.iov_len;
+		len2 &= (PROBE_BUF_SIZE - 1);
+		remaining -= len2;
+	}
+	if (iov3.iov_base && remaining > 0) {
+		len3 = remaining;
+		if (iov3.iov_len < (u64)remaining)
+			len3 = (u32)iov3.iov_len;
+		len3 &= (PROBE_BUF_SIZE - 1);
+		remaining -= len3;
 	}
 
-	if (copied < MAX_MSG_SIZE)
-		dst[copied] = 0;
-	return copied;
+	u32 total = target - remaining;
+	total &= (PROBE_BUF_SIZE - 1);
+	u32 len01 = len0 + len1;
+	u32 len012 = len01 + len2;
+
+#pragma unroll
+	for (int i = 0; i < PROBE_BUF_SIZE - 1; i++) {
+		if ((u32)i >= total)
+			continue;
+
+		u64 src = 0;
+		if ((u32)i < len0) {
+			src = iov0.iov_base + (u32)i;
+		} else if ((u32)i < len01) {
+			src = iov1.iov_base + ((u32)i - len0);
+		} else if ((u32)i < len012) {
+			src = iov2.iov_base + ((u32)i - len01);
+		} else {
+			src = iov3.iov_base + ((u32)i - len012);
+		}
+		if (src)
+			bpf_probe_read_user(&dst[i], 1, (void *)src);
+	}
+
+	if (total < PROBE_BUF_SIZE)
+		dst[total] = 0;
+	return total;
 }
 
 // ─── Emit helper ────────────────────────────────────────────────
@@ -1138,12 +1132,10 @@ static __always_inline int emit_event_iov(struct args_t *a, long bytes, u8 direc
 	}
 	event->_pad = 0;
 
-	u32 copy = (u32)bytes;
-	if (copy >= MAX_MSG_SIZE)
-		copy = MAX_MSG_SIZE - 1;
-	copy &= (MAX_MSG_SIZE - 1);
-	copy = copy_iovecs_msg(event->msg, a->iov, a->iovcnt, copy);
-	event->msg_size = copy;
+	event->msg_size = probe_len;
+#pragma unroll
+	for (int i = 0; i < PROBE_BUF_SIZE; i++)
+		event->msg[i] = probe[i];
 
 	inc_event_stat(EVENT_STAT_MAIN_SUBMITTED);
 	bpf_ringbuf_submit(event, 0);
