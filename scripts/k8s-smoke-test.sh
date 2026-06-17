@@ -294,11 +294,180 @@ def unique_limited(values, limit):
     return out
 
 
+EVENT_PROTOCOL_LABELS = {
+    1: "http",
+    2: "http2",
+    3: "mysql",
+    4: "cassandra",
+    5: "postgresql",
+    6: "dns",
+    7: "redis",
+    8: "nats",
+    9: "mongodb",
+    10: "kafka",
+    12: "amqp",
+    13: "tls",
+    14: "grpc_header",
+}
+
+
+def sorted_counts(counts):
+    return {key: counts[key] for key in sorted(counts)}
+
+
+def event_protocol_key(value):
+    if value is None:
+        return "(missing)"
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return str(value)
+    label = EVENT_PROTOCOL_LABELS.get(number)
+    if label:
+        return f"{label}({number})"
+    return str(number)
+
+
+def event_protocol_counts(events):
+    counts = {}
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        key = event_protocol_key(event.get("protocol"))
+        counts[key] = counts.get(key, 0) + 1
+    return sorted_counts(counts)
+
+
+def event_semantic_protocol_counts(events):
+    counts = {}
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        key = event.get("semantic_protocol") or "(none)"
+        counts[key] = counts.get(key, 0) + 1
+    return sorted_counts(counts)
+
+
+def topology_protocol_counts(edges):
+    counts = {}
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        for protocol in edge.get("protocols") or []:
+            counts[protocol] = counts.get(protocol, 0) + 1
+    return sorted_counts(counts)
+
+
+def summarize_event(event):
+    if not isinstance(event, dict):
+        return None
+    out = {}
+    for key in (
+        "protocol",
+        "namespace",
+        "pod_name",
+        "remote_ns",
+        "remote_pod",
+        "remote_kind",
+        "semantic_protocol",
+        "semantic_operation",
+        "semantic_resource",
+        "semantic_status",
+        "semantic_status_code",
+        "semantic_result",
+        "semantic_attributes",
+        "semantic_truncated",
+        "latency_ms",
+    ):
+        value = event.get(key)
+        if value not in (None, "", [], {}):
+            out[key] = value
+    return out
+
+
+def semantic_event_samples(events, limit):
+    out = []
+    for event in events:
+        if not isinstance(event, dict) or not event.get("semantic_protocol"):
+            continue
+        summary = summarize_event(event)
+        if summary:
+            out.append(summary)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def protocol_event_samples(events, protocol_name, protocol_number, limit):
+    out = []
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        if event.get("semantic_protocol") != protocol_name:
+            try:
+                if int(event.get("protocol")) != protocol_number:
+                    continue
+            except (TypeError, ValueError):
+                continue
+        summary = summarize_event(event)
+        if summary:
+            out.append(summary)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def summarize_agent_telemetry(agents_resp):
+    if not isinstance(agents_resp, dict):
+        return {"error": "invalid agents response"}
+    agents = agents_resp.get("agents") or []
+    totals = {
+        "events_read": 0,
+        "events_filtered": 0,
+        "events_sent": 0,
+        "events_dropped": 0,
+        "bpf_main_events_submitted": 0,
+        "bpf_main_ringbuf_reserve_failed": 0,
+    }
+    samples = []
+    for agent in agents:
+        if not isinstance(agent, dict):
+            continue
+        telemetry = agent.get("telemetry") or {}
+        for key in totals:
+            totals[key] += int(telemetry.get(key) or 0)
+        if len(samples) < 5:
+            samples.append({
+                "node_name": agent.get("node_name"),
+                "connected": agent.get("connected"),
+                "received": agent.get("received"),
+                "telemetry_received": agent.get("telemetry_received"),
+                "events_read": telemetry.get("events_read"),
+                "events_filtered": telemetry.get("events_filtered"),
+                "events_sent": telemetry.get("events_sent"),
+                "events_dropped": telemetry.get("events_dropped"),
+                "bpf_main_events_submitted": telemetry.get("bpf_main_events_submitted"),
+                "bpf_main_ringbuf_reserve_failed": telemetry.get("bpf_main_ringbuf_reserve_failed"),
+                "bpf_stats_last_error": telemetry.get("bpf_stats_last_error"),
+            })
+    return {
+        "total": agents_resp.get("total", len(agents)),
+        "connected": agents_resp.get("connected"),
+        "totals": totals,
+        "agents": samples,
+    }
+
+
 def summarize_smoke(last):
     return {
         "event_count": last.get("event_count", 0),
         "node_count": last.get("node_count", 0),
         "edge_count": last.get("edge_count", 0),
+        "event_protocol_counts": last.get("event_protocol_counts", {}),
+        "event_semantic_protocol_counts": last.get("event_semantic_protocol_counts", {}),
+        "topology_protocol_counts": last.get("topology_protocol_counts", {}),
+        "agent_telemetry": last.get("agent_telemetry"),
+        "agent_telemetry_error": last.get("agent_telemetry_error"),
         "checks": {
             "http_edges": len(last.get("http_edges") or []),
             "grpc_events": len(last.get("grpc_events") or []),
@@ -354,6 +523,8 @@ def summarize_smoke(last):
         "sample_service_edge": summarize_edge((last.get("service_edges") or [None])[0]),
         "sample_service_backend_edge": summarize_edge((last.get("service_backend_edges") or [None])[0]),
         "sample_grpc_paths": unique_limited(last.get("sample_grpc_paths") or [], 5),
+        "sample_semantic_events": last.get("sample_semantic_events"),
+        "sample_amqp_events": last.get("sample_amqp_events"),
         "grpc_latency": last.get("grpc_latency"),
         "grpc_latency_error": last.get("grpc_latency_error"),
         "postgres_latency": last.get("postgres_latency"),
@@ -950,6 +1121,12 @@ while time.time() < deadline:
         "/api/v1/topology",
         {"limit": 50000, "namespace": demo_ns, "window": 300},
     )
+    agents_error = ""
+    try:
+        agents_resp = fetch("/api/v1/agents", {})
+    except Exception as exc:
+        agents_resp = {}
+        agents_error = str(exc)
     events = events_resp.get("events") or []
     edges = topo_resp.get("edges") or []
     nodes = topo_resp.get("nodes") or []
@@ -1068,6 +1245,11 @@ while time.time() < deadline:
         "event_count": len(events),
         "node_count": len(nodes),
         "edge_count": len(edges),
+        "event_protocol_counts": event_protocol_counts(events),
+        "event_semantic_protocol_counts": event_semantic_protocol_counts(events),
+        "topology_protocol_counts": topology_protocol_counts(edges),
+        "agent_telemetry": summarize_agent_telemetry(agents_resp),
+        "agent_telemetry_error": agents_error,
         "http_edges": http_edges[:5],
         "grpc_events": grpc_events[:5],
         "grpc_edges": grpc_edges[:5],
@@ -1123,6 +1305,8 @@ while time.time() < deadline:
         "sample_grpc_paths": [
             event.get("grpc_path") for event in events if event.get("grpc_path")
         ][:10],
+        "sample_semantic_events": semantic_event_samples(events, 10),
+        "sample_amqp_events": protocol_event_samples(events, "amqp", 12, 10),
     }
 
     if (
