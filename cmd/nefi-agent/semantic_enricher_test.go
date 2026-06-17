@@ -1435,7 +1435,9 @@ func TestSemanticEnricherNATSPublishAndError(t *testing.T) {
 	if errMD.SemanticProtocol != model.SemanticProtocolNATS ||
 		errMD.SemanticOperation != "ERROR" ||
 		errMD.SemanticStatusCode != 1 ||
-		errMD.SemanticResult != model.SemanticResultError {
+		errMD.SemanticStatus != "ERROR" ||
+		errMD.SemanticResult != model.SemanticResultError ||
+		errMD.SemanticAttributes["status"] != "ERROR" {
 		t.Fatalf("error metadata = %+v", errMD)
 	}
 }

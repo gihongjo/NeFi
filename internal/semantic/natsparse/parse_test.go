@@ -112,8 +112,15 @@ func TestParseERR(t *testing.T) {
 	if msg == nil {
 		t.Fatal("Parse() = nil")
 	}
-	if msg.Operation != "ERROR" || msg.StatusCode != 1 || !msg.Error {
+	if msg.Operation != "ERROR" || msg.Status != statusError || msg.StatusCode != 1 || !msg.Error {
 		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["command"] != "ERROR" || attrs["status"] != statusError {
+		t.Fatalf("attributes = %+v", attrs)
+	}
+	if strings.Contains(msg.Resource, "authorization") || strings.Contains(attrs["status"], "authorization") {
+		t.Fatalf("error metadata leaked reply text: msg=%+v attrs=%+v", msg, attrs)
 	}
 }
 
