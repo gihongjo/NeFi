@@ -18,6 +18,7 @@ type Request struct {
 	Operation   string
 	Fingerprint string
 	Resource    string
+	Command     string
 	Table       string
 	Truncated   bool
 }
@@ -29,13 +30,14 @@ type Response struct {
 	Truncated  bool
 }
 
-// Parse returns metadata for PostgreSQL simple query requests and completion or
-// error responses. It does not expose SQL text or bind values.
+// Parse returns metadata for PostgreSQL simple query or Parse requests and
+// completion or error responses. It does not expose SQL text, statement names,
+// or bind values.
 func Parse(payload []byte) *Message {
 	if len(payload) < pgMessageHeaderLen {
 		return nil
 	}
-	if req := parseSimpleQuery(payload); req != nil {
+	if req := parseRequest(payload); req != nil {
 		return &Message{Request: req}
 	}
 	if resp := parseResponse(payload); resp != nil {
@@ -44,10 +46,11 @@ func Parse(payload []byte) *Message {
 	return nil
 }
 
-func parseSimpleQuery(payload []byte) *Request {
-	if payload[0] != 'Q' || len(payload) < pgMessageHeaderLen {
+func parseRequest(payload []byte) *Request {
+	if len(payload) < pgMessageHeaderLen {
 		return nil
 	}
+	typ := payload[0]
 	declared := int(binary.BigEndian.Uint32(payload[1:5]))
 	if declared < 5 {
 		return nil
@@ -62,7 +65,21 @@ func parseSimpleQuery(payload []byte) *Request {
 	if queryStart >= end {
 		return nil
 	}
-	summary := sqlparse.Summarize(payload[queryStart:end], truncated)
+	query := payload[queryStart:end]
+	command := "QUERY"
+	switch typ {
+	case 'Q':
+	case 'P':
+		var ok bool
+		query, ok = parseQueryFromParseBody(query)
+		if !ok {
+			return nil
+		}
+		command = "PARSE"
+	default:
+		return nil
+	}
+	summary := sqlparse.Summarize(query, truncated)
 	if summary == nil {
 		return nil
 	}
@@ -70,9 +87,31 @@ func parseSimpleQuery(payload []byte) *Request {
 		Operation:   summary.Operation,
 		Fingerprint: summary.Fingerprint,
 		Resource:    summary.Resource,
+		Command:     command,
 		Table:       summary.Table,
 		Truncated:   summary.Truncated,
 	}
+}
+
+func parseQueryFromParseBody(body []byte) ([]byte, bool) {
+	_, next, ok := readNullString(body, 0)
+	if !ok {
+		return nil, false
+	}
+	query, _, ok := readNullString(body, next)
+	return query, ok
+}
+
+func readNullString(body []byte, off int) ([]byte, int, bool) {
+	if off >= len(body) {
+		return nil, off, false
+	}
+	for i := off; i < len(body); i++ {
+		if body[i] == 0 {
+			return body[off:i], i + 1, true
+		}
+	}
+	return nil, len(body), false
 }
 
 func parseResponse(payload []byte) *Response {
@@ -90,6 +129,11 @@ func parseResponse(payload []byte) *Response {
 		}
 		body := payload[off+pgMessageHeaderLen : end]
 		switch typ {
+		case '1':
+			if len(body) != 0 {
+				return nil
+			}
+			return &Response{Status: "OK", Truncated: truncated}
 		case 'C':
 			if !validCommandComplete(body) {
 				return nil

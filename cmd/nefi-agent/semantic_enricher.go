@@ -641,6 +641,7 @@ func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string)
 			protocol:  model.SemanticProtocolPostgreSQL,
 			operation: parsed.Request.Operation,
 			resource:  parsed.Request.Resource,
+			command:   parsed.Request.Command,
 			table:     parsed.Request.Table,
 			truncated: parsed.Request.Truncated,
 			timestamp: ev.TimestampNs,

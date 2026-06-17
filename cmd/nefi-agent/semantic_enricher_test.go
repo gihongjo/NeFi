@@ -80,6 +80,16 @@ func pgSemanticMessage(typ byte, body []byte) []byte {
 	return payload
 }
 
+func pgSemanticParseBody(statementName string, query string) []byte {
+	body := make([]byte, 0, len(statementName)+len(query)+4)
+	body = append(body, []byte(statementName)...)
+	body = append(body, 0)
+	body = append(body, []byte(query)...)
+	body = append(body, 0)
+	body = binary.BigEndian.AppendUint16(body, 0)
+	return body
+}
+
 func mysqlSemanticPacket(body []byte) []byte {
 	return mysqlSemanticPacketWithSeq(0, body)
 }
@@ -1035,6 +1045,7 @@ func TestSemanticEnricherPostgreSQLResponseLatency(t *testing.T) {
 	if reqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		reqMD.SemanticOperation != "SELECT" ||
 		!strings.HasPrefix(reqMD.SemanticResource, "query:") ||
+		reqMD.SemanticAttributes["command"] != "QUERY" ||
 		reqMD.SemanticAttributes["table"] != "accounts" ||
 		reqMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("request metadata = %+v", reqMD)
@@ -1056,6 +1067,7 @@ func TestSemanticEnricherPostgreSQLResponseLatency(t *testing.T) {
 	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		respMD.SemanticOperation != "SELECT" ||
 		reqMD.SemanticResource != respMD.SemanticResource ||
+		respMD.SemanticAttributes["command"] != "QUERY" ||
 		respMD.SemanticAttributes["table"] != "accounts" ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
@@ -1063,6 +1075,61 @@ func TestSemanticEnricherPostgreSQLResponseLatency(t *testing.T) {
 	}
 	if respMD.LatencyNs != 5_000 {
 		t.Fatalf("LatencyNs = %d, want 5000", respMD.LatencyNs)
+	}
+}
+
+func TestSemanticEnricherPostgreSQLParseResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "postgres-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoPgSQL,
+		602,
+		33,
+		4_000,
+		pgSemanticMessage('P', pgSemanticParseBody("stmt-secret-name", "INSERT INTO accounts VALUES (1, 'secret-token')")),
+	)
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		reqMD.SemanticOperation != "INSERT" ||
+		!strings.HasPrefix(reqMD.SemanticResource, "query:") ||
+		reqMD.SemanticAttributes["command"] != "PARSE" ||
+		reqMD.SemanticAttributes["table"] != "accounts" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	for _, forbidden := range []string{"stmt-secret-name", "secret-token", "secret", "1"} {
+		if strings.Contains(reqMD.SemanticResource, forbidden) ||
+			strings.Contains(reqMD.SemanticAttributes["command"], forbidden) ||
+			strings.Contains(reqMD.SemanticAttributes["status"], forbidden) {
+			t.Fatalf("request metadata leaked %q: %+v", forbidden, reqMD)
+		}
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoPgSQL,
+		602,
+		33,
+		10_000,
+		pgSemanticMessage('1', nil),
+	)
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		respMD.SemanticOperation != "INSERT" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticAttributes["command"] != "PARSE" ||
+		respMD.SemanticAttributes["table"] != "accounts" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 6_000 {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	for _, forbidden := range []string{"stmt-secret-name", "secret-token", "secret"} {
+		if strings.Contains(respMD.SemanticResource, forbidden) ||
+			strings.Contains(respMD.SemanticAttributes["command"], forbidden) ||
+			strings.Contains(respMD.SemanticAttributes["status"], forbidden) {
+			t.Fatalf("response metadata leaked %q: %+v", forbidden, respMD)
+		}
 	}
 }
 
