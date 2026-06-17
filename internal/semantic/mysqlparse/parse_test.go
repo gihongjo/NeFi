@@ -73,7 +73,8 @@ func TestParseCOMStmtExecuteRequest(t *testing.T) {
 		t.Fatalf("Parse() = %+v, want request", msg)
 	}
 	req := msg.Request
-	if req.Command != "COM_STMT_EXECUTE" || req.Operation != "EXECUTE" || req.Resource != "prepared" || req.Table != "" {
+	if req.Command != "COM_STMT_EXECUTE" || req.Operation != "EXECUTE" || req.Resource != "prepared" ||
+		!req.HasStatementID || req.StatementID != 0x11223344 || req.Control || req.Table != "" {
 		t.Fatalf("request = %+v", req)
 	}
 	for _, forbidden := range []string{"secret", "bind", "11223344"} {
@@ -86,6 +87,40 @@ func TestParseCOMStmtExecuteRequest(t *testing.T) {
 	}
 }
 
+func TestParseCOMStmtCloseControlRequest(t *testing.T) {
+	msg := Parse(mysqlPacket([]byte{
+		mysqlCommandStmtClose,
+		0x44, 0x33, 0x22, 0x11,
+	}))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Command != "COM_STMT_CLOSE" || !req.Control ||
+		!req.HasStatementID || req.StatementID != 0x11223344 ||
+		req.Operation != "" || req.Resource != "" || req.Table != "" {
+		t.Fatalf("request = %+v", req)
+	}
+}
+
+func TestParseCOMStmtPrepareOKResponseStatementID(t *testing.T) {
+	msg := Parse(mysqlPacketWithSeq(1, []byte{
+		mysqlOKPacket,
+		0x44, 0x33, 0x22, 0x11,
+		0x00, 0x00,
+		0x00, 0x00,
+		0x00,
+		0x00, 0x00,
+	}))
+	if msg == nil || msg.Response == nil {
+		t.Fatalf("Parse() = %+v, want response", msg)
+	}
+	if msg.Response.Status != "OK" || msg.Response.Error ||
+		!msg.Response.HasStatementID || msg.Response.StatementID != 0x11223344 {
+		t.Fatalf("response = %+v", msg.Response)
+	}
+}
+
 func TestParseOKResponse(t *testing.T) {
 	msg := Parse(mysqlPacketWithSeq(1, []byte{mysqlOKPacket, 0, 0}))
 	if msg == nil || msg.Response == nil {
@@ -93,6 +128,9 @@ func TestParseOKResponse(t *testing.T) {
 	}
 	if msg.Response.Status != "OK" || msg.Response.Error {
 		t.Fatalf("response = %+v", msg.Response)
+	}
+	if msg.Response.HasStatementID {
+		t.Fatalf("HasStatementID = true for generic OK response: %+v", msg.Response)
 	}
 }
 

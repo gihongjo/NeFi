@@ -104,6 +104,32 @@ func mysqlSemanticPacketWithSeq(sequenceID byte, body []byte) []byte {
 	return payload
 }
 
+func mysqlSemanticStmtPrepareOK(statementID uint32) []byte {
+	body := make([]byte, 12)
+	body[0] = 0x00
+	binary.LittleEndian.PutUint32(body[1:5], statementID)
+	return body
+}
+
+func mysqlSemanticStmtExecuteBody(statementID uint32, bindValue string) []byte {
+	body := []byte{
+		0x17,
+		0, 0, 0, 0,
+		0x00,
+		0x01, 0x00, 0x00, 0x00,
+		0x00,
+		0x01,
+	}
+	binary.LittleEndian.PutUint32(body[1:5], statementID)
+	return append(body, []byte(bindValue)...)
+}
+
+func mysqlSemanticStmtCloseBody(statementID uint32) []byte {
+	body := []byte{0x19, 0, 0, 0, 0}
+	binary.LittleEndian.PutUint32(body[1:5], statementID)
+	return body
+}
+
 func kafkaSemanticFrame(body []byte) []byte {
 	payload := make([]byte, 4+len(body))
 	binary.BigEndian.PutUint32(payload[:4], uint32(len(body)))
@@ -641,6 +667,17 @@ func TestSemanticEnricherCorrelationCachesAreBounded(t *testing.T) {
 	}
 	if len(enricher.sqlCache) > semanticSQLMaxConns {
 		t.Fatalf("sql cache len = %d, want <= %d", len(enricher.sqlCache), semanticSQLMaxConns)
+	}
+
+	for i := 0; i < semanticMySQLPreparedMaxEntries+16; i++ {
+		enricher.rememberMySQLPrepared(
+			semanticSQLKey{podName: "pod", pid: uint32(i + 1), fd: 1, protocol: model.ProtoMySQL},
+			uint32(i+1),
+			semanticSQLEntry{protocol: model.SemanticProtocolMySQL, operation: "SELECT", resource: "query:abc", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.mysqlPrepared) > semanticMySQLPreparedMaxEntries {
+		t.Fatalf("mysql prepared cache len = %d, want <= %d", len(enricher.mysqlPrepared), semanticMySQLPreparedMaxEntries)
 	}
 
 	for i := 0; i < semanticKafkaMaxEntries+16; i++ {
@@ -1309,17 +1346,180 @@ func TestSemanticEnricherMySQLStmtPrepareResponseLatency(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherMySQLStmtExecuteUsesPreparedMetadata(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mysql-client-abc12-def34"
+	statementID := uint32(0x11223344)
+
+	prepareReq := dataEventWithPayload(
+		model.ProtoMySQL,
+		615,
+		47,
+		31_000,
+		mysqlSemanticPacket(append([]byte{0x16}, []byte("INSERT INTO accounts VALUES (1, 'secret-token')")...)),
+	)
+	prepareReqMD := enricher.enrich(prepareReq, pod)
+	if prepareReqMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		prepareReqMD.SemanticOperation != "INSERT" ||
+		!strings.HasPrefix(prepareReqMD.SemanticResource, "query:") ||
+		prepareReqMD.SemanticAttributes["command"] != "COM_STMT_PREPARE" ||
+		prepareReqMD.SemanticAttributes["table"] != "accounts" {
+		t.Fatalf("prepare request metadata = %+v", prepareReqMD)
+	}
+
+	prepareResp := dataEventWithPayload(
+		model.ProtoMySQL,
+		615,
+		47,
+		33_000,
+		mysqlSemanticPacketWithSeq(1, mysqlSemanticStmtPrepareOK(statementID)),
+	)
+	prepareRespMD := enricher.enrich(prepareResp, pod)
+	if prepareRespMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		prepareRespMD.SemanticOperation != "INSERT" ||
+		prepareRespMD.SemanticResource != prepareReqMD.SemanticResource ||
+		prepareRespMD.SemanticStatus != "OK" ||
+		prepareRespMD.SemanticAttributes["command"] != "COM_STMT_PREPARE" ||
+		prepareRespMD.SemanticAttributes["table"] != "accounts" ||
+		prepareRespMD.LatencyNs != 2_000 {
+		t.Fatalf("prepare response metadata = %+v", prepareRespMD)
+	}
+	if len(enricher.mysqlPrepared) != 1 {
+		t.Fatalf("mysql prepared cache len = %d, want 1", len(enricher.mysqlPrepared))
+	}
+
+	execReq := dataEventWithPayload(
+		model.ProtoMySQL,
+		615,
+		47,
+		41_000,
+		mysqlSemanticPacket(mysqlSemanticStmtExecuteBody(statementID, "secret-bind-value")),
+	)
+	execReqMD := enricher.enrich(execReq, pod)
+	if execReqMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		execReqMD.SemanticOperation != "INSERT" ||
+		execReqMD.SemanticResource != prepareReqMD.SemanticResource ||
+		execReqMD.SemanticAttributes["command"] != "COM_STMT_EXECUTE" ||
+		execReqMD.SemanticAttributes["table"] != "accounts" ||
+		execReqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("execute request metadata = %+v", execReqMD)
+	}
+	for _, forbidden := range []string{"secret-token", "secret-bind-value", "secret", "bind", "11223344"} {
+		if strings.Contains(execReqMD.SemanticResource, forbidden) ||
+			strings.Contains(execReqMD.SemanticAttributes["command"], forbidden) ||
+			strings.Contains(execReqMD.SemanticAttributes["table"], forbidden) {
+			t.Fatalf("execute request metadata leaked %q: %+v", forbidden, execReqMD)
+		}
+	}
+
+	execResp := dataEventWithPayload(
+		model.ProtoMySQL,
+		615,
+		47,
+		45_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
+	)
+	execRespMD := enricher.enrich(execResp, pod)
+	if execRespMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		execRespMD.SemanticOperation != "INSERT" ||
+		execRespMD.SemanticResource != prepareReqMD.SemanticResource ||
+		execRespMD.SemanticStatus != "OK" ||
+		execRespMD.SemanticAttributes["command"] != "COM_STMT_EXECUTE" ||
+		execRespMD.SemanticAttributes["table"] != "accounts" ||
+		execRespMD.SemanticResult != model.SemanticResultSuccess ||
+		execRespMD.LatencyNs != 4_000 {
+		t.Fatalf("execute response metadata = %+v", execRespMD)
+	}
+	for _, forbidden := range []string{"secret-token", "secret-bind-value", "secret", "bind", "11223344"} {
+		if strings.Contains(execRespMD.SemanticResource, forbidden) ||
+			strings.Contains(execRespMD.SemanticAttributes["command"], forbidden) ||
+			strings.Contains(execRespMD.SemanticAttributes["table"], forbidden) {
+			t.Fatalf("execute response metadata leaked %q: %+v", forbidden, execRespMD)
+		}
+	}
+}
+
+func TestSemanticEnricherMySQLStmtCloseForgetsPreparedMetadata(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mysql-client-abc12-def34"
+	statementID := uint32(0x11223344)
+	key := semanticSQLKey{podName: pod, pid: 616, fd: 48, protocol: model.ProtoMySQL}
+	enricher.rememberMySQLPrepared(key, statementID, semanticSQLEntry{
+		protocol:  model.SemanticProtocolMySQL,
+		operation: "SELECT",
+		resource:  "query:prepared",
+		command:   "COM_STMT_PREPARE",
+		table:     "accounts",
+		expiresAt: time.Now().Add(semanticMySQLPreparedTTL),
+	})
+
+	closeReq := dataEventWithPayload(
+		model.ProtoMySQL,
+		616,
+		48,
+		51_000,
+		mysqlSemanticPacket(mysqlSemanticStmtCloseBody(statementID)),
+	)
+	closeMD := enricher.enrich(closeReq, pod)
+	if closeMD.SemanticProtocol != "" || closeMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("close metadata = %+v, want empty", closeMD)
+	}
+	if len(enricher.mysqlPrepared) != 0 {
+		t.Fatalf("mysql prepared cache len = %d, want 0", len(enricher.mysqlPrepared))
+	}
+
+	execReq := dataEventWithPayload(
+		model.ProtoMySQL,
+		616,
+		48,
+		52_000,
+		mysqlSemanticPacket(mysqlSemanticStmtExecuteBody(statementID, "secret-bind-value")),
+	)
+	execMD := enricher.enrich(execReq, pod)
+	if execMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		execMD.SemanticOperation != "EXECUTE" ||
+		execMD.SemanticResource != "prepared" ||
+		execMD.SemanticAttributes["command"] != "COM_STMT_EXECUTE" {
+		t.Fatalf("execute metadata after close = %+v", execMD)
+	}
+}
+
+func TestSemanticEnricherMySQLExpiredPreparedMetadataFallsBack(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mysql-client-abc12-def34"
+	statementID := uint32(0x11223344)
+	enricher.mysqlPrepared[semanticMySQLPreparedKey{podName: pod, pid: 617, fd: 49, statementID: statementID}] = semanticSQLEntry{
+		protocol:  model.SemanticProtocolMySQL,
+		operation: "SELECT",
+		resource:  "query:expired",
+		command:   "COM_STMT_PREPARE",
+		table:     "accounts",
+		expiresAt: time.Now().Add(-time.Second),
+	}
+
+	execReq := dataEventWithPayload(
+		model.ProtoMySQL,
+		617,
+		49,
+		61_000,
+		mysqlSemanticPacket(mysqlSemanticStmtExecuteBody(statementID, "secret-bind-value")),
+	)
+	execMD := enricher.enrich(execReq, pod)
+	if execMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		execMD.SemanticOperation != "EXECUTE" ||
+		execMD.SemanticResource != "prepared" ||
+		execMD.SemanticAttributes["command"] != "COM_STMT_EXECUTE" {
+		t.Fatalf("execute metadata with expired prepared cache = %+v", execMD)
+	}
+	if len(enricher.mysqlPrepared) != 0 {
+		t.Fatalf("mysql prepared cache len = %d, want 0", len(enricher.mysqlPrepared))
+	}
+}
+
 func TestSemanticEnricherMySQLStmtExecuteResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 	pod := "mysql-client-abc12-def34"
-	execBody := append([]byte{
-		0x17,
-		0x44, 0x33, 0x22, 0x11,
-		0x00,
-		0x01, 0x00, 0x00, 0x00,
-		0x00,
-		0x01,
-	}, []byte("secret-bind-value")...)
+	execBody := mysqlSemanticStmtExecuteBody(0x11223344, "secret-bind-value")
 
 	req := dataEventWithPayload(
 		model.ProtoMySQL,

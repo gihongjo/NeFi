@@ -25,21 +25,23 @@ import (
 )
 
 const (
-	semanticCacheTTL        = 30 * time.Second
-	semanticCleanupInterval = 10 * time.Second
-	semanticHTTPMaxEntries  = 1024
-	semanticGRPCMaxEntries  = 2048
-	semanticDNSMaxEntries   = 2048
-	semanticRedisMaxConns   = 1024
-	semanticRedisMaxPending = 64
-	semanticSQLMaxConns     = 1024
-	semanticSQLMaxPending   = 64
-	semanticKafkaMaxEntries = 1024
-	semanticAMQPMaxEntries  = 1024
-	semanticNATSMaxEntries  = 1024
-	semanticMongoMaxEntries = 1024
-	semanticCQLMaxEntries   = 1024
-	semanticHPACKMaxEntries = 1024
+	semanticCacheTTL                = 30 * time.Second
+	semanticCleanupInterval         = 10 * time.Second
+	semanticHTTPMaxEntries          = 1024
+	semanticGRPCMaxEntries          = 2048
+	semanticDNSMaxEntries           = 2048
+	semanticRedisMaxConns           = 1024
+	semanticRedisMaxPending         = 64
+	semanticSQLMaxConns             = 1024
+	semanticSQLMaxPending           = 64
+	semanticMySQLPreparedTTL        = 5 * time.Minute
+	semanticMySQLPreparedMaxEntries = 2048
+	semanticKafkaMaxEntries         = 1024
+	semanticAMQPMaxEntries          = 1024
+	semanticNATSMaxEntries          = 1024
+	semanticMongoMaxEntries         = 1024
+	semanticCQLMaxEntries           = 1024
+	semanticHPACKMaxEntries         = 1024
 )
 
 var http2Preface = []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
@@ -110,6 +112,13 @@ type semanticSQLEntry struct {
 	truncated bool
 	timestamp uint64
 	expiresAt time.Time
+}
+
+type semanticMySQLPreparedKey struct {
+	podName     string
+	pid         uint32
+	fd          uint32
+	statementID uint32
 }
 
 type semanticKafkaKey struct {
@@ -223,6 +232,7 @@ type semanticEnricher struct {
 	dnsCache      map[semanticDNSKey]semanticDNSEntry
 	redisCache    map[semanticConnKey][]semanticRedisEntry
 	sqlCache      map[semanticSQLKey][]semanticSQLEntry
+	mysqlPrepared map[semanticMySQLPreparedKey]semanticSQLEntry
 	kafkaCache    map[semanticKafkaKey]semanticKafkaEntry
 	amqpChannels  map[semanticAMQPChannelKey]semanticAMQPChannelState
 	amqpCache     map[semanticAMQPPublishKey]semanticAMQPPublishEntry
@@ -240,6 +250,7 @@ func newSemanticEnricher() *semanticEnricher {
 		dnsCache:      make(map[semanticDNSKey]semanticDNSEntry),
 		redisCache:    make(map[semanticConnKey][]semanticRedisEntry),
 		sqlCache:      make(map[semanticSQLKey][]semanticSQLEntry),
+		mysqlPrepared: make(map[semanticMySQLPreparedKey]semanticSQLEntry),
 		kafkaCache:    make(map[semanticKafkaKey]semanticKafkaEntry),
 		amqpChannels:  make(map[semanticAMQPChannelKey]semanticAMQPChannelState),
 		amqpCache:     make(map[semanticAMQPPublishKey]semanticAMQPPublishEntry),
@@ -668,6 +679,13 @@ func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agen
 
 	key := semanticSQLKey{podName: podName, pid: ev.PID, fd: ev.FD, protocol: ev.Protocol}
 	if parsed.Request != nil {
+		if parsed.Request.Control {
+			if parsed.Request.HasStatementID {
+				e.forgetMySQLPrepared(key, parsed.Request.StatementID)
+			}
+			return agentgrpc.EventMetadata{}
+		}
+		now := time.Now()
 		entry := semanticSQLEntry{
 			protocol:  model.SemanticProtocolMySQL,
 			operation: parsed.Request.Operation,
@@ -676,7 +694,12 @@ func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agen
 			table:     parsed.Request.Table,
 			truncated: parsed.Request.Truncated,
 			timestamp: ev.TimestampNs,
-			expiresAt: time.Now().Add(semanticCacheTTL),
+			expiresAt: now.Add(semanticCacheTTL),
+		}
+		if parsed.Request.Command == "COM_STMT_EXECUTE" && parsed.Request.HasStatementID {
+			if prepared, ok := e.lookupMySQLPrepared(key, parsed.Request.StatementID, now); ok {
+				entry = mysqlPreparedExecuteEntry(prepared, parsed.Request, ev.TimestampNs, now.Add(semanticCacheTTL))
+			}
 		}
 		e.pushSQL(key, entry)
 		return sqlRequestMetadata(entry)
@@ -687,6 +710,9 @@ func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agen
 	entry, ok := e.popSQL(key)
 	if !ok {
 		return agentgrpc.EventMetadata{}
+	}
+	if entry.command == "COM_STMT_PREPARE" && !parsed.Response.Error && parsed.Response.HasStatementID {
+		e.rememberMySQLPrepared(key, parsed.Response.StatementID, entry)
 	}
 	return sqlResponseMetadata(entry, parsed.Response.Status, parsed.Response.StatusCode, parsed.Response.Error, parsed.Response.Truncated, ev.TimestampNs)
 }
@@ -770,6 +796,41 @@ func (e *semanticEnricher) popSQL(key semanticSQLKey) (semanticSQLEntry, bool) {
 		e.sqlCache[key] = pending
 	}
 	return entry, true
+}
+
+func mysqlPreparedExecuteEntry(prepared semanticSQLEntry, req *mysqlparse.Request, timestamp uint64, expiresAt time.Time) semanticSQLEntry {
+	entry := prepared
+	entry.command = req.Command
+	entry.timestamp = timestamp
+	entry.expiresAt = expiresAt
+	entry.truncated = prepared.truncated || req.Truncated
+	return entry
+}
+
+func (e *semanticEnricher) rememberMySQLPrepared(key semanticSQLKey, statementID uint32, entry semanticSQLEntry) {
+	preparedKey := semanticMySQLPreparedKey{podName: key.podName, pid: key.pid, fd: key.fd, statementID: statementID}
+	prepared := entry
+	prepared.timestamp = 0
+	prepared.expiresAt = time.Now().Add(semanticMySQLPreparedTTL)
+	evictOneIfFull(e.mysqlPrepared, preparedKey, semanticMySQLPreparedMaxEntries)
+	e.mysqlPrepared[preparedKey] = prepared
+}
+
+func (e *semanticEnricher) lookupMySQLPrepared(key semanticSQLKey, statementID uint32, now time.Time) (semanticSQLEntry, bool) {
+	preparedKey := semanticMySQLPreparedKey{podName: key.podName, pid: key.pid, fd: key.fd, statementID: statementID}
+	entry, ok := e.mysqlPrepared[preparedKey]
+	if !ok {
+		return semanticSQLEntry{}, false
+	}
+	if now.After(entry.expiresAt) {
+		delete(e.mysqlPrepared, preparedKey)
+		return semanticSQLEntry{}, false
+	}
+	return entry, true
+}
+
+func (e *semanticEnricher) forgetMySQLPrepared(key semanticSQLKey, statementID uint32) {
+	delete(e.mysqlPrepared, semanticMySQLPreparedKey{podName: key.podName, pid: key.pid, fd: key.fd, statementID: statementID})
 }
 
 func (e *semanticEnricher) enrichKafka(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
@@ -1486,6 +1547,11 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 			delete(e.sqlCache, k)
 		} else {
 			e.sqlCache[k] = keep
+		}
+	}
+	for k, entry := range e.mysqlPrepared {
+		if now.After(entry.expiresAt) {
+			delete(e.mysqlPrepared, k)
 		}
 	}
 	for k, entry := range e.kafkaCache {

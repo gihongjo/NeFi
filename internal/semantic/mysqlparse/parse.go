@@ -8,13 +8,14 @@ import (
 )
 
 const (
-	mysqlHeaderLen       = 4
-	mysqlCommandQuery    = 0x03
-	mysqlCommandStmtPrep = 0x16
-	mysqlCommandStmtExec = 0x17
-	mysqlOKPacket        = 0x00
-	mysqlERRPacket       = 0xff
-	mysqlEOFPacket       = 0xfe
+	mysqlHeaderLen        = 4
+	mysqlCommandQuery     = 0x03
+	mysqlCommandStmtPrep  = 0x16
+	mysqlCommandStmtExec  = 0x17
+	mysqlCommandStmtClose = 0x19
+	mysqlOKPacket         = 0x00
+	mysqlERRPacket        = 0xff
+	mysqlEOFPacket        = 0xfe
 )
 
 type Message struct {
@@ -23,19 +24,24 @@ type Message struct {
 }
 
 type Request struct {
-	Operation   string
-	Fingerprint string
-	Resource    string
-	Command     string
-	Table       string
-	Truncated   bool
+	Operation      string
+	Fingerprint    string
+	Resource       string
+	Command        string
+	Table          string
+	StatementID    uint32
+	HasStatementID bool
+	Control        bool
+	Truncated      bool
 }
 
 type Response struct {
-	Status     string
-	StatusCode int32
-	Error      bool
-	Truncated  bool
+	Status         string
+	StatusCode     int32
+	Error          bool
+	StatementID    uint32
+	HasStatementID bool
+	Truncated      bool
 }
 
 // Parse returns metadata for MySQL query/statement requests and first response
@@ -83,15 +89,29 @@ func parseRequest(body []byte, truncated bool) *Request {
 		return nil
 	}
 	command := body[0]
+	if command == mysqlCommandStmtClose {
+		if len(body) < 5 {
+			return nil
+		}
+		return &Request{
+			Command:        "COM_STMT_CLOSE",
+			StatementID:    binary.LittleEndian.Uint32(body[1:5]),
+			HasStatementID: true,
+			Control:        true,
+			Truncated:      truncated,
+		}
+	}
 	if command == mysqlCommandStmtExec {
 		if len(body) < 10 {
 			return nil
 		}
 		return &Request{
-			Operation: "EXECUTE",
-			Resource:  "prepared",
-			Command:   "COM_STMT_EXECUTE",
-			Truncated: truncated,
+			Operation:      "EXECUTE",
+			Resource:       "prepared",
+			Command:        "COM_STMT_EXECUTE",
+			StatementID:    binary.LittleEndian.Uint32(body[1:5]),
+			HasStatementID: true,
+			Truncated:      truncated,
 		}
 	}
 	if command != mysqlCommandQuery && command != mysqlCommandStmtPrep {
@@ -137,7 +157,12 @@ func parseResponse(body []byte, truncated bool) *Response {
 		if len(body) < 3 {
 			return nil
 		}
-		return &Response{Status: "OK", Truncated: truncated}
+		resp := &Response{Status: "OK", Truncated: truncated}
+		if statementID, ok := prepareOKStatementID(body); ok {
+			resp.StatementID = statementID
+			resp.HasStatementID = true
+		}
+		return resp
 	case mysqlEOFPacket:
 		// EOF packets terminate resultset metadata/rows and are not the first
 		// response packet for a query. A 0xfe packet with 9+ bytes is instead a
@@ -154,6 +179,13 @@ func parseResponse(body []byte, truncated bool) *Response {
 		}
 		return &Response{Status: "OK", Truncated: truncated}
 	}
+}
+
+func prepareOKStatementID(body []byte) (uint32, bool) {
+	if len(body) < 12 || body[0] != mysqlOKPacket {
+		return 0, false
+	}
+	return binary.LittleEndian.Uint32(body[1:5]), true
 }
 
 func validResultsetHeader(body []byte) bool {
