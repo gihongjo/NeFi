@@ -3,6 +3,7 @@ package natsparse
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 )
 
@@ -53,31 +54,37 @@ func parseLine(line []byte, truncated bool) *Message {
 	}
 	switch strings.ToUpper(fields[0]) {
 	case "PUB":
-		if len(fields) < 3 {
+		if len(fields) != 3 && len(fields) != 4 {
+			return nil
+		}
+		if !validByteCount(fields[len(fields)-1]) {
 			return nil
 		}
 		operation := operationPublish
 		replyTo := ""
-		if len(fields) >= 4 {
+		if len(fields) == 4 {
 			operation = operationRequest
 			replyTo = fields[2]
 		}
 		return subjectMessage(operation, fields[1], "", replyTo, truncated)
 	case "SUB":
-		if len(fields) < 3 {
+		if len(fields) != 3 && len(fields) != 4 {
 			return nil
 		}
 		queue := ""
-		if len(fields) >= 4 {
+		if len(fields) == 4 {
 			queue = fields[2]
 		}
 		return subjectMessage(operationSubscribe, fields[1], queue, "", truncated)
 	case "MSG":
-		if len(fields) < 4 {
+		if len(fields) != 4 && len(fields) != 5 {
+			return nil
+		}
+		if !validByteCount(fields[len(fields)-1]) {
 			return nil
 		}
 		replyTo := ""
-		if len(fields) >= 5 {
+		if len(fields) == 5 {
 			replyTo = fields[3]
 		}
 		return subjectMessage(operationMessage, fields[1], "", replyTo, truncated)
@@ -93,6 +100,11 @@ func parseLine(line []byte, truncated bool) *Message {
 	default:
 		return nil
 	}
+}
+
+func validByteCount(value string) bool {
+	n, err := strconv.Atoi(value)
+	return err == nil && n >= 0
 }
 
 func subjectMessage(operation string, subject string, queue string, replyTo string, truncated bool) *Message {

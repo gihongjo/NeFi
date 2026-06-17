@@ -161,3 +161,20 @@ func TestParseTruncatedLine(t *testing.T) {
 		t.Fatal("Truncated = false, want true")
 	}
 }
+
+func TestParseRejectsMalformedPubAndMsgLines(t *testing.T) {
+	tests := [][]byte{
+		[]byte("PUB tenant.orders not-a-size\r\nsecret-payload\r\n"),
+		[]byte("PUB tenant.orders _INBOX.1 not-a-size\r\nsecret-payload\r\n"),
+		[]byte("PUB tenant.orders _INBOX.1 14 extra\r\nsecret-payload\r\n"),
+		[]byte("MSG tenant.orders sid-1 not-a-size\r\nsecret-payload\r\n"),
+		[]byte("MSG tenant.orders sid-1 _INBOX.1 not-a-size\r\nsecret-payload\r\n"),
+		[]byte("MSG tenant.orders sid-1 _INBOX.1 14 extra\r\nsecret-payload\r\n"),
+		[]byte("SUB tenant.orders queue sid-1 extra\r\n"),
+	}
+	for _, input := range tests {
+		if msg := Parse(input); msg != nil {
+			t.Fatalf("Parse(%q) = %+v, want nil", input, msg)
+		}
+	}
+}
