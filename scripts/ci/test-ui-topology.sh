@@ -28,6 +28,8 @@ require_text ui/src/pages/Topology.svelte "method-attrs" "topology method attrib
 require_text ui/src/pages/Topology.svelte "protocolAttributesText" "topology protocol attribute allowlist usage"
 require_text ui/src/pages/Latency.svelte "method-attrs" "latency method attributes UI row"
 require_text ui/src/pages/Latency.svelte "protocolAttributesText" "latency protocol attribute allowlist usage"
+require_text ui/src/pages/Latency.svelte "samples_truncated" "latency sample truncation UI"
+require_text ui/src/pages/Latency.svelte "method_summaries_truncated" "latency method summary truncation UI"
 
 require_text scripts/ui-topology-filter-check.mjs "observed_by: 'service_backend'" "service backend fallback fixture"
 require_text scripts/ui-topology-filter-check.mjs "metric_state, 'metadata_only'" "metadata-only assertion"

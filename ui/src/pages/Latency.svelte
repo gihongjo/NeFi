@@ -90,6 +90,11 @@
   function fmtMs(v) {
     return v >= 100 ? `${Math.round(v)}` : v.toFixed(1);
   }
+  function sampleCountText(data) {
+    const count = data?.sample_count ?? 0;
+    if (!data?.samples_truncated) return `${count}`;
+    return `${count}/${data.sample_limit}+`;
+  }
   function statusText(method) {
     const counts = method?.status_counts ?? [];
     if (!counts.length) return '—';
@@ -289,14 +294,21 @@
             </div>
             <div class="stat">
               <span class="lbl">샘플</span>
-              <span class="val muted">{d.sample_count}</span>
+              <span class="val muted">{sampleCountText(d)}</span>
             </div>
           </div>
+
+          {#if d.samples_truncated}
+            <div class="edge-note">레이턴시 percentile은 최신 {d.sample_limit}개 sample 기준입니다. 매칭 이벤트 수와 summary count는 스캔된 window 전체 기준입니다.</div>
+          {/if}
 
           {#if d.methods && d.methods.length > 0}
             {@const summaryLabels = methodSummaryLabels(d.methods)}
             <div class="method-section">
-              <div class="chart-label">{summaryLabels.section}</div>
+              <div class="chart-label">{summaryLabels.section}{d.method_summaries_truncated ? ` · top ${d.method_summary_limit}/${d.method_summary_count}` : ''}</div>
+              {#if d.method_summaries_truncated}
+                <div class="edge-note">{summaryLabels.truncated}</div>
+              {/if}
               <div class="method-list">
                 {#each d.methods as m}
                   <div class="method-row">
@@ -582,6 +594,16 @@
   .detail-loading { color: #475569; font-size: 12px; text-align: center; padding: 20px 0; }
 
   .chart-label { font-size: 10px; color: #475569; margin-bottom: 4px; margin-top: 2px; }
+  .edge-note {
+    border: 1px solid #334155;
+    border-radius: 6px;
+    background: #111827;
+    color: #94a3b8;
+    font-size: 11px;
+    line-height: 1.45;
+    padding: 8px 9px;
+    margin: -2px 0 12px;
+  }
   .method-section { margin-bottom: 14px; }
   .method-list {
     display: flex;
