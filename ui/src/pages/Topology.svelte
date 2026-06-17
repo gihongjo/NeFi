@@ -147,6 +147,10 @@
     selectedProtocols = [];
   }
 
+  function selectedProtocolKey() {
+    return selectedProtocols.join(',');
+  }
+
   function sampleCountText(data) {
     const count = data?.sample_count || 0;
     if (!data?.samples_truncated) return `${count}`;
@@ -157,16 +161,28 @@
   // ── 엣지 레이턴시 패널 열기 ───────────────────────────────────
   async function openEdgePanel(src, dst, edge = null) {
     const shouldFetchLatency = edgeCanFetchLatency(edge);
-    panel = { visible: true, loading: shouldFetchLatency, data: null, src, dst, edge };
+    const protocols = [...selectedProtocols];
+    const protocolKey = selectedProtocolKey();
+    panel = { visible: true, loading: shouldFetchLatency, data: null, src, dst, edge, protocolKey };
     if (!shouldFetchLatency) return;
 
     try {
-      const data = await fetchEdgeLatency(src, dst, 300, selectedProtocols);
-      panel = { ...panel, loading: false, data };
+      const data = await fetchEdgeLatency(src, dst, 300, protocols);
+      if (panel.visible && panel.src === src && panel.dst === dst && panel.protocolKey === protocolKey) {
+        panel = { ...panel, loading: false, data };
+      }
     } catch {
-      panel = { ...panel, loading: false };
+      if (panel.visible && panel.src === src && panel.dst === dst && panel.protocolKey === protocolKey) {
+        panel = { ...panel, loading: false };
+      }
     }
   }
+
+  $effect(() => {
+    const protocolKey = selectedProtocolKey();
+    if (!panel.visible || !panel.edge || panel.protocolKey === protocolKey) return;
+    openEdgePanel(panel.src, panel.dst, panel.edge);
+  });
 
   function topologyTestHookEnabled() {
     return typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('__nefi_test');

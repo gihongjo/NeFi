@@ -17,7 +17,7 @@
   let sortDir = $state(-1);
   let pollTimer = null;
   let selected = $state(null);
-  let panel = $state({ loading: false, data: null });
+  let panel = $state({ loading: false, data: null, protocolKey: '' });
 
   const protocolOptions = protocolFilterOptions();
 
@@ -42,14 +42,24 @@
     return { count: edges.length, avgMs, errorRate };
   });
 
+  function selectedProtocolKey() {
+    return selectedProtocols.join(',');
+  }
+
   async function selectEdge(e) {
+    const protocols = [...selectedProtocols];
+    const protocolKey = selectedProtocolKey();
     selected = e;
-    panel = { loading: true, data: null };
+    panel = { loading: true, data: null, protocolKey };
     try {
-      const data = await fetchEdgeLatency(e.source, e.target, 300, selectedProtocols);
-      panel = { loading: false, data };
+      const data = await fetchEdgeLatency(e.source, e.target, 300, protocols);
+      if (selected?.id === e.id && panel.protocolKey === protocolKey) {
+        panel = { loading: false, data, protocolKey };
+      }
     } catch {
-      panel = { loading: false, data: null };
+      if (selected?.id === e.id && panel.protocolKey === protocolKey) {
+        panel = { loading: false, data: null, protocolKey };
+      }
     }
   }
 
@@ -69,7 +79,7 @@
       prevNs = ns;
       allEdges = [];
       selected = null;
-      panel = { loading: false, data: null };
+      panel = { loading: false, data: null, protocolKey: '' };
       load();
     }
   });
@@ -135,8 +145,14 @@
     const visibleIds = new Set(edges.map(edge => edge.id));
     if (selected && !visibleIds.has(selected.id)) {
       selected = null;
-      panel = { loading: false, data: null };
+      panel = { loading: false, data: null, protocolKey: '' };
     }
+  });
+
+  $effect(() => {
+    const protocolKey = selectedProtocolKey();
+    if (!selected || panel.protocolKey === protocolKey) return;
+    selectEdge(selected);
   });
 
   // ── 시계열 차트 ──────────────────────────────────────────────
@@ -264,7 +280,7 @@
             <span class="arrow">→</span>
             <span class="node-tag">{selected.target}</span>
           </div>
-          <button class="close-btn" onclick={() => { selected = null; panel = { loading: false, data: null }; }}>✕</button>
+          <button class="close-btn" onclick={() => { selected = null; panel = { loading: false, data: null, protocolKey: '' }; }}>✕</button>
         </div>
 
         {#if panel.loading}

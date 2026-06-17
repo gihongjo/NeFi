@@ -261,6 +261,38 @@ const latencyByEdge = {
   },
 };
 
+const emptySemanticLatency = {
+  avg_latency_ms: 0,
+  p95_ms: 0,
+  p99_ms: 0,
+  sample_count: 0,
+  sample_limit: 1000,
+  total_latency_samples: 0,
+  samples_truncated: false,
+  matched_events: 0,
+  method_summary_limit: 8,
+  method_summary_count: 0,
+  method_summaries_truncated: false,
+  timeseries: [],
+  methods: [],
+};
+
+const latencyRequests = [];
+
+function latencyProtocols(url) {
+  return url.searchParams.getAll('protocol')
+    .flatMap(value => value.split(','))
+    .map(value => value.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function latencyResponseFor(edgeID, protocols) {
+  if (protocols.length === 1 && protocols[0] === 'tcp') {
+    return { ...emptySemanticLatency };
+  }
+  return latencyByEdge[edgeID] || latencyByEdge['nefi-demo/client->nefi-demo/server'];
+}
+
 function sendJSON(res, value) {
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(JSON.stringify(value));
@@ -293,7 +325,9 @@ function startServer() {
     if (url.pathname === '/api/v1/topology') return sendJSON(res, topology);
     if (url.pathname === '/api/v1/topology/edge/latency') {
       const edgeID = `${url.searchParams.get('src') || ''}->${url.searchParams.get('dst') || ''}`;
-      return sendJSON(res, latencyByEdge[edgeID] || latencyByEdge['nefi-demo/client->nefi-demo/server']);
+      const protocols = latencyProtocols(url);
+      latencyRequests.push({ edgeID, protocols });
+      return sendJSON(res, latencyResponseFor(edgeID, protocols));
     }
     if (url.pathname === '/api/v1/namespaces') return sendJSON(res, { namespaces: ['nefi-demo'] });
     if (url.pathname === '/api/v1/agents') return sendJSON(res, { agents: [] });
@@ -339,6 +373,14 @@ async function selectEdgePanelText(page, edgeID) {
   const panel = page.locator('[data-testid="topology-edge-panel"]');
   await panel.waitFor({ state: 'visible', timeout: 5000 });
   return panel.innerText();
+}
+
+async function waitForLatencyRequest(page, predicate, description) {
+  for (let i = 0; i < 30; i++) {
+    if (latencyRequests.some(predicate)) return;
+    await page.waitForTimeout(100);
+  }
+  assert.fail(`${description}; requests=${JSON.stringify(latencyRequests)}`);
 }
 
 async function main() {
@@ -394,6 +436,16 @@ async function main() {
     assert.match(semanticText, /Methods/);
     assert.match(semanticText, /TCP hints/);
     await page.waitForFunction(() => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('P95'), null, { timeout: 5000 });
+
+    latencyRequests.length = 0;
+    await page.locator('.protocol-filters label', { hasText: 'TCP' }).locator('input').check();
+    await waitForLatencyRequest(
+      page,
+      req => req.edgeID === 'nefi-demo/client->nefi-demo/server' && req.protocols.length === 1 && req.protocols[0] === 'tcp',
+      'topology edge panel should refetch latency detail with the active TCP protocol filter',
+    );
+    await page.locator('.protocol-filters .filter-clear').click();
+    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 5, null, { timeout: 5000 });
 
     const dnsText = await selectEdgePanelText(page, 'nefi-demo/client->kube-system/coredns');
     assert.match(dnsText, /DNS/);
