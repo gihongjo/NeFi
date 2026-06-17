@@ -712,11 +712,14 @@ func TestSemanticEnricherHTTPResponseLatency(t *testing.T) {
 		100,
 		7,
 		1_000_000,
-		[]byte("GET /api/users HTTP/1.1\r\nHost: example.com\r\nContent-Type: application/json\r\n\r\n"),
+		[]byte("GET /api/users?token=secret HTTP/1.1\r\nHost: example.com\r\nContent-Type: application/json\r\n\r\n"),
 	)
 	reqMD := enricher.enrich(req, "client-abc12-def34")
 	if reqMD.HTTPMethod != "GET" || reqMD.HTTPPath != "/api/users" {
 		t.Fatalf("request metadata = method=%q path=%q", reqMD.HTTPMethod, reqMD.HTTPPath)
+	}
+	if strings.Contains(reqMD.HTTPPath, "secret") {
+		t.Fatalf("request path leaked query string: %q", reqMD.HTTPPath)
 	}
 
 	resp := dataEventWithPayload(
