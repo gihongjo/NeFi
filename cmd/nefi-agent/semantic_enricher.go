@@ -662,7 +662,7 @@ func sqlRequestMetadata(entry semanticSQLEntry) agentgrpc.EventMetadata {
 		SemanticProtocol:   entry.protocol,
 		SemanticOperation:  entry.operation,
 		SemanticResource:   entry.resource,
-		SemanticAttributes: sqlAttributes(entry, ""),
+		SemanticAttributes: sqlAttributes(entry, "", false),
 		SemanticTruncated:  entry.truncated,
 	}
 }
@@ -682,7 +682,7 @@ func sqlResponseMetadata(entry semanticSQLEntry, status string, statusCode int32
 		SemanticStatusCode: statusCode,
 		SemanticStatus:     status,
 		SemanticResult:     result,
-		SemanticAttributes: sqlAttributes(entry, status),
+		SemanticAttributes: sqlAttributes(entry, status, truncated),
 		SemanticTruncated:  entry.truncated || truncated,
 	}
 	if entry.timestamp > 0 && responseTs >= entry.timestamp {
@@ -691,7 +691,7 @@ func sqlResponseMetadata(entry semanticSQLEntry, status string, statusCode int32
 	return md
 }
 
-func sqlAttributes(entry semanticSQLEntry, status string) map[string]string {
+func sqlAttributes(entry semanticSQLEntry, status string, truncated bool) map[string]string {
 	attrs := make(map[string]string, 4)
 	if entry.operation != "" {
 		attrs["operation"] = entry.operation
@@ -705,7 +705,7 @@ func sqlAttributes(entry semanticSQLEntry, status string) map[string]string {
 	if status != "" {
 		attrs["status"] = status
 	}
-	if entry.truncated {
+	if entry.truncated || truncated {
 		attrs["truncated"] = "true"
 	}
 	if len(attrs) == 0 {
@@ -776,7 +776,7 @@ func (e *semanticEnricher) enrichKafkaRequest(ev *model.DataEvent, podName strin
 		SemanticProtocol:   model.SemanticProtocolKafka,
 		SemanticOperation:  req.Operation,
 		SemanticResource:   req.Resource,
-		SemanticAttributes: kafkaAttributes(entry, ""),
+		SemanticAttributes: kafkaAttributes(entry, "", false),
 		SemanticTruncated:  req.Truncated,
 	}
 }
@@ -793,7 +793,7 @@ func kafkaResponseMetadata(entry semanticKafkaEntry, resp *kafkaparse.Response, 
 		SemanticStatusCode: resp.StatusCode,
 		SemanticStatus:     resp.Status,
 		SemanticResult:     result,
-		SemanticAttributes: kafkaAttributes(entry, resp.Status),
+		SemanticAttributes: kafkaAttributes(entry, resp.Status, resp.Truncated),
 		SemanticTruncated:  entry.truncated || resp.Truncated,
 	}
 	if entry.timestamp > 0 && responseTs >= entry.timestamp {
@@ -802,7 +802,7 @@ func kafkaResponseMetadata(entry semanticKafkaEntry, resp *kafkaparse.Response, 
 	return md
 }
 
-func kafkaAttributes(entry semanticKafkaEntry, status string) map[string]string {
+func kafkaAttributes(entry semanticKafkaEntry, status string, truncated bool) map[string]string {
 	attrs := make(map[string]string, 5)
 	if entry.operation != "" {
 		attrs["api"] = entry.operation
@@ -816,7 +816,7 @@ func kafkaAttributes(entry semanticKafkaEntry, status string) map[string]string 
 	if status != "" {
 		attrs["status"] = status
 	}
-	if entry.truncated {
+	if entry.truncated || truncated {
 		attrs["truncated"] = "true"
 	}
 	if len(attrs) == 0 {
@@ -917,7 +917,7 @@ func amqpPublishRequestMetadata(entry semanticAMQPPublishEntry) agentgrpc.EventM
 		SemanticProtocol:   model.SemanticProtocolAMQP,
 		SemanticOperation:  entry.operation,
 		SemanticResource:   entry.resource,
-		SemanticAttributes: amqpPublishAttributes(entry, ""),
+		SemanticAttributes: amqpPublishAttributes(entry, "", false),
 		SemanticTruncated:  entry.truncated,
 	}
 }
@@ -934,7 +934,7 @@ func amqpPublishConfirmMetadata(entry semanticAMQPPublishEntry, resp *amqpparse.
 		SemanticStatusCode: resp.StatusCode,
 		SemanticStatus:     resp.Status,
 		SemanticResult:     result,
-		SemanticAttributes: amqpPublishAttributes(entry, resp.Status),
+		SemanticAttributes: amqpPublishAttributes(entry, resp.Status, resp.Truncated),
 		SemanticTruncated:  entry.truncated || resp.Truncated,
 	}
 	if entry.timestamp > 0 && responseTs >= entry.timestamp {
@@ -943,7 +943,7 @@ func amqpPublishConfirmMetadata(entry semanticAMQPPublishEntry, resp *amqpparse.
 	return md
 }
 
-func amqpPublishAttributes(entry semanticAMQPPublishEntry, status string) map[string]string {
+func amqpPublishAttributes(entry semanticAMQPPublishEntry, status string, truncated bool) map[string]string {
 	attrs := make(map[string]string, 5)
 	if entry.operation != "" {
 		attrs["method"] = entry.operation
@@ -958,7 +958,7 @@ func amqpPublishAttributes(entry semanticAMQPPublishEntry, status string) map[st
 	if status != "" {
 		attrs["status"] = status
 	}
-	if entry.truncated {
+	if entry.truncated || truncated {
 		attrs["truncated"] = "true"
 	}
 	if len(attrs) == 0 {
@@ -1050,7 +1050,7 @@ func natsRequestMetadata(entry semanticNATSEntry) agentgrpc.EventMetadata {
 		SemanticProtocol:   model.SemanticProtocolNATS,
 		SemanticOperation:  entry.operation,
 		SemanticResource:   entry.resource,
-		SemanticAttributes: natsAttributes(entry, ""),
+		SemanticAttributes: natsAttributes(entry, "", false),
 		SemanticTruncated:  entry.truncated,
 	}
 }
@@ -1062,7 +1062,7 @@ func natsResponseMetadata(entry semanticNATSEntry, resp *natsparse.Message, resp
 		SemanticResource:   entry.resource,
 		SemanticStatus:     "OK",
 		SemanticResult:     model.SemanticResultSuccess,
-		SemanticAttributes: natsAttributes(entry, "OK"),
+		SemanticAttributes: natsAttributes(entry, "OK", resp.Truncated),
 		SemanticTruncated:  entry.truncated || resp.Truncated,
 	}
 	if entry.timestamp > 0 && responseTs >= entry.timestamp {
@@ -1071,7 +1071,7 @@ func natsResponseMetadata(entry semanticNATSEntry, resp *natsparse.Message, resp
 	return md
 }
 
-func natsAttributes(entry semanticNATSEntry, status string) map[string]string {
+func natsAttributes(entry semanticNATSEntry, status string, truncated bool) map[string]string {
 	attrs := make(map[string]string, 6)
 	if entry.operation != "" {
 		attrs["command"] = entry.operation
@@ -1088,7 +1088,7 @@ func natsAttributes(entry semanticNATSEntry, status string) map[string]string {
 	if status != "" {
 		attrs["status"] = status
 	}
-	if entry.truncated {
+	if entry.truncated || truncated {
 		attrs["truncated"] = "true"
 	}
 	if len(attrs) == 0 {
@@ -1137,9 +1137,20 @@ func semanticStandaloneMetadata(protocol string, operation string, resource stri
 		SemanticStatusCode: statusCode,
 		SemanticStatus:     status,
 		SemanticResult:     result,
-		SemanticAttributes: attrs,
+		SemanticAttributes: withTruncatedAttribute(attrs, truncated),
 		SemanticTruncated:  truncated,
 	}
+}
+
+func withTruncatedAttribute(attrs map[string]string, truncated bool) map[string]string {
+	if !truncated {
+		return attrs
+	}
+	if attrs == nil {
+		attrs = make(map[string]string, 1)
+	}
+	attrs["truncated"] = "true"
+	return attrs
 }
 
 func (e *semanticEnricher) enrichMongo(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
@@ -1178,7 +1189,7 @@ func mongoRequestMetadata(entry semanticMongoEntry) agentgrpc.EventMetadata {
 		SemanticProtocol:   model.SemanticProtocolMongoDB,
 		SemanticOperation:  entry.operation,
 		SemanticResource:   entry.resource,
-		SemanticAttributes: mongoAttributes(entry, ""),
+		SemanticAttributes: mongoAttributes(entry, "", false),
 		SemanticTruncated:  entry.truncated,
 	}
 }
@@ -1199,7 +1210,7 @@ func mongoResponseMetadata(entry semanticMongoEntry, resp *mongoparse.Message, r
 		SemanticStatusCode: statusCode,
 		SemanticStatus:     resp.Status,
 		SemanticResult:     result,
-		SemanticAttributes: mongoAttributes(entry, resp.Status),
+		SemanticAttributes: mongoAttributes(entry, resp.Status, resp.Truncated),
 		SemanticTruncated:  entry.truncated || resp.Truncated,
 	}
 	if entry.timestamp > 0 && responseTs >= entry.timestamp {
@@ -1208,7 +1219,7 @@ func mongoResponseMetadata(entry semanticMongoEntry, resp *mongoparse.Message, r
 	return md
 }
 
-func mongoAttributes(entry semanticMongoEntry, status string) map[string]string {
+func mongoAttributes(entry semanticMongoEntry, status string, truncated bool) map[string]string {
 	attrs := make(map[string]string, 5)
 	if entry.command != "" {
 		attrs["command"] = entry.command
@@ -1222,7 +1233,7 @@ func mongoAttributes(entry semanticMongoEntry, status string) map[string]string 
 	if status != "" {
 		attrs["status"] = status
 	}
-	if entry.truncated {
+	if entry.truncated || truncated {
 		attrs["truncated"] = "true"
 	}
 	if len(attrs) == 0 {
@@ -1266,7 +1277,7 @@ func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentg
 			SemanticProtocol:   model.SemanticProtocolCassandra,
 			SemanticOperation:  entry.operation,
 			SemanticResource:   entry.resource,
-			SemanticAttributes: cqlAttributes(entry, ""),
+			SemanticAttributes: cqlAttributes(entry, "", false),
 			SemanticTruncated:  entry.truncated,
 		}
 	}
@@ -1289,7 +1300,7 @@ func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentg
 		SemanticStatusCode: parsed.Response.StatusCode,
 		SemanticStatus:     parsed.Response.Status,
 		SemanticResult:     result,
-		SemanticAttributes: cqlAttributes(entry, parsed.Response.Status),
+		SemanticAttributes: cqlAttributes(entry, parsed.Response.Status, parsed.Response.Truncated),
 		SemanticTruncated:  entry.truncated || parsed.Response.Truncated,
 	}
 	if entry.timestamp > 0 && ev.TimestampNs >= entry.timestamp {
@@ -1298,7 +1309,7 @@ func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentg
 	return md
 }
 
-func cqlAttributes(entry semanticCQLEntry, status string) map[string]string {
+func cqlAttributes(entry semanticCQLEntry, status string, truncated bool) map[string]string {
 	attrs := make(map[string]string, 5)
 	if entry.operation != "" {
 		attrs["operation"] = entry.operation
@@ -1312,7 +1323,7 @@ func cqlAttributes(entry semanticCQLEntry, status string) map[string]string {
 	if status != "" {
 		attrs["status"] = status
 	}
-	if entry.truncated {
+	if entry.truncated || truncated {
 		attrs["truncated"] = "true"
 	}
 	if len(attrs) == 0 {

@@ -1406,6 +1406,62 @@ func assertNoSemanticAttributes(t *testing.T, attrs map[string]string, keys ...s
 	}
 }
 
+func TestSemanticAttributesIncludeResponseTruncation(t *testing.T) {
+	cases := map[string]map[string]string{
+		"sql": sqlAttributes(semanticSQLEntry{
+			operation: "SELECT",
+			resource:  "query:abc",
+			table:     "orders",
+		}, "OK", true),
+		"kafka": kafkaAttributes(semanticKafkaEntry{
+			operation: "PRODUCE",
+			resource:  "topic:orders",
+			topic:     "orders",
+		}, "OK", true),
+		"amqp": amqpPublishAttributes(semanticAMQPPublishEntry{
+			operation:  "PUBLISH",
+			resource:   "routing:orders.created",
+			exchange:   "events",
+			routingKey: "orders.created",
+		}, "ACK", true),
+		"nats": natsAttributes(semanticNATSEntry{
+			operation: "REQUEST",
+			resource:  "subject:svc.lookup",
+			subject:   "svc.lookup",
+			replyTo:   "_INBOX.reply.1",
+		}, "OK", true),
+		"mongo": mongoAttributes(semanticMongoEntry{
+			command:    "FIND",
+			database:   "nefi",
+			collection: "orders",
+		}, "OK", true),
+		"cql": cqlAttributes(semanticCQLEntry{
+			operation: "SELECT",
+			keyspace:  "nefi_demo",
+			table:     "orders",
+		}, "OK", true),
+	}
+	for name, attrs := range cases {
+		if attrs["truncated"] != "true" {
+			t.Fatalf("%s truncated attribute = %q in %+v, want true", name, attrs["truncated"], attrs)
+		}
+	}
+
+	standalone := semanticStandaloneMetadata(
+		model.SemanticProtocolAMQP,
+		"RETURN",
+		"routing:orders.created",
+		"RETURN_312",
+		312,
+		true,
+		true,
+		nil,
+	)
+	if !standalone.SemanticTruncated || standalone.SemanticAttributes["truncated"] != "true" {
+		t.Fatalf("standalone truncation metadata = %+v", standalone)
+	}
+}
+
 func TestSemanticEnricherAMQPConfirmNackAndMultipleAck(t *testing.T) {
 	enricher := newSemanticEnricher()
 	pod := "amqp-client-abc12-def34"
