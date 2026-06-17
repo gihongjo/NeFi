@@ -37,6 +37,10 @@ require_text ui/src/pages/Latency.svelte "method_summaries_truncated" "latency m
 require_text ui/src/pages/Latency.svelte "const protocols = [...selectedProtocols]" "latency edge latency protocol snapshot"
 require_text ui/src/pages/Latency.svelte "fetchEdgeLatency(e.source, e.target, 300, protocols)" "latency edge latency protocol filter"
 require_text ui/src/pages/Latency.svelte "panel.protocolKey === protocolKey" "latency edge latency protocol race guard"
+require_text ui/src/pages/Dashboard.svelte "protocolDisplayLabel" "dashboard protocol label"
+require_text ui/src/pages/Dashboard.svelte "<th>Protocol</th>" "dashboard protocol column"
+require_text ui/src/pages/Dashboard.svelte "<th>Operation</th>" "dashboard operation column"
+require_text ui/src/pages/Dashboard.svelte "<th>Resource</th>" "dashboard resource column"
 
 require_text scripts/ui-topology-filter-check.mjs "observed_by: 'service_backend'" "service backend fallback fixture"
 require_text scripts/ui-topology-filter-check.mjs "metric_state, 'metadata_only'" "metadata-only assertion"

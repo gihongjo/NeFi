@@ -246,6 +246,7 @@ func EdgeMethodKeyLimit() int {
 type EndpointKey struct {
 	Namespace string
 	PodName   string
+	Protocol  string
 	Method    string
 	Path      string
 }
@@ -297,6 +298,7 @@ type EndpointStat struct {
 	Namespace    string  `json:"namespace"`
 	WorkloadName string  `json:"workload_name"` // Deployment/StatefulSet 이름 (pod 이름에서 파싱)
 	PodName      string  `json:"pod_name"`
+	Protocol     string  `json:"protocol,omitempty"`
 	Method       string  `json:"method"`
 	Path         string  `json:"path"`
 	Total        int32   `json:"total"`
@@ -389,6 +391,7 @@ func (a *Aggregator) Snapshot(windowSec int) []EndpointStat {
 			Namespace:    namespace,
 			WorkloadName: workloadName,
 			PodName:      k.PodName,
+			Protocol:     k.Protocol,
 			Method:       k.Method,
 			Path:         k.Path,
 			Total:        c.Total,
@@ -455,6 +458,7 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 	key := EndpointKey{
 		Namespace: ev.Namespace,
 		PodName:   ev.PodName,
+		Protocol:  protocol,
 		Method:    method,
 		Path:      path,
 	}

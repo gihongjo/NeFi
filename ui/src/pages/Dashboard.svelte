@@ -4,6 +4,7 @@
   import { createWS } from '../lib/websocket.js';
   import { fetchStats } from '../api/client.js';
   import { nsFilter } from '../lib/ns.svelte.js';
+  import { protocolDisplayLabel } from '../lib/protocols.js';
 
   let endpoints = $state([]);
   let connected = $state(false);
@@ -70,6 +71,13 @@
     if (ms < 200) return '#facc15'; // 보통
     return '#f87171';               // 느림
   }
+
+  function endpointProtocolLabel(ep) {
+    const label = protocolDisplayLabel(ep.protocol);
+    if (label) return label;
+    if (ep.method === 'gRPC') return 'GRPC';
+    return ep.method ? 'HTTP' : '—';
+  }
 </script>
 
 <div class="page">
@@ -129,21 +137,23 @@
             <th>Namespace</th>
             <th>Workload</th>
             <th>Pod</th>
-            <th>Method</th>
-            <th>Path</th>
+            <th>Protocol</th>
+            <th>Operation</th>
+            <th>Resource</th>
             <th>성공률</th>
             <th>레이턴시</th>
             <th>요청 수</th>
           </tr>
         </thead>
         <tbody>
-          {#each filtered.slice().sort((a, b) => a.success_rate - b.success_rate) as ep (ep.namespace + ep.pod_name + ep.method + ep.path)}
+          {#each filtered.slice().sort((a, b) => a.success_rate - b.success_rate) as ep (ep.namespace + ep.pod_name + (ep.protocol || '') + ep.method + ep.path)}
             <tr>
               <td class="ns">{ep.namespace || '—'}</td>
               <td class="workload">{ep.workload_name || '—'}</td>
               <td class="pod">{ep.pod_name || '—'}</td>
-              <td><span class="method {ep.method}">{ep.method}</span></td>
-              <td class="path">{ep.path}</td>
+              <td><span class="protocol">{endpointProtocolLabel(ep)}</span></td>
+              <td><span class="operation">{ep.method || '—'}</span></td>
+              <td class="resource">{ep.path || '—'}</td>
               <td>
                 <div class="rate-bar">
                   <div class="bar-bg">
@@ -288,22 +298,27 @@
   .ns   { color: #94a3b8; }
   .workload { color: #e2e8f0; font-weight: 500; }
   .pod  { color: #64748b; font-size: 12px; }
-  .path { font-family: monospace; color: #cbd5e1; }
+  .resource { font-family: monospace; color: #cbd5e1; }
   .latency { font-size: 12px; font-family: monospace; min-width: 70px; }
   .count { color: #64748b; font-size: 12px; }
 
-  .method {
+  .protocol,
+  .operation {
     font-family: monospace;
     font-weight: 600;
     font-size: 12px;
     padding: 2px 7px;
     border-radius: 4px;
+    white-space: nowrap;
   }
-  .method.GET    { background: #1e3a5f; color: #60a5fa; }
-  .method.POST   { background: #14532d; color: #4ade80; }
-  .method.PUT    { background: #451a03; color: #fb923c; }
-  .method.DELETE { background: #450a0a; color: #f87171; }
-  .method.PATCH  { background: #2e1065; color: #c084fc; }
+  .protocol {
+    background: #334155;
+    color: #e2e8f0;
+  }
+  .operation {
+    background: #1e293b;
+    color: #cbd5e1;
+  }
 
   .rate-bar { display: flex; align-items: center; gap: 10px; }
   .bar-bg { flex: 1; height: 6px; background: #1e293b; border-radius: 99px; overflow: hidden; max-width: 120px; }

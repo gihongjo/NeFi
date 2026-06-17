@@ -345,7 +345,7 @@ aggregator는 store를 구독하고 semantic response event를 집계한다. HTT
 - bucket 단위: 1초
 - 최대 window: 300초
 - 기본 WebSocket stats window: 60초
-- endpoint stat: namespace, workload, pod, operation/resource, total, success, error, avg latency
+- endpoint stat: namespace, workload, pod, protocol, operation/resource, total, success, error, avg latency
 - edge stat: src, dst, total, success, error, protocol counts, method/resource key set
 - edge별 method/resource key cap: 64개
 - K8s metadata resolver가 있으면 endpoint stat의 `workload_name`과 edge endpoint ID는 ownerReference 기반 workload identity를 우선 사용하고, resolver가 없으면 기존 Pod 이름 heuristic fallback을 사용한다.
@@ -382,7 +382,7 @@ Dashboard는 `window=60`일 때 WebSocket stats를 사용하고, 다른 window�
 | endpoint | 역할 |
 | --- | --- |
 | `GET /healthz` | server liveness probe |
-| `GET /api/v1/stats?window=60` | endpoint 단위 HTTP/gRPC sliding-window metric |
+| `GET /api/v1/stats?window=60` | endpoint 단위 semantic protocol sliding-window metric |
 | `GET /api/v1/events?limit=100&namespace=default` | 최근 event history |
 | `GET /api/v1/topology?limit=5000&namespace=default&window=300` | topology node/edge 응답 |
 | `GET /api/v1/topology/edge/latency?src=...&dst=...&window=300` | 특정 edge latency P95/P99, method summary, timeseries |

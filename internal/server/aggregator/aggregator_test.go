@@ -93,6 +93,9 @@ func TestAggregator_GRPCSuccess(t *testing.T) {
 	if st.Method != "gRPC" {
 		t.Errorf("Method: got %q, want gRPC", st.Method)
 	}
+	if st.Protocol != model.SemanticProtocolGRPC {
+		t.Errorf("Protocol: got %q, want grpc", st.Protocol)
+	}
 	if st.Path != "/helloworld.Greeter/SayHello" {
 		t.Errorf("Path: got %q", st.Path)
 	}
@@ -234,8 +237,8 @@ func TestAggregator_GenericDNSSemanticResponse(t *testing.T) {
 	if len(stats) != 1 {
 		t.Fatalf("expected 1 DNS stat, got %d", len(stats))
 	}
-	if stats[0].Method != "A" || stats[0].Path != "api.default.svc.cluster.local" {
-		t.Fatalf("DNS stat method/path = %q/%q", stats[0].Method, stats[0].Path)
+	if stats[0].Protocol != model.SemanticProtocolDNS || stats[0].Method != "A" || stats[0].Path != "api.default.svc.cluster.local" {
+		t.Fatalf("DNS stat protocol/method/path = %q/%q/%q", stats[0].Protocol, stats[0].Method, stats[0].Path)
 	}
 	if stats[0].Total != 1 || stats[0].Success != 1 || stats[0].Error != 0 {
 		t.Fatalf("DNS stat counts = total:%d success:%d error:%d", stats[0].Total, stats[0].Success, stats[0].Error)
@@ -350,10 +353,10 @@ func TestAggregator_ExpandedGenericSemanticProtocols(t *testing.T) {
 
 	statsByKey := make(map[string]EndpointStat, len(stats))
 	for _, stat := range stats {
-		statsByKey[stat.Method+"\x00"+stat.Path] = stat
+		statsByKey[stat.Protocol+"\x00"+stat.Method+"\x00"+stat.Path] = stat
 	}
 	for _, tc := range cases {
-		stat, ok := statsByKey[tc.operation+"\x00"+tc.resource]
+		stat, ok := statsByKey[tc.protocol+"\x00"+tc.operation+"\x00"+tc.resource]
 		if !ok {
 			t.Fatalf("missing stat for %s %s in %+v", tc.operation, tc.resource, stats)
 		}
@@ -393,6 +396,59 @@ func TestAggregator_ExpandedGenericSemanticProtocols(t *testing.T) {
 		if _, ok := edge.MethodKeys[tc.operation+"\x00"+tc.resource]; !ok {
 			t.Fatalf("missing edge method key %s/%s in %+v", tc.operation, tc.resource, edge.MethodKeys)
 		}
+	}
+}
+
+func TestAggregator_EndpointStatsIncludeProtocolInKey(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:   uint32(model.ProtoHTTP),
+			Namespace:  "ns",
+			PodName:    "api-abcdef123-abcde",
+			HttpMethod: "GET",
+			HttpPath:   "/shared",
+			HttpStatus: 200,
+			LatencyNs:  10_000_000,
+		},
+		{
+			Protocol:          uint32(model.ProtoRedis),
+			Namespace:         "ns",
+			PodName:           "api-abcdef123-abcde",
+			SemanticProtocol:  model.SemanticProtocolRedis,
+			SemanticOperation: "GET",
+			SemanticResource:  "/shared",
+			SemanticStatus:    "OK",
+			SemanticResult:    uint32(model.SemanticResultSuccess),
+			LatencyNs:         20_000_000,
+		},
+	})
+
+	stats := a.Snapshot(DefaultWindowSec)
+	if len(stats) != 2 {
+		t.Fatalf("stats = %+v, want separate HTTP and Redis endpoint stats", stats)
+	}
+
+	byProtocol := map[string]EndpointStat{}
+	for _, stat := range stats {
+		byProtocol[stat.Protocol] = stat
+	}
+	httpStat, ok := byProtocol[model.SemanticProtocolHTTP]
+	if !ok {
+		t.Fatalf("missing HTTP stat in %+v", stats)
+	}
+	redisStat, ok := byProtocol[model.SemanticProtocolRedis]
+	if !ok {
+		t.Fatalf("missing Redis stat in %+v", stats)
+	}
+	if httpStat.Method != "GET" || httpStat.Path != "/shared" || httpStat.AvgLatencyMs != 10 {
+		t.Fatalf("HTTP stat = %+v, want GET /shared avg 10ms", httpStat)
+	}
+	if redisStat.Method != "GET" || redisStat.Path != "/shared" || redisStat.AvgLatencyMs != 20 {
+		t.Fatalf("Redis stat = %+v, want GET /shared avg 20ms", redisStat)
 	}
 }
 
