@@ -31,6 +31,9 @@ require_text scripts/ui-topology-filter-check.mjs "tcpOnlyEdges" "TCP-only summa
 require_text scripts/ui-topology-screenshot-check.mjs "coloredPixels" "canvas nonblank screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "TCP-only" "TCP-only screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "service backend" "service backend screenshot assertion"
+require_text scripts/ui-topology-screenshot-check.mjs "Query / Name" "DNS protocol detail screenshot assertion"
+require_text scripts/ui-topology-screenshot-check.mjs "Operation / Fingerprint" "SQL protocol detail screenshot assertion"
+require_text scripts/ui-topology-screenshot-check.mjs "SELECT \\* FROM" "SQL raw query absence screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "--single-process" "macOS sandbox screenshot fallback"
 require_text scripts/ci/test-protocol-registry-drift.sh "protocolFilterOptions" "Go/UI protocol registry drift check"
 

@@ -22,6 +22,9 @@ const topology = {
     { id: 'nefi-demo/client', namespace: 'nefi-demo', display_name: 'client', type: 'workload', workload_kind: 'Deployment' },
     { id: 'nefi-demo/server', namespace: 'nefi-demo', display_name: 'server', type: 'workload', workload_kind: 'Deployment' },
     { id: 'service/nefi-demo/server', namespace: 'nefi-demo', display_name: 'server', type: 'service' },
+    { id: 'kube-system/coredns', namespace: 'kube-system', display_name: 'coredns', type: 'workload', workload_kind: 'Deployment' },
+    { id: 'nefi-demo/db-client', namespace: 'nefi-demo', display_name: 'db-client', type: 'workload', workload_kind: 'Deployment' },
+    { id: 'nefi-demo/postgres', namespace: 'nefi-demo', display_name: 'postgres', type: 'workload', workload_kind: 'StatefulSet' },
     { id: '10.0.0.15', namespace: '', display_name: '10.0.0.15', type: 'external_ip' },
   ],
   edges: [
@@ -46,6 +49,52 @@ const topology = {
       error: 0,
       success_rate: 100,
       avg_latency_ms: 4.2,
+      last_seen: now,
+    },
+    {
+      id: 'nefi-demo/client->kube-system/coredns',
+      source: 'nefi-demo/client',
+      target: 'kube-system/coredns',
+      source_type: 'workload',
+      target_type: 'workload',
+      kind: 'traffic_metric',
+      observed_by: 'metrics',
+      observation_sources: ['metrics'],
+      protocols: ['dns'],
+      has_semantic_metrics: true,
+      semantic_count: 7,
+      tcp_hint_count: 0,
+      method_count: 3,
+      method_key_limit: 64,
+      method_keys_truncated: true,
+      total: 7,
+      success: 6,
+      error: 1,
+      success_rate: 85.7,
+      avg_latency_ms: 1.8,
+      last_seen: now,
+    },
+    {
+      id: 'nefi-demo/db-client->nefi-demo/postgres',
+      source: 'nefi-demo/db-client',
+      target: 'nefi-demo/postgres',
+      source_type: 'workload',
+      target_type: 'workload',
+      kind: 'traffic_metric',
+      observed_by: 'both',
+      observation_sources: ['metrics', 'conn_hint'],
+      protocols: ['postgresql', 'tcp'],
+      has_semantic_metrics: true,
+      semantic_count: 5,
+      tcp_hint_count: 1,
+      method_count: 2,
+      method_key_limit: 64,
+      method_keys_truncated: true,
+      total: 5,
+      success: 5,
+      error: 0,
+      success_rate: 100,
+      avg_latency_ms: 8.6,
       last_seen: now,
     },
     {
@@ -93,33 +142,119 @@ const topology = {
   ],
 };
 
-const latency = {
-  avg_latency_ms: 4.2,
-  p95_ms: 7.1,
-  p99_ms: 9.3,
-  sample_count: 12,
-  sample_limit: 1000,
-  total_latency_samples: 12,
-  samples_truncated: false,
-  matched_events: 12,
-  timeseries: [
-    { t: now - 2, avg_ms: 4.0 },
-    { t: now - 1, avg_ms: 4.2 },
-    { t: now, avg_ms: 4.8 },
-  ],
-  methods: [
-    {
-      protocol: 'http',
-      method: 'GET',
-      path: '/api',
-      total: 12,
-      success: 12,
-      error: 0,
-      success_rate: 100,
-      avg_latency_ms: 4.2,
-      status_counts: [{ status: 200, count: 12 }],
-    },
-  ],
+const latencyByEdge = {
+  'nefi-demo/client->nefi-demo/server': {
+    avg_latency_ms: 4.2,
+    p95_ms: 7.1,
+    p99_ms: 9.3,
+    sample_count: 12,
+    sample_limit: 1000,
+    total_latency_samples: 12,
+    samples_truncated: false,
+    matched_events: 12,
+    timeseries: [
+      { t: now - 2, avg_ms: 4.0 },
+      { t: now - 1, avg_ms: 4.2 },
+      { t: now, avg_ms: 4.8 },
+    ],
+    methods: [
+      {
+        protocol: 'http',
+        method: 'GET',
+        path: '/api',
+        total: 12,
+        success: 12,
+        error: 0,
+        success_rate: 100,
+        avg_latency_ms: 4.2,
+        status_counts: [{ status: 200, count: 12 }],
+      },
+    ],
+  },
+  'nefi-demo/client->kube-system/coredns': {
+    avg_latency_ms: 1.8,
+    p95_ms: 3.4,
+    p99_ms: 4.2,
+    sample_count: 7,
+    sample_limit: 1000,
+    total_latency_samples: 7,
+    samples_truncated: false,
+    matched_events: 7,
+    method_summary_limit: 2,
+    method_summary_count: 3,
+    method_summaries_truncated: true,
+    timeseries: [
+      { t: now - 2, avg_ms: 1.4 },
+      { t: now - 1, avg_ms: 1.8 },
+      { t: now, avg_ms: 2.1 },
+    ],
+    methods: [
+      {
+        protocol: 'dns',
+        method: 'A',
+        path: 'svc.cluster.local',
+        total: 5,
+        success: 5,
+        error: 0,
+        success_rate: 100,
+        avg_latency_ms: 1.7,
+        status_counts: [{ status: 0, count: 5 }],
+      },
+      {
+        protocol: 'dns',
+        method: 'AAAA',
+        path: 'api.internal.example...',
+        total: 2,
+        success: 1,
+        error: 1,
+        success_rate: 50,
+        avg_latency_ms: 2.4,
+        status_counts: [{ status: 3, count: 1 }],
+      },
+    ],
+  },
+  'nefi-demo/db-client->nefi-demo/postgres': {
+    avg_latency_ms: 8.6,
+    p95_ms: 12.9,
+    p99_ms: 15.1,
+    sample_count: 5,
+    sample_limit: 1000,
+    total_latency_samples: 5,
+    samples_truncated: false,
+    matched_events: 5,
+    method_summary_limit: 8,
+    method_summary_count: 2,
+    method_summaries_truncated: false,
+    timeseries: [
+      { t: now - 2, avg_ms: 7.8 },
+      { t: now - 1, avg_ms: 8.6 },
+      { t: now, avg_ms: 9.1 },
+    ],
+    methods: [
+      {
+        protocol: 'postgresql',
+        method: 'SELECT',
+        path: 'query:pg-3f2a91',
+        total: 3,
+        success: 3,
+        error: 0,
+        success_rate: 100,
+        avg_latency_ms: 7.5,
+        status_counts: [{ status: 0, count: 3 }],
+      },
+      {
+        protocol: 'postgresql',
+        method: 'INSERT',
+        path: 'query:pg-91c2a4',
+        total: 2,
+        success: 2,
+        error: 0,
+        success_rate: 100,
+        avg_latency_ms: 10.1,
+        status_counts: [{ status: 0, count: 2 }],
+      },
+    ],
+  },
 };
 
 function sendJSON(res, value) {
@@ -152,7 +287,10 @@ function startServer() {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname === '/api/v1/topology') return sendJSON(res, topology);
-    if (url.pathname === '/api/v1/topology/edge/latency') return sendJSON(res, latency);
+    if (url.pathname === '/api/v1/topology/edge/latency') {
+      const edgeID = `${url.searchParams.get('src') || ''}->${url.searchParams.get('dst') || ''}`;
+      return sendJSON(res, latencyByEdge[edgeID] || latencyByEdge['nefi-demo/client->nefi-demo/server']);
+    }
     if (url.pathname === '/api/v1/namespaces') return sendJSON(res, { namespaces: ['nefi-demo'] });
     if (url.pathname === '/api/v1/agents') return sendJSON(res, { agents: [] });
     return sendFile(res, url.pathname);
@@ -207,7 +345,7 @@ async function main() {
   const baseURL = `http://127.0.0.1:${address.port}`;
   if (serveOnly) {
     console.log(`[ui-topology-screenshot] serving ${baseURL}/topology?__nefi_test=1`);
-    console.log('[ui-topology-screenshot] open this URL in a browser to review semantic, TCP-only, and service-backend edge rendering');
+    console.log('[ui-topology-screenshot] open this URL in a browser to review semantic protocol, TCP-only, and service-backend edge rendering');
     await new Promise(resolve => {
       const stop = () => resolve();
       process.once('SIGINT', stop);
@@ -233,10 +371,10 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     await page.goto(`${baseURL}/topology?__nefi_test=1`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(1500);
-    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 3, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 5, null, { timeout: 5000 });
 
     const bodyText = await page.locator('body').innerText();
-    assert.match(bodyText, /1\s+metrics/);
+    assert.match(bodyText, /3\s+metrics/);
     assert.match(bodyText, /1\s+TCP-only/);
     assert.match(bodyText, /1\s+service backend/);
     assert.match(bodyText, /service backend/);
@@ -252,6 +390,27 @@ async function main() {
     assert.match(semanticText, /Methods/);
     assert.match(semanticText, /TCP hints/);
     await page.waitForFunction(() => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('P95'), null, { timeout: 5000 });
+
+    const dnsText = await selectEdgePanelText(page, 'nefi-demo/client->kube-system/coredns');
+    assert.match(dnsText, /DNS/);
+    assert.match(dnsText, /Queries/);
+    assert.match(dnsText, /DNS query\/name/);
+    await page.waitForFunction(() => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('Query / Name'), null, { timeout: 5000 });
+    const dnsDetailText = await page.locator('[data-testid="topology-edge-panel"]').innerText();
+    assert.match(dnsDetailText, /Query \/ Name/);
+    assert.match(dnsDetailText, /svc\.cluster\.local/);
+    assert.match(dnsDetailText, /api\.internal\.example\.\.\./);
+
+    const sqlText = await selectEdgePanelText(page, 'nefi-demo/db-client->nefi-demo/postgres');
+    assert.match(sqlText, /SQL/);
+    assert.match(sqlText, /Operations/);
+    assert.match(sqlText, /TCP hints/);
+    assert.match(sqlText, /SQL operation\/resource/);
+    await page.waitForFunction(() => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('Operation / Fingerprint'), null, { timeout: 5000 });
+    const sqlDetailText = await page.locator('[data-testid="topology-edge-panel"]').innerText();
+    assert.match(sqlDetailText, /Operation \/ Fingerprint/);
+    assert.match(sqlDetailText, /query:pg-3f2a91/);
+    assert.doesNotMatch(sqlDetailText, /SELECT \* FROM/);
 
     const tcpOnlyText = await selectEdgePanelText(page, 'nefi-demo/client->10.0.0.15');
     assert.match(tcpOnlyText, /TCP only/);
