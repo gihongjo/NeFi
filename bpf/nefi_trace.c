@@ -596,11 +596,7 @@ static __noinline u8 infer_amqp(const char *buf, u32 count)
 	s16 class_id  = read_big_endian_s16(buf + 7);
 	s16 method_id = read_big_endian_s16(buf + 9);
 
-	// Connection.Start / Connection.StartOk / Connection.Close
-	if (class_id == 10 && method_id == 10)
-		return MSG_REQUEST;
-	if (class_id == 10 && method_id == 11)
-		return MSG_RESPONSE;
+	// Connection.Close
 	if (class_id == 10 && method_id == 50)
 		return MSG_RESPONSE;
 	// Channel.Close
