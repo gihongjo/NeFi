@@ -98,8 +98,6 @@ func parseResponse(payload []byte) *Response {
 				status = "ERROR"
 			}
 			return &Response{Status: status, StatusCode: 1, Error: true, Truncated: truncated}
-		case 'I':
-			return &Response{Status: "OK", Truncated: truncated}
 		}
 		if truncated {
 			return nil

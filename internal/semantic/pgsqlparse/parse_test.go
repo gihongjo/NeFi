@@ -53,6 +53,12 @@ func TestParseErrorResponseSQLState(t *testing.T) {
 	}
 }
 
+func TestParseSkipsEmptyQueryResponse(t *testing.T) {
+	if msg := Parse(pgMessage('I', nil)); msg != nil {
+		t.Fatalf("Parse() = %+v, want nil", msg)
+	}
+}
+
 func TestParseTruncatedSimpleQuery(t *testing.T) {
 	payload := pgMessage('Q', []byte("INSERT INTO events VALUES (1)\x00"))
 	binary.BigEndian.PutUint32(payload[1:5], uint32(len(payload)+20))
