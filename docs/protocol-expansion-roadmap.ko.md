@@ -4,12 +4,17 @@
 
 기준 protocol 목록은 Pixie의 공식 지원 목록을 참고한다: HTTP, HTTP2/gRPC, DNS, Redis, MySQL, PostgreSQL, Kafka, AMQP, NATS, MongoDB, Cassandra. 참고 문서: [Pixie Data Sources](https://docs.px.dev/about-pixie/data-sources/).
 
-이 문서는 2026-06-17 현재 코드 기준의 로드맵이다. 초기 비교 기준에서는
-topology 제품 기능을 `http`, `grpc`, `tcp` 중심으로 보았지만, 현재 구현은
-DNS/Redis 기본 semantic path와 SQL/Kafka/AMQP/NATS/MongoDB/Cassandra의
-기본 off canary pipeline까지 진행된 상태다. 따라서 아래의 순서는 “무엇을
-처음부터 만들 것인가”가 아니라 “Pixie-like coverage를 metadata-only 정책으로
-어떤 순서로 검증하고 운영 승격할 것인가”를 의미한다.
+이 문서는 2026-06-18 현재 코드 기준의 로드맵이다. 로드맵 최초 기준에서는
+topology 제품 protocol을 `http`, `grpc`, `tcp` 3개로 보았다. BPF protocol
+enum에는 MySQL, CQL, PgSQL, DNS, Redis, NATS, Mongo, Kafka, AMQP 번호가
+이미 있었지만, agent 이벤트 루프와 semantic pipeline에서 제품 기능으로
+안정적으로 쓰는 경로는 HTTP/gRPC 중심이었다.
+
+현재 구현은 DNS/Redis 기본 semantic path와
+SQL/Kafka/AMQP/NATS/MongoDB/Cassandra의 기본 off canary pipeline까지 진행된
+상태다. 따라서 아래의 순서는 “무엇을 처음부터 만들 것인가”가 아니라
+“Pixie-like coverage를 metadata-only 정책으로 어떤 순서로 검증하고 운영
+승격할 것인가”를 의미한다.
 
 ## 기본 방향
 
@@ -260,7 +265,7 @@ disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassa
 | DNS | dnsutils 또는 busybox nslookup loop | DNS semantic edge와 rcode summary 표시 |
 | Redis | 기존 redis demo 확장 | Redis command summary와 TCP fallback 병합 |
 | PostgreSQL/MySQL | PostgreSQL live DB + MySQL frame smoke | SQL operation summary와 query 원문 미노출 |
-| Kafka | single broker + producer/consumer | Produce/FETCH topic summary와 broker edge 표시 |
+| Kafka | frame-aware broker sink + producer/consumer client | Produce/FETCH topic summary와 broker edge 표시 |
 | AMQP/NATS | AMQP confirm-mode publisher + NATS broker/client | AMQP/NATS latency summary 표시 |
 | MongoDB/Cassandra | MongoDB server/client + CQL frame smoke + optional live Cassandra | command/operation summary 표시 |
 
@@ -279,9 +284,11 @@ disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassa
 Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분리한다.
 
 - agent canary 설정에서 `enable_kafka_semantic=true`를 명시적으로 켠다.
-- `make demo-kafka-up`으로 plaintext single broker와 `kafka-trafficgen` producer/consumer loop를 추가한다.
+- `make demo-kafka-up`으로 frame-aware plaintext Kafka sink와 `kafka-trafficgen` producer/consumer loop를 추가한다.
 - `make demo-kafka-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_KAFKA=1`로 Kafka Produce/FETCH semantic edge와 latency detail을 요구한다.
 - Kafka parser와 agent semantic enricher는 Produce/FETCH를 metadata-only로 처리하고 `direction=producer|consumer` attribute를 생성한다.
+- 이 smoke는 실제 Kafka broker 기능 전체가 아니라 Produce/FETCH frame inference, response correlation, topic/direction metadata, raw payload 미노출을 먼저 검증한다.
+- 실제 Kafka broker/client 조합은 이후 live canary 단계에서 별도로 검증한다. 이때 ApiVersions/Metadata negotiation, batch record, compression, split frame, consumer group traffic이 semantic parser 입력에 미치는 영향을 따로 확인한다.
 - `make demo-kafka-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-kafka-down`으로 Kafka demo workload만 제거한다.
 

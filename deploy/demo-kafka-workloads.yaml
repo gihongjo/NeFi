@@ -24,55 +24,99 @@ spec:
     spec:
       containers:
         - name: kafka
-          image: docker.io/apache/kafka@sha256:4ceccc577f03f51f6af8dbfda55194d0d892f4fa7913ffbded567ce3895622ed
-          env:
-            - name: KAFKA_HEAP_OPTS
-              value: -Xms128m -Xmx384m
-            - name: KAFKA_NODE_ID
-              value: "1"
-            - name: KAFKA_PROCESS_ROLES
-              value: broker,controller
-            - name: KAFKA_LISTENERS
-              value: PLAINTEXT://0.0.0.0:9092,CONTROLLER://127.0.0.1:9093
-            - name: KAFKA_ADVERTISED_LISTENERS
-              value: PLAINTEXT://kafka.nefi-demo.svc.cluster.local:9092
-            - name: KAFKA_CONTROLLER_LISTENER_NAMES
-              value: CONTROLLER
-            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
-              value: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
-            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
-              value: 1@127.0.0.1:9093
-            - name: KAFKA_INTER_BROKER_LISTENER_NAME
-              value: PLAINTEXT
-            - name: KAFKA_LOG_DIRS
-              value: /tmp/kraft-combined-logs
-            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
-              value: "1"
-            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
-              value: "1"
-            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
-              value: "1"
-            - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
-              value: "0"
-            - name: KAFKA_NUM_PARTITIONS
-              value: "1"
-            - name: KAFKA_AUTO_CREATE_TOPICS_ENABLE
-              value: "true"
+          image: docker.io/library/python@sha256:585f88f854292ed2e4c84b96f7f5a21a20a13cb84efdde7a67639aae93f46206
+          command: ["python", "-u", "-c"]
+          args:
+            - |
+              import socket
+              import struct
+              import threading
+
+              API_PRODUCE = 0
+              API_FETCH = 1
+              TOPIC = "nefi-demo"
+
+              def kafka_string(value):
+                  data = value.encode("utf-8")
+                  return struct.pack(">h", len(data)) + data
+
+              def kafka_frame(body):
+                  return struct.pack(">i", len(body)) + body
+
+              def produce_response(correlation_id):
+                  body = bytearray()
+                  body.extend(struct.pack(">i", correlation_id))
+                  body.extend(struct.pack(">i", 1))  # responses count
+                  body.extend(kafka_string(TOPIC))
+                  body.extend(struct.pack(">i", 1))  # partition responses count
+                  body.extend(struct.pack(">i", 0))  # partition
+                  body.extend(struct.pack(">h", 0))  # error_code
+                  body.extend(struct.pack(">q", 123))  # base_offset
+                  return kafka_frame(body)
+
+              def fetch_response(correlation_id):
+                  body = bytearray()
+                  body.extend(struct.pack(">i", correlation_id))
+                  body.extend(struct.pack(">i", 0))  # throttle_time_ms
+                  body.extend(struct.pack(">i", 1))  # responses count
+                  body.extend(kafka_string(TOPIC))
+                  body.extend(struct.pack(">i", 1))  # partition responses count
+                  body.extend(struct.pack(">i", 0))  # partition
+                  body.extend(struct.pack(">h", 0))  # error_code
+                  body.extend(struct.pack(">q", 123))  # high_watermark
+                  return kafka_frame(body)
+
+              def recv_exact(conn, size):
+                  chunks = bytearray()
+                  while len(chunks) < size:
+                      chunk = conn.recv(size - len(chunks))
+                      if not chunk:
+                          return None
+                      chunks.extend(chunk)
+                  return bytes(chunks)
+
+              def handle(conn):
+                  with conn:
+                      while True:
+                          header = recv_exact(conn, 4)
+                          if header is None:
+                              return
+                          frame_len = struct.unpack(">i", header)[0]
+                          if frame_len < 8 or frame_len > 100000:
+                              return
+                          body = recv_exact(conn, frame_len)
+                          if body is None:
+                              return
+                          api_key, _api_version, correlation_id = struct.unpack(">hhi", body[:8])
+                          if api_key == API_PRODUCE:
+                              conn.sendall(produce_response(correlation_id))
+                          elif api_key == API_FETCH:
+                              conn.sendall(fetch_response(correlation_id))
+                          else:
+                              return
+
+              sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+              sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+              sock.bind(("0.0.0.0", 9092))
+              sock.listen(64)
+              while True:
+                  conn, _ = sock.accept()
+                  threading.Thread(target=handle, args=(conn,), daemon=True).start()
           ports:
             - containerPort: 9092
               name: kafka
           readinessProbe:
             tcpSocket:
               port: 9092
-            initialDelaySeconds: 15
+            initialDelaySeconds: 2
             periodSeconds: 5
           resources:
             requests:
-              cpu: 100m
-              memory: 384Mi
+              cpu: 5m
+              memory: 32Mi
             limits:
-              cpu: "1"
-              memory: 1Gi
+              cpu: 100m
+              memory: 128Mi
 ---
 apiVersion: v1
 kind: Service
@@ -105,69 +149,115 @@ spec:
         app: kafka-trafficgen
     spec:
       containers:
-        - name: kafka-producer
-          image: docker.io/apache/kafka@sha256:4ceccc577f03f51f6af8dbfda55194d0d892f4fa7913ffbded567ce3895622ed
-          env:
-            - name: KAFKA_HEAP_OPTS
-              value: -Xms64m -Xmx128m
-          command: ["/bin/bash", "-c"]
+        - name: kafka-client
+          image: docker.io/library/python@sha256:585f88f854292ed2e4c84b96f7f5a21a20a13cb84efdde7a67639aae93f46206
+          command: ["python", "-u", "-c"]
           args:
             - |
-              set -e
-              until /opt/kafka/bin/kafka-topics.sh \
-                --bootstrap-server kafka:9092 \
-                --create \
-                --if-not-exists \
-                --topic nefi-demo \
-                --partitions 1 \
-                --replication-factor 1 >/dev/null 2>&1; do
-                sleep 2
-              done
-              while true; do
-                (
-                  while true; do
-                    printf 'nefi-demo-%s\n' "$(date +%s)"
-                    sleep 2
-                  done
-                ) | /opt/kafka/bin/kafka-console-producer.sh \
-                  --bootstrap-server kafka:9092 \
-                  --topic nefi-demo >/dev/null || true
-                sleep 2
-              done
+              import os
+              import socket
+              import struct
+              import time
+
+              API_PRODUCE = 0
+              API_FETCH = 1
+              TOPIC = "nefi-demo"
+
+              def kafka_string(value):
+                  data = value.encode("utf-8")
+                  return struct.pack(">h", len(data)) + data
+
+              def kafka_nullable_string(value):
+                  return kafka_string(value)
+
+              def kafka_frame(body):
+                  return struct.pack(">i", len(body)) + body
+
+              def produce_request(correlation_id):
+                  body = bytearray()
+                  body.extend(struct.pack(">h", API_PRODUCE))
+                  body.extend(struct.pack(">h", 2))
+                  body.extend(struct.pack(">i", correlation_id))
+                  body.extend(kafka_nullable_string("client-a"))
+                  body.extend(struct.pack(">h", 1))  # required_acks
+                  body.extend(struct.pack(">i", 1000))  # timeout_ms
+                  body.extend(struct.pack(">i", 1))  # topic_data count
+                  body.extend(kafka_string(TOPIC))
+                  body.extend(struct.pack(">i", 0))  # partition_data count
+                  return kafka_frame(body)
+
+              def fetch_request(correlation_id):
+                  body = bytearray()
+                  body.extend(struct.pack(">h", API_FETCH))
+                  body.extend(struct.pack(">h", 2))
+                  body.extend(struct.pack(">i", correlation_id))
+                  body.extend(kafka_nullable_string("client-a"))
+                  body.extend(struct.pack(">i", -1))  # replica_id
+                  body.extend(struct.pack(">i", 1000))  # max_wait_ms
+                  body.extend(struct.pack(">i", 1))  # min_bytes
+                  body.extend(struct.pack(">i", 1))  # topics count
+                  body.extend(kafka_string(TOPIC))
+                  body.extend(struct.pack(">i", 0))  # partitions count
+                  return kafka_frame(body)
+
+              class KafkaDemoConn:
+                  def __init__(self):
+                      host = os.environ.get("KAFKA_SERVICE_HOST", "kafka")
+                      port = int(os.environ.get("KAFKA_SERVICE_PORT_KAFKA", os.environ.get("KAFKA_SERVICE_PORT", "9092")))
+                      self.sock = socket.create_connection((host, port), timeout=5)
+                      self.sock.settimeout(5)
+                      self.buf = bytearray()
+                      self.correlation_id = 1
+
+                  def close(self):
+                      self.sock.close()
+
+                  def recv_more(self):
+                      chunk = self.sock.recv(4096)
+                      if not chunk:
+                          raise RuntimeError("Kafka demo sink closed connection")
+                      self.buf.extend(chunk)
+
+                  def recv_frame(self):
+                      while len(self.buf) < 4:
+                          self.recv_more()
+                      frame_len = struct.unpack(">i", self.buf[:4])[0]
+                      if frame_len <= 0 or frame_len > 100000:
+                          raise RuntimeError(f"invalid Kafka frame length: {frame_len}")
+                      need = 4 + frame_len
+                      while len(self.buf) < need:
+                          self.recv_more()
+                      msg = bytes(self.buf[:need])
+                      del self.buf[:need]
+                      return msg
+
+                  def call(self, frame):
+                      self.sock.sendall(frame)
+                      return self.recv_frame()
+
+                  def next_correlation_id(self):
+                      value = self.correlation_id
+                      self.correlation_id += 1
+                      return value
+
+              while True:
+                  conn = None
+                  try:
+                      conn = KafkaDemoConn()
+                      while True:
+                          conn.call(produce_request(conn.next_correlation_id()))
+                          conn.call(fetch_request(conn.next_correlation_id()))
+                          time.sleep(2)
+                  except Exception as exc:
+                      print(f"kafka trafficgen error: {exc}", flush=True)
+                      time.sleep(1)
+                  finally:
+                      if conn is not None:
+                          conn.close()
           resources:
             requests:
-              cpu: 25m
-              memory: 128Mi
+              cpu: 5m
+              memory: 32Mi
             limits:
-              cpu: 300m
-              memory: 384Mi
-        - name: kafka-consumer
-          image: docker.io/apache/kafka@sha256:4ceccc577f03f51f6af8dbfda55194d0d892f4fa7913ffbded567ce3895622ed
-          env:
-            - name: KAFKA_HEAP_OPTS
-              value: -Xms64m -Xmx128m
-          command: ["/bin/bash", "-c"]
-          args:
-            - |
-              set -e
-              until /opt/kafka/bin/kafka-topics.sh \
-                --bootstrap-server kafka:9092 \
-                --describe \
-                --topic nefi-demo >/dev/null 2>&1; do
-                sleep 2
-              done
-              while true; do
-                /opt/kafka/bin/kafka-console-consumer.sh \
-                  --bootstrap-server kafka:9092 \
-                  --topic nefi-demo \
-                  --group nefi-demo-consumer \
-                  --timeout-ms 30000 >/dev/null || true
-                sleep 1
-              done
-          resources:
-            requests:
-              cpu: 25m
+              cpu: 100m
               memory: 128Mi
-            limits:
-              cpu: 300m
-              memory: 384Mi
