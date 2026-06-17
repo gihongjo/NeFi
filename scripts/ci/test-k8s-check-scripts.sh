@@ -281,4 +281,21 @@ require_invalid_output_mode \
   "NEFI_SOAK_OVERHEAD_OUTPUT must be full or summary" \
   env NEFI_SOAK_OVERHEAD_OUTPUT=bad scripts/k8s-soak-test.sh
 
+require_invalid_output_mode \
+  soak-overhead-protocol \
+  "NEFI_SOAK_OVERHEAD_PROTOCOL must be a safe label" \
+  env NEFI_SOAK_OVERHEAD_PROTOCOL='bad/protocol' scripts/k8s-soak-test.sh
+
+echo "[ci] soak script forwards protocol overhead context"
+require_text scripts/k8s-soak-test.sh 'NEFI_SOAK_OVERHEAD_PROTOCOL'
+require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL"'
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=base"
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=sql"
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=kafka"
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=amqp"
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=nats"
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=mongo"
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=cassandra"
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=cassandra-live"
+
 echo "[ci] k8s check scripts PASS"

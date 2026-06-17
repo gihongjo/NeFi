@@ -12,6 +12,7 @@ SMOKE_WAIT_SECONDS="${NEFI_SOAK_SMOKE_WAIT_SECONDS:-120}"
 SMOKE_LOCAL_PORT="${NEFI_SOAK_SMOKE_LOCAL_PORT:-18080}"
 SMOKE_OUTPUT="${NEFI_SOAK_SMOKE_OUTPUT:-summary}"
 OVERHEAD_OUTPUT="${NEFI_SOAK_OVERHEAD_OUTPUT:-summary}"
+OVERHEAD_PROTOCOL="${NEFI_SOAK_OVERHEAD_PROTOCOL:-${NEFI_OVERHEAD_PROTOCOL:-base}}"
 RESTART_NAMESPACES="${NEFI_SOAK_RESTART_NAMESPACES:-${NEFI_NAMESPACE},${DEMO_NAMESPACE},kube-system,calico-system,tigera-operator}"
 SMOKE_EXPECT_SQL="${NEFI_SMOKE_EXPECT_SQL:-0}"
 SMOKE_EXPECT_KAFKA="${NEFI_SMOKE_EXPECT_KAFKA:-0}"
@@ -39,6 +40,11 @@ case "$OVERHEAD_OUTPUT" in
     exit 2
     ;;
 esac
+
+if [[ ! "$OVERHEAD_PROTOCOL" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+  echo "[soak] NEFI_SOAK_OVERHEAD_PROTOCOL must be a safe label matching [A-Za-z0-9_.-]+, got: ${OVERHEAD_PROTOCOL}" >&2
+  exit 2
+fi
 
 before_restarts="$(mktemp)"
 after_restarts="$(mktemp)"
@@ -161,7 +167,7 @@ echo "[soak] duration=${DURATION_SECONDS}s max_drop_delta=${MAX_DROP_DELTA}"
 echo "[soak] restart namespaces=${RESTART_NAMESPACES}"
 echo "[soak] run_smoke=${RUN_SMOKE} smoke_wait=${SMOKE_WAIT_SECONDS}s smoke_output=${SMOKE_OUTPUT}"
 echo "[soak] smoke expectations sql=${SMOKE_EXPECT_SQL} kafka=${SMOKE_EXPECT_KAFKA} amqp=${SMOKE_EXPECT_AMQP} nats=${SMOKE_EXPECT_NATS} mongo=${SMOKE_EXPECT_MONGO} cassandra=${SMOKE_EXPECT_CASSANDRA}"
-echo "[soak] overhead_output=${OVERHEAD_OUTPUT}"
+echo "[soak] overhead_output=${OVERHEAD_OUTPUT} overhead_protocol=${OVERHEAD_PROTOCOL}"
 
 run_smoke_check "before"
 
@@ -176,6 +182,7 @@ NEFI_OVERHEAD_DURATION_SECONDS="$DURATION_SECONDS" \
 NEFI_OVERHEAD_MAX_DROP_DELTA="$MAX_DROP_DELTA" \
 NEFI_OVERHEAD_LOCAL_PORT="$LOCAL_PORT" \
 NEFI_OVERHEAD_OUTPUT="$OVERHEAD_OUTPUT" \
+NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL" \
   scripts/k8s-overhead-check.sh
 
 echo "[soak] collecting restart results"

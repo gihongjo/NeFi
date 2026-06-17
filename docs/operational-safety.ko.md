@@ -146,6 +146,7 @@ live Cassandra 검증은 `demo-cassandra-live-*` target을 사용하며, JVM 비
 - `NEFI_SOAK_SMOKE_OUTPUT`: 기본 `summary`. `full`이면 soak 전후 smoke의 상세 JSON을 출력한다.
 - `NEFI_OVERHEAD_OUTPUT`: `make demo-overhead` 상세 수준. 기본 `full`, `summary`로 줄일 수 있다.
 - `NEFI_OVERHEAD_PROTOCOL`: overhead summary의 protocol context label. 기본 `base`이며 `demo-<protocol>-overhead` target은 이 값을 자동으로 설정한다.
+- `NEFI_SOAK_OVERHEAD_PROTOCOL`: soak 내부 overhead summary의 protocol context label. 기본은 `NEFI_OVERHEAD_PROTOCOL` 값 또는 `base`이며 `demo-<protocol>-soak` target은 이 값을 자동으로 설정한다.
 - `NEFI_SMOKE_OUTPUT`: `make demo-test` 상세 수준. 기본 `full`, `summary`로 줄일 수 있다.
 
 ## 운영 규모별 resource budget

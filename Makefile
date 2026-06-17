@@ -335,7 +335,7 @@ demo-overhead:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=base scripts/k8s-overhead-check.sh
 
 demo-soak:
-	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-soak-test.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SOAK_OVERHEAD_PROTOCOL=base scripts/k8s-soak-test.sh
 
 demo-down:
 	$(KUBECTL) delete -f deploy/demo-workloads.yaml --ignore-not-found
@@ -384,7 +384,7 @@ demo-sql-overhead:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=sql scripts/k8s-overhead-check.sh
 
 demo-sql-soak:
-	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_SQL=1 scripts/k8s-soak-test.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_SQL=1 NEFI_SOAK_OVERHEAD_PROTOCOL=sql scripts/k8s-soak-test.sh
 
 demo-sql-down:
 	$(KUBECTL) delete -f deploy/demo-sql-workloads.yaml --ignore-not-found
@@ -401,7 +401,7 @@ demo-kafka-overhead:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=kafka scripts/k8s-overhead-check.sh
 
 demo-kafka-soak:
-	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_KAFKA=1 scripts/k8s-soak-test.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_KAFKA=1 NEFI_SOAK_OVERHEAD_PROTOCOL=kafka scripts/k8s-soak-test.sh
 
 demo-kafka-down:
 	$(KUBECTL) delete -f deploy/demo-kafka-workloads.yaml --ignore-not-found
@@ -418,7 +418,7 @@ demo-amqp-overhead:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=amqp scripts/k8s-overhead-check.sh
 
 demo-amqp-soak:
-	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_AMQP=1 scripts/k8s-soak-test.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_AMQP=1 NEFI_SOAK_OVERHEAD_PROTOCOL=amqp scripts/k8s-soak-test.sh
 
 demo-amqp-down:
 	$(KUBECTL) delete -f deploy/demo-amqp-workloads.yaml --ignore-not-found
@@ -435,7 +435,7 @@ demo-nats-overhead:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=nats scripts/k8s-overhead-check.sh
 
 demo-nats-soak:
-	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_NATS=1 scripts/k8s-soak-test.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_NATS=1 NEFI_SOAK_OVERHEAD_PROTOCOL=nats scripts/k8s-soak-test.sh
 
 demo-nats-down:
 	$(KUBECTL) delete -f deploy/demo-nats-workloads.yaml --ignore-not-found
@@ -452,7 +452,7 @@ demo-mongo-overhead:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=mongo scripts/k8s-overhead-check.sh
 
 demo-mongo-soak:
-	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_MONGO=1 scripts/k8s-soak-test.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_MONGO=1 NEFI_SOAK_OVERHEAD_PROTOCOL=mongo scripts/k8s-soak-test.sh
 
 demo-mongo-down:
 	$(KUBECTL) delete -f deploy/demo-mongo-workloads.yaml --ignore-not-found
@@ -469,7 +469,7 @@ demo-cassandra-overhead:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=cassandra scripts/k8s-overhead-check.sh
 
 demo-cassandra-soak:
-	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_CASSANDRA=1 scripts/k8s-soak-test.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SOAK_OVERHEAD_PROTOCOL=cassandra scripts/k8s-soak-test.sh
 
 demo-cassandra-down:
 	$(KUBECTL) delete -f deploy/demo-cassandra-workloads.yaml --ignore-not-found
@@ -486,7 +486,7 @@ demo-cassandra-live-overhead:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=cassandra-live scripts/k8s-overhead-check.sh
 
 demo-cassandra-live-soak:
-	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SOAK_SMOKE_WAIT_SECONDS=$${NEFI_SOAK_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SMOKE_CASSANDRA_SRC=$(DEMO_NAMESPACE)/cassandra-live-trafficgen NEFI_SMOKE_CASSANDRA_DST_CONTAINS=cassandra-live scripts/k8s-soak-test.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SOAK_SMOKE_WAIT_SECONDS=$${NEFI_SOAK_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SMOKE_CASSANDRA_SRC=$(DEMO_NAMESPACE)/cassandra-live-trafficgen NEFI_SMOKE_CASSANDRA_DST_CONTAINS=cassandra-live NEFI_SOAK_OVERHEAD_PROTOCOL=cassandra-live scripts/k8s-soak-test.sh
 
 demo-cassandra-live-down:
 	$(KUBECTL) delete -f deploy/demo-cassandra-live-workloads.yaml --ignore-not-found
