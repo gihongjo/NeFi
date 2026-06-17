@@ -43,7 +43,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only parser/enricher와 confirm-mode publish latency correlation 구현, 기본 off. 2026-06-18 RabbitMQ live optional smoke, overhead gate, 60초 short soak 통과 | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off. 2026-06-18 NATS live optional smoke, overhead gate, 60초 short soak 통과 | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off. 2026-06-18 MongoDB live optional smoke, overhead gate, 60초 short soak 통과 | command, capped database/collection, status, latency |
-| `cassandra` | Cassandra CQL QUERY/PREPARE/EXECUTE metadata-only 1차 pipeline, prepared id hash 기반 execute fingerprint correlation, 기본 off. 2026-06-18 synthetic CQL optional smoke/overhead gate/60초 short soak와 live Cassandra optional smoke/overhead gate 통과 | operation, query fingerprint 또는 prepared execution marker fallback, capped keyspace/table, status, latency |
+| `cassandra` | Cassandra CQL QUERY/PREPARE/EXECUTE metadata-only 1차 pipeline, prepared id hash 기반 execute fingerprint correlation, 기본 off. 2026-06-18 synthetic CQL optional smoke/overhead gate/60초 short soak와 live Cassandra optional smoke/overhead gate/60초 short soak 통과 | operation, query fingerprint 또는 prepared execution marker fallback, capped keyspace/table, status, latency |
 | `tcp` | established socket connection hint | 없음 |
 
 BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
@@ -368,7 +368,8 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 - `make demo-cassandra-live-up`으로 `cassandra-live` server와 `cassandra-live-trafficgen` raw CQL frame loop를 추가하고, `cassandra live trafficgen query count=` 로그를 기다린다. `cassandra-live-trafficgen`은 실제 Cassandra server에 native protocol v4 `STARTUP`/`QUERY` frame을 보내되, BPF frame inference와 response latency correlation을 검증하기 위해 같은 socket에서 짧은 `INSERT`/`SELECT` query와 buffered response read를 반복한다.
 - `make demo-cassandra-live-test`는 같은 smoke 기준을 `cassandra-live-trafficgen -> cassandra-live` edge에 적용해 실제 Cassandra가 `CREATE KEYSPACE`, `CREATE TABLE`, `INSERT`, `SELECT`를 accept하는 경로를 검증한다.
 - 2026-06-18 live 재검증에서 `make demo-protocol-validate PROTOCOL=cassandra-live RUN_SOAK=0`가 통과했다. smoke summary에서 `topology_protocol_counts.cassandra=3`, live CQL latency detail `CREATE`/`INSERT`/`SELECT`, `keyspace=nefi_demo`, `table=demo_items`, `status=OK`, Cassandra live overhead `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`을 확인했다.
-- live target은 Cassandra JVM 비용이 크므로 기본 선택형 demo와 분리하고, canary node와 short soak에서만 사용한다.
+- 2026-06-18 live short soak 재검증에서 `NEFI_SMOKE_OUTPUT=summary NEFI_SOAK_DURATION_SECONDS=60 RUN_SOAK=1 make demo-protocol-validate PROTOCOL=cassandra-live`가 통과했다. soak summary는 `status=pass`, restart failure 0, live Cassandra `INSERT`/`SELECT` semantic events와 `keyspace=nefi_demo`, `table=demo_items`, `status=OK` latency detail, `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`, server `hub_client_drops=0`, `store_subscriber_drops=0`을 보고했다.
+- live target은 Cassandra JVM 비용이 크므로 기본 선택형 demo와 분리하고, canary node와 short soak에서만 사용한다. 이번 live soak resource sample에서 `cassandra-live` pod는 약 712-724Mi를 사용했으므로, 이는 nefi agent overhead가 아니라 검증 workload 비용으로 별도 취급한다.
 - `make demo-cassandra-live-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-live-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-cassandra-live-down`으로 live Cassandra workload만 제거한다.
 
