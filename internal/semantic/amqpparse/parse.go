@@ -253,7 +253,7 @@ func Attributes(msg *Message) map[string]string {
 	if msg == nil {
 		return nil
 	}
-	attrs := make(map[string]string, 8)
+	attrs := make(map[string]string, 7)
 	if msg.Operation != "" {
 		attrs["method"] = msg.Operation
 	}
@@ -265,21 +265,6 @@ func Attributes(msg *Message) map[string]string {
 	}
 	if msg.RoutingKey != "" {
 		attrs["routing_key"] = msg.RoutingKey
-	}
-	if msg.CloseClass > 0 {
-		attrs["close_class_id"] = strconv.Itoa(int(msg.CloseClass))
-	}
-	if msg.CloseMethod > 0 {
-		attrs["close_method_id"] = strconv.Itoa(int(msg.CloseMethod))
-	}
-	if msg.DeliveryTag > 0 {
-		attrs["delivery_tag"] = strconv.FormatUint(msg.DeliveryTag, 10)
-	}
-	if msg.Multiple {
-		attrs["multiple"] = "true"
-	}
-	if msg.Channel > 0 {
-		attrs["channel"] = strconv.Itoa(int(msg.Channel))
 	}
 	if msg.Status != "" && msg.Status != statusObserved {
 		attrs["status"] = msg.Status

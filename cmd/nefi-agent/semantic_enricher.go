@@ -946,7 +946,7 @@ func amqpPublishConfirmMetadata(entry semanticAMQPPublishEntry, resp *amqpparse.
 }
 
 func amqpPublishAttributes(entry semanticAMQPPublishEntry, status string) map[string]string {
-	attrs := make(map[string]string, 6)
+	attrs := make(map[string]string, 5)
 	if entry.operation != "" {
 		attrs["method"] = entry.operation
 	}
@@ -956,9 +956,6 @@ func amqpPublishAttributes(entry semanticAMQPPublishEntry, status string) map[st
 	}
 	if entry.routingKey != "" {
 		attrs["routing_key"] = entry.routingKey
-	}
-	if entry.channel > 0 {
-		attrs["channel"] = strconv.Itoa(int(entry.channel))
 	}
 	if status != "" {
 		attrs["status"] = status

@@ -121,9 +121,10 @@ func TestParseBasicPublish(t *testing.T) {
 	}
 	attrs := Attributes(msg)
 	if attrs["exchange"] != "events" || attrs["routing_key"] != "tenant.order.created" ||
-		attrs["channel"] != "1" || attrs["direction"] != "producer" {
+		attrs["direction"] != "producer" {
 		t.Fatalf("attributes = %+v", attrs)
 	}
+	assertNoAMQPInternalAttributes(t, attrs)
 }
 
 func TestParseBasicDeliver(t *testing.T) {
@@ -137,9 +138,10 @@ func TestParseBasicDeliver(t *testing.T) {
 	}
 	attrs := Attributes(msg)
 	if attrs["exchange"] != "events" || attrs["routing_key"] != "tenant.order.created" ||
-		attrs["channel"] != "2" || attrs["direction"] != "consumer" {
+		attrs["direction"] != "consumer" {
 		t.Fatalf("attributes = %+v", attrs)
 	}
+	assertNoAMQPInternalAttributes(t, attrs)
 }
 
 func TestParseConfirmSelect(t *testing.T) {
@@ -173,9 +175,10 @@ func TestParseBasicAckAndNack(t *testing.T) {
 		t.Fatalf("ack = %+v", ack)
 	}
 	attrs := Attributes(ack)
-	if attrs["delivery_tag"] != "42" || attrs["multiple"] != "true" {
+	if attrs["status"] != "ACK" {
 		t.Fatalf("ack attributes = %+v", attrs)
 	}
+	assertNoAMQPInternalAttributes(t, attrs)
 
 	nack := Parse(nackFrame(2, 43, false))
 	if nack == nil {
@@ -186,6 +189,11 @@ func TestParseBasicAckAndNack(t *testing.T) {
 		nack.Status != operationNack || nack.StatusCode != 1 || !nack.Error {
 		t.Fatalf("nack = %+v", nack)
 	}
+	attrs = Attributes(nack)
+	if attrs["status"] != "NACK" || attrs["status_code"] != "1" {
+		t.Fatalf("nack attributes = %+v", attrs)
+	}
+	assertNoAMQPInternalAttributes(t, attrs)
 }
 
 func TestParseBasicReturnError(t *testing.T) {
@@ -219,12 +227,21 @@ func TestParseChannelCloseError(t *testing.T) {
 		t.Fatalf("message = %+v", msg)
 	}
 	attrs := Attributes(msg)
-	if attrs["close_class_id"] != "60" || attrs["close_method_id"] != "40" ||
-		attrs["status"] != "ERROR_404" || attrs["status_code"] != "404" {
+	if attrs["status"] != "ERROR_404" || attrs["status_code"] != "404" {
 		t.Fatalf("attributes = %+v", attrs)
 	}
+	assertNoAMQPInternalAttributes(t, attrs)
 	if strings.Contains(msg.Resource, "secret-token") || strings.Contains(attrs["status"], "secret-token") {
 		t.Fatalf("close leaked reply text: message=%+v attrs=%+v", msg, attrs)
+	}
+}
+
+func assertNoAMQPInternalAttributes(t *testing.T, attrs map[string]string) {
+	t.Helper()
+	for _, key := range []string{"channel", "delivery_tag", "multiple", "close_class_id", "close_method_id"} {
+		if _, ok := attrs[key]; ok {
+			t.Fatalf("internal AMQP attribute %q should not be exposed: %+v", key, attrs)
+		}
 	}
 }
 

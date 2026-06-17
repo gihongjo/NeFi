@@ -1363,6 +1363,17 @@ func TestSemanticEnricherAMQPConfirmAckLatency(t *testing.T) {
 	if respMD.LatencyNs != 6_500 {
 		t.Fatalf("LatencyNs = %d, want 6500", respMD.LatencyNs)
 	}
+	assertNoSemanticAttributes(t, reqMD.SemanticAttributes, "channel", "delivery_tag", "multiple")
+	assertNoSemanticAttributes(t, respMD.SemanticAttributes, "channel", "delivery_tag", "multiple")
+}
+
+func assertNoSemanticAttributes(t *testing.T, attrs map[string]string, keys ...string) {
+	t.Helper()
+	for _, key := range keys {
+		if _, ok := attrs[key]; ok {
+			t.Fatalf("semantic attribute %q should not be exposed: %+v", key, attrs)
+		}
+	}
 }
 
 func TestSemanticEnricherAMQPConfirmNackAndMultipleAck(t *testing.T) {
