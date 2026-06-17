@@ -920,7 +920,7 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		bpf_map_update_elem(&conn_state, &conn_key, &new_cs, BPF_ANY);
 	} else if (cs) {
 		struct conn_state_t new_cs = {};
-		new_cs.protocol = cs->protocol;
+		new_cs.protocol = proto;
 		new_cs.prev_count = 0;
 		bpf_map_update_elem(&conn_state, &conn_key, &new_cs, BPF_ANY);
 	}
