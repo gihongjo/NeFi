@@ -347,7 +347,7 @@ aggregator는 store를 구독하고 semantic response event를 집계한다. HTT
 - 기본 WebSocket stats window: 60초
 - endpoint stat: namespace, workload, pod, protocol, operation/resource, total, success, error, avg latency
 - edge stat: src, dst, total, success, error, protocol counts, protocol/operation/resource key set
-- edge별 method/resource key cap: 64개
+- edge별 protocol/operation/resource key cap: 64개
 - K8s metadata resolver가 있으면 endpoint stat의 `workload_name`과 edge endpoint ID는 ownerReference 기반 workload identity를 우선 사용하고, resolver가 없으면 기존 Pod 이름 heuristic fallback을 사용한다.
 
 요청 이벤트는 아직 status와 latency가 확정되지 않았기 때문에 집계에서 제외한다. response 이벤트가 들어올 때 성공률과 latency가 계산된다.

@@ -54,7 +54,7 @@ Topology UI는 edge 의미를 다음 상태로 나눠 표시한다.
 
 | 상태 | 대상 | Graph label | Panel metric 표시 |
 | --- | --- | --- | --- |
-| `semantic_metric` | `traffic_metric` edge | `HTTP`, `GRPC`, `DNS`, `REDIS`, `SQL`, `KAFKA`, `AMQP`, `NATS`, `MONGO`, `CQL`, 기타 semantic protocol label, `METRIC` | total, success, error, success rate, method/resource, latency |
+| `semantic_metric` | `traffic_metric` edge | `HTTP`, `GRPC`, `DNS`, `REDIS`, `SQL`, `KAFKA`, `AMQP`, `NATS`, `MONGO`, `CQL`, 기타 semantic protocol label, `METRIC` | total, success, error, success rate, protocol/operation/resource, latency |
 | `tcp_only` | `tcp_hint` edge | `TCP` | TCP hint count와 last seen만 표시. success/latency/method는 표시하지 않음 |
 | `metadata_only` | `service_backend` edge | `BACKEND` | service selector backend 관계만 표시. request count, success rate, latency는 표시하지 않음 |
 

@@ -195,7 +195,7 @@ Topology UI는 현재 `semantic_metric`, `tcp_only`, `metadata_only` 구분을 �
 | protocol filter | edge source filter와 별도로 protocol multi-select 또는 segmented filter 제공 |
 | edge detail | 공통 metric과 protocol-specific summary를 분리 |
 | latency panel | protocol별 operation/resource summary와 status distribution 표시 |
-| truncation 표시 | resource summary cap, sample cap, method/resource key cap을 명확히 표시 |
+| truncation 표시 | resource summary cap, sample cap, protocol/operation/resource key cap을 명확히 표시 |
 | legend | semantic protocol edge, TCP-only edge, service backend edge를 계속 구분 |
 
 UI는 server가 이미 allowlist한 `methods[].attributes`만 기대하지만, 방어적으로
@@ -209,7 +209,7 @@ detail 문자열에는 표시하지 않는다.
 - avg/p50/p95/p99 latency
 - observed_by, observation_sources
 - semantic_count, tcp_hint_count
-- method/resource count와 truncation 상태
+- protocol/operation/resource count와 truncation 상태
 
 protocol-specific detail:
 
@@ -319,7 +319,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 - parser unit test: 정상 frame, truncated frame, malformed payload, redaction.
 - HTTP/gRPC parser unit test: query string 미노출, path cap, malformed path 무시.
 - agent test: protocol filter, metadata-only 전송, sender queue drop 없음.
-- server test: generic semantic aggregation, latency summary, method/resource cap.
+- server test: generic semantic aggregation, latency summary, protocol/operation/resource cap.
 - UI test: protocol badge/filter/detail panel, truncation 표시.
 - Kubernetes smoke: 기본 protocol은 `make demo-test`, 선택형 protocol은 `make demo-<protocol>-test`; payload-free/API-WebSocket semantic attribute allowlist 확인 후 `make demo-overhead` 또는 protocol별 `*-overhead`, short soak를 실행.
 - 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory 비교.
