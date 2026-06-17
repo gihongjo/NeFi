@@ -59,6 +59,34 @@ func TestParsePrepareRequest(t *testing.T) {
 	}
 }
 
+func TestParseExecuteDoesNotExposePreparedIDOrBindValues(t *testing.T) {
+	body := []byte{
+		0, 9,
+		'p', 'r', 'e', 'p', 'a', 'r', 'e', 'd', '1',
+		0, 1, // consistency ONE
+		0x01, // values flag
+		0, 1, // one value
+		0, 0, 0, 12,
+		's', 'e', 'c', 'r', 'e', 't', '-', 'b', 'i', 'n', 'd', '1',
+	}
+	msg := Parse(cqlFrame(false, 14, opExecute, body))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Operation != "EXECUTE" || req.Resource != "prepared" || req.Keyspace != "" || req.Table != "" {
+		t.Fatalf("request = %+v", req)
+	}
+	for _, forbidden := range []string{"prepared1", "secret", "bind"} {
+		if strings.Contains(req.Operation, forbidden) ||
+			strings.Contains(req.Resource, forbidden) ||
+			strings.Contains(req.Keyspace, forbidden) ||
+			strings.Contains(req.Table, forbidden) {
+			t.Fatalf("execute metadata leaked %q: %+v", forbidden, req)
+		}
+	}
+}
+
 func TestParseCreateTableTarget(t *testing.T) {
 	msg := Parse(cqlFrame(false, 9, opQuery, cqlLongString("CREATE TABLE IF NOT EXISTS nefi_demo.demo_items (id int PRIMARY KEY, note text)")))
 	if msg == nil || msg.Request == nil {

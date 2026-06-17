@@ -300,7 +300,7 @@ Cassandra 검증도 기본 demo에 포함하지 않고 선택형 Cassandra CQL d
 - agent canary 설정에서 `enable_cassandra_semantic=true`를 명시적으로 켠다.
 - `make demo-cassandra-up`으로 Alpine 기반 `cassandra-sink`와 `cassandra-trafficgen` CQL frame loop를 추가한다.
 - `make demo-cassandra-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_CASSANDRA=1`로 CQL request/response correlation, latency sample, `query:` fingerprint detail을 요구한다.
-- parser와 agent 단위 테스트는 CQL `SELECT`, `INSERT`, `CREATE TABLE`의 keyspace/table metadata를 cap/sanitize해 추정하고, CQL 원문과 literal/bind value가 resource에 노출되지 않는지 검증한다.
+- parser와 agent 단위 테스트는 CQL `SELECT`, `INSERT`, `CREATE TABLE`의 keyspace/table metadata를 cap/sanitize해 추정하고, `EXECUTE`의 prepared id와 bind value를 `prepared` resource로만 처리해 CQL 원문과 literal/bind value가 resource/attributes에 노출되지 않는지 검증한다.
 - 이 smoke는 parser/topology의 metadata-only CQL frame capture와 request/response correlation을 검증하는 1차 단계이며, 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
 - `make demo-cassandra-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-cassandra-down`으로 Cassandra CQL demo workload만 제거한다.
