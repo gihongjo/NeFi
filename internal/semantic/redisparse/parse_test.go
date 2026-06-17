@@ -88,6 +88,22 @@ func TestParseTruncatedArrayRequest(t *testing.T) {
 	}
 }
 
+func TestParseHeaderOnlyArrayIsIgnored(t *testing.T) {
+	if msg := Parse([]byte("*3\r\n")); msg != nil {
+		t.Fatalf("Parse() = %+v, want nil for header-only array", msg)
+	}
+}
+
+func TestParseArrayResponseSummary(t *testing.T) {
+	msg := Parse([]byte("*2\r\n+first\r\n+second\r\n"))
+	if msg == nil || msg.Response == nil {
+		t.Fatalf("Parse() = %+v, want response", msg)
+	}
+	if msg.Response.Status != "ARRAY" || !msg.Response.Truncated {
+		t.Fatalf("response = %+v, want truncated ARRAY", msg.Response)
+	}
+}
+
 func TestParseAmbiguousUnknownArrayIsIgnored(t *testing.T) {
 	msg := Parse([]byte("*2\r\n$3\r\nfoo\r\n$3\r\nbar\r\n"))
 	if msg != nil {

@@ -92,6 +92,9 @@ func parseArray(payload []byte) *Message {
 		truncated = true
 	}
 	if len(items) == 0 {
+		if off >= len(payload) {
+			return nil
+		}
 		return &Message{Response: &Response{Status: "ARRAY", Truncated: true}}
 	}
 
