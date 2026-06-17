@@ -13,7 +13,7 @@ nefi의 목표는 Kubernetes 클러스터 안의 모든 application namespace에
 - `calico*`, `kubelet`, `containerd*`, `kube-proxy`, `coredns` 같은 핵심 프로세스는 기본 deny한다.
 - HTTP/gRPC semantic metric은 수집하지만, gRPC uprobe는 opt-in workload에만 붙인다.
 - OpenSSL/Go TLS uprobe는 코드상 존재하지만 Kubernetes manifest에서는 기본 비활성화 상태다. 현재 MVP의 기본 topology metric 경로에는 포함되지 않는다.
-- HTTP/HTTP2/gRPC semantic metadata는 agent가 구조화 필드로 생성한다. raw payload forwarding은 기본 배포에서 비활성화하며, server collector의 payload parser는 compatibility와 parser 회귀 확인용 fallback이다.
+- HTTP/HTTP2/gRPC semantic metadata는 agent가 구조화 필드로 생성한다. raw payload forwarding은 기본 배포에서 비활성화하며, server collector의 payload parser는 metadata가 없는 compatibility/parser 회귀 확인용 fallback이다.
 
 ## 전체 구조
 
@@ -72,7 +72,7 @@ Web UI
 | `internal/agent/policy` | namespace/process 기반 trace 허용 정책을 평가한다. |
 | `internal/agent/grpc` | agent에서 server로 `TraceEvent`를 client-streaming gRPC로 전송한다. agent-side semantic metadata를 구조화 필드로 전달하고 raw payload forwarding은 기본 비활성화한다. |
 | `internal/server/app` | server 컴포넌트 조립과 생명주기 관리. |
-| `internal/server/collector` | agent stream 수신, agent-side metadata 보정, compatibility payload fallback, payload 제거, store 기록을 담당한다. |
+| `internal/server/collector` | agent stream 수신, agent-side metadata 보정, metadata가 없는 compatibility payload fallback, payload 제거, store 기록을 담당한다. |
 | `internal/server/store` | server의 단일 event source 인터페이스. |
 | `internal/server/store/memory` | 인메모리 ring buffer store 구현. |
 | `internal/server/connstore` | TCP-only connection hint edge를 TTL 기반으로 유지한다. |
@@ -303,7 +303,7 @@ collector는 agent stream에서 메시지를 읽고 종류별로 처리한다.
 
 - telemetry message: agent registry에만 기록한다.
 - connection hint: connstore에 기록하고 store에는 넣지 않는다.
-- trace event: agent-side metadata를 보정하고, payload가 있는 compatibility/debug 이벤트는 fallback parser로 보강한 뒤 payload를 제거하고 memory store에 넣는다.
+- trace event: agent-side metadata를 우선 신뢰하고, metadata가 없으면서 payload가 있는 compatibility/debug 이벤트만 fallback parser로 보강한 뒤 payload를 제거하고 memory store에 넣는다.
 
 HTTP/1.x fallback 보강:
 
@@ -325,7 +325,7 @@ Go gRPC header uprobe fallback 보강:
 3. `grpc-status`는 response로 보고 stream cache에서 path와 request timestamp를 꺼낸다.
 4. path와 status가 있는 response event가 aggregator 입력이 된다.
 
-기본 배포에서는 agent가 payload를 보내지 않으므로 server는 구조화 metadata만 받는다. `--send-payload=true`로 들어온 compatibility/debug 이벤트도 collector가 `event.Payload = nil`로 제거하므로 REST `/events`와 WebSocket history에는 payload가 나오지 않는다.
+기본 배포에서는 agent가 payload를 보내지 않으므로 server는 구조화 metadata만 받는다. `--send-payload=true`로 들어온 compatibility/debug 이벤트도 agent-side metadata가 있으면 payload parser를 건너뛰고, store 저장 전 collector가 `event.Payload = nil`로 제거하므로 REST `/events`와 WebSocket history에는 payload가 나오지 않는다.
 
 ### 3. memory store
 
@@ -481,7 +481,7 @@ nefi는 다음 방식으로 Kubernetes 클러스터 오버헤드를 줄인다.
 
 현재 MVP 기준으로 남아 있는 설계상 한계는 다음과 같다.
 
-- HTTP/HTTP2/gRPC semantic metadata는 agent-side에서 생성되지만, server collector에는 compatibility/debug용 fallback payload parser가 아직 남아 있다. cluster 검증 후 이 fallback 경로를 유지할지 제거할지 결정해야 한다.
+- HTTP/HTTP2/gRPC semantic metadata는 agent-side에서 생성되며, server collector에는 metadata가 없는 compatibility/debug 이벤트용 fallback payload parser가 아직 남아 있다. cluster 검증 후 이 fallback 경로를 유지할지 제거할지 결정해야 한다.
 - store가 인메모리이므로 server 재시작 시 history와 집계 상태가 사라진다.
 - Go gRPC uprobe는 Go build info와 ELF symbol table에 의존한다. stripped binary 또는 함수 symbol mismatch에서는 attach가 실패하거나 retry pending이 남을 수 있다. agent는 실패를 `stripped_binary`, `symbol_not_found`, `permission_denied`, `file_missing`, `invalid_elf`, `unsupported_runtime`, `attach_failed` 같은 reason으로 분류하고 `/api/v1/agents`에 `namespace/workload` 단위 target status를 노출한다. host `/proc` path는 API에 노출하지 않고 agent 로그에만 남긴다. 방어적으로 server API도 telemetry diagnostic 문자열과 target/reason의 `/proc/<pid>/...` 경로를 `[redacted-proc-path]`로 치환한다.
 - HTTP/2 socket parser는 best-effort다. Go gRPC uprobe가 opt-in workload에서 더 정확한 method/status/latency 경로다.

@@ -60,7 +60,7 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 
 - 기본 manifest는 `--send-payload=true`를 사용하지 않는다.
 - agent sender는 `SendPayload=false`일 때 `TraceEvent.Payload`를 전송하지 않는다.
-- collector는 compatibility/debug payload가 들어와도 store 저장 전 `Payload`를 제거한다.
+- collector는 agent-side metadata를 우선 신뢰하며, compatibility/debug payload가 들어와도 metadata가 있으면 payload parser를 건너뛰고 store 저장 전 `Payload`를 제거한다.
 - `/api/v1/events`와 `/ws` serialization에는 payload 필드가 없다.
 
 남은 주의점:
