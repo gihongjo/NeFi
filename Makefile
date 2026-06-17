@@ -553,7 +553,7 @@ help:
 	@echo "  make ci-k8s-check-scripts        Test Kubernetes check script validation without a cluster"
 	@echo "  make ci-roadmap                  Validate improvement roadmap structure and independent axes"
 	@echo "  make ci-security-privacy         Validate payload-free and redacted diagnostic exposure"
-	@echo "  make ci-protocol-semantics       Validate protocol registry and semantic parser/enricher paths"
+	@echo "  make ci-protocol-semantics       Validate protocol registry and host-safe semantic paths"
 	@echo "  make ci-ui-topology              Validate topology UI edge semantics and production build"
 	@echo "  make ci-ui-audit                 Run npm audit for UI dependencies"
 	@echo "  make ci-build                    Build agent/server images locally without pushing"
