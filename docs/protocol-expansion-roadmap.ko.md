@@ -42,8 +42,8 @@ BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
 | 3 | MySQL | metadata-only semantic pipeline 1차 연결, `--enable-sql-semantic` 기본 off |
 | 4 | CQL | metadata-only semantic pipeline 1차 연결, `--enable-cassandra-semantic` 기본 off |
 | 5 | PgSQL | metadata-only semantic pipeline 1차 연결, `--enable-sql-semantic` 기본 off |
-| 6 | DNS | metadata-only semantic pipeline 1차 연결, demo/soak 검증 필요 |
-| 7 | Redis | metadata-only semantic pipeline 1차 연결, demo/soak 검증 필요 |
+| 6 | DNS | metadata-only semantic pipeline 1차 연결, 기본 demo smoke와 `demo-soak` 기준에 포함 |
+| 7 | Redis | metadata-only semantic pipeline 1차 연결, 기본 demo smoke와 `demo-soak` 기준에 포함 |
 | 8 | NATS | metadata-only semantic pipeline 1차 연결, `--enable-nats-semantic` 기본 off |
 | 9 | Mongo | metadata-only semantic pipeline 1차 연결, `--enable-mongo-semantic` 기본 off |
 | 10 | Kafka | Produce legacy/flexible frame metadata-only semantic pipeline 1차 연결, `--enable-kafka-semantic` 기본 off |
@@ -288,7 +288,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 - agent test: protocol filter, metadata-only 전송, sender queue drop 없음.
 - server test: generic semantic aggregation, latency summary, method/resource cap.
 - UI test: protocol badge/filter/detail panel, truncation 표시.
-- Kubernetes smoke: protocol별 demo workload 추가 후 `make demo-test`, `make demo-overhead`, short soak.
+- Kubernetes smoke: 기본 protocol은 `make demo-test`, 선택형 protocol은 `make demo-<protocol>-test`; 이후 `make demo-overhead` 또는 protocol별 `*-overhead`, short soak를 실행.
 - 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory 비교.
 - system/CNI namespace exclusion 유지 확인.
 
@@ -300,6 +300,6 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 - protocol-specific metadata가 redaction/cap 정책을 통과한다.
 - TCP-only fallback과 semantic edge 병합이 기존 UI 의미 구분을 깨지 않는다.
 - `/api/v1/topology`, `/api/v1/topology/edge/latency`, `/ws`에서 protocol label과 summary가 일관된다.
-- `make demo-overhead`와 short soak에서 drop/reserve failure delta가 0이다.
+- `make demo-overhead` 또는 protocol별 `*-overhead`, short soak에서 drop/reserve failure delta가 0이다.
 - canary에서 CPU/memory budget을 초과하지 않는다.
 - 문서, topology edge matrix, troubleshooting, user guide가 같은 protocol 상태를 설명한다.
