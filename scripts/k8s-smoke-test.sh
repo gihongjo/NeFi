@@ -735,6 +735,7 @@ FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS = {
     "record_payload",
     "value",
 }
+MAX_SEMANTIC_FIELD_VALUE_LEN = 259
 
 
 def semantic_attributes_clean(message):
@@ -750,6 +751,8 @@ def semantic_attributes_clean(message):
         text = str(value)
         if any(fragment in text for fragment in FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
             return False
+        if len(text) > MAX_SEMANTIC_FIELD_VALUE_LEN:
+            return False
     return True
 
 
@@ -762,6 +765,8 @@ def semantic_fields_clean(message):
             continue
         text = str(value)
         if any(fragment in text for fragment in FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
+            return False
+        if len(text) > MAX_SEMANTIC_FIELD_VALUE_LEN:
             return False
     return True
 
