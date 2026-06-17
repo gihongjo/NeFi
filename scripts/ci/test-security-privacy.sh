@@ -26,6 +26,9 @@ require_text internal/server/api/handler_test.go "TestGetEventsDoesNotExposePayl
 require_text internal/server/hub/hub_test.go "TestMarshalEventDoesNotExposePayload"
 require_text internal/agent/grpc/sender_test.go "TestSenderSendsMetadataWithoutPayloadByDefault"
 require_text internal/server/collector/collector_test.go "TestProcessTraceEventStripsPayloadBeforeStore"
+require_text internal/server/collector/collector_test.go "TestEnrichHTTP_PreservesAgentSideMetadataOverPayload"
+require_text internal/server/collector/collector_test.go "TestEnrichGRPC_PreservesAgentSideMetadataOverPayload"
+require_text internal/server/collector/collector_test.go "TestEnrichGRPCHeader_PreservesAgentSideMetadataOverPayload"
 
 echo "[ci] security/privacy tests cover /api/v1/agents diagnostic redaction"
 require_text internal/server/api/handler.go "redactDiagnosticString"
