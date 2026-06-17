@@ -163,6 +163,77 @@ print(json.dumps(summary, indent=2, sort_keys=True))
 PY
 }
 
+print_soak_summary() {
+  python3 - "$before_restarts" "$after_restarts" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$RUN_SMOKE" "$SMOKE_WAIT_SECONDS" "$SMOKE_OUTPUT" "$OVERHEAD_OUTPUT" "$OVERHEAD_PROTOCOL" "$RESTART_NAMESPACES" "$SMOKE_EXPECT_SQL" "$SMOKE_EXPECT_KAFKA" "$SMOKE_EXPECT_AMQP" "$SMOKE_EXPECT_NATS" "$SMOKE_EXPECT_MONGO" "$SMOKE_EXPECT_CASSANDRA" "$SMOKE_CASSANDRA_SRC" "$SMOKE_CASSANDRA_DST_CONTAINS" <<'PY'
+import json
+import sys
+
+
+def boolish(value):
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def maybe_int(value):
+    try:
+        return int(value)
+    except ValueError:
+        return value
+
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    before = json.load(f)
+with open(sys.argv[2], "r", encoding="utf-8") as f:
+    after = json.load(f)
+
+restart_failures = []
+for key, after_count in sorted(after.items()):
+    before_count = int(before.get(key, 0))
+    after_count = int(after_count)
+    if after_count > before_count:
+        restart_failures.append({
+            "container": key,
+            "before": before_count,
+            "after": after_count,
+            "delta": after_count - before_count,
+        })
+
+summary = {
+    "status": "pass",
+    "protocol": sys.argv[9],
+    "duration_seconds": maybe_int(sys.argv[3]),
+    "max_drop_delta": maybe_int(sys.argv[4]),
+    "restart_namespaces": [ns.strip() for ns in sys.argv[10].split(",") if ns.strip()],
+    "restart_check": {
+        "checked_containers": len(after),
+        "failures": restart_failures,
+    },
+    "smoke": {
+        "enabled": sys.argv[5] != "0",
+        "wait_seconds": maybe_int(sys.argv[6]),
+        "output": sys.argv[7],
+        "expectations": {
+            "sql": boolish(sys.argv[11]),
+            "kafka": boolish(sys.argv[12]),
+            "amqp": boolish(sys.argv[13]),
+            "nats": boolish(sys.argv[14]),
+            "mongo": boolish(sys.argv[15]),
+            "cassandra": boolish(sys.argv[16]),
+        },
+        "cassandra_source": sys.argv[17],
+        "cassandra_target_contains": sys.argv[18],
+    },
+    "overhead": {
+        "output": sys.argv[8],
+        "protocol": sys.argv[9],
+    },
+    "failures": restart_failures,
+}
+
+print("[soak] summary")
+print(json.dumps(summary, indent=2, sort_keys=True))
+PY
+}
+
 echo "[soak] duration=${DURATION_SECONDS}s max_drop_delta=${MAX_DROP_DELTA}"
 echo "[soak] restart namespaces=${RESTART_NAMESPACES}"
 echo "[soak] run_smoke=${RUN_SMOKE} smoke_wait=${SMOKE_WAIT_SECONDS}s smoke_output=${SMOKE_OUTPUT}"
@@ -190,5 +261,6 @@ collect_restarts >"$after_restarts"
 compare_restarts
 print_resources
 run_smoke_check "after"
+print_soak_summary
 
 echo "[soak] PASS"

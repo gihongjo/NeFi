@@ -289,6 +289,10 @@ require_invalid_output_mode \
 echo "[ci] soak script forwards protocol overhead context"
 require_text scripts/k8s-soak-test.sh 'NEFI_SOAK_OVERHEAD_PROTOCOL'
 require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL"'
+require_text scripts/k8s-soak-test.sh 'print_soak_summary'
+require_text scripts/k8s-soak-test.sh '"protocol": sys.argv[9]'
+require_text scripts/k8s-soak-test.sh '"restart_check"'
+require_text scripts/k8s-soak-test.sh '"expectations"'
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=base"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=sql"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=kafka"

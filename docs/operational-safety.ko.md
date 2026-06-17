@@ -133,6 +133,11 @@ PostgreSQL/MySQL, AMQP, NATS, MongoDB, Cassandra CQL도 같은 패턴의
 live Cassandra 검증은 `demo-cassandra-live-*` target을 사용하며, JVM 비용이
 크므로 canary node와 짧은 soak에서만 실행한다.
 
+soak가 통과하면 마지막에 structured summary를 출력한다. 이 summary에는
+`protocol`, `smoke.expectations`, `overhead.protocol`, `restart_check`가
+포함되어 protocol별 canary evidence를 나중에 비교할 때 어떤 검증을 수행했는지
+확인할 수 있다.
+
 환경변수:
 
 - `NEFI_SOAK_DURATION_SECONDS`: 기본 1800초
