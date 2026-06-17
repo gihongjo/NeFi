@@ -310,6 +310,16 @@ EVENT_PROTOCOL_LABELS = {
     14: "grpc_header",
 }
 
+OPTIONAL_PROTOCOL_SAMPLES = (
+    ("postgresql", 5),
+    ("mysql", 3),
+    ("kafka", 10),
+    ("amqp", 12),
+    ("nats", 8),
+    ("mongodb", 9),
+    ("cassandra", 4),
+)
+
 
 def sorted_counts(counts):
     return {key: counts[key] for key in sorted(counts)}
@@ -415,6 +425,13 @@ def protocol_event_samples(events, protocol_name, protocol_number, limit):
         if len(out) >= limit:
             break
     return out
+
+
+def protocol_event_sample_map(events, limit):
+    return {
+        protocol_name: protocol_event_samples(events, protocol_name, protocol_number, limit)
+        for protocol_name, protocol_number in OPTIONAL_PROTOCOL_SAMPLES
+    }
 
 
 def summarize_agent_telemetry(agents_resp):
@@ -524,6 +541,7 @@ def summarize_smoke(last):
         "sample_service_backend_edge": summarize_edge((last.get("service_backend_edges") or [None])[0]),
         "sample_grpc_paths": unique_limited(last.get("sample_grpc_paths") or [], 5),
         "sample_semantic_events": last.get("sample_semantic_events"),
+        "sample_protocol_events": last.get("sample_protocol_events"),
         "sample_amqp_events": last.get("sample_amqp_events"),
         "grpc_latency": last.get("grpc_latency"),
         "grpc_latency_error": last.get("grpc_latency_error"),
@@ -1306,6 +1324,7 @@ while time.time() < deadline:
             event.get("grpc_path") for event in events if event.get("grpc_path")
         ][:10],
         "sample_semantic_events": semantic_event_samples(events, 10),
+        "sample_protocol_events": protocol_event_sample_map(events, 10),
         "sample_amqp_events": protocol_event_samples(events, "amqp", 12, 10),
     }
 

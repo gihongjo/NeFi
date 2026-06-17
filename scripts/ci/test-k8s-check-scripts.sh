@@ -105,6 +105,9 @@ require_text scripts/k8s-smoke-test.sh "websocket event exposed unfiltered HTTP/
 require_text scripts/k8s-smoke-test.sh "event_protocol_counts"
 require_text scripts/k8s-smoke-test.sh "event_semantic_protocol_counts"
 require_text scripts/k8s-smoke-test.sh "topology_protocol_counts"
+require_text scripts/k8s-smoke-test.sh "OPTIONAL_PROTOCOL_SAMPLES"
+require_text scripts/k8s-smoke-test.sh "sample_protocol_events"
+require_text scripts/k8s-smoke-test.sh "sample_amqp_events"
 require_text scripts/k8s-smoke-test.sh "bpf_main_events_submitted"
 
 echo "[ci] k8s smoke script covers DNS and Redis semantic edges"
