@@ -127,7 +127,7 @@ const DEFAULT_SUMMARY_LABELS = SUMMARY_LABELS.http;
 
 const PROTOCOL_ATTRIBUTE_KEYS = {
   dns: ['qtype', 'rcode', 'truncated'],
-  redis: ['command', 'key', 'key_shape', 'status', 'truncated'],
+  redis: ['command', 'key_shape', 'key_count', 'status', 'truncated'],
   postgresql: ['operation', 'command', 'table', 'status', 'truncated'],
   mysql: ['operation', 'command', 'table', 'status', 'truncated'],
   kafka: ['api', 'direction', 'topic', 'status', 'truncated'],

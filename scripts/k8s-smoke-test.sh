@@ -306,6 +306,7 @@ def summarize_smoke(last):
             "grpc_latency_ok": bool(last.get("grpc_latency_ok")),
             "dns_edges": len(last.get("dns_edges") or []),
             "redis_edges": len(last.get("redis_edges") or []),
+            "redis_detail_ok": bool(last.get("redis_detail_ok")),
             "postgres_edges": len(last.get("postgres_edges") or []),
             "postgres_latency_ok": bool(last.get("postgres_latency_ok")),
             "mysql_edges": len(last.get("mysql_edges") or []),
@@ -338,6 +339,7 @@ def summarize_smoke(last):
         "sample_grpc_edge": summarize_edge((last.get("grpc_edges") or [None])[0]),
         "sample_dns_edge": summarize_edge((last.get("dns_edges") or [None])[0]),
         "sample_redis_edge": summarize_edge((last.get("redis_edges") or [None])[0]),
+        "redis_detail": last.get("redis_detail"),
         "sample_postgres_edge": summarize_edge((last.get("postgres_edges") or [None])[0]),
         "sample_mysql_edge": summarize_edge((last.get("mysql_edges") or [None])[0]),
         "sample_kafka_edge": summarize_edge((last.get("kafka_edges") or [None])[0]),
@@ -402,6 +404,23 @@ def is_redis_edge(edge):
     total = edge.get("total") or 0
     redis_source = src == f"{demo_ns}/redis-trafficgen" and "redis" in dst
     return redis_source and total > 0 and has_semantic_summary(edge, "redis")
+
+
+def is_redis_detail(detail):
+    if not detail or (detail.get("sample_count") or 0) <= 0:
+        return False
+    for method in detail.get("methods") or []:
+        attrs = method.get("attributes") or {}
+        if (
+            method.get("protocol") == "redis"
+            and (method.get("method") or "")
+            and (method.get("path") or "").startswith(("key:", "keys:", "(no-key)"))
+            and attrs.get("command")
+            and attrs.get("key_shape")
+            and (method.get("total") or 0) > 0
+        ):
+            return True
+    return False
 
 
 def is_postgres_edge(edge):
@@ -890,6 +909,9 @@ while time.time() < deadline:
     grpc_latency = None
     grpc_latency_ok = False
     grpc_latency_error = ""
+    redis_detail = None
+    redis_detail_ok = False
+    redis_detail_error = ""
     postgres_latency = None
     postgres_latency_ok = False
     postgres_latency_error = ""
@@ -917,6 +939,12 @@ while time.time() < deadline:
             grpc_latency_ok = is_grpc_latency_detail(grpc_latency)
         except Exception as exc:
             grpc_latency_error = str(exc)
+    if redis_edges:
+        try:
+            redis_detail = fetch_edge_latency(redis_edges[0])
+            redis_detail_ok = is_redis_detail(redis_detail)
+        except Exception as exc:
+            redis_detail_error = str(exc)
     if postgres_edges:
         try:
             postgres_latency = fetch_edge_latency(postgres_edges[0])
@@ -972,6 +1000,9 @@ while time.time() < deadline:
         "grpc_latency": summarize_grpc_latency(grpc_latency),
         "dns_edges": dns_edges[:5],
         "redis_edges": redis_edges[:5],
+        "redis_detail_ok": redis_detail_ok,
+        "redis_detail_error": redis_detail_error,
+        "redis_detail": summarize_sql_latency(redis_detail),
         "postgres_edges": postgres_edges[:5],
         "postgres_latency_ok": postgres_latency_ok,
         "postgres_latency_error": postgres_latency_error,
@@ -1023,6 +1054,7 @@ while time.time() < deadline:
         and grpc_latency_ok
         and dns_edges
         and redis_edges
+        and redis_detail_ok
         and (
             not expect_sql
             or (

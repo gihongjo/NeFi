@@ -22,7 +22,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 | `TM-HTTP-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `http` | 있음 | 없음 | HTTP total/success/error/method_count/latency |
 | `TM-GRPC-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `grpc` | 있음 | 없음 | gRPC status/path/latency, pending status 제외 |
 | `TM-DNS-SERVER` | workload -> workload/service/external_ip | `traffic_metric` | `metrics` | `dns` | 있음 | 선택 | DNS qtype/rcode/capped query summary, request-only event 제외 |
-| `TM-REDIS-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `redis` | 있음 | 선택 | Redis command/OK/ERR/redacted key shape, value/key 원문 미노출 |
+| `TM-REDIS-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `redis` | 있음 | 선택 | Redis command/OK/ERR/redacted `key_shape`/`key_count`, value/key 원문 미노출 |
 | `TM-SQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `postgresql` 또는 `mysql` | 있음 | 선택 | SQL operation/query fingerprint/table/status, SQL 원문/bind value 미노출, 기본 off gate |
 | `TM-KAFKA-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `kafka` | 있음 | 선택 | Kafka api/topic/error summary, record payload/key/value 미노출, 기본 off gate |
 | `TM-MESSAGING-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `amqp` 또는 `nats` | 있음 | 선택 | AMQP publish/deliver/return/close summary, return/close error status, confirm-mode Ack/Nack latency, NATS pub/sub/msg/request summary와 request-reply latency, message body 미노출, 기본 off gate |

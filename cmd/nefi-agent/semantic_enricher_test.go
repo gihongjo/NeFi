@@ -762,7 +762,9 @@ func TestSemanticEnricherRedisResponseLatency(t *testing.T) {
 		reqMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("request metadata = %+v", reqMD)
 	}
-	if reqMD.SemanticAttributes["command"] != "SET" || reqMD.SemanticAttributes["key_count"] != "1" {
+	if reqMD.SemanticAttributes["command"] != "SET" ||
+		reqMD.SemanticAttributes["key_shape"] != "key:len<=32" ||
+		reqMD.SemanticAttributes["key_count"] != "1" {
 		t.Fatalf("request attributes = %+v", reqMD.SemanticAttributes)
 	}
 
@@ -784,7 +786,10 @@ func TestSemanticEnricherRedisResponseLatency(t *testing.T) {
 	if respMD.LatencyNs != 7_500 {
 		t.Fatalf("LatencyNs = %d, want 7500", respMD.LatencyNs)
 	}
-	if respMD.SemanticAttributes["command"] != "SET" || respMD.SemanticAttributes["status"] != "OK" {
+	if respMD.SemanticAttributes["command"] != "SET" ||
+		respMD.SemanticAttributes["key_shape"] != "key:len<=32" ||
+		respMD.SemanticAttributes["key_count"] != "1" ||
+		respMD.SemanticAttributes["status"] != "OK" {
 		t.Fatalf("response attributes = %+v", respMD.SemanticAttributes)
 	}
 }

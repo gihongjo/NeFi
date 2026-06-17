@@ -309,7 +309,7 @@ assert.equal(protocolSummaryLabels(['cassandra', 'tcp']).cap, 'CQL operation/res
 
 const attributeCases = [
   ['dns', { qtype: 'A', rcode: 'NOERROR', raw_packet: 'secret' }, 'qtype=A · rcode=NOERROR'],
-  ['redis', { command: 'GET', key_shape: 'key:*', status: 'OK', value: 'secret' }, 'command=GET · key_shape=key:* · status=OK'],
+  ['redis', { command: 'GET', key_shape: 'key:*', key_count: '1', key: 'raw-key', status: 'OK', value: 'secret' }, 'command=GET · key_shape=key:* · key_count=1 · status=OK'],
   ['postgresql', { operation: 'SELECT', table: 'orders', status: 'OK', query: 'SELECT secret' }, 'operation=SELECT · table=orders · status=OK'],
   ['mysql', { command: 'COM_QUERY', table: 'orders', status: 'OK', query: 'SELECT secret' }, 'command=COM_QUERY · table=orders · status=OK'],
   ['kafka', { api: 'PRODUCE', direction: 'producer', topic: 'orders', payload: 'secret', key: 'tenant' }, 'api=PRODUCE · direction=producer · topic=orders'],
@@ -321,7 +321,7 @@ const attributeCases = [
 for (const [protocol, attrs, want] of attributeCases) {
   const got = protocolAttributesText(protocol, attrs);
   assert.equal(got, want, protocol);
-  assert.doesNotMatch(got, /secret|token|payload|body|document|query|headers|filter|raw_packet/);
+  assert.doesNotMatch(got, /secret|token|payload|body|document|query|headers|filter|raw_packet|raw-key|value/);
 }
 assert.equal(protocolAttributesText('unknown', { token: 'secret' }), '');
 

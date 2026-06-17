@@ -76,6 +76,8 @@ require_text scripts/k8s-smoke-test.sh "Redis semantic edge"
 require_text scripts/k8s-smoke-test.sh "dns_remote_endpoint_allowed"
 require_text scripts/k8s-smoke-test.sh "dns-trafficgen"
 require_text scripts/k8s-smoke-test.sh "redis-trafficgen"
+require_text scripts/k8s-smoke-test.sh "redis_detail_ok"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("key_shape")'
 
 echo "[ci] k8s smoke script supports optional SQL semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_SQL"

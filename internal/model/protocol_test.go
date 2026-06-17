@@ -170,7 +170,7 @@ func TestSemanticProtocolAttributeKeys(t *testing.T) {
 		{SemanticProtocolHTTP, nil},
 		{SemanticProtocolGRPC, nil},
 		{SemanticProtocolDNS, []string{"qtype", "rcode", "truncated"}},
-		{SemanticProtocolRedis, []string{"command", "key", "key_shape", "status", "truncated"}},
+		{SemanticProtocolRedis, []string{"command", "key_shape", "key_count", "status", "truncated"}},
 		{SemanticProtocolPostgreSQL, []string{"operation", "command", "table", "status", "truncated"}},
 		{SemanticProtocolMySQL, []string{"operation", "command", "table", "status", "truncated"}},
 		{SemanticProtocolKafka, []string{"api", "direction", "topic", "status", "truncated"}},
@@ -256,6 +256,23 @@ func TestFilterSemanticProtocolAttributes(t *testing.T) {
 	}
 	if got := FilterSemanticProtocolAttributes(SemanticProtocolHTTP, map[string]string{"body": "secret"}); got != nil {
 		t.Fatalf("HTTP semantic attributes should be filtered by default: %+v", got)
+	}
+
+	redis := FilterSemanticProtocolAttributes(SemanticProtocolRedis, map[string]string{
+		"command":   "GET",
+		"key":       "tenant:raw-key",
+		"key_shape": "key:len<=16",
+		"key_count": "1",
+		"value":     "secret-value",
+	})
+	if redis["command"] != "GET" || redis["key_shape"] != "key:len<=16" || redis["key_count"] != "1" {
+		t.Fatalf("redis allowed attributes were not preserved: %+v", redis)
+	}
+	if _, ok := redis["key"]; ok {
+		t.Fatalf("redis raw key should be filtered: %+v", redis)
+	}
+	if _, ok := redis["value"]; ok {
+		t.Fatalf("redis value should be filtered: %+v", redis)
 	}
 }
 

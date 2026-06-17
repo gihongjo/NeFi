@@ -23,7 +23,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `http` | HTTP/1.x request/response metadata | method, path, status, latency |
 | `grpc` | HTTP/2/gRPC 또는 Go gRPC uprobe metadata | gRPC path, status, latency |
 | `dns` | DNS request/response metadata-only 1차 pipeline | qtype, capped query name, rcode, latency |
-| `redis` | Redis RESP metadata-only 1차 pipeline | command, redacted key shape, OK/ERR, latency |
+| `redis` | Redis RESP metadata-only 1차 pipeline | command, redacted `key_shape`, `key_count`, OK/ERR, latency |
 | `postgresql` | PostgreSQL simple query metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, capped table metadata, SQLSTATE, latency |
 | `mysql` | MySQL COM_QUERY metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, capped table metadata, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
@@ -152,7 +152,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 | Protocol | 수집 metadata | 금지 데이터 | Edge/시각화 | 주요 난이도 |
 | --- | --- | --- | --- | --- |
 | DNS | redacted query name, qtype, rcode, latency | full packet, raw domain list 무제한 저장 | workload -> DNS server edge detail에 query summary 표시. domain node는 후순위 | UDP/TCP DNS 처리, query cardinality |
-| Redis | command, redacted key shape, OK/ERR, latency | value, full key 원문, MONITOR payload | workload -> redis edge에 command summary 표시 | pipelining, RESP partial frame |
+| Redis | command, redacted `key_shape`, key count, OK/ERR, latency | value, full key 원문, MONITOR payload | workload -> redis edge에 command/key_shape summary 표시 | pipelining, RESP partial frame |
 | PostgreSQL | operation, normalized query fingerprint, optional table, SQLSTATE, latency | SQL 원문, bind value | workload -> database edge에 operation/fingerprint summary 표시 | startup/auth, prepared statement, response mapping |
 | MySQL | command, normalized query fingerprint, optional table, error code, latency | SQL 원문, bind value | PostgreSQL과 같은 SQL summary UI 사용 | packet split, prepared statement |
 | Kafka | api key, topic, producer/consumer 방향, error code, latency | record payload, key/value | workload -> broker edge 우선. topic virtual node는 후순위 | correlation id, batching, topic cardinality |

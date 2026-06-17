@@ -535,6 +535,9 @@ func redisRequestAttributes(req *redisparse.Request) map[string]string {
 	if req.Command != "" {
 		attrs["command"] = req.Command
 	}
+	if req.Resource != "" {
+		attrs["key_shape"] = req.Resource
+	}
 	if req.KeyCount > 0 {
 		attrs["key_count"] = strconv.Itoa(req.KeyCount)
 	}
@@ -551,6 +554,9 @@ func redisResponseAttributes(entry semanticRedisEntry, resp *redisparse.Response
 	attrs := make(map[string]string, 4)
 	if entry.operation != "" {
 		attrs["command"] = entry.operation
+	}
+	if entry.resource != "" {
+		attrs["key_shape"] = entry.resource
 	}
 	if entry.keyCount > 0 {
 		attrs["key_count"] = strconv.Itoa(entry.keyCount)

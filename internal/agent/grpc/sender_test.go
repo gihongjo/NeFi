@@ -130,6 +130,27 @@ func TestSenderSendsExpandedSemanticMetadataWithoutPayload(t *testing.T) {
 		wantResult model.SemanticResult
 	}{
 		{
+			name:     "redis",
+			protocol: model.ProtoRedis,
+			semantic: EventMetadata{
+				SemanticProtocol:  model.SemanticProtocolRedis,
+				SemanticOperation: "GET",
+				SemanticResource:  "key:len<=16",
+				SemanticStatus:    "OK",
+				SemanticResult:    model.SemanticResultSuccess,
+				SemanticAttributes: map[string]string{
+					"command":   "GET",
+					"key_shape": "key:len<=16",
+					"key_count": "1",
+					"status":    "OK",
+					"key":       "raw-key",
+					"value":     "secret",
+				},
+			},
+			wantAttrs:  map[string]string{"command": "GET", "key_shape": "key:len<=16", "key_count": "1", "status": "OK"},
+			wantResult: model.SemanticResultSuccess,
+		},
+		{
 			name:     "postgresql",
 			protocol: model.ProtoPgSQL,
 			semantic: EventMetadata{
