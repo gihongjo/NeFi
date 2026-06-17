@@ -195,7 +195,7 @@ policy 평가 흐름:
 4. `close`에서 socket 관련 map 상태를 정리한다.
 5. ring buffer에 `data_event_t`를 제출한다.
 
-agent 이벤트 루프는 protocol registry를 기준으로 이벤트를 server에 보낸다. HTTP/1.x, HTTP/2/gRPC, DNS, Redis, TLS, Go gRPC header는 기본 경로에 포함된다. PostgreSQL/MySQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL은 각각의 `enable_*_semantic` flag가 켜진 agent에서만 user-space filter와 BPF `protocol_enable_mask`에 포함된다.
+agent 이벤트 루프는 protocol registry를 기준으로 server 전송 대상을 결정한다. HTTP/1.x, HTTP/2/gRPC, DNS, Redis, TLS, Go gRPC header는 기본 경로에 포함된다. PostgreSQL/MySQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL은 각각의 `enable_*_semantic` flag가 켜진 agent에서만 user-space filter와 BPF `protocol_enable_mask`에 포함된다. 다만 opt-in protocol frame 중 semantic metadata가 만들어지지 않은 control/state-only frame은 agent 내부 correlation cache 갱신에만 사용하고 server/store/API/WebSocket으로 보내지 않는다.
 
 HTTP/1.x, HTTP/2/gRPC, Go gRPC header와 DNS/Redis 이후 non-HTTP protocol은 agent에서 semantic metadata로 승격한 뒤 구조화 필드로 전송한다. 기본 배포에서는 raw payload forwarding을 사용하지 않는다. TLS uprobe 이벤트는 기능을 켠 경우에도 현재 기본 topology metric 경로가 아니며, TLS 위 protocol parsing은 plaintext parser와 redaction 정책을 먼저 검증한 뒤 별도 canary 단계에서 다룬다.
 
