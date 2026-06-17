@@ -232,6 +232,9 @@ protocol-specific detail:
 ## Demo와 검증 계획
 
 protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 둔다.
+선택형 protocol은 smoke 전에 `make demo-protocol-enable PROTOCOL=<name>`으로
+canary ConfigMap을 patch하고 agent rollout을 기다린다. 검증이 끝나면
+`make demo-protocol-disable PROTOCOL=<name>`으로 해당 flag를 원복한다.
 
 | 단계 | Demo workload | Smoke 기준 |
 | --- | --- | --- |

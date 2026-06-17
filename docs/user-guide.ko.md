@@ -173,17 +173,17 @@ flag를 켠 뒤 선택형 demo로 검증한다.
 make deploy-verify
 make deploy-diff-canary
 make deploy-canary
-kubectl -n nefi rollout restart daemonset/nefi-agent
-kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 ```
 
-그 뒤 필요한 protocol demo만 올린다.
+그 뒤 필요한 protocol flag를 켜고 demo만 올린다.
 
 ```bash
 make demo-up
+make demo-protocol-enable PROTOCOL=sql
 make demo-sql-up
 make demo-sql-test
 make demo-sql-down
+make demo-protocol-disable PROTOCOL=sql
 ```
 
 정상 기준:

@@ -105,11 +105,12 @@ canary 절차:
 
 ```bash
 # 예: Kafka semantic만 canary에서 활성화
-kubectl -n nefi patch configmap nefi-agent-config --type merge \
-  -p '{"data":{"enable_kafka_semantic":"true"}}'
-make agent-restart
+make demo-protocol-enable PROTOCOL=kafka
 make demo-test
 make demo-overhead
+
+# 검증 후 원복
+make demo-protocol-disable PROTOCOL=kafka
 ```
 
 운영 반영은 overlay 파일을 수정한 뒤 수행한다.

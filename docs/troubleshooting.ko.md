@@ -220,66 +220,80 @@ canary node에서 하나씩 켜고 선택형 demo smoke를 실행한다.
 
 ```bash
 # PostgreSQL/MySQL
+make demo-protocol-enable PROTOCOL=sql
 make demo-sql-up
 make demo-sql-test
 make demo-sql-overhead
 NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak
 make demo-sql-down
+make demo-protocol-disable PROTOCOL=sql
 
 # Kafka
+make demo-protocol-enable PROTOCOL=kafka
 make demo-kafka-up
 make demo-kafka-test
 make demo-kafka-overhead
 NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-soak
 make demo-kafka-down
+make demo-protocol-disable PROTOCOL=kafka
 
 # AMQP
+make demo-protocol-enable PROTOCOL=amqp
 make demo-amqp-up
 make demo-amqp-test
 make demo-amqp-overhead
 NEFI_SOAK_DURATION_SECONDS=60 make demo-amqp-soak
 make demo-amqp-down
+make demo-protocol-disable PROTOCOL=amqp
 
 # NATS
+make demo-protocol-enable PROTOCOL=nats
 make demo-nats-up
 make demo-nats-test
 make demo-nats-overhead
 NEFI_SOAK_DURATION_SECONDS=60 make demo-nats-soak
 make demo-nats-down
+make demo-protocol-disable PROTOCOL=nats
 
 # MongoDB
+make demo-protocol-enable PROTOCOL=mongo
 make demo-mongo-up
 make demo-mongo-test
 make demo-mongo-overhead
 NEFI_SOAK_DURATION_SECONDS=60 make demo-mongo-soak
 make demo-mongo-down
+make demo-protocol-disable PROTOCOL=mongo
 
 # Cassandra CQL
+make demo-protocol-enable PROTOCOL=cassandra
 make demo-cassandra-up
 make demo-cassandra-test
 make demo-cassandra-overhead
 NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-soak
 make demo-cassandra-down
+make demo-protocol-disable PROTOCOL=cassandra
 
 # Cassandra CQL live server/client smoke
+make demo-protocol-enable PROTOCOL=cassandra
 make demo-cassandra-live-up
 make demo-cassandra-live-test
 make demo-cassandra-live-overhead
 NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-live-soak
 make demo-cassandra-live-down
+make demo-protocol-disable PROTOCOL=cassandra
 ```
 
 사전 조건:
 
 - 기본 demo가 먼저 떠 있어야 한다: `make demo-up`
-- agent canary 설정에서 해당 flag가 `"true"`여야 한다.
+- agent canary 설정에서 해당 flag가 `"true"`여야 한다. 위 `make demo-protocol-enable PROTOCOL=<name>`이 ConfigMap patch와 agent restart를 함께 수행한다.
   - SQL: `enable_sql_semantic`
   - Kafka: `enable_kafka_semantic`
   - AMQP: `enable_amqp_semantic`
   - NATS: `enable_nats_semantic`
   - MongoDB: `enable_mongo_semantic`
   - Cassandra CQL: `enable_cassandra_semantic`
-- flag를 바꾼 뒤에는 agent를 재시작하고 rollout을 기다린다.
+- flag를 수동으로 바꾼 뒤에는 agent를 재시작하고 rollout을 기다린다.
 
 ```bash
 kubectl -n nefi rollout restart daemonset/nefi-agent

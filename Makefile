@@ -8,7 +8,7 @@
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-semantics \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
-        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down \
+        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-protocol-enable demo-protocol-disable \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
         demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
         demo-amqp-up demo-amqp-test demo-amqp-overhead demo-amqp-soak demo-amqp-down \
@@ -340,6 +340,36 @@ demo-soak:
 demo-down:
 	$(KUBECTL) delete -f deploy/demo-workloads.yaml --ignore-not-found
 
+demo-protocol-enable:
+	@case "$(PROTOCOL)" in \
+		sql|postgresql|mysql) key=enable_sql_semantic ;; \
+		kafka) key=enable_kafka_semantic ;; \
+		amqp) key=enable_amqp_semantic ;; \
+		nats) key=enable_nats_semantic ;; \
+		mongo|mongodb) key=enable_mongo_semantic ;; \
+		cassandra|cql) key=enable_cassandra_semantic ;; \
+		*) echo "unsupported PROTOCOL=$(PROTOCOL); use sql|kafka|amqp|nats|mongo|cassandra" >&2; exit 1 ;; \
+	esac; \
+	echo "[demo] enabling $(PROTOCOL) semantic via $${key} in $(KUBE_NAMESPACE)/nefi-agent-config"; \
+	$(KUBECTL) -n $(KUBE_NAMESPACE) patch configmap nefi-agent-config --type merge -p "{\"data\":{\"$${key}\":\"true\"}}"; \
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout restart daemonset/nefi-agent; \
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout status daemonset/nefi-agent --timeout=180s
+
+demo-protocol-disable:
+	@case "$(PROTOCOL)" in \
+		sql|postgresql|mysql) key=enable_sql_semantic ;; \
+		kafka) key=enable_kafka_semantic ;; \
+		amqp) key=enable_amqp_semantic ;; \
+		nats) key=enable_nats_semantic ;; \
+		mongo|mongodb) key=enable_mongo_semantic ;; \
+		cassandra|cql) key=enable_cassandra_semantic ;; \
+		*) echo "unsupported PROTOCOL=$(PROTOCOL); use sql|kafka|amqp|nats|mongo|cassandra" >&2; exit 1 ;; \
+	esac; \
+	echo "[demo] disabling $(PROTOCOL) semantic via $${key} in $(KUBE_NAMESPACE)/nefi-agent-config"; \
+	$(KUBECTL) -n $(KUBE_NAMESPACE) patch configmap nefi-agent-config --type merge -p "{\"data\":{\"$${key}\":\"false\"}}"; \
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout restart daemonset/nefi-agent; \
+	$(KUBECTL) -n $(KUBE_NAMESPACE) rollout status daemonset/nefi-agent --timeout=180s
+
 demo-sql-up:
 	$(KUBECTL) apply -f deploy/demo-sql-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/postgres --timeout=180s
@@ -570,6 +600,8 @@ help:
 	@echo "  make demo-overhead               Check agent drop/reserve-failure deltas"
 	@echo "  make demo-soak                   Run topology smoke, overhead, and restart soak checks"
 	@echo "  make demo-down                   Delete demo workloads"
+	@echo "  make demo-protocol-enable PROTOCOL=kafka    Enable optional protocol semantic flag and restart agent"
+	@echo "  make demo-protocol-disable PROTOCOL=kafka   Disable optional protocol semantic flag and restart agent"
 	@echo "  make demo-sql-up                 Apply optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL/MySQL; requires demo-up and enable_sql_semantic=true"
 	@echo "  make demo-sql-overhead           Check overhead after PostgreSQL/MySQL protocol demo traffic"
