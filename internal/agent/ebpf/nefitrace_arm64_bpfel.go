@@ -19,9 +19,6 @@ type nefiTraceArgsT struct {
 	Iov    uint64
 	Fd     uint32
 	Iovcnt uint32
-	IsIov  uint8
-	Pad    [3]uint8
-	_      [4]byte
 }
 
 type nefiTraceConnInfoT struct {
