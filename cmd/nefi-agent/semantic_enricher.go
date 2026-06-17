@@ -205,6 +205,8 @@ type semanticCQLKey struct {
 type semanticCQLEntry struct {
 	operation string
 	resource  string
+	keyspace  string
+	table     string
 	truncated bool
 	timestamp uint64
 	expiresAt time.Time
@@ -1245,6 +1247,8 @@ func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentg
 		entry := semanticCQLEntry{
 			operation: parsed.Request.Operation,
 			resource:  parsed.Request.Resource,
+			keyspace:  parsed.Request.Keyspace,
+			table:     parsed.Request.Table,
 			truncated: parsed.Request.Truncated,
 			timestamp: ev.TimestampNs,
 			expiresAt: time.Now().Add(semanticCacheTTL),
@@ -1288,9 +1292,15 @@ func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentg
 }
 
 func cqlAttributes(entry semanticCQLEntry, status string) map[string]string {
-	attrs := make(map[string]string, 3)
+	attrs := make(map[string]string, 5)
 	if entry.operation != "" {
 		attrs["operation"] = entry.operation
+	}
+	if entry.keyspace != "" {
+		attrs["keyspace"] = entry.keyspace
+	}
+	if entry.table != "" {
+		attrs["table"] = entry.table
 	}
 	if status != "" {
 		attrs["status"] = status

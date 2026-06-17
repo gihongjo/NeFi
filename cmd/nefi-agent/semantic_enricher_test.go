@@ -1604,16 +1604,18 @@ func TestSemanticEnricherCQLResponseLatency(t *testing.T) {
 		660,
 		91,
 		20_000,
-		cqlSemanticFrame(false, 7, 0x07, cqlSemanticLongString("SELECT * FROM accounts WHERE token = 'secret' AND id = 123")),
+		cqlSemanticFrame(false, 7, 0x07, cqlSemanticLongString("SELECT * FROM nefi_demo.accounts WHERE token = 'secret' AND id = 123")),
 	)
 	reqMD := enricher.enrich(req, "cql-client-abc12-def34")
 	if reqMD.SemanticProtocol != model.SemanticProtocolCassandra ||
 		reqMD.SemanticOperation != "SELECT" ||
 		!strings.HasPrefix(reqMD.SemanticResource, "query:") ||
+		reqMD.SemanticAttributes["keyspace"] != "nefi_demo" ||
+		reqMD.SemanticAttributes["table"] != "accounts" ||
 		reqMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("request metadata = %+v", reqMD)
 	}
-	for _, forbidden := range []string{"accounts", "secret", "123"} {
+	for _, forbidden := range []string{"secret", "123"} {
 		if strings.Contains(reqMD.SemanticResource, forbidden) {
 			t.Fatalf("request resource leaked %q: %q", forbidden, reqMD.SemanticResource)
 		}
@@ -1631,6 +1633,8 @@ func TestSemanticEnricherCQLResponseLatency(t *testing.T) {
 		respMD.SemanticOperation != "SELECT" ||
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticAttributes["keyspace"] != "nefi_demo" ||
+		respMD.SemanticAttributes["table"] != "accounts" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
 	}
@@ -1647,7 +1651,7 @@ func TestSemanticEnricherCQLErrorResponse(t *testing.T) {
 		661,
 		92,
 		20_000,
-		cqlSemanticFrame(false, 8, 0x09, cqlSemanticLongString("INSERT INTO accounts VALUES (1)")),
+		cqlSemanticFrame(false, 8, 0x09, cqlSemanticLongString("INSERT INTO nefi_demo.accounts VALUES (1)")),
 	)
 	_ = enricher.enrich(req, "cql-client-abc12-def34")
 

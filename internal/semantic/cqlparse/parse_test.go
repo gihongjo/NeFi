@@ -28,7 +28,7 @@ func cqlLongString(s string) []byte {
 }
 
 func TestParseQueryRequest(t *testing.T) {
-	msg := Parse(cqlFrame(false, 7, opQuery, cqlLongString("SELECT * FROM accounts WHERE token = 'secret' AND id = 123")))
+	msg := Parse(cqlFrame(false, 7, opQuery, cqlLongString("SELECT * FROM nefi_demo.accounts WHERE token = 'secret' AND id = 123")))
 	if msg == nil || msg.Request == nil {
 		t.Fatalf("Parse() = %+v, want request", msg)
 	}
@@ -36,7 +36,10 @@ func TestParseQueryRequest(t *testing.T) {
 	if req.StreamID != 7 || req.Operation != "SELECT" || !strings.HasPrefix(req.Resource, "query:") {
 		t.Fatalf("request = %+v", req)
 	}
-	for _, forbidden := range []string{"accounts", "secret", "123"} {
+	if req.Keyspace != "nefi_demo" || req.Table != "accounts" {
+		t.Fatalf("request target = keyspace:%q table:%q", req.Keyspace, req.Table)
+	}
+	for _, forbidden := range []string{"secret", "123"} {
 		if strings.Contains(req.Resource, forbidden) {
 			t.Fatalf("request resource leaked %q: %q", forbidden, req.Resource)
 		}
@@ -44,12 +47,40 @@ func TestParseQueryRequest(t *testing.T) {
 }
 
 func TestParsePrepareRequest(t *testing.T) {
-	msg := Parse(cqlFrame(false, 8, opPrepare, cqlLongString("INSERT INTO accounts VALUES (1)")))
+	msg := Parse(cqlFrame(false, 8, opPrepare, cqlLongString("INSERT INTO nefi_demo.accounts VALUES (1)")))
 	if msg == nil || msg.Request == nil {
 		t.Fatalf("Parse() = %+v, want request", msg)
 	}
 	if msg.Request.Operation != "PREPARE" || !strings.HasPrefix(msg.Request.Resource, "query:") {
 		t.Fatalf("request = %+v", msg.Request)
+	}
+	if msg.Request.Keyspace != "nefi_demo" || msg.Request.Table != "accounts" {
+		t.Fatalf("request target = keyspace:%q table:%q", msg.Request.Keyspace, msg.Request.Table)
+	}
+}
+
+func TestParseCreateTableTarget(t *testing.T) {
+	msg := Parse(cqlFrame(false, 9, opQuery, cqlLongString("CREATE TABLE IF NOT EXISTS nefi_demo.demo_items (id int PRIMARY KEY, note text)")))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	if msg.Request.Operation != "CREATE" || msg.Request.Keyspace != "nefi_demo" ||
+		msg.Request.Table != "demo_items" {
+		t.Fatalf("request = %+v", msg.Request)
+	}
+}
+
+func TestParseCapsTargetIdentifiers(t *testing.T) {
+	longTable := strings.Repeat("tenant_", 30)
+	msg := Parse(cqlFrame(false, 10, opQuery, cqlLongString("SELECT * FROM "+longTable+" WHERE id = 1")))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	if !msg.Request.Truncated || !strings.HasSuffix(msg.Request.Table, "...") || len(msg.Request.Table) > maxCQLIdentifierLen+3 {
+		t.Fatalf("table/truncated = %q/%v", msg.Request.Table, msg.Request.Truncated)
+	}
+	if strings.Contains(msg.Request.Resource, longTable) {
+		t.Fatalf("request resource leaked table name: %q", msg.Request.Resource)
 	}
 }
 
@@ -83,5 +114,15 @@ func TestParseTruncatedQuery(t *testing.T) {
 	}
 	if !msg.Request.Truncated {
 		t.Fatal("Truncated = false, want true")
+	}
+}
+
+func TestParseUnterminatedQuotedIdentifierDoesNotPanic(t *testing.T) {
+	msg := Parse(cqlFrame(false, 11, opQuery, cqlLongString(`SELECT * FROM "unterminated`)))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	if msg.Request.Table != "unterminated" {
+		t.Fatalf("table = %q", msg.Request.Table)
 	}
 }

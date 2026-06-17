@@ -4,11 +4,13 @@ package cqlparse
 import (
 	"encoding/binary"
 	"strconv"
+	"strings"
 
 	"github.com/gihongjo/nefi/internal/semantic/sqlparse"
 )
 
 const cqlHeaderLen = 9
+const maxCQLIdentifierLen = 96
 
 const (
 	opError         = 0x00
@@ -38,6 +40,8 @@ type Request struct {
 	StreamID  int16
 	Operation string
 	Resource  string
+	Keyspace  string
+	Table     string
 	Truncated bool
 }
 
@@ -97,13 +101,27 @@ func parseRequest(streamID int16, opcode byte, body []byte, truncated bool) *Req
 		if summary == nil {
 			return nil
 		}
-		return &Request{StreamID: streamID, Operation: summary.Operation, Resource: summary.Resource, Truncated: summary.Truncated || t}
+		return &Request{
+			StreamID:  streamID,
+			Operation: summary.Operation,
+			Resource:  summary.Resource,
+			Keyspace:  summary.Keyspace,
+			Table:     summary.Table,
+			Truncated: summary.Truncated || t,
+		}
 	case opPrepare:
 		summary, t := summarizeLongString(body, truncated)
 		if summary == nil {
 			return nil
 		}
-		return &Request{StreamID: streamID, Operation: "PREPARE", Resource: summary.Resource, Truncated: summary.Truncated || t}
+		return &Request{
+			StreamID:  streamID,
+			Operation: "PREPARE",
+			Resource:  summary.Resource,
+			Keyspace:  summary.Keyspace,
+			Table:     summary.Table,
+			Truncated: summary.Truncated || t,
+		}
 	case opExecute:
 		return &Request{StreamID: streamID, Operation: "EXECUTE", Resource: "prepared", Truncated: truncated}
 	case opBatch:
@@ -130,7 +148,15 @@ func parseResponse(streamID int16, opcode byte, body []byte, truncated bool) *Re
 	}
 }
 
-func summarizeLongString(body []byte, truncated bool) (*sqlparse.Summary, bool) {
+type querySummary struct {
+	Operation string
+	Resource  string
+	Keyspace  string
+	Table     string
+	Truncated bool
+}
+
+func summarizeLongString(body []byte, truncated bool) (*querySummary, bool) {
 	if len(body) < 4 {
 		return nil, true
 	}
@@ -144,5 +170,223 @@ func summarizeLongString(body []byte, truncated bool) (*sqlparse.Summary, bool) 
 		end = len(body)
 		truncated = true
 	}
-	return sqlparse.Summarize(body[start:end], truncated), truncated
+	query := body[start:end]
+	summary := sqlparse.Summarize(query, truncated)
+	if summary == nil {
+		return nil, truncated
+	}
+	keyspace, table, targetTruncated := inferCQLTarget(query)
+	return &querySummary{
+		Operation: summary.Operation,
+		Resource:  summary.Resource,
+		Keyspace:  keyspace,
+		Table:     table,
+		Truncated: summary.Truncated || targetTruncated,
+	}, truncated
+}
+
+func inferCQLTarget(query []byte) (string, string, bool) {
+	tokens := cqlTokens(query, 96)
+	if len(tokens) == 0 {
+		return "", "", false
+	}
+	switch upperASCIIString(tokens[0]) {
+	case "SELECT", "DELETE":
+		if idx := indexCQLKeyword(tokens, "FROM", 1); idx >= 0 {
+			return splitCQLQualifiedName(tokens, idx+1)
+		}
+	case "INSERT":
+		if idx := indexCQLKeyword(tokens, "INTO", 1); idx >= 0 {
+			return splitCQLQualifiedName(tokens, idx+1)
+		}
+	case "UPDATE":
+		return splitCQLQualifiedName(tokens, 1)
+	case "TRUNCATE":
+		idx := 1
+		if idx < len(tokens) && upperASCIIString(tokens[idx]) == "TABLE" {
+			idx++
+		}
+		return splitCQLQualifiedName(tokens, idx)
+	case "CREATE", "ALTER", "DROP":
+		return inferCQLSchemaTarget(tokens)
+	}
+	return "", "", false
+}
+
+func inferCQLSchemaTarget(tokens []string) (string, string, bool) {
+	for i := 1; i < len(tokens); i++ {
+		switch upperASCIIString(tokens[i]) {
+		case "KEYSPACE":
+			keyspace, _, truncated := splitCQLQualifiedName(tokens, skipOptionalIfNotExists(tokens, i+1))
+			return keyspace, "", truncated
+		case "TABLE":
+			return splitCQLQualifiedName(tokens, skipOptionalIfNotExists(tokens, i+1))
+		case "VIEW":
+			return splitCQLQualifiedName(tokens, skipOptionalIfNotExists(tokens, i+1))
+		}
+	}
+	return "", "", false
+}
+
+func skipOptionalIfNotExists(tokens []string, idx int) int {
+	if idx+2 < len(tokens) &&
+		upperASCIIString(tokens[idx]) == "IF" &&
+		upperASCIIString(tokens[idx+1]) == "NOT" &&
+		upperASCIIString(tokens[idx+2]) == "EXISTS" {
+		return idx + 3
+	}
+	return idx
+}
+
+func indexCQLKeyword(tokens []string, keyword string, start int) int {
+	for i := start; i < len(tokens); i++ {
+		if upperASCIIString(tokens[i]) == keyword {
+			return i
+		}
+	}
+	return -1
+}
+
+func splitCQLQualifiedName(tokens []string, idx int) (string, string, bool) {
+	if idx >= len(tokens) || isCQLStopKeyword(tokens[idx]) {
+		return "", "", false
+	}
+	first, firstTruncated := sanitizeCQLIdentifier(tokens[idx])
+	if first == "" {
+		return "", "", firstTruncated
+	}
+	if idx+2 < len(tokens) && tokens[idx+1] == "." && !isCQLStopKeyword(tokens[idx+2]) {
+		second, secondTruncated := sanitizeCQLIdentifier(tokens[idx+2])
+		if second == "" {
+			return first, "", firstTruncated || secondTruncated
+		}
+		return first, second, firstTruncated || secondTruncated
+	}
+	return "", first, firstTruncated
+}
+
+func isCQLStopKeyword(token string) bool {
+	switch upperASCIIString(token) {
+	case "WHERE", "USING", "VALUES", "SET", "WITH", "IF", "PRIMARY", "TTL", "TIMESTAMP":
+		return true
+	default:
+		return false
+	}
+}
+
+func cqlTokens(query []byte, maxTokens int) []string {
+	tokens := make([]string, 0, 16)
+	for i := 0; i < len(query) && len(tokens) < maxTokens; {
+		c := query[i]
+		switch {
+		case isCQLSpace(c):
+			i++
+		case c == '-' && i+1 < len(query) && query[i+1] == '-':
+			i += 2
+			for i < len(query) && query[i] != '\n' {
+				i++
+			}
+		case c == '/' && i+1 < len(query) && query[i+1] == '*':
+			i += 2
+			for i+1 < len(query) && !(query[i] == '*' && query[i+1] == '/') {
+				i++
+			}
+			if i+1 < len(query) {
+				i += 2
+			}
+		case c == '\'':
+			i = skipCQLSingleQuoted(query, i+1)
+		case c == '"':
+			start := i + 1
+			next := skipCQLDoubleQuoted(query, start)
+			end := next
+			if end > start && query[end-1] == '"' {
+				end--
+			}
+			if end >= start {
+				tokens = append(tokens, string(query[start:end]))
+			}
+			i = next
+		case c == '.':
+			tokens = append(tokens, ".")
+			i++
+		case isCQLIdentByte(c):
+			start := i
+			for i < len(query) && isCQLIdentByte(query[i]) {
+				i++
+			}
+			tokens = append(tokens, string(query[start:i]))
+		default:
+			i++
+		}
+	}
+	return tokens
+}
+
+func skipCQLSingleQuoted(query []byte, i int) int {
+	for i < len(query) {
+		if query[i] == '\'' {
+			if i+1 < len(query) && query[i+1] == '\'' {
+				i += 2
+				continue
+			}
+			return i + 1
+		}
+		i++
+	}
+	return i
+}
+
+func skipCQLDoubleQuoted(query []byte, i int) int {
+	for i < len(query) {
+		if query[i] == '"' {
+			if i+1 < len(query) && query[i+1] == '"' {
+				i += 2
+				continue
+			}
+			return i + 1
+		}
+		i++
+	}
+	return i
+}
+
+func sanitizeCQLIdentifier(raw string) (string, bool) {
+	truncated := false
+	if len(raw) > maxCQLIdentifierLen {
+		raw = raw[:maxCQLIdentifierLen]
+		truncated = true
+	}
+	out := make([]byte, 0, len(raw)+3)
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		switch {
+		case c >= 'a' && c <= 'z':
+			out = append(out, c)
+		case c >= 'A' && c <= 'Z':
+			out = append(out, c)
+		case c >= '0' && c <= '9':
+			out = append(out, c)
+		case c == '_' || c == '-':
+			out = append(out, c)
+		default:
+			out = append(out, '_')
+		}
+	}
+	if truncated {
+		out = append(out, "..."...)
+	}
+	return string(out), truncated
+}
+
+func upperASCIIString(in string) string {
+	return strings.ToUpper(in)
+}
+
+func isCQLIdentByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+func isCQLSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }

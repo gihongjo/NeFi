@@ -100,8 +100,8 @@ production build를 고정한다. 실제 screenshot review를 대체하지는 �
 | AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary와 producer direction, Basic.Deliver consumer metadata 단위 검증, Basic.Return/Close error status, confirm-mode Ack/Nack latency, body/header/reply-text 미노출 |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `nats`, request subject/reply-to summary와 latency, PUB/REQUEST producer direction, SUB/MSG consumer direction, body 미노출 |
 | MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `mongodb`, command/database/collection/status/latency summary, document/filter 미노출 |
-| Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/status/latency, CQL 원문 미노출 |
-| Cassandra CQL live | `enable_cassandra_semantic=true` | `make demo-cassandra-live-up` | `make demo-cassandra-live-test` | 실제 Cassandra server/client 경로에서 `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/status/latency, CQL 원문 미노출 |
+| Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/keyspace/table/status/latency, CQL 원문 미노출 |
+| Cassandra CQL live | `enable_cassandra_semantic=true` | `make demo-cassandra-live-up` | `make demo-cassandra-live-test` | 실제 Cassandra server/client 경로에서 `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/keyspace/table/status/latency, CQL 원문 미노출 |
 
 AMQP 선택형 smoke는 RabbitMQ endpoint로 confirm-mode publish를 수행해
 Confirm.Select, Basic.Publish, Basic.Ack 기반 latency correlation을 검증한다.
