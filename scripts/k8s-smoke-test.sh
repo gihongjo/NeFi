@@ -458,6 +458,7 @@ def is_sql_latency_detail(detail, protocol):
             and path.startswith("query:")
             and "demo_items" not in path
             and attrs.get("table") == "demo_items"
+            and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
             and (method.get("method") or "")
         ):
@@ -492,6 +493,7 @@ def is_kafka_latency_detail(detail):
             and "nefi-demo" in path
             and attrs.get("topic") == "nefi-demo"
             and attrs.get("direction") == want_direction
+            and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
         ):
             found_methods.add(operation)
@@ -604,6 +606,7 @@ def is_mongo_detail(detail):
             and attrs.get("database") == "nefi"
             and attrs.get("collection") == "demo_items"
             and attrs.get("command") == method.get("method")
+            and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
             and (method.get("avg_latency_ms") or 0) > 0
         ):
@@ -637,6 +640,7 @@ def is_cassandra_latency_detail(detail):
             and "demo_items" not in path
             and attrs.get("table") == "demo_items"
             and keyspace_ok
+            and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
         ):
             return True

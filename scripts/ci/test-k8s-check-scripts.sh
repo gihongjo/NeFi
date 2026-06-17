@@ -64,6 +64,19 @@ require_text() {
   fi
 }
 
+require_text_count_at_least() {
+  local file="$1"
+  local expected="$2"
+  local min_count="$3"
+  local count
+
+  count="$(grep -F "$expected" "$file" | wc -l | tr -d '[:space:]')"
+  if (( count < min_count )); then
+    echo "[ci] expected ${file} to contain at least ${min_count} copies of: ${expected}; got ${count}" >&2
+    exit 1
+  fi
+}
+
 echo "[ci] k8s smoke script includes payload exposure checks"
 require_text scripts/k8s-smoke-test.sh "events_payload_clean"
 require_text scripts/k8s-smoke-test.sh "events_semantic_attributes_clean"
@@ -123,6 +136,7 @@ require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_CASSANDRA_DST_CONTAINS"
 require_text scripts/k8s-smoke-test.sh "Cassandra semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "cassandra-trafficgen"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("table") == "demo_items"'
+require_text_count_at_least scripts/k8s-smoke-test.sh 'and attrs.get("status") == "OK"' 5
 
 echo "[ci] optional protocol demo manifests are digest-pinned and wired to Makefile targets"
 require_text deploy/demo-sql-workloads.yaml "docker.io/library/postgres@sha256:"
