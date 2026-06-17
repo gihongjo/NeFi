@@ -575,6 +575,10 @@ func main() {
 		// nefi-server로 전송
 		if sender != nil {
 			semanticMetadata := semanticParser.enrich(event, podName)
+			if !shouldSendTraceEvent(event.Protocol, semanticMetadata) {
+				metrics.IncEventsFiltered()
+				continue
+			}
 			sender.SendWithMetadata(event, namespace, podName, remoteNs, remotePodName, remoteKind, semanticMetadata)
 		}
 

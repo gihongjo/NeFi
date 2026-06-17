@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	agentgrpc "github.com/gihongjo/nefi/internal/agent/grpc"
 	"github.com/gihongjo/nefi/internal/model"
 	"golang.org/x/net/http2/hpack"
 )
@@ -458,6 +459,34 @@ func TestTraceProtocolAllowedOptInGates(t *testing.T) {
 	}
 	if !traceProtocolAllowed(model.ProtoCQL, agentConfig{enableCassandraSemantic: true}) {
 		t.Fatal("Cassandra should be allowed when enableCassandraSemantic is true")
+	}
+}
+
+func TestShouldSendTraceEventDropsEmptyOptInProtocolMetadata(t *testing.T) {
+	empty := agentgrpc.EventMetadata{}
+	for _, protocol := range []model.Protocol{
+		model.ProtoPgSQL,
+		model.ProtoMySQL,
+		model.ProtoKafka,
+		model.ProtoAMQP,
+		model.ProtoNATS,
+		model.ProtoMongo,
+		model.ProtoCQL,
+	} {
+		if shouldSendTraceEvent(protocol, empty) {
+			t.Fatalf("shouldSendTraceEvent(%s, empty) = true, want false", protocol)
+		}
+	}
+
+	if !shouldSendTraceEvent(model.ProtoAMQP, agentgrpc.EventMetadata{
+		SemanticProtocol:  model.SemanticProtocolAMQP,
+		SemanticOperation: "PUBLISH",
+		SemanticResource:  "routing:orders.created",
+	}) {
+		t.Fatal("semantic AMQP metadata should be sent")
+	}
+	if !shouldSendTraceEvent(model.ProtoHTTP, empty) {
+		t.Fatal("default protocols without semantic metadata should keep existing send behavior")
 	}
 }
 
