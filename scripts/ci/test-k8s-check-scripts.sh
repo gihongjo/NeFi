@@ -104,6 +104,9 @@ require_text scripts/k8s-smoke-test.sh "PostgreSQL and MySQL semantic edges and 
 require_text scripts/k8s-smoke-test.sh "postgres-trafficgen"
 require_text scripts/k8s-smoke-test.sh "mysql-trafficgen"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("table") == "demo_items"'
+require_text scripts/k8s-smoke-test.sh 'attrs.get("operation") == operation'
+require_text scripts/k8s-smoke-test.sh 'attrs.get("command") in allowed_commands'
+require_text scripts/k8s-smoke-test.sh '"COM_STMT_EXECUTE"'
 
 echo "[ci] k8s smoke script supports optional Kafka semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_KAFKA"

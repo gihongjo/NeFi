@@ -452,17 +452,24 @@ def is_mysql_edge(edge):
 def is_sql_latency_detail(detail, protocol):
     if not detail or (detail.get("sample_count") or 0) <= 0:
         return False
+    allowed_commands = {
+        "postgresql": {"QUERY", "PARSE", "EXECUTE"},
+        "mysql": {"COM_QUERY", "COM_STMT_PREPARE", "COM_STMT_EXECUTE"},
+    }.get(protocol, set())
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
         attrs = method.get("attributes") or {}
+        operation = method.get("method") or ""
         if (
             method.get("protocol") == protocol
             and path.startswith("query:")
             and "demo_items" not in path
+            and attrs.get("operation") == operation
+            and attrs.get("command") in allowed_commands
             and attrs.get("table") == "demo_items"
             and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
-            and (method.get("method") or "")
+            and operation
         ):
             return True
     return False

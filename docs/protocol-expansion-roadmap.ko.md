@@ -254,7 +254,7 @@ canary ConfigMap을 patch하고 agent rollout을 기다린다. 검증이 끝나�
 - agent canary 설정에서 `enable_sql_semantic=true`를 명시적으로 켠다.
 - `make demo-sql-up`으로 `postgres`, `postgres-trafficgen`, `mysql`, `mysql-trafficgen`을 추가한다.
 - MySQL client demo는 plaintext parser 검증을 위해 `--ssl-mode=DISABLED`를 명시한다.
-- `make demo-sql-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_SQL=1`로 PostgreSQL/MySQL semantic edge와 latency detail을 요구한다.
+- `make demo-sql-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_SQL=1`로 PostgreSQL/MySQL semantic edge, latency detail, `operation`/`command` allowlist attribute를 요구한다.
 - `make demo-sql-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak`로 drop/reserve failure와 short soak를 확인한다. protocol별 overhead/soak target은 summary의 `protocol` 필드를 해당 protocol label로 남기고, soak summary에는 smoke expectation과 restart check 결과를 함께 남겨 enable 전후 비교 evidence가 섞이지 않게 한다.
 - 검증 후 `make demo-sql-down`으로 SQL demo workload만 제거한다.
 
