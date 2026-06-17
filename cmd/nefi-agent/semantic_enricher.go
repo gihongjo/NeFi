@@ -407,8 +407,12 @@ func (e *semanticEnricher) enrichGRPCHeader(ev *model.DataEvent, podName string)
 
 	switch name {
 	case ":path":
-		e.setGRPC(key, value, ev.TimestampNs)
-		md.GRPCPath = value
+		path := grpcparse.SanitizePath(value)
+		if path == "" {
+			return agentgrpc.EventMetadata{}
+		}
+		e.setGRPC(key, path, ev.TimestampNs)
+		md.GRPCPath = path
 		md.GRPCStatus = grpcparse.StatusUnknown
 	case "grpc-status":
 		md.GRPCStatus = grpcparse.ParseStatus(value)

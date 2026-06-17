@@ -1,6 +1,9 @@
 package grpcparse
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseHeader(t *testing.T) {
 	name, value := ParseHeader([]byte(":path\x00/pkg.Service/Call\x00"))
@@ -38,5 +41,30 @@ func TestParseStatus(t *testing.T) {
 		if got := ParseStatus(tc.value); got != tc.want {
 			t.Fatalf("ParseStatus(%q) = %d, want %d", tc.value, got, tc.want)
 		}
+	}
+}
+
+func TestSanitizePath(t *testing.T) {
+	longPath := "/" + strings.Repeat("a", MaxPathLength+8)
+
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "valid", path: "/pkg.Service/Call", want: "/pkg.Service/Call"},
+		{name: "query stripped", path: "/pkg.Service/Call?token=secret", want: "/pkg.Service/Call"},
+		{name: "invalid relative", path: "pkg.Service/Call", want: ""},
+		{name: "empty", path: "", want: ""},
+	}
+	for _, tc := range cases {
+		if got := SanitizePath(tc.path); got != tc.want {
+			t.Fatalf("%s: SanitizePath(%q) = %q, want %q", tc.name, tc.path, got, tc.want)
+		}
+	}
+
+	got := SanitizePath(longPath)
+	if len(got) <= MaxPathLength || got[len(got)-3:] != "..." {
+		t.Fatalf("long path was not capped: len=%d value=%q", len(got), got)
 	}
 }

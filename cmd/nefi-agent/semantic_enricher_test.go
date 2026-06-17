@@ -2257,12 +2257,15 @@ func TestSemanticEnricherGRPCHeaderResponseLatency(t *testing.T) {
 		200,
 		3,
 		10_000,
-		[]byte(":path\x00/grpcbin.GRPCBin/Empty\x00"),
+		[]byte(":path\x00/grpcbin.GRPCBin/Empty?token=secret\x00"),
 	)
 	reqMD := enricher.enrich(req, "grpcbin-abc12-def34")
 	if reqMD.GRPCPath != "/grpcbin.GRPCBin/Empty" || reqMD.GRPCStatus != -1 || reqMD.GRPCStreamID != 3 {
 		t.Fatalf("request metadata = path=%q status=%d stream=%d",
 			reqMD.GRPCPath, reqMD.GRPCStatus, reqMD.GRPCStreamID)
+	}
+	if strings.Contains(reqMD.GRPCPath, "secret") {
+		t.Fatalf("grpc path leaked query string: %q", reqMD.GRPCPath)
 	}
 
 	resp := dataEventWithPayload(
@@ -2289,7 +2292,7 @@ func TestSemanticEnricherHTTP2GRPCResponseLatency(t *testing.T) {
 
 	reqPayload := buildSemanticHeadersFrame(9, flagEndHeaders, []hpack.HeaderField{
 		{Name: ":method", Value: "POST"},
-		{Name: ":path", Value: "/pkg.Service/Call"},
+		{Name: ":path", Value: "/pkg.Service/Call?token=secret"},
 		{Name: "content-type", Value: "application/grpc"},
 	})
 	req := dataEventWithPayload(model.ProtoHTTP2, 300, 11, 1_000, reqPayload)
@@ -2297,6 +2300,9 @@ func TestSemanticEnricherHTTP2GRPCResponseLatency(t *testing.T) {
 	if reqMD.GRPCPath != "/pkg.Service/Call" || reqMD.GRPCStatus != -1 || reqMD.GRPCStreamID != 9 {
 		t.Fatalf("request metadata = path=%q status=%d stream=%d",
 			reqMD.GRPCPath, reqMD.GRPCStatus, reqMD.GRPCStreamID)
+	}
+	if strings.Contains(reqMD.GRPCPath, "secret") {
+		t.Fatalf("http2 grpc path leaked query string: %q", reqMD.GRPCPath)
 	}
 
 	respPayload := buildSemanticHeadersFrame(9, flagEndStream|flagEndHeaders, []hpack.HeaderField{

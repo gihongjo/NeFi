@@ -182,8 +182,10 @@ func parseHeadersFrame(f Frame, payload []byte, decoder *hpack.Decoder) *Result 
 	for _, hf := range headers {
 		switch hf.Name {
 		case ":path":
-			r.Path = hf.Value
-			r.IsRequest = true
+			if path := grpcparse.SanitizePath(hf.Value); path != "" {
+				r.Path = path
+				r.IsRequest = true
+			}
 		case ":status":
 			// HTTP/2 :status — gRPC는 항상 200이므로 별도 처리 불필요
 		case "grpc-status":
@@ -192,12 +194,6 @@ func parseHeadersFrame(f Frame, payload []byte, decoder *hpack.Decoder) *Result 
 				r.GRPCStatus = status
 			}
 		}
-	}
-
-	// path가 있을 경우 "/" 로 시작해야 유효한 gRPC path (HPACK 오류 필터링)
-	if r.Path != "" && r.Path[0] != '/' {
-		r.Path = ""
-		r.IsRequest = false
 	}
 
 	// path도 grpc-status도 없으면 의미있는 프레임이 아님

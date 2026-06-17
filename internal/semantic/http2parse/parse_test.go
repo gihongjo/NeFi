@@ -38,7 +38,7 @@ func newDecoder() *hpack.Decoder {
 func TestParse_GRPCRequest(t *testing.T) {
 	payload := buildHeadersFrame(1, flagEndHeaders, []hpack.HeaderField{
 		{Name: ":method", Value: "POST"},
-		{Name: ":path", Value: "/helloworld.Greeter/SayHello"},
+		{Name: ":path", Value: "/helloworld.Greeter/SayHello?token=secret"},
 		{Name: ":scheme", Value: "http"},
 		{Name: "content-type", Value: "application/grpc"},
 	})
@@ -59,6 +59,17 @@ func TestParse_GRPCRequest(t *testing.T) {
 	}
 	if r.GRPCStatus != grpcStatusUnknown {
 		t.Errorf("GRPCStatus: got %d, want %d", r.GRPCStatus, grpcStatusUnknown)
+	}
+}
+
+func TestParse_InvalidGRPCPathIgnored(t *testing.T) {
+	payload := buildHeadersFrame(1, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":path", Value: "helloworld.Greeter/SayHello"},
+	})
+
+	results, _ := Parse(payload, newDecoder())
+	if len(results) != 0 {
+		t.Fatalf("invalid path produced %d result(s), want 0", len(results))
 	}
 }
 
