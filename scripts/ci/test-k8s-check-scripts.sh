@@ -77,6 +77,16 @@ require_text_count_at_least() {
   fi
 }
 
+reject_text() {
+  local file="$1"
+  local unexpected="$2"
+
+  if grep -Fq "$unexpected" "$file"; then
+    echo "[ci] expected ${file} not to contain: ${unexpected}" >&2
+    exit 1
+  fi
+}
+
 echo "[ci] k8s smoke script includes payload exposure checks"
 require_text scripts/k8s-smoke-test.sh "events_payload_clean"
 require_text scripts/k8s-smoke-test.sh "events_semantic_attributes_clean"
@@ -182,6 +192,13 @@ require_text Makefile "demo-cassandra-live-overhead:"
 require_text Makefile "demo-cassandra-live-soak:"
 require_text Makefile "demo-protocol-enable:"
 require_text Makefile "demo-protocol-disable:"
+reject_text Makefile "delete -f deploy/demo-sql-workloads.yaml"
+reject_text Makefile "delete -f deploy/demo-kafka-workloads.yaml"
+reject_text Makefile "delete -f deploy/demo-amqp-workloads.yaml"
+reject_text Makefile "delete -f deploy/demo-nats-workloads.yaml"
+reject_text Makefile "delete -f deploy/demo-mongo-workloads.yaml"
+reject_text Makefile "delete -f deploy/demo-cassandra-workloads.yaml"
+reject_text Makefile "delete -f deploy/demo-cassandra-live-workloads.yaml"
 require_text Makefile "enable_kafka_semantic"
 require_text Makefile "rollout restart daemonset/nefi-agent"
 require_text Makefile "NEFI_SMOKE_EXPECT_SQL=1"

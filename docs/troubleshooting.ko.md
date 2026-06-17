@@ -325,7 +325,7 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 AMQP와 Cassandra CQL demo 주의:
 
 - `make demo-amqp-test`는 RabbitMQ endpoint로 confirm-mode publish를 수행해 Basic.Publish/Basic.Ack latency correlation을 검증한다.
-- `make demo-cassandra-test`는 Alpine 기반 CQL sink로 request/response correlation과 latency를 검증한다. 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
+- `make demo-cassandra-test`는 Alpine 기반 CQL sink로 `SELECT`와 prepared `INSERT EXECUTE` request/response correlation, latency, query fingerprint를 검증한다. 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
 - `make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서 CQL query accept와 latency correlation을 검증한다.
 - live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서만 실행하고 검증 후 `make demo-cassandra-live-down`으로 제거한다.
 

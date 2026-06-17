@@ -387,7 +387,8 @@ demo-sql-soak:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_SQL=1 NEFI_SOAK_OVERHEAD_PROTOCOL=sql scripts/k8s-soak-test.sh
 
 demo-sql-down:
-	$(KUBECTL) delete -f deploy/demo-sql-workloads.yaml --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment postgres postgres-trafficgen mysql mysql-trafficgen --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service postgres mysql --ignore-not-found
 
 demo-kafka-up:
 	$(KUBECTL) apply -f deploy/demo-kafka-workloads.yaml
@@ -404,7 +405,8 @@ demo-kafka-soak:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_KAFKA=1 NEFI_SOAK_OVERHEAD_PROTOCOL=kafka scripts/k8s-soak-test.sh
 
 demo-kafka-down:
-	$(KUBECTL) delete -f deploy/demo-kafka-workloads.yaml --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment kafka kafka-trafficgen --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service kafka --ignore-not-found
 
 demo-amqp-up:
 	$(KUBECTL) apply -f deploy/demo-amqp-workloads.yaml
@@ -421,7 +423,8 @@ demo-amqp-soak:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_AMQP=1 NEFI_SOAK_OVERHEAD_PROTOCOL=amqp scripts/k8s-soak-test.sh
 
 demo-amqp-down:
-	$(KUBECTL) delete -f deploy/demo-amqp-workloads.yaml --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment rabbitmq amqp-trafficgen --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service rabbitmq --ignore-not-found
 
 demo-nats-up:
 	$(KUBECTL) apply -f deploy/demo-nats-workloads.yaml
@@ -438,7 +441,8 @@ demo-nats-soak:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_NATS=1 NEFI_SOAK_OVERHEAD_PROTOCOL=nats scripts/k8s-soak-test.sh
 
 demo-nats-down:
-	$(KUBECTL) delete -f deploy/demo-nats-workloads.yaml --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment nats nats-trafficgen --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service nats --ignore-not-found
 
 demo-mongo-up:
 	$(KUBECTL) apply -f deploy/demo-mongo-workloads.yaml
@@ -455,7 +459,8 @@ demo-mongo-soak:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_MONGO=1 NEFI_SOAK_OVERHEAD_PROTOCOL=mongo scripts/k8s-soak-test.sh
 
 demo-mongo-down:
-	$(KUBECTL) delete -f deploy/demo-mongo-workloads.yaml --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment mongodb mongodb-trafficgen --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service mongodb --ignore-not-found
 
 demo-cassandra-up:
 	$(KUBECTL) apply -f deploy/demo-cassandra-workloads.yaml
@@ -472,7 +477,8 @@ demo-cassandra-soak:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SOAK_OVERHEAD_PROTOCOL=cassandra scripts/k8s-soak-test.sh
 
 demo-cassandra-down:
-	$(KUBECTL) delete -f deploy/demo-cassandra-workloads.yaml --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment cassandra-sink cassandra-trafficgen --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service cassandra-sink --ignore-not-found
 
 demo-cassandra-live-up:
 	$(KUBECTL) apply -f deploy/demo-cassandra-live-workloads.yaml
@@ -489,7 +495,8 @@ demo-cassandra-live-soak:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SOAK_SMOKE_WAIT_SECONDS=$${NEFI_SOAK_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_CASSANDRA=1 NEFI_SMOKE_CASSANDRA_SRC=$(DEMO_NAMESPACE)/cassandra-live-trafficgen NEFI_SMOKE_CASSANDRA_DST_CONTAINS=cassandra-live NEFI_SOAK_OVERHEAD_PROTOCOL=cassandra-live scripts/k8s-soak-test.sh
 
 demo-cassandra-live-down:
-	$(KUBECTL) delete -f deploy/demo-cassandra-live-workloads.yaml --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment cassandra-live cassandra-live-trafficgen --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service cassandra-live --ignore-not-found
 
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
