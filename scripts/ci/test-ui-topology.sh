@@ -45,7 +45,7 @@ require_text scripts/ui-topology-screenshot-check.mjs "table=orders" "SQL table 
 require_text scripts/ui-topology-screenshot-check.mjs "SELECT \\* FROM" "SQL raw query absence screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "--single-process" "macOS sandbox screenshot fallback"
 require_text scripts/ci/test-protocol-registry-drift.sh "protocolFilterOptions" "Go/UI protocol registry drift check"
-require_text scripts/ci/test-protocol-registry-drift.sh "protocolAttributeKeys" "server/UI protocol attribute allowlist drift check"
+require_text scripts/ci/test-protocol-registry-drift.sh "protocolAttributeKeys" "registry/UI protocol attribute allowlist drift check"
 
 node --check scripts/ui-topology-filter-check.mjs
 node --check scripts/ui-topology-screenshot-check.mjs

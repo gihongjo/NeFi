@@ -15,7 +15,6 @@ import (
 	"fmt"
 
 	"github.com/gihongjo/nefi/internal/model"
-	"github.com/gihongjo/nefi/internal/server/api"
 )
 
 type protocolOption struct {
@@ -41,7 +40,7 @@ func main() {
 		}
 		seen[spec.SemanticLabel] = struct{}{}
 		options = append(options, protocolOption{ID: spec.SemanticLabel, Label: spec.DisplayLabel})
-		keys := api.EdgeMethodAttributeKeysForProtocol(spec.SemanticLabel)
+		keys := model.SemanticProtocolAttributeKeys(spec.SemanticLabel)
 		if len(keys) > 0 {
 			attributeKeys[spec.SemanticLabel] = keys
 		}

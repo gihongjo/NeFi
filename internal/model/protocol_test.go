@@ -39,6 +39,32 @@ func TestProtocolSpecsAreImmutable(t *testing.T) {
 	if got := ProtocolSpecs()[0].SemanticLabel; got != SemanticProtocolHTTP {
 		t.Fatalf("ProtocolSpecs returned mutable backing array, got first label %q", got)
 	}
+	for _, spec := range specs {
+		if len(spec.AttributeKeys) == 0 {
+			continue
+		}
+		spec.AttributeKeys[0] = "changed"
+		if got := SemanticProtocolAttributeKeys(spec.SemanticLabel)[0]; got == "changed" {
+			t.Fatalf("ProtocolSpecs returned mutable attribute keys for %q", spec.SemanticLabel)
+		}
+		return
+	}
+	t.Fatal("ProtocolSpecs returned no protocol attribute keys to verify")
+}
+
+func TestProtocolSpecByBPFIsImmutable(t *testing.T) {
+	spec, ok := ProtocolSpecByBPF(ProtoDNS)
+	if !ok {
+		t.Fatal("ProtocolSpecByBPF(ProtoDNS) not found")
+	}
+	spec.AttributeKeys[0] = "changed"
+	got, ok := ProtocolSpecByBPF(ProtoDNS)
+	if !ok {
+		t.Fatal("ProtocolSpecByBPF(ProtoDNS) not found after mutation")
+	}
+	if got.AttributeKeys[0] == "changed" {
+		t.Fatalf("ProtocolSpecByBPF returned mutable attribute keys: %+v", got.AttributeKeys)
+	}
 }
 
 func TestSemanticProtocolLabel(t *testing.T) {
@@ -132,6 +158,38 @@ func TestIsSemanticProtocolLabel(t *testing.T) {
 	}
 	if IsSemanticProtocolLabel("tls") {
 		t.Fatalf("TLS should stay an observation path, not a semantic protocol")
+	}
+}
+
+func TestSemanticProtocolAttributeKeys(t *testing.T) {
+	tests := []struct {
+		protocol string
+		want     []string
+	}{
+		{SemanticProtocolHTTP, nil},
+		{SemanticProtocolGRPC, nil},
+		{SemanticProtocolDNS, []string{"qtype", "rcode", "truncated"}},
+		{SemanticProtocolRedis, []string{"command", "key", "key_shape", "status", "truncated"}},
+		{SemanticProtocolPostgreSQL, []string{"operation", "command", "table", "status", "truncated"}},
+		{SemanticProtocolMySQL, []string{"operation", "command", "table", "status", "truncated"}},
+		{SemanticProtocolKafka, []string{"api", "direction", "topic", "status", "truncated"}},
+		{SemanticProtocolAMQP, []string{"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"}},
+		{SemanticProtocolNATS, []string{"command", "direction", "subject", "reply_to", "queue", "truncated"}},
+		{SemanticProtocolMongoDB, []string{"command", "database", "collection", "status", "truncated"}},
+		{SemanticProtocolCassandra, []string{"operation", "keyspace", "table", "status", "truncated"}},
+		{SemanticProtocolTCP, nil},
+		{"unknown", nil},
+	}
+	for _, tc := range tests {
+		if got := SemanticProtocolAttributeKeys(tc.protocol); !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("SemanticProtocolAttributeKeys(%q) = %+v, want %+v", tc.protocol, got, tc.want)
+		}
+	}
+
+	keys := SemanticProtocolAttributeKeys(SemanticProtocolDNS)
+	keys[0] = "changed"
+	if got := SemanticProtocolAttributeKeys(SemanticProtocolDNS)[0]; got != "qtype" {
+		t.Fatalf("SemanticProtocolAttributeKeys returned mutable backing array, got first key %q", got)
 	}
 }
 

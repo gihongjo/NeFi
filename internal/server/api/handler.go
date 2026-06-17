@@ -1086,7 +1086,7 @@ func recordEdgeMethodAttributes(acc *edgeMethodAccumulator, protocol string, att
 	if acc == nil || len(attrs) == 0 {
 		return
 	}
-	for _, key := range edgeMethodAttributeKeys(protocol) {
+	for _, key := range model.SemanticProtocolAttributeKeys(protocol) {
 		value := strings.TrimSpace(attrs[key])
 		if value == "" {
 			continue
@@ -1108,41 +1108,6 @@ func recordEdgeMethodAttributes(acc *edgeMethodAccumulator, protocol string, att
 		}
 		acc.attributes[key] = value
 	}
-}
-
-func edgeMethodAttributeKeys(protocol string) []string {
-	switch protocol {
-	case model.SemanticProtocolDNS:
-		return []string{"qtype", "rcode", "truncated"}
-	case model.SemanticProtocolRedis:
-		return []string{"command", "key", "key_shape", "status", "truncated"}
-	case model.SemanticProtocolPostgreSQL, model.SemanticProtocolMySQL:
-		return []string{"operation", "command", "table", "status", "truncated"}
-	case model.SemanticProtocolKafka:
-		return []string{"api", "direction", "topic", "status", "truncated"}
-	case model.SemanticProtocolAMQP:
-		return []string{"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"}
-	case model.SemanticProtocolNATS:
-		return []string{"command", "direction", "subject", "reply_to", "queue", "truncated"}
-	case model.SemanticProtocolMongoDB:
-		return []string{"command", "database", "collection", "status", "truncated"}
-	case model.SemanticProtocolCassandra:
-		return []string{"operation", "keyspace", "table", "status", "truncated"}
-	default:
-		return nil
-	}
-}
-
-// EdgeMethodAttributeKeysForProtocol returns a defensive copy of the
-// protocol-specific latency detail attribute allowlist.
-func EdgeMethodAttributeKeysForProtocol(protocol string) []string {
-	keys := edgeMethodAttributeKeys(protocol)
-	if len(keys) == 0 {
-		return nil
-	}
-	out := make([]string, len(keys))
-	copy(out, keys)
-	return out
 }
 
 func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, status int32, success, failed, ok bool) {

@@ -47,6 +47,7 @@ type ProtocolSpec struct {
 	MainTracepoint bool
 	DefaultEnabled bool
 	EnableGroup    ProtocolEnableGroup
+	AttributeKeys  []string
 }
 
 type SemanticResult uint32
@@ -60,15 +61,15 @@ const (
 var protocolRegistry = []ProtocolSpec{
 	{Protocol: ProtoHTTP, SemanticLabel: SemanticProtocolHTTP, DisplayLabel: "HTTP", Category: ProtocolCategoryHTTP, MainTracepoint: true, DefaultEnabled: true},
 	{Protocol: ProtoHTTP2, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC", Category: ProtocolCategoryGRPC, MainTracepoint: true, DefaultEnabled: true},
-	{Protocol: ProtoDNS, SemanticLabel: SemanticProtocolDNS, DisplayLabel: "DNS", Category: ProtocolCategoryDNS, MainTracepoint: true, DefaultEnabled: true},
-	{Protocol: ProtoRedis, SemanticLabel: SemanticProtocolRedis, DisplayLabel: "REDIS", Category: ProtocolCategoryCache, MainTracepoint: true, DefaultEnabled: true},
-	{Protocol: ProtoPgSQL, SemanticLabel: SemanticProtocolPostgreSQL, DisplayLabel: "SQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL},
-	{Protocol: ProtoMySQL, SemanticLabel: SemanticProtocolMySQL, DisplayLabel: "SQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL},
-	{Protocol: ProtoKafka, SemanticLabel: SemanticProtocolKafka, DisplayLabel: "KAFKA", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupKafka},
-	{Protocol: ProtoAMQP, SemanticLabel: SemanticProtocolAMQP, DisplayLabel: "AMQP", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupAMQP},
-	{Protocol: ProtoNATS, SemanticLabel: SemanticProtocolNATS, DisplayLabel: "NATS", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupNATS},
-	{Protocol: ProtoMongo, SemanticLabel: SemanticProtocolMongoDB, DisplayLabel: "MONGO", Category: ProtocolCategoryDocument, MainTracepoint: true, EnableGroup: ProtocolEnableGroupMongo},
-	{Protocol: ProtoCQL, SemanticLabel: SemanticProtocolCassandra, DisplayLabel: "CQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupCassandra},
+	{Protocol: ProtoDNS, SemanticLabel: SemanticProtocolDNS, DisplayLabel: "DNS", Category: ProtocolCategoryDNS, MainTracepoint: true, DefaultEnabled: true, AttributeKeys: []string{"qtype", "rcode", "truncated"}},
+	{Protocol: ProtoRedis, SemanticLabel: SemanticProtocolRedis, DisplayLabel: "REDIS", Category: ProtocolCategoryCache, MainTracepoint: true, DefaultEnabled: true, AttributeKeys: []string{"command", "key", "key_shape", "status", "truncated"}},
+	{Protocol: ProtoPgSQL, SemanticLabel: SemanticProtocolPostgreSQL, DisplayLabel: "SQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}},
+	{Protocol: ProtoMySQL, SemanticLabel: SemanticProtocolMySQL, DisplayLabel: "SQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}},
+	{Protocol: ProtoKafka, SemanticLabel: SemanticProtocolKafka, DisplayLabel: "KAFKA", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupKafka, AttributeKeys: []string{"api", "direction", "topic", "status", "truncated"}},
+	{Protocol: ProtoAMQP, SemanticLabel: SemanticProtocolAMQP, DisplayLabel: "AMQP", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupAMQP, AttributeKeys: []string{"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"}},
+	{Protocol: ProtoNATS, SemanticLabel: SemanticProtocolNATS, DisplayLabel: "NATS", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupNATS, AttributeKeys: []string{"command", "direction", "subject", "reply_to", "queue", "truncated"}},
+	{Protocol: ProtoMongo, SemanticLabel: SemanticProtocolMongoDB, DisplayLabel: "MONGO", Category: ProtocolCategoryDocument, MainTracepoint: true, EnableGroup: ProtocolEnableGroupMongo, AttributeKeys: []string{"command", "database", "collection", "status", "truncated"}},
+	{Protocol: ProtoCQL, SemanticLabel: SemanticProtocolCassandra, DisplayLabel: "CQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupCassandra, AttributeKeys: []string{"operation", "keyspace", "table", "status", "truncated"}},
 	{Protocol: ProtoTLS, DisplayLabel: "TLS", Category: ProtocolCategoryTLS, MainTracepoint: true, DefaultEnabled: true},
 	{Protocol: ProtoGRPCHeader, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC_HDR", Category: ProtocolCategoryGRPC, DefaultEnabled: true},
 }
@@ -77,6 +78,20 @@ var protocolSpecByBPF = func() map[Protocol]ProtocolSpec {
 	out := make(map[Protocol]ProtocolSpec, len(protocolRegistry))
 	for _, spec := range protocolRegistry {
 		out[spec.Protocol] = spec
+	}
+	return out
+}()
+
+var protocolSpecBySemanticLabel = func() map[string]ProtocolSpec {
+	out := make(map[string]ProtocolSpec, len(protocolRegistry))
+	for _, spec := range protocolRegistry {
+		if spec.SemanticLabel == "" {
+			continue
+		}
+		if _, ok := out[spec.SemanticLabel]; ok {
+			continue
+		}
+		out[spec.SemanticLabel] = spec
 	}
 	return out
 }()
@@ -102,14 +117,19 @@ func buildSemanticProtocolLabels(registry []ProtocolSpec) ([]string, map[string]
 // ProtocolSpecs returns the product protocol registry in stable topology/API order.
 func ProtocolSpecs() []ProtocolSpec {
 	out := make([]ProtocolSpec, len(protocolRegistry))
-	copy(out, protocolRegistry)
+	for i, spec := range protocolRegistry {
+		out[i] = cloneProtocolSpec(spec)
+	}
 	return out
 }
 
 // ProtocolSpecByBPF returns registry metadata for a Pixie-compatible BPF protocol id.
 func ProtocolSpecByBPF(protocol Protocol) (ProtocolSpec, bool) {
 	spec, ok := protocolSpecByBPF[protocol]
-	return spec, ok
+	if !ok {
+		return ProtocolSpec{}, false
+	}
+	return cloneProtocolSpec(spec), true
 }
 
 // SemanticProtocolLabels returns protocol labels in stable topology/API order.
@@ -132,6 +152,16 @@ func SemanticProtocolLabel(protocol Protocol) string {
 func IsSemanticProtocolLabel(label string) bool {
 	_, ok := semanticProtocolLabelSet[label]
 	return ok
+}
+
+// SemanticProtocolAttributeKeys returns the allowed latency-detail attribute
+// keys for a product semantic protocol label.
+func SemanticProtocolAttributeKeys(label string) []string {
+	spec, ok := protocolSpecBySemanticLabel[label]
+	if !ok || len(spec.AttributeKeys) == 0 {
+		return nil
+	}
+	return cloneStringSlice(spec.AttributeKeys)
 }
 
 // ProtocolAllowed reports whether a protocol should be accepted by the agent
@@ -159,5 +189,19 @@ func MainTracepointProtocols(enabledGroups map[ProtocolEnableGroup]bool) []Proto
 			out = append(out, spec.Protocol)
 		}
 	}
+	return out
+}
+
+func cloneProtocolSpec(spec ProtocolSpec) ProtocolSpec {
+	spec.AttributeKeys = cloneStringSlice(spec.AttributeKeys)
+	return spec
+}
+
+func cloneStringSlice(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make([]string, len(values))
+	copy(out, values)
 	return out
 }
