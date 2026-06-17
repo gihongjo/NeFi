@@ -100,7 +100,7 @@ func parseArray(payload []byte) *Message {
 		return nil
 	}
 	if !isKnownCommand(command) {
-		return &Message{Response: &Response{Status: "ARRAY", Truncated: truncated}}
+		return nil
 	}
 
 	resource, keyCount, resourceTruncated := commandResource(command, items[1:], declared-1)

@@ -850,6 +850,55 @@ func TestSemanticEnricherRedisSkipsUnmatchedResponse(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherRedisSkipsAmbiguousArrayWithoutPoppingPending(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "redis-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoRedis,
+		504,
+		25,
+		1_000,
+		[]byte("*2\r\n$3\r\nGET\r\n$9\r\nnefi-demo\r\n"),
+	)
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		reqMD.SemanticOperation != "GET" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	ambiguous := dataEventWithPayload(
+		model.ProtoRedis,
+		504,
+		25,
+		2_000,
+		[]byte("*2\r\n$3\r\nfoo\r\n$3\r\nbar\r\n"),
+	)
+	ambiguousMD := enricher.enrich(ambiguous, pod)
+	if ambiguousMD.SemanticProtocol != "" || ambiguousMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("ambiguous array metadata = %+v, want empty", ambiguousMD)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoRedis,
+		504,
+		25,
+		4_000,
+		[]byte("+OK\r\n"),
+	)
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		respMD.SemanticOperation != "GET" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 3_000 {
+		t.Fatalf("LatencyNs = %d, want 3000", respMD.LatencyNs)
+	}
+}
+
 func TestSemanticEnricherRedisMonitorIsIgnored(t *testing.T) {
 	enricher := newSemanticEnricher()
 

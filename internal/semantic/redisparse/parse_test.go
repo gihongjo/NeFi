@@ -88,13 +88,10 @@ func TestParseTruncatedArrayRequest(t *testing.T) {
 	}
 }
 
-func TestParseArrayResponseDoesNotBecomeUnknownCommand(t *testing.T) {
+func TestParseAmbiguousUnknownArrayIsIgnored(t *testing.T) {
 	msg := Parse([]byte("*2\r\n$3\r\nfoo\r\n$3\r\nbar\r\n"))
-	if msg == nil || msg.Response == nil {
-		t.Fatalf("Parse() = %+v, want response", msg)
-	}
-	if msg.Response.Status != "ARRAY" {
-		t.Fatalf("response = %+v", msg.Response)
+	if msg != nil {
+		t.Fatalf("Parse() = %+v, want nil", msg)
 	}
 }
 
