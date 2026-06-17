@@ -130,6 +130,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 - `total`, `success`, `error`, `success_rate`, `avg_latency_ms`, `semantic_count`, `method_count`는 protocol 공통 metric으로 유지한다.
 - method/path summary는 `operation/resource/status` summary로 확장한다.
 - `/api/v1/stats`와 WebSocket stats의 endpoint 집계 키는 `namespace/pod/protocol/operation/resource`로 둔다. 같은 workload에서 HTTP `GET /x`와 Redis `GET /x`처럼 operation/resource 문자열이 겹쳐도 서로 합쳐지지 않아야 한다.
+- topology edge의 `method_count` cap 키도 protocol을 포함한다. 필드명은 기존 API 호환성 때문에 유지하지만 의미는 protocol/operation/resource cardinality다.
 - `/api/v1/topology/edge/latency`의 `methods[]`에는 protocol별 allowlist를 통과한 `attributes`를 optional로 포함해 UI detail이 topic, direction, database, keyspace/table 같은 metadata를 표시할 수 있게 한다.
 - `/api/v1/topology/edge/latency`는 `protocol` filter가 있으면 matched event, latency sample, method/resource summary, timeseries를 같은 semantic protocol scope로 좁힌다. TCP-only edge는 semantic latency가 없으므로 protocol filter가 `tcp`뿐이면 빈 latency detail을 반환한다.
 - UI detail도 `methods[].attributes`를 그대로 모두 표시하지 않고 protocol별 allowlist helper를 통해 표시한다.

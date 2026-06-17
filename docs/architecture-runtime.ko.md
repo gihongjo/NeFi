@@ -346,7 +346,7 @@ aggregator는 store를 구독하고 semantic response event를 집계한다. HTT
 - 최대 window: 300초
 - 기본 WebSocket stats window: 60초
 - endpoint stat: namespace, workload, pod, protocol, operation/resource, total, success, error, avg latency
-- edge stat: src, dst, total, success, error, protocol counts, method/resource key set
+- edge stat: src, dst, total, success, error, protocol counts, protocol/operation/resource key set
 - edge별 method/resource key cap: 64개
 - K8s metadata resolver가 있으면 endpoint stat의 `workload_name`과 edge endpoint ID는 ownerReference 기반 workload identity를 우선 사용하고, resolver가 없으면 기존 Pod 이름 heuristic fallback을 사용한다.
 
@@ -426,7 +426,7 @@ edge 응답의 중요한 필드:
 - `has_semantic_metrics`: method/status/latency metric이 있는지 여부
 - `semantic_count`: semantic response count
 - `tcp_hint_count`: TCP hint 존재 여부
-- `method_count`: edge에서 관측된 method/resource key 수
+- `method_count`: edge에서 관측된 protocol/operation/resource key 수. 필드명은 기존 API 호환성을 위해 유지한다.
 - `success_rate`, `avg_latency_ms`: semantic metric이 있을 때 의미가 있다.
 
 ### 방향 계산

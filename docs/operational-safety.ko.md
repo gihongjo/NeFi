@@ -84,7 +84,7 @@ reason 해석:
 
 운영 기준:
 
-- edge별 method/resource cardinality가 높은 서비스는 `method_count`가 64에 도달할 수 있다. 이 경우 상세 분해는 cap 이후 일부만 보이고, edge total/success/latency 집계는 계속 유지된다.
+- edge별 protocol/operation/resource cardinality가 높은 서비스는 `method_count`가 64에 도달할 수 있다. 이 경우 상세 분해는 cap 이후 일부만 보이고, edge total/success/latency 집계는 계속 유지된다.
 - TCP connection hint edge는 90초 안에 재관측되지 않으면 topology에서 사라진다.
 - 운영 튜닝 값은 [configuration.ko.md](configuration.ko.md)의 `운영 튜닝 설정` 표를 기준으로 canary에서 먼저 변경한다.
 - `events_dropped`, `conn_hints_dropped`, `telemetry_dropped`, `store_subscriber_drops`, `hub_client_drops` delta는 demo 기준 0이어야 한다.

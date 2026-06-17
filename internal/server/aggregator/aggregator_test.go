@@ -291,7 +291,7 @@ func TestAggregatorCapsGenericSemanticFields(t *testing.T) {
 
 	edges := a.SnapshotEdges(DefaultWindowSec)
 	edge := edges[EdgeKey{Src: "default/client", Dst: "default/kafka"}]
-	cappedKey := "PRODUCE" + "\x00" + stats[0].Path
+	cappedKey := model.SemanticProtocolKafka + "\x00" + "PRODUCE" + "\x00" + stats[0].Path
 	if _, ok := edge.MethodKeys[cappedKey]; !ok {
 		t.Fatalf("edge method keys missing capped key %q in %+v", cappedKey, edge.MethodKeys)
 	}
@@ -393,7 +393,7 @@ func TestAggregator_ExpandedGenericSemanticProtocols(t *testing.T) {
 		if edge.ProtocolCounts[tc.protocol] != 1 {
 			t.Fatalf("edge protocol counts[%s] = %d, want 1 in %+v", tc.protocol, edge.ProtocolCounts[tc.protocol], edge.ProtocolCounts)
 		}
-		if _, ok := edge.MethodKeys[tc.operation+"\x00"+tc.resource]; !ok {
+		if _, ok := edge.MethodKeys[tc.protocol+"\x00"+tc.operation+"\x00"+tc.resource]; !ok {
 			t.Fatalf("missing edge method key %s/%s in %+v", tc.operation, tc.resource, edge.MethodKeys)
 		}
 	}
@@ -449,6 +449,58 @@ func TestAggregator_EndpointStatsIncludeProtocolInKey(t *testing.T) {
 	}
 	if redisStat.Method != "GET" || redisStat.Path != "/shared" || redisStat.AvgLatencyMs != 20 {
 		t.Fatalf("Redis stat = %+v, want GET /shared avg 20ms", redisStat)
+	}
+}
+
+func TestAggregator_EdgeMethodKeysIncludeProtocol(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:   uint32(model.ProtoHTTP),
+			Namespace:  "ns",
+			PodName:    "client-abcdef123-abcde",
+			RemoteNs:   "ns",
+			RemotePod:  "server-abcdef123-abcde",
+			RemoteKind: model.EndpointKindWorkload,
+			Direction:  1,
+			HttpMethod: "GET",
+			HttpPath:   "/shared",
+			HttpStatus: 200,
+		},
+		{
+			Protocol:          uint32(model.ProtoRedis),
+			Namespace:         "ns",
+			PodName:           "client-abcdef123-abcde",
+			RemoteNs:          "ns",
+			RemotePod:         "server-abcdef123-abcde",
+			RemoteKind:        model.EndpointKindWorkload,
+			Direction:         1,
+			SemanticProtocol:  model.SemanticProtocolRedis,
+			SemanticOperation: "GET",
+			SemanticResource:  "/shared",
+			SemanticStatus:    "OK",
+			SemanticResult:    uint32(model.SemanticResultSuccess),
+		},
+	})
+
+	edges := a.SnapshotEdges(DefaultWindowSec)
+	edge := edges[EdgeKey{Src: "ns/client", Dst: "ns/server"}]
+	if edge.Total != 2 {
+		t.Fatalf("edge total = %d, want 2; edges=%+v", edge.Total, edges)
+	}
+	if len(edge.MethodKeys) != 2 {
+		t.Fatalf("edge method keys = %+v, want separate HTTP and Redis keys", edge.MethodKeys)
+	}
+	for _, key := range []string{
+		model.SemanticProtocolHTTP + "\x00GET\x00/shared",
+		model.SemanticProtocolRedis + "\x00GET\x00/shared",
+	} {
+		if _, ok := edge.MethodKeys[key]; !ok {
+			t.Fatalf("missing edge method key %q in %+v", key, edge.MethodKeys)
+		}
 	}
 }
 
@@ -607,10 +659,10 @@ func TestAggregator_FiltersHTTPAndGRPCPathQueries(t *testing.T) {
 			if strings.Contains(key, "secret") {
 				t.Fatalf("edge method key leaked query string: %q", key)
 			}
-			if key == "GET\x00/api" {
+			if key == model.SemanticProtocolHTTP+"\x00GET\x00/api" {
 				foundHTTP = true
 			}
-			if key == "gRPC\x00/pkg.Service/Call" {
+			if key == model.SemanticProtocolGRPC+"\x00gRPC\x00/pkg.Service/Call" {
 				foundGRPC = true
 			}
 		}

@@ -597,7 +597,7 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, protocol, meth
 		ec.GRPCCount++
 	}
 	ec.addProtocol(protocol, isSuccess, isError, ev.LatencyNs)
-	ec.addMethodKey(method, path)
+	ec.addMethodKey(protocol, method, path)
 	eb.edges[ek] = ec
 }
 
@@ -626,11 +626,11 @@ func (ec *EdgeCounts) addProtocol(protocol string, isSuccess, isError bool, late
 	ec.ProtocolStats[protocol] = pc
 }
 
-func (ec *EdgeCounts) addMethodKey(method, path string) {
-	if method == "" && path == "" {
+func (ec *EdgeCounts) addMethodKey(protocol, method, path string) {
+	if protocol == "" && method == "" && path == "" {
 		return
 	}
-	key := method + "\x00" + path
+	key := protocol + "\x00" + method + "\x00" + path
 	if ec.MethodKeys == nil {
 		ec.MethodKeys = make(map[string]struct{}, 1)
 	}
