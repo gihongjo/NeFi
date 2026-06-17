@@ -24,8 +24,8 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `grpc` | HTTP/2/gRPC 또는 Go gRPC uprobe metadata | gRPC path, status, latency |
 | `dns` | DNS request/response metadata-only 1차 pipeline | qtype, capped query name, rcode, latency |
 | `redis` | Redis RESP metadata-only 1차 pipeline | command, redacted key shape, OK/ERR, latency |
-| `postgresql` | PostgreSQL simple query metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, SQLSTATE, latency |
-| `mysql` | MySQL COM_QUERY metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, error code/SQLSTATE, latency |
+| `postgresql` | PostgreSQL simple query metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, capped table metadata, SQLSTATE, latency |
+| `mysql` | MySQL COM_QUERY metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, capped table metadata, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only 1차 pipeline, confirm-mode publish latency correlation, 기본 off | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, error/latency |

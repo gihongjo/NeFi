@@ -876,6 +876,7 @@ func TestSemanticEnricherPostgreSQLResponseLatency(t *testing.T) {
 	if reqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		reqMD.SemanticOperation != "SELECT" ||
 		!strings.HasPrefix(reqMD.SemanticResource, "query:") ||
+		reqMD.SemanticAttributes["table"] != "accounts" ||
 		reqMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("request metadata = %+v", reqMD)
 	}
@@ -896,6 +897,7 @@ func TestSemanticEnricherPostgreSQLResponseLatency(t *testing.T) {
 	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		respMD.SemanticOperation != "SELECT" ||
 		reqMD.SemanticResource != respMD.SemanticResource ||
+		respMD.SemanticAttributes["table"] != "accounts" ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
@@ -948,7 +950,8 @@ func TestSemanticEnricherMySQLResponseLatency(t *testing.T) {
 	if reqMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		reqMD.SemanticOperation != "SELECT" ||
 		!strings.HasPrefix(reqMD.SemanticResource, "query:") ||
-		reqMD.SemanticAttributes["command"] != "COM_QUERY" {
+		reqMD.SemanticAttributes["command"] != "COM_QUERY" ||
+		reqMD.SemanticAttributes["table"] != "accounts" {
 		t.Fatalf("request metadata = %+v", reqMD)
 	}
 	for _, forbidden := range []string{"accounts", "secret", "123"} {
@@ -968,6 +971,7 @@ func TestSemanticEnricherMySQLResponseLatency(t *testing.T) {
 	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		respMD.SemanticOperation != "SELECT" ||
 		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticAttributes["table"] != "accounts" ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)

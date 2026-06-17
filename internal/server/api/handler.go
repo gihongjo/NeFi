@@ -1117,7 +1117,7 @@ func edgeMethodAttributeKeys(protocol string) []string {
 	case model.SemanticProtocolRedis:
 		return []string{"command", "key", "key_shape", "status", "truncated"}
 	case model.SemanticProtocolPostgreSQL, model.SemanticProtocolMySQL:
-		return []string{"operation", "command", "status", "truncated"}
+		return []string{"operation", "command", "table", "status", "truncated"}
 	case model.SemanticProtocolKafka:
 		return []string{"api", "direction", "topic", "status", "truncated"}
 	case model.SemanticProtocolAMQP:

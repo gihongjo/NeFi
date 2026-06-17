@@ -1865,8 +1865,8 @@ func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
 		attrs       map[string]string
 		wantAttrs   map[string]string
 	}{
-		{uint32(model.ProtoPgSQL), model.SemanticProtocolPostgreSQL, "SELECT", "query:pg-fingerprint", 0, map[string]string{"operation": "SELECT"}, map[string]string{"operation": "SELECT"}},
-		{uint32(model.ProtoMySQL), model.SemanticProtocolMySQL, "SELECT", "query:mysql-fingerprint", 0, map[string]string{"command": "COM_QUERY"}, map[string]string{"command": "COM_QUERY"}},
+		{uint32(model.ProtoPgSQL), model.SemanticProtocolPostgreSQL, "SELECT", "query:pg-fingerprint", 0, map[string]string{"operation": "SELECT", "table": "orders"}, map[string]string{"operation": "SELECT", "table": "orders"}},
+		{uint32(model.ProtoMySQL), model.SemanticProtocolMySQL, "SELECT", "query:mysql-fingerprint", 0, map[string]string{"command": "COM_QUERY", "table": "orders"}, map[string]string{"command": "COM_QUERY", "table": "orders"}},
 		{uint32(model.ProtoKafka), model.SemanticProtocolKafka, "PRODUCE", "topic:orders", 0, map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders"}, map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders"}},
 		{uint32(model.ProtoAMQP), model.SemanticProtocolAMQP, "PUBLISH", "routing:orders.created", 0, map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created"}, map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created"}},
 		{uint32(model.ProtoNATS), model.SemanticProtocolNATS, "PUBLISH", "subject:orders.created", 0, map[string]string{"command": "PUBLISH", "direction": "producer", "subject": "orders.created"}, map[string]string{"command": "PUBLISH", "direction": "producer", "subject": "orders.created"}},

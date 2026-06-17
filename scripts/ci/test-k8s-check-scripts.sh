@@ -81,6 +81,7 @@ require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_SQL"
 require_text scripts/k8s-smoke-test.sh "PostgreSQL and MySQL semantic edges and latency details"
 require_text scripts/k8s-smoke-test.sh "postgres-trafficgen"
 require_text scripts/k8s-smoke-test.sh "mysql-trafficgen"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("table") == "demo_items"'
 
 echo "[ci] k8s smoke script supports optional Kafka semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_KAFKA"

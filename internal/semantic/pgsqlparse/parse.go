@@ -18,6 +18,7 @@ type Request struct {
 	Operation   string
 	Fingerprint string
 	Resource    string
+	Table       string
 	Truncated   bool
 }
 
@@ -69,6 +70,7 @@ func parseSimpleQuery(payload []byte) *Request {
 		Operation:   summary.Operation,
 		Fingerprint: summary.Fingerprint,
 		Resource:    summary.Resource,
+		Table:       summary.Table,
 		Truncated:   summary.Truncated,
 	}
 }

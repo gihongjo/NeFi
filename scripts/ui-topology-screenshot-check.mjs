@@ -237,7 +237,7 @@ const latencyByEdge = {
         protocol: 'postgresql',
         method: 'SELECT',
         path: 'query:pg-3f2a91',
-        attributes: { operation: 'SELECT', status: 'OK' },
+        attributes: { operation: 'SELECT', status: 'OK', table: 'orders' },
         total: 3,
         success: 3,
         error: 0,
@@ -249,7 +249,7 @@ const latencyByEdge = {
         protocol: 'postgresql',
         method: 'INSERT',
         path: 'query:pg-91c2a4',
-        attributes: { operation: 'INSERT', status: 'OK' },
+        attributes: { operation: 'INSERT', status: 'OK', table: 'orders' },
         total: 2,
         success: 2,
         error: 0,
@@ -419,6 +419,7 @@ async function main() {
     assert.match(sqlDetailText, /query:pg-3f2a91/);
     assert.match(sqlDetailText, /operation=SELECT/);
     assert.match(sqlDetailText, /status=OK/);
+    assert.match(sqlDetailText, /table=orders/);
     assert.doesNotMatch(sqlDetailText, /SELECT \* FROM/);
 
     const tcpOnlyText = await selectEdgePanelText(page, 'nefi-demo/client->10.0.0.15');

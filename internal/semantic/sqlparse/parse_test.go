@@ -23,6 +23,65 @@ func TestSummarizeFingerprintsWithoutRawSQL(t *testing.T) {
 	}
 }
 
+func TestSummarizeInfersTableMetadataWithoutChangingResource(t *testing.T) {
+	tests := []struct {
+		query string
+		want  string
+	}{
+		{"SELECT * FROM app.accounts WHERE token = 'secret'", "accounts"},
+		{"INSERT INTO `audit-log` VALUES ('secret')", "audit-log"},
+		{"UPDATE public.orders SET token = 'secret' WHERE id = 1", "orders"},
+		{"DELETE FROM sessions WHERE token = 'secret'", "sessions"},
+		{"CREATE TABLE IF NOT EXISTS app.events (id int)", "events"},
+		{"CREATE INDEX idx_events_tenant ON app.events (tenant_id)", "events"},
+	}
+	for _, tc := range tests {
+		got := Summarize([]byte(tc.query), false)
+		if got == nil {
+			t.Fatalf("Summarize(%q) = nil", tc.query)
+		}
+		if got.Table != tc.want {
+			t.Fatalf("Summarize(%q).Table = %q, want %q", tc.query, got.Table, tc.want)
+		}
+		if !strings.HasPrefix(got.Resource, "query:") || strings.Contains(got.Resource, tc.want) {
+			t.Fatalf("resource should stay fingerprint-only, got %+v", got)
+		}
+		if strings.Contains(got.Table, "secret") || strings.Contains(got.Resource, "secret") {
+			t.Fatalf("summary leaked literal: %+v", got)
+		}
+	}
+}
+
+func TestSummarizeOmitsUncertainTableMetadata(t *testing.T) {
+	tests := []string{
+		"DROP INDEX idx_events_tenant",
+		"SELECT * FROM (SELECT * FROM secret_table) t",
+	}
+	for _, query := range tests {
+		got := Summarize([]byte(query), false)
+		if got == nil {
+			t.Fatalf("Summarize(%q) = nil", query)
+		}
+		if got.Table != "" {
+			t.Fatalf("Summarize(%q).Table = %q, want empty for uncertain table", query, got.Table)
+		}
+	}
+}
+
+func TestSummarizeCapsTableMetadata(t *testing.T) {
+	longTable := strings.Repeat("tenant_", 30)
+	got := Summarize([]byte("SELECT * FROM "+longTable+" WHERE token = 'secret'"), false)
+	if got == nil {
+		t.Fatal("Summarize() = nil")
+	}
+	if !got.Truncated || !strings.HasSuffix(got.Table, "...") || len(got.Table) > maxSQLIdentifierLen+3 {
+		t.Fatalf("table/truncated = %q/%v", got.Table, got.Truncated)
+	}
+	if strings.Contains(got.Resource, longTable) || strings.Contains(got.Table, "secret") {
+		t.Fatalf("summary leaked raw query data: %+v", got)
+	}
+}
+
 func TestSummarizeNormalizesLiterals(t *testing.T) {
 	a := Summarize([]byte("SELECT * FROM items WHERE id = 1 AND name = 'alpha'"), false)
 	b := Summarize([]byte("select * from items where id = 999 and name = 'beta'"), false)

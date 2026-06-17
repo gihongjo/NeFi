@@ -26,6 +26,7 @@ type Request struct {
 	Fingerprint string
 	Resource    string
 	Command     string
+	Table       string
 	Truncated   bool
 }
 
@@ -93,6 +94,7 @@ func parseRequest(body []byte, truncated bool) *Request {
 		Fingerprint: summary.Fingerprint,
 		Resource:    summary.Resource,
 		Command:     commandLabel,
+		Table:       summary.Table,
 		Truncated:   summary.Truncated,
 	}
 }

@@ -23,7 +23,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 | `TM-GRPC-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `grpc` | 있음 | 없음 | gRPC status/path/latency, pending status 제외 |
 | `TM-DNS-SERVER` | workload -> workload/service/external_ip | `traffic_metric` | `metrics` | `dns` | 있음 | 선택 | DNS qtype/rcode/capped query summary, request-only event 제외 |
 | `TM-REDIS-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `redis` | 있음 | 선택 | Redis command/OK/ERR/redacted key shape, value/key 원문 미노출 |
-| `TM-SQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `postgresql` 또는 `mysql` | 있음 | 선택 | SQL operation/query fingerprint/status, SQL 원문/bind value 미노출, 기본 off gate |
+| `TM-SQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `postgresql` 또는 `mysql` | 있음 | 선택 | SQL operation/query fingerprint/table/status, SQL 원문/bind value 미노출, 기본 off gate |
 | `TM-KAFKA-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `kafka` | 있음 | 선택 | Kafka api/topic/error summary, record payload/key/value 미노출, 기본 off gate |
 | `TM-MESSAGING-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `amqp` 또는 `nats` | 있음 | 선택 | AMQP publish/deliver/return/close summary, return/close error status, confirm-mode Ack/Nack latency, NATS pub/sub/msg/request summary와 request-reply latency, message body 미노출, 기본 off gate |
 | `TM-DOCUMENT-CQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `mongodb` 또는 `cassandra` | 있음 | 선택 | Mongo command/database/collection/status/latency, CQL query fingerprint/keyspace/table/status/latency, document/CQL 원문 미노출, 기본 off gate |
@@ -95,7 +95,7 @@ production build를 고정한다. 실제 screenshot review를 대체하지는 �
 
 | Protocol | Enable flag | Demo target | Smoke target | Matrix 기대값 |
 | --- | --- | --- | --- | --- |
-| PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `TM-SQL-WORKLOAD`, `protocols[]`에 `postgresql`/`mysql`, query fingerprint, SQL 원문 미노출 |
+| PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `TM-SQL-WORKLOAD`, `protocols[]`에 `postgresql`/`mysql`, query fingerprint/table summary, SQL 원문 미노출 |
 | Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce/FETCH topic summary와 producer/consumer direction, payload/key/value 미노출 |
 | AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary와 producer direction, Basic.Deliver consumer metadata 단위 검증, Basic.Return/Close error status, confirm-mode Ack/Nack latency, body/header/reply-text 미노출 |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `nats`, request subject/reply-to summary와 latency, PUB/REQUEST producer direction, SUB/MSG consumer direction, body 미노출 |

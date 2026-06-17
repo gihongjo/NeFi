@@ -24,6 +24,9 @@ func TestParseCOMQueryRequest(t *testing.T) {
 	if req.Command != "COM_QUERY" || req.Operation != "SELECT" || !strings.HasPrefix(req.Resource, "query:") {
 		t.Fatalf("request = %+v", req)
 	}
+	if req.Table != "accounts" {
+		t.Fatalf("table = %q, want accounts", req.Table)
+	}
 	for _, forbidden := range []string{"accounts", "secret", "123"} {
 		if strings.Contains(req.Resource, forbidden) || strings.Contains(req.Fingerprint, forbidden) {
 			t.Fatalf("request leaked %q: %+v", forbidden, req)
@@ -70,5 +73,20 @@ func TestParseTruncatedRequest(t *testing.T) {
 	}
 	if !msg.Request.Truncated {
 		t.Fatal("Truncated = false, want true")
+	}
+}
+
+func TestParseCOMQueryCapsTableMetadata(t *testing.T) {
+	longTable := strings.Repeat("tenant_", 30)
+	body := append([]byte{mysqlCommandQuery}, []byte("SELECT * FROM "+longTable+" WHERE token = 'secret'")...)
+	msg := Parse(mysqlPacket(body))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	if !msg.Request.Truncated || !strings.HasSuffix(msg.Request.Table, "...") {
+		t.Fatalf("table/truncated = %q/%v", msg.Request.Table, msg.Request.Truncated)
+	}
+	if strings.Contains(msg.Request.Resource, longTable) || strings.Contains(msg.Request.Table, "secret") {
+		t.Fatalf("request leaked raw query data: %+v", msg.Request)
 	}
 }

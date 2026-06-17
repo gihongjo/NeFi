@@ -33,7 +33,7 @@ REST API와 WebSocket에서 허용되는 정보:
 - gRPC path/status/stream id
 - DNS qtype, capped/redacted query name, rcode
 - Redis command, redacted key shape, OK/ERR status
-- SQL operation, non-reversible query fingerprint, SQLSTATE/error code
+- SQL operation, non-reversible query fingerprint, capped table metadata, SQLSTATE/error code
 - Kafka api key, capped topic, producer/consumer direction, error code
 - AMQP exchange/routing key, NATS subject/queue, producer/consumer direction, protocol command/status
 - MongoDB command/database/collection, Cassandra operation/query fingerprint/keyspace/table/status
@@ -68,7 +68,7 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 - HTTP/gRPC path 자체가 고객 ID, 계정 ID, token-like segment를 포함할 수 있다.
 - DNS query name도 tenant, internal service, account fragment를 포함할 수 있으므로 cap/redaction 정책을 유지한다.
 - Redis command는 허용하지만 key/resource는 shape만 표시하고 value는 전송하지 않는다.
-- SQL semantic은 기본 off이며, 켜더라도 query 원문이 아닌 hash fingerprint만 전송한다.
+- SQL semantic은 기본 off이며, 켜더라도 query 원문이 아닌 hash fingerprint와 capped table metadata만 전송한다.
 - Kafka semantic은 기본 off이며, 켜더라도 topic과 producer/consumer direction은 길이 제한/문자 제한 후 표시하고 record payload/key/value는 전송하지 않는다.
 - AMQP/NATS semantic은 기본 off이며, 켜더라도 routing key/subject/queue와 producer/consumer direction은 길이 제한/문자 제한 후 표시하고 message body는 전송하지 않는다.
 - MongoDB/Cassandra semantic은 기본 off이며, MongoDB는 command/database/collection만, Cassandra는 CQL hash fingerprint/keyspace/table/status만 전송한다.

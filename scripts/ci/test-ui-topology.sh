@@ -37,6 +37,7 @@ require_text scripts/ui-topology-screenshot-check.mjs "Query / Name" "DNS protoc
 require_text scripts/ui-topology-screenshot-check.mjs "qtype=A" "DNS attribute screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "Operation / Fingerprint" "SQL protocol detail screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "operation=SELECT" "SQL attribute screenshot assertion"
+require_text scripts/ui-topology-screenshot-check.mjs "table=orders" "SQL table attribute screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "SELECT \\* FROM" "SQL raw query absence screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "--single-process" "macOS sandbox screenshot fallback"
 require_text scripts/ci/test-protocol-registry-drift.sh "protocolFilterOptions" "Go/UI protocol registry drift check"

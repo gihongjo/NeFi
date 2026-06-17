@@ -106,6 +106,7 @@ type semanticSQLEntry struct {
 	operation string
 	resource  string
 	command   string
+	table     string
 	truncated bool
 	timestamp uint64
 	expiresAt time.Time
@@ -602,6 +603,7 @@ func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string)
 			protocol:  model.SemanticProtocolPostgreSQL,
 			operation: parsed.Request.Operation,
 			resource:  parsed.Request.Resource,
+			table:     parsed.Request.Table,
 			truncated: parsed.Request.Truncated,
 			timestamp: ev.TimestampNs,
 			expiresAt: time.Now().Add(semanticCacheTTL),
@@ -632,6 +634,7 @@ func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agen
 			operation: parsed.Request.Operation,
 			resource:  parsed.Request.Resource,
 			command:   parsed.Request.Command,
+			table:     parsed.Request.Table,
 			truncated: parsed.Request.Truncated,
 			timestamp: ev.TimestampNs,
 			expiresAt: time.Now().Add(semanticCacheTTL),
@@ -690,6 +693,9 @@ func sqlAttributes(entry semanticSQLEntry, status string) map[string]string {
 	}
 	if entry.command != "" {
 		attrs["command"] = entry.command
+	}
+	if entry.table != "" {
+		attrs["table"] = entry.table
 	}
 	if status != "" {
 		attrs["status"] = status

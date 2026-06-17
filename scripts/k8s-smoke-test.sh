@@ -431,8 +431,13 @@ def is_sql_latency_detail(detail, protocol):
     if not detail or (detail.get("sample_count") or 0) <= 0:
         return False
     for method in detail.get("methods") or []:
+        path = method.get("path") or ""
+        attrs = method.get("attributes") or {}
         if (
             method.get("protocol") == protocol
+            and path.startswith("query:")
+            and "demo_items" not in path
+            and attrs.get("table") == "demo_items"
             and (method.get("total") or 0) > 0
             and (method.get("method") or "")
         ):
