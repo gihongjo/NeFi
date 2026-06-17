@@ -370,6 +370,21 @@ func TestFilterSemanticProtocolAttributes(t *testing.T) {
 	}
 }
 
+func TestFilterSemanticFieldValue(t *testing.T) {
+	if got := FilterSemanticFieldValue("  topic:orders  "); got != "topic:orders" {
+		t.Fatalf("FilterSemanticFieldValue trimmed value = %q, want topic:orders", got)
+	}
+	if got := FilterSemanticFieldValue("   "); got != "" {
+		t.Fatalf("FilterSemanticFieldValue whitespace = %q, want empty", got)
+	}
+
+	longValue := strings.Repeat("segment-", 80)
+	got := FilterSemanticFieldValue(longValue)
+	if len(got) <= SemanticFieldValueLimit || !strings.HasSuffix(got, "...") {
+		t.Fatalf("FilterSemanticFieldValue did not cap long value: len=%d value=%q", len(got), got)
+	}
+}
+
 func protocolSliceContains(protocols []Protocol, want Protocol) bool {
 	for _, protocol := range protocols {
 		if protocol == want {

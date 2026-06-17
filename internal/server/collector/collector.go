@@ -104,6 +104,9 @@ func (s *Service) processTraceEvent(event *nefiv1.TraceEvent) {
 	s.enrichGRPC(event)
 	s.enrichGRPCHeader(event)
 	s.enrichGRPCPeer(event)
+	event.SemanticOperation = model.FilterSemanticFieldValue(event.SemanticOperation)
+	event.SemanticResource = model.FilterSemanticFieldValue(event.SemanticResource)
+	event.SemanticStatus = model.FilterSemanticFieldValue(event.SemanticStatus)
 	event.SemanticAttributes = model.FilterSemanticProtocolAttributes(event.SemanticProtocol, event.SemanticAttributes)
 	event.Payload = nil
 	s.store.Add(event)

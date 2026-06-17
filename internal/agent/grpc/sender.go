@@ -126,10 +126,10 @@ func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remot
 		LatencyNs:       metadata.LatencyNs,
 
 		SemanticProtocol:   metadata.SemanticProtocol,
-		SemanticOperation:  metadata.SemanticOperation,
-		SemanticResource:   metadata.SemanticResource,
+		SemanticOperation:  model.FilterSemanticFieldValue(metadata.SemanticOperation),
+		SemanticResource:   model.FilterSemanticFieldValue(metadata.SemanticResource),
 		SemanticStatusCode: metadata.SemanticStatusCode,
-		SemanticStatus:     metadata.SemanticStatus,
+		SemanticStatus:     model.FilterSemanticFieldValue(metadata.SemanticStatus),
 		SemanticResult:     uint32(metadata.SemanticResult),
 		SemanticAttributes: model.FilterSemanticProtocolAttributes(metadata.SemanticProtocol, metadata.SemanticAttributes),
 		SemanticTruncated:  metadata.SemanticTruncated,

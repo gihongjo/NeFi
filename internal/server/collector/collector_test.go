@@ -2,6 +2,7 @@ package collector
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
@@ -427,6 +428,9 @@ func TestProcessTraceEventStripsPayloadBeforeStore(t *testing.T) {
 		HttpPath:           "/api",
 		HttpStatus:         200,
 		SemanticProtocol:   model.SemanticProtocolDNS,
+		SemanticOperation:  " A ",
+		SemanticResource:   strings.Repeat("api.", 100),
+		SemanticStatus:     " NOERROR ",
 		SemanticAttributes: map[string]string{"qtype": "A", "payload": "secret-payload"},
 		Payload:            []byte("HTTP/1.1 200 OK\r\nAuthorization: bearer-token\r\n\r\n"),
 	})
@@ -443,6 +447,12 @@ func TestProcessTraceEventStripsPayloadBeforeStore(t *testing.T) {
 	}
 	if recent[0].SemanticAttributes["qtype"] != "A" || recent[0].SemanticAttributes["payload"] != "" {
 		t.Fatalf("semantic attributes were not filtered before store: %+v", recent[0].SemanticAttributes)
+	}
+	if recent[0].SemanticOperation != "A" || recent[0].SemanticStatus != "NOERROR" {
+		t.Fatalf("semantic fields were not trimmed before store: operation=%q status=%q", recent[0].SemanticOperation, recent[0].SemanticStatus)
+	}
+	if len(recent[0].SemanticResource) <= model.SemanticFieldValueLimit || !strings.HasSuffix(recent[0].SemanticResource, "...") {
+		t.Fatalf("semantic resource was not capped before store: len=%d value=%q", len(recent[0].SemanticResource), recent[0].SemanticResource)
 	}
 }
 

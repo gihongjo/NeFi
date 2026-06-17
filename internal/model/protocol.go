@@ -17,7 +17,10 @@ const (
 	SemanticProtocolTCP        = "tcp"
 )
 
-const SemanticAttributeValueLimit = 96
+const (
+	SemanticAttributeValueLimit = 96
+	SemanticFieldValueLimit     = 256
+)
 
 type ProtocolCategory string
 
@@ -205,6 +208,16 @@ func FilterSemanticProtocolAttributes(label string, attrs map[string]string) map
 		return true
 	})
 	return out
+}
+
+// FilterSemanticFieldValue trims and caps operation/resource/status values
+// before they cross process or API boundaries.
+func FilterSemanticFieldValue(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > SemanticFieldValueLimit {
+		value = value[:SemanticFieldValueLimit] + "..."
+	}
+	return value
 }
 
 // ProtocolAllowed reports whether a protocol should be accepted by the agent

@@ -1,6 +1,7 @@
 package grpc
 
 import (
+	"strings"
 	"testing"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
@@ -337,6 +338,38 @@ func TestSenderCopiesSemanticAttributesBeforeQueue(t *testing.T) {
 	}
 	if got.SemanticAttributes["payload"] != "" {
 		t.Fatalf("queued attributes leaked unsafe payload key: %+v", got.SemanticAttributes)
+	}
+}
+
+func TestSenderCapsSemanticFieldsBeforeQueue(t *testing.T) {
+	counters := &agentmetrics.Counters{}
+	ev := &model.DataEvent{
+		TimestampNs: 123,
+		PID:         42,
+		FD:          7,
+		Protocol:    model.ProtoKafka,
+	}
+	s := &Sender{
+		nodeName: "node-a",
+		ch:       make(chan *nefiv1.TraceEvent, 1),
+		metrics:  counters,
+	}
+
+	longResource := strings.Repeat("topic-", 80)
+	s.SendWithMetadata(ev, "default", "client", "default", "kafka", model.EndpointKindWorkload, EventMetadata{
+		SemanticProtocol:  model.SemanticProtocolKafka,
+		SemanticOperation: " PRODUCE ",
+		SemanticResource:  longResource,
+		SemanticStatus:    " OK ",
+		SemanticResult:    model.SemanticResultSuccess,
+	})
+
+	got := <-s.ch
+	if got.SemanticOperation != "PRODUCE" || got.SemanticStatus != "OK" {
+		t.Fatalf("semantic fields were not trimmed: operation=%q status=%q", got.SemanticOperation, got.SemanticStatus)
+	}
+	if len(got.SemanticResource) <= model.SemanticFieldValueLimit || !strings.HasSuffix(got.SemanticResource, "...") {
+		t.Fatalf("SemanticResource was not capped: len=%d value=%q", len(got.SemanticResource), got.SemanticResource)
 	}
 }
 
