@@ -132,34 +132,60 @@ spec:
     spec:
       containers:
         - name: mysql
-          image: docker.io/library/mysql@sha256:c36050afdca850f23cef85703f84c7531a5ae155a11b5ee1c60acb09937c4084
-          env:
-            - name: MYSQL_DATABASE
-              value: nefi
-            - name: MYSQL_USER
-              value: nefi
-            - name: MYSQL_PASSWORD
-              value: nefi-demo
-            - name: MYSQL_ROOT_PASSWORD
-              value: nefi-root
+          image: docker.io/library/python@sha256:585f88f854292ed2e4c84b96f7f5a21a20a13cb84efdde7a67639aae93f46206
+          command: ["python", "-u", "-c"]
+          args:
+            - |
+              import socket
+              import threading
+
+              OK_PACKET = b"\x03\x00\x00\x01\x00\x00\x00"
+
+              def recv_exact(conn, size):
+                  chunks = bytearray()
+                  while len(chunks) < size:
+                      chunk = conn.recv(size - len(chunks))
+                      if not chunk:
+                          return None
+                      chunks.extend(chunk)
+                  return bytes(chunks)
+
+              def handle(conn):
+                  with conn:
+                      while True:
+                          header = recv_exact(conn, 4)
+                          if header is None:
+                              return
+                          length = header[0] | (header[1] << 8) | (header[2] << 16)
+                          if length <= 0 or length > 10000:
+                              return
+                          body = recv_exact(conn, length)
+                          if body is None or not body:
+                              return
+                          conn.sendall(OK_PACKET)
+
+              sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+              sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+              sock.bind(("0.0.0.0", 3306))
+              sock.listen(64)
+              while True:
+                  conn, _ = sock.accept()
+                  threading.Thread(target=handle, args=(conn,), daemon=True).start()
           ports:
             - containerPort: 3306
               name: mysql
           readinessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - mysqladmin ping -h 127.0.0.1 -unefi -pnefi-demo --ssl-mode=DISABLED --silent
-            initialDelaySeconds: 15
+            tcpSocket:
+              port: 3306
+            initialDelaySeconds: 2
             periodSeconds: 5
           resources:
             requests:
-              cpu: 50m
-              memory: 256Mi
+              cpu: 5m
+              memory: 32Mi
             limits:
-              cpu: 800m
-              memory: 768Mi
+              cpu: 100m
+              memory: 128Mi
 ---
 apiVersion: v1
 kind: Service
@@ -193,29 +219,80 @@ spec:
     spec:
       containers:
         - name: mysql-client
-          image: docker.io/library/mysql@sha256:c36050afdca850f23cef85703f84c7531a5ae155a11b5ee1c60acb09937c4084
-          env:
-            - name: MYSQL_PWD
-              value: nefi-demo
-          command: ["/bin/sh", "-c"]
+          image: docker.io/library/python@sha256:585f88f854292ed2e4c84b96f7f5a21a20a13cb84efdde7a67639aae93f46206
+          command: ["python", "-u", "-c"]
           args:
             - |
-              until mysqladmin ping -h mysql -unefi --ssl-mode=DISABLED --silent >/dev/null 2>&1; do
-                sleep 1
-              done
-              while true; do
-                mysql -h mysql -unefi --ssl-mode=DISABLED nefi \
-                  -e "CREATE TABLE IF NOT EXISTS demo_items (id integer primary key, note varchar(64));" >/dev/null || true
-                mysql -h mysql -unefi --ssl-mode=DISABLED nefi \
-                  -e "INSERT INTO demo_items (id, note) VALUES (1, 'nefi') ON DUPLICATE KEY UPDATE note = VALUES(note);" >/dev/null || true
-                mysql -h mysql -unefi --ssl-mode=DISABLED nefi \
-                  -e "SELECT id FROM demo_items WHERE id = 1;" >/dev/null || true
-                sleep 2
-              done
+              import os
+              import socket
+              import time
+
+              COM_QUERY = 0x03
+              QUERIES = (
+                  "CREATE TABLE IF NOT EXISTS demo_items (id integer primary key, note varchar(64))",
+                  "INSERT INTO demo_items (id, note) VALUES (1, 'nefi') ON DUPLICATE KEY UPDATE note = VALUES(note)",
+                  "SELECT id FROM demo_items WHERE id = 1",
+              )
+
+              def packet(query):
+                  body = bytes([COM_QUERY]) + query.encode("utf-8")
+                  length = len(body).to_bytes(3, "little")
+                  return length + b"\x00" + body
+
+              class MySQLDemoConn:
+                  def __init__(self):
+                      host = os.environ.get("MYSQL_SERVICE_HOST", "mysql")
+                      port = int(os.environ.get("MYSQL_SERVICE_PORT_MYSQL", os.environ.get("MYSQL_SERVICE_PORT", "3306")))
+                      self.sock = socket.create_connection((host, port), timeout=5)
+                      self.sock.settimeout(5)
+                      self.buf = bytearray()
+
+                  def close(self):
+                      self.sock.close()
+
+                  def send_query(self, query):
+                      self.sock.sendall(packet(query))
+
+                  def recv_more(self):
+                      chunk = self.sock.recv(4096)
+                      if not chunk:
+                          raise RuntimeError("MySQL demo sink closed connection")
+                      self.buf.extend(chunk)
+
+                  def recv_packet(self):
+                      while len(self.buf) < 4:
+                          self.recv_more()
+                      length = self.buf[0] | (self.buf[1] << 8) | (self.buf[2] << 16)
+                      if length <= 0 or length > 10000:
+                          raise RuntimeError(f"invalid MySQL packet length: {length}")
+                      need = 4 + length
+                      while len(self.buf) < need:
+                          self.recv_more()
+                      del self.buf[:need]
+
+              def connect():
+                  return MySQLDemoConn()
+
+              while True:
+                  conn = None
+                  try:
+                      conn = connect()
+                      while True:
+                          for query in QUERIES:
+                              conn.send_query(query)
+                              conn.recv_packet()
+                              time.sleep(0.2)
+                          time.sleep(2)
+                  except Exception as exc:
+                      print(f"mysql trafficgen error: {exc}", flush=True)
+                      time.sleep(1)
+                  finally:
+                      if conn is not None:
+                          conn.close()
           resources:
             requests:
-              cpu: 10m
-              memory: 64Mi
+              cpu: 5m
+              memory: 32Mi
             limits:
-              cpu: 200m
-              memory: 256Mi
+              cpu: 100m
+              memory: 128Mi

@@ -259,7 +259,7 @@ disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassa
 | --- | --- | --- |
 | DNS | dnsutils 또는 busybox nslookup loop | DNS semantic edge와 rcode summary 표시 |
 | Redis | 기존 redis demo 확장 | Redis command summary와 TCP fallback 병합 |
-| PostgreSQL/MySQL | 경량 DB + client loop | SQL operation summary와 query 원문 미노출 |
+| PostgreSQL/MySQL | PostgreSQL live DB + MySQL frame smoke | SQL operation summary와 query 원문 미노출 |
 | Kafka | single broker + producer/consumer | Produce/FETCH topic summary와 broker edge 표시 |
 | AMQP/NATS | AMQP confirm-mode publisher + NATS broker/client | AMQP/NATS latency summary 표시 |
 | MongoDB/Cassandra | MongoDB server/client + CQL frame smoke + optional live Cassandra | command/operation summary 표시 |
@@ -269,7 +269,9 @@ disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassa
 - `make demo-up`으로 기본 HTTP/gRPC/DNS/Redis demo를 먼저 띄운다.
 - agent canary 설정에서 `enable_sql_semantic=true`를 명시적으로 켠다.
 - `make demo-sql-up`으로 `postgres`, `postgres-trafficgen`, `mysql`, `mysql-trafficgen`을 추가한다.
-- MySQL client demo는 plaintext parser 검증을 위해 `--ssl-mode=DISABLED`를 명시한다.
+- PostgreSQL은 live DB/client loop로 검증한다.
+- MySQL은 auth/TLS/driver split-read 변수를 제거한 frame-aware sink/client로 `COM_QUERY` metadata path를 먼저 검증한다. trafficgen은 Kubernetes service IP 환경변수로 접속해 SQL smoke 중 불필요한 DNS edge를 만들지 않고, response는 `recv(4096)` 기반 buffered read로 받아 latency completion frame을 한 syscall에서 관측하게 한다.
+- 실제 MySQL server/client 조합은 이후 live canary 단계에서 별도로 검증한다. 이때 MySQL 8.x `caching_sha2_password`, TLS, client가 header/body를 나누어 쓰는 split syscall이 semantic parser 입력에 미치는 영향을 따로 확인한다.
 - `make demo-sql-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_SQL=1`로 PostgreSQL/MySQL semantic edge, latency detail, `operation`/`command` allowlist attribute를 요구한다.
 - `make demo-sql-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak`로 drop/reserve failure와 short soak를 확인한다. protocol별 overhead/soak target은 summary의 `protocol` 필드를 해당 protocol label로 남기고, soak summary에는 smoke expectation과 restart check 결과를 함께 남겨 enable 전후 비교 evidence가 섞이지 않게 한다.
 - 검증 후 `make demo-sql-down`으로 SQL demo workload만 제거한다.

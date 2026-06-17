@@ -163,7 +163,11 @@ require_text_count_at_least scripts/k8s-smoke-test.sh 'and attrs.get("status") =
 
 echo "[ci] optional protocol demo manifests are digest-pinned and wired to Makefile targets"
 require_text deploy/demo-sql-workloads.yaml "docker.io/library/postgres@sha256:"
-require_text deploy/demo-sql-workloads.yaml "docker.io/library/mysql@sha256:"
+require_text deploy/demo-sql-workloads.yaml "docker.io/library/python@sha256:"
+require_text deploy/demo-sql-workloads.yaml "MYSQL_SERVICE_HOST"
+require_text deploy/demo-sql-workloads.yaml "send_query"
+require_text deploy/demo-sql-workloads.yaml "self.sock.recv(4096)"
+require_text deploy/demo-sql-workloads.yaml "COM_QUERY"
 require_text deploy/demo-kafka-workloads.yaml "docker.io/apache/kafka@sha256:"
 require_text deploy/demo-kafka-workloads.yaml "kafka-consumer"
 require_text deploy/demo-amqp-workloads.yaml "docker.io/library/rabbitmq@sha256:"
