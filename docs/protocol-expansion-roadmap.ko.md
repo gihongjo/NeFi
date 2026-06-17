@@ -237,6 +237,18 @@ protocol-specific detail:
 
 각 protocol 행은 source/target type, `kind`, `observed_by`, `protocols[]`, semantic metric 여부, TCP hint 병합 여부, 주요 검증 항목을 포함해야 한다.
 
+## 문서 검증 기준
+
+이 문서는 코드, proto, manifest를 바꾸지 않는 설계 기준 문서로도 쓰인다.
+문서만 수정하는 단계에서는 다음 검증으로 변경 범위를 제한한다.
+
+- `git diff --check`로 Markdown 공백과 패치 오류를 확인한다.
+- `rg -n "protocol-expansion-roadmap" README*.md docs`로 README와 관련 문서 링크를 확인한다.
+- `docs/topology-edge-matrix.ko.md`에 새 protocol edge 행을 추가하거나, 아직 구현 전이면 어떤 행을 추가해야 하는지 이 문서에 명시한다.
+- `docs/security-privacy.ko.md`와 충돌하지 않도록 raw payload 금지, redaction, cardinality cap, protocol-specific attribute allowlist를 유지한다.
+- 이 문서가 `MVP_ROADMAP.ko.md`의 MVP 완료 범위, [improvement-roadmap.ko.md](improvement-roadmap.ko.md)의 post-MVP 개선 후보, [architecture-runtime.ko.md](architecture-runtime.ko.md)의 현재 구조 설명과 역할이 겹치지 않는지 확인한다.
+- 문서 변경 단계에서는 공개 API, proto, Kubernetes manifest, 런타임 동작을 변경하지 않는다.
+
 ## Demo와 검증 계획
 
 protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 둔다.
