@@ -28,7 +28,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `mysql` | MySQL COM_QUERY metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only 1차 pipeline, confirm-mode publish latency correlation, 기본 off | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
-| `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, capped subject/reply-to, error/latency |
+| `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, error/latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off | command, capped collection, status, latency |
 | `cassandra` | Cassandra CQL QUERY/PREPARE metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, status, latency |
 | `tcp` | established socket connection hint | 없음 |
@@ -256,6 +256,7 @@ NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리�
 - agent canary 설정에서 `enable_nats_semantic=true`를 명시적으로 켠다.
 - `make demo-nats-up`으로 plaintext NATS server와 `nats-trafficgen` request-reply loop를 추가한다.
 - `make demo-nats-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_NATS=1`로 NATS request semantic edge와 latency detail을 요구한다.
+- parser와 agent 단위 테스트는 PUB/REQUEST의 `direction=producer`, SUB/MSG의 `direction=consumer` metadata와 request-reply latency correlation을 검증한다.
 - `make demo-nats-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-nats-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-nats-down`으로 NATS demo workload만 제거한다.
 

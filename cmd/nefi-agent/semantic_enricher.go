@@ -1063,9 +1063,12 @@ func natsResponseMetadata(entry semanticNATSEntry, resp *natsparse.Message, resp
 }
 
 func natsAttributes(entry semanticNATSEntry, status string) map[string]string {
-	attrs := make(map[string]string, 5)
+	attrs := make(map[string]string, 6)
 	if entry.operation != "" {
 		attrs["command"] = entry.operation
+	}
+	if direction := natsDirection(entry.operation); direction != "" {
+		attrs["direction"] = direction
 	}
 	if entry.subject != "" {
 		attrs["subject"] = entry.subject
@@ -1083,6 +1086,17 @@ func natsAttributes(entry semanticNATSEntry, status string) map[string]string {
 		return nil
 	}
 	return attrs
+}
+
+func natsDirection(operation string) string {
+	switch operation {
+	case "PUBLISH", "REQUEST":
+		return "producer"
+	case "SUBSCRIBE", "MESSAGE":
+		return "consumer"
+	default:
+		return ""
+	}
 }
 
 func (e *semanticEnricher) setNATS(key semanticNATSKey, entry semanticNATSEntry) {

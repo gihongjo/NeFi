@@ -17,6 +17,10 @@ func TestParsePUB(t *testing.T) {
 	if strings.Contains(msg.Resource, "secret-payload") {
 		t.Fatalf("resource leaked payload: %q", msg.Resource)
 	}
+	attrs := Attributes(msg)
+	if attrs["direction"] != "producer" || attrs["subject"] != "tenant.orders" {
+		t.Fatalf("attributes = %+v", attrs)
+	}
 }
 
 func TestParseRequestReplyPUB(t *testing.T) {
@@ -30,7 +34,8 @@ func TestParseRequestReplyPUB(t *testing.T) {
 		t.Fatalf("message = %+v", msg)
 	}
 	attrs := Attributes(msg)
-	if attrs["subject"] != "svc.lookup" || attrs["reply_to"] != "_INBOX.abc123" {
+	if attrs["direction"] != "producer" || attrs["subject"] != "svc.lookup" ||
+		attrs["reply_to"] != "_INBOX.abc123" {
 		t.Fatalf("attributes = %+v", attrs)
 	}
 	if strings.Contains(msg.Resource, "secret-payload") {
@@ -61,7 +66,8 @@ func TestParseSUB(t *testing.T) {
 		t.Fatalf("message = %+v", msg)
 	}
 	attrs := Attributes(msg)
-	if attrs["subject"] != "tenant.orders" || attrs["queue"] != "workers" {
+	if attrs["direction"] != "consumer" || attrs["subject"] != "tenant.orders" ||
+		attrs["queue"] != "workers" {
 		t.Fatalf("attributes = %+v", attrs)
 	}
 }
@@ -73,6 +79,10 @@ func TestParseMSG(t *testing.T) {
 	}
 	if msg.Operation != operationMessage || msg.Resource != "subject:tenant.orders" {
 		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["direction"] != "consumer" || attrs["subject"] != "tenant.orders" {
+		t.Fatalf("attributes = %+v", attrs)
 	}
 }
 

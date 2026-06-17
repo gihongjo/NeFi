@@ -1399,7 +1399,8 @@ func TestSemanticEnricherNATSPublishAndError(t *testing.T) {
 	if pubMD.SemanticProtocol != model.SemanticProtocolNATS ||
 		pubMD.SemanticOperation != "PUBLISH" ||
 		pubMD.SemanticResource != "subject:tenant.orders" ||
-		pubMD.SemanticResult != model.SemanticResultSuccess {
+		pubMD.SemanticResult != model.SemanticResultSuccess ||
+		pubMD.SemanticAttributes["direction"] != "producer" {
 		t.Fatalf("publish metadata = %+v", pubMD)
 	}
 	if strings.Contains(pubMD.SemanticResource, "secret-payload") {
@@ -1437,6 +1438,7 @@ func TestSemanticEnricherNATSRequestReplyLatency(t *testing.T) {
 		reqMD.SemanticOperation != "REQUEST" ||
 		reqMD.SemanticResource != "subject:svc.lookup" ||
 		reqMD.SemanticResult != model.SemanticResultUnknown ||
+		reqMD.SemanticAttributes["direction"] != "producer" ||
 		reqMD.SemanticAttributes["subject"] != "svc.lookup" ||
 		reqMD.SemanticAttributes["reply_to"] != "_INBOX.reply.1" {
 		t.Fatalf("request metadata = %+v", reqMD)
@@ -1458,6 +1460,7 @@ func TestSemanticEnricherNATSRequestReplyLatency(t *testing.T) {
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["direction"] != "producer" ||
 		respMD.SemanticAttributes["status"] != "OK" ||
 		respMD.SemanticAttributes["reply_to"] != "_INBOX.reply.1" {
 		t.Fatalf("response metadata = %+v", respMD)
@@ -1485,6 +1488,7 @@ func TestSemanticEnricherNATSSkipsUnmatchedReplyMessage(t *testing.T) {
 		respMD.SemanticOperation != "MESSAGE" ||
 		respMD.SemanticResource != "subject:_INBOX.missing" ||
 		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["direction"] != "consumer" ||
 		respMD.LatencyNs != 0 {
 		t.Fatalf("unmatched response metadata = %+v", respMD)
 	}

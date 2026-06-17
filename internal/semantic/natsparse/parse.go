@@ -118,9 +118,12 @@ func Attributes(msg *Message) map[string]string {
 	if msg == nil {
 		return nil
 	}
-	attrs := make(map[string]string, 4)
+	attrs := make(map[string]string, 5)
 	if msg.Operation != "" {
 		attrs["command"] = msg.Operation
+	}
+	if direction := directionForOperation(msg.Operation); direction != "" {
+		attrs["direction"] = direction
 	}
 	if msg.Subject != "" {
 		attrs["subject"] = msg.Subject
@@ -138,6 +141,17 @@ func Attributes(msg *Message) map[string]string {
 		return nil
 	}
 	return attrs
+}
+
+func directionForOperation(operation string) string {
+	switch operation {
+	case operationPublish, operationRequest:
+		return "producer"
+	case operationSubscribe, operationMessage:
+		return "consumer"
+	default:
+		return ""
+	}
 }
 
 func nextLine(payload []byte) ([]byte, []byte, bool) {
