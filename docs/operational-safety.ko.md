@@ -130,8 +130,11 @@ NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-soak
 
 PostgreSQL/MySQL, AMQP, NATS, MongoDB, Cassandra CQL도 같은 패턴의
 `demo-<protocol>-overhead`와 `demo-<protocol>-soak` target을 가진다.
-live Cassandra 검증은 `demo-cassandra-live-*` target을 사용하며, JVM 비용이
-크므로 canary node와 짧은 soak에서만 실행한다.
+실제 MySQL server/client 검증은 `demo-mysql-live-*` target을 사용한다. 기본 SQL
+demo의 MySQL frame-aware sink보다 비용이 더 들지만 실제 MySQL 8.x handshake,
+auth, client write/read 패턴을 확인할 수 있으므로 canary node와 짧은 soak에서
+실행한다. live Cassandra 검증은 `demo-cassandra-live-*` target을 사용하며, JVM
+비용이 크므로 canary node와 짧은 soak에서만 실행한다.
 
 soak가 통과하면 마지막에 structured summary를 출력한다. 이 summary에는
 `protocol`, `smoke.expectations`, `overhead.protocol`, `restart_check`가

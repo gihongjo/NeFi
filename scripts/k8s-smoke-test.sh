@@ -13,6 +13,31 @@ EXPECT_AMQP="${NEFI_SMOKE_EXPECT_AMQP:-0}"
 EXPECT_NATS="${NEFI_SMOKE_EXPECT_NATS:-0}"
 EXPECT_MONGO="${NEFI_SMOKE_EXPECT_MONGO:-0}"
 EXPECT_CASSANDRA="${NEFI_SMOKE_EXPECT_CASSANDRA:-0}"
+EXPECT_POSTGRES="${NEFI_SMOKE_EXPECT_POSTGRES:-}"
+EXPECT_MYSQL="${NEFI_SMOKE_EXPECT_MYSQL:-}"
+
+normalize_optional_bool() {
+  local name="$1"
+  local value="$2"
+
+  if [ -z "$value" ]; then
+    printf ''
+    return 0
+  fi
+
+  case "$value" in
+    1|true|TRUE|yes|YES|on|ON)
+      printf '1'
+      ;;
+    0|false|FALSE|no|NO|off|OFF)
+      printf '0'
+      ;;
+    *)
+      echo "[smoke] ${name} must be 0/1 or true/false, got: ${value}" >&2
+      exit 2
+      ;;
+  esac
+}
 
 case "$OUTPUT" in
   full|summary)
@@ -101,6 +126,9 @@ case "$EXPECT_CASSANDRA" in
     ;;
 esac
 
+EXPECT_POSTGRES="$(normalize_optional_bool NEFI_SMOKE_EXPECT_POSTGRES "$EXPECT_POSTGRES")"
+EXPECT_MYSQL="$(normalize_optional_bool NEFI_SMOKE_EXPECT_MYSQL "$EXPECT_MYSQL")"
+
 pf_log="${TMPDIR:-/tmp}/nefi-port-forward.$$"
 pf_pid=""
 
@@ -134,7 +162,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" "$EXPECT_KAFKA" "$EXPECT_AMQP" "$EXPECT_NATS" "$EXPECT_MONGO" "$EXPECT_CASSANDRA" <<'PY'
+python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" "$EXPECT_KAFKA" "$EXPECT_AMQP" "$EXPECT_NATS" "$EXPECT_MONGO" "$EXPECT_CASSANDRA" "$EXPECT_POSTGRES" "$EXPECT_MYSQL" <<'PY'
 import base64
 import hashlib
 import json
@@ -156,6 +184,10 @@ expect_amqp = sys.argv[7] == "1"
 expect_nats = sys.argv[8] == "1"
 expect_mongo = sys.argv[9] == "1"
 expect_cassandra = sys.argv[10] == "1"
+expect_postgres = (sys.argv[11] == "1") if sys.argv[11] else expect_sql
+expect_mysql = (sys.argv[12] == "1") if sys.argv[12] else expect_sql
+mysql_src = os.environ.get("NEFI_SMOKE_MYSQL_SRC") or f"{demo_ns}/mysql-trafficgen"
+mysql_dst_contains = os.environ.get("NEFI_SMOKE_MYSQL_DST_CONTAINS") or "mysql"
 cassandra_src = os.environ.get("NEFI_SMOKE_CASSANDRA_SRC") or f"{demo_ns}/cassandra-trafficgen"
 cassandra_dst_contains = os.environ.get("NEFI_SMOKE_CASSANDRA_DST_CONTAINS") or "cassandra-sink"
 base = f"http://127.0.0.1:{port}"
@@ -541,6 +573,10 @@ def summarize_smoke(last):
             "src": cassandra_src,
             "dst_contains": cassandra_dst_contains,
         },
+        "mysql_expected": {
+            "src": mysql_src,
+            "dst_contains": mysql_dst_contains,
+        },
         "sample_http_edge": summarize_edge((last.get("http_edges") or [None])[0]),
         "sample_grpc_edge": summarize_edge((last.get("grpc_edges") or [None])[0]),
         "sample_dns_edge": summarize_edge((last.get("dns_edges") or [None])[0]),
@@ -649,8 +685,8 @@ def is_mysql_edge(edge):
     dst = edge.get("target", "")
     total = edge.get("total") or 0
     return (
-        src == f"{demo_ns}/mysql-trafficgen"
-        and "mysql" in dst
+        src == mysql_src
+        and mysql_dst_contains in dst
         and total > 0
         and has_semantic_summary(edge, "mysql")
     )
@@ -1356,13 +1392,8 @@ while time.time() < deadline:
         and redis_edges
         and redis_detail_ok
         and (
-            not expect_sql
-            or (
-                postgres_edges
-                and postgres_latency_ok
-                and mysql_edges
-                and mysql_latency_ok
-            )
+            (not expect_postgres or (postgres_edges and postgres_latency_ok))
+            and (not expect_mysql or (mysql_edges and mysql_latency_ok))
         )
         and (not expect_kafka or (kafka_edges and kafka_latency_ok))
         and (not expect_amqp or (amqp_edges and amqp_detail_ok))
@@ -1387,7 +1418,12 @@ while time.time() < deadline:
 
     time.sleep(5)
 
-sql_expectation = ", PostgreSQL and MySQL semantic edges and latency details" if expect_sql else ""
+sql_parts = []
+if expect_postgres:
+    sql_parts.append("PostgreSQL semantic edge and latency detail")
+if expect_mysql:
+    sql_parts.append("MySQL semantic edge and latency detail")
+sql_expectation = ", " + " and ".join(sql_parts) if sql_parts else ""
 kafka_expectation = ", Kafka Produce/FETCH semantic edge and latency detail" if expect_kafka else ""
 amqp_expectation = ", AMQP semantic edge and latency detail" if expect_amqp else ""
 nats_expectation = ", NATS semantic edge and latency detail" if expect_nats else ""

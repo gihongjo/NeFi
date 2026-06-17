@@ -38,7 +38,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `dns` | DNS request/response metadata-only 1차 pipeline | qtype, capped query name, rcode, latency |
 | `redis` | Redis RESP metadata-only 1차 pipeline | command, redacted `key_shape`, `key_count`, OK/ERR, latency |
 | `postgresql` | PostgreSQL simple query/Parse/Bind/Execute metadata-only 1차 pipeline, statement/portal hash key 기반 execute fingerprint correlation, 기본 off. 2026-06-18 PostgreSQL live DB optional smoke, SQL overhead gate, 60초 short soak 통과 | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, SQLSTATE, latency |
-| `mysql` | MySQL COM_QUERY/COM_STMT_PREPARE/COM_STMT_EXECUTE metadata-only 1차 pipeline, prepare OK statement id 기반 execute fingerprint correlation, 기본 off. 2026-06-18 MySQL frame-aware sink optional smoke, SQL overhead gate, 60초 short soak 통과 | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, error code/SQLSTATE, latency |
+| `mysql` | MySQL COM_QUERY/COM_STMT_PREPARE/COM_STMT_EXECUTE metadata-only 1차 pipeline, prepare OK statement id 기반 execute fingerprint correlation, 기본 off. 2026-06-18 MySQL frame-aware sink optional smoke, SQL overhead gate, 60초 short soak 통과. 실제 MySQL 8.x server/client canary는 `demo-mysql-live-*` target으로 분리 | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off. 2026-06-18 Kafka live optional smoke, overhead gate, 60초 short soak 통과 | api key, capped topic, producer/consumer direction, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only parser/enricher와 confirm-mode publish latency correlation 구현, 기본 off. 2026-06-18 RabbitMQ live optional smoke, overhead gate, 60초 short soak 통과 | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off. 2026-06-18 NATS live optional smoke, overhead gate, 60초 short soak 통과 | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
@@ -283,7 +283,7 @@ trafficgen의 protocol별 성공 로그를 기다린다. 이 gate는 smoke 실�
 | --- | --- | --- |
 | DNS | dnsutils 또는 busybox nslookup loop | DNS semantic edge와 rcode summary 표시 |
 | Redis | 기존 redis demo 확장 | Redis command summary와 TCP fallback 병합 |
-| PostgreSQL/MySQL | PostgreSQL live DB + MySQL frame smoke | SQL operation summary와 query 원문 미노출 |
+| PostgreSQL/MySQL | PostgreSQL live DB + MySQL frame smoke + MySQL live canary | SQL operation summary와 query 원문 미노출 |
 | Kafka | frame-aware broker sink + producer/consumer client | Produce/FETCH topic summary와 broker edge 표시 |
 | AMQP/NATS | AMQP confirm-mode publisher + NATS broker/client | AMQP/NATS latency summary 표시 |
 | MongoDB/Cassandra | MongoDB server/client + CQL frame smoke + optional live Cassandra | command/operation summary 표시 |
@@ -296,7 +296,9 @@ trafficgen의 protocol별 성공 로그를 기다린다. 이 gate는 smoke 실�
 - `demo-sql-up`은 `postgres trafficgen query count=`, `mysql trafficgen query count=` 로그를 기다려 양쪽 SQL traffic이 실제로 성공했음을 확인한다.
 - PostgreSQL은 live DB/client loop로 검증한다.
 - MySQL은 auth/TLS/driver split-read 변수를 제거한 frame-aware sink/client로 `COM_QUERY` metadata path를 먼저 검증한다. trafficgen은 Kubernetes service IP 환경변수로 접속해 SQL smoke 중 불필요한 DNS edge를 만들지 않고, response는 `recv(4096)` 기반 buffered read로 받아 latency completion frame을 한 syscall에서 관측하게 한다.
-- 실제 MySQL server/client 조합은 이후 live canary 단계에서 별도로 검증한다. 이때 MySQL 8.x `caching_sha2_password`, TLS, client가 header/body를 나누어 쓰는 split syscall이 semantic parser 입력에 미치는 영향을 따로 확인한다.
+- 실제 MySQL server/client 조합은 `make demo-mysql-live-up`, `make demo-mysql-live-test`, `make demo-mysql-live-overhead`, `make demo-mysql-live-soak`, `make demo-mysql-live-down`으로 별도 canary에서 검증한다. 이 target은 digest-pinned MySQL 8.x server와 MySQL CLI client를 사용하고, TLS 변수는 줄이기 위해 client에 `--ssl-mode=DISABLED`를 지정한다.
+- MySQL live canary는 `NEFI_SMOKE_EXPECT_POSTGRES=0`, `NEFI_SMOKE_EXPECT_MYSQL=1`, `NEFI_SMOKE_MYSQL_SRC=nefi-demo/mysql-live-trafficgen`, `NEFI_SMOKE_MYSQL_DST_CONTAINS=mysql-live`로 기존 SQL smoke를 재사용한다.
+- MySQL live 검증에서는 MySQL 8.x `caching_sha2_password`, auth handshake, client가 header/body를 나누어 쓰는 split syscall이 semantic parser 입력에 미치는 영향을 확인한다.
 - `make demo-sql-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_SQL=1`로 PostgreSQL/MySQL semantic edge, latency detail, `operation`/`command` allowlist attribute를 요구한다.
 - 2026-06-18 short soak 재검증에서 `NEFI_SMOKE_OUTPUT=summary NEFI_SOAK_DURATION_SECONDS=60 RUN_SOAK=1 make demo-protocol-validate PROTOCOL=sql`이 통과했다. smoke/soak summary는 PostgreSQL `CREATE`/`INSERT`/`SELECT`, MySQL `CREATE`/`INSERT`/`SELECT` semantic events와 `table=demo_items`, `status=OK` latency detail, `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`, server `hub_client_drops=0`, `store_subscriber_drops=0`, restart failure 0을 보고했다.
 - `make demo-sql-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak`로 drop/reserve failure와 short soak를 확인한다. protocol별 overhead/soak target은 summary의 `protocol` 필드를 해당 protocol label로 남기고, soak summary에는 smoke expectation과 restart check 결과를 함께 남겨 enable 전후 비교 evidence가 섞이지 않게 한다.

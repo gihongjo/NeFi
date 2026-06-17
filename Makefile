@@ -10,6 +10,7 @@
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-wait-log demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
+        demo-mysql-live-up demo-mysql-live-test demo-mysql-live-overhead demo-mysql-live-soak demo-mysql-live-down \
         demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
         demo-amqp-up demo-amqp-test demo-amqp-overhead demo-amqp-soak demo-amqp-down \
         demo-nats-up demo-nats-test demo-nats-overhead demo-nats-soak demo-nats-down \
@@ -401,6 +402,28 @@ demo-sql-down:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment postgres postgres-trafficgen mysql mysql-trafficgen --ignore-not-found
 	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service postgres mysql --ignore-not-found
 
+demo-mysql-live-up:
+	$(KUBECTL) apply -f deploy/demo-mysql-live-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mysql-live --timeout=420s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/mysql-live-trafficgen --timeout=240s
+	$(MAKE) demo-wait-log DEPLOYMENT=mysql-live-trafficgen LOG_PATTERN="mysql live trafficgen query count=" LABEL="MySQL live" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE) DEMO_WAIT_LOG_ATTEMPTS=120
+
+demo-mysql-live-test:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=sql KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_WAIT_SECONDS=$${NEFI_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_SQL=1 NEFI_SMOKE_EXPECT_POSTGRES=0 NEFI_SMOKE_EXPECT_MYSQL=1 NEFI_SMOKE_MYSQL_SRC=$(DEMO_NAMESPACE)/mysql-live-trafficgen NEFI_SMOKE_MYSQL_DST_CONTAINS=mysql-live scripts/k8s-smoke-test.sh
+
+demo-mysql-live-overhead:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=sql KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=mysql-live scripts/k8s-overhead-check.sh
+
+demo-mysql-live-soak:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=sql KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SOAK_SMOKE_WAIT_SECONDS=$${NEFI_SOAK_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_SQL=1 NEFI_SMOKE_EXPECT_POSTGRES=0 NEFI_SMOKE_EXPECT_MYSQL=1 NEFI_SMOKE_MYSQL_SRC=$(DEMO_NAMESPACE)/mysql-live-trafficgen NEFI_SMOKE_MYSQL_DST_CONTAINS=mysql-live NEFI_SOAK_OVERHEAD_PROTOCOL=mysql-live scripts/k8s-soak-test.sh
+
+demo-mysql-live-down:
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment mysql-live mysql-live-trafficgen --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service mysql-live --ignore-not-found
+
 demo-kafka-up:
 	$(KUBECTL) apply -f deploy/demo-kafka-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/kafka --timeout=240s
@@ -652,6 +675,11 @@ help:
 	@echo "  make demo-sql-overhead           Check overhead after PostgreSQL/MySQL protocol demo traffic"
 	@echo "  make demo-sql-soak               Run soak with PostgreSQL/MySQL smoke expectations"
 	@echo "  make demo-sql-down               Delete optional PostgreSQL/MySQL protocol demo workloads"
+	@echo "  make demo-mysql-live-up          Apply optional live MySQL server/client protocol demo workloads"
+	@echo "  make demo-mysql-live-test        Smoke-test base demo plus live MySQL; requires demo-up and enable_sql_semantic=true"
+	@echo "  make demo-mysql-live-overhead    Check overhead after live MySQL traffic"
+	@echo "  make demo-mysql-live-soak        Run soak with live MySQL smoke expectations"
+	@echo "  make demo-mysql-live-down        Delete optional live MySQL protocol demo workloads"
 	@echo "  make demo-kafka-up               Apply optional Kafka protocol demo workloads"
 	@echo "  make demo-kafka-test             Smoke-test base demo plus Kafka Produce/FETCH; requires demo-up and enable_kafka_semantic=true"
 	@echo "  make demo-kafka-overhead         Check overhead after Kafka protocol demo traffic"

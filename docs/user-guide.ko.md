@@ -160,6 +160,7 @@ flag를 켠 뒤 선택형 demo로 검증한다.
 | Protocol | Enable flag | Demo | Smoke | Overhead/soak |
 | --- | --- | --- | --- | --- |
 | PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `make demo-sql-overhead`, `make demo-sql-soak` |
+| MySQL live server/client | `enable_sql_semantic=true` | `make demo-mysql-live-up` | `make demo-mysql-live-test` | `make demo-mysql-live-overhead`, `make demo-mysql-live-soak` |
 | Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `make demo-kafka-overhead`, `make demo-kafka-soak` |
 | AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `make demo-amqp-overhead`, `make demo-amqp-soak` |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `make demo-nats-overhead`, `make demo-nats-soak` |
@@ -186,11 +187,23 @@ make demo-sql-down
 make demo-protocol-disable PROTOCOL=sql
 ```
 
+실제 MySQL server/client 조합만 별도로 확인하려면 같은 SQL flag를 켠 뒤
+`demo-mysql-live-*` target을 사용한다.
+
+```bash
+make demo-protocol-enable PROTOCOL=sql
+make demo-mysql-live-up
+make demo-mysql-live-test
+make demo-mysql-live-down
+make demo-protocol-disable PROTOCOL=sql
+```
+
 선택형 `demo-<protocol>-up` target은 rollout 후 trafficgen의 성공 로그를
 기다린다. 예를 들어 SQL은 `postgres trafficgen query count=`와
-`mysql trafficgen query count=`, NATS는 `nats trafficgen request count=`를
-확인한다. 이 단계에서 실패하면 nefi smoke를 보기 전에 demo traffic 자체부터
-복구해야 한다.
+`mysql trafficgen query count=`, MySQL live는
+`mysql live trafficgen query count=`, NATS는
+`nats trafficgen request count=`를 확인한다. 이 단계에서 실패하면 nefi smoke를
+보기 전에 demo traffic 자체부터 복구해야 한다.
 
 정상 기준:
 
@@ -201,10 +214,14 @@ make demo-protocol-disable PROTOCOL=sql
 
 AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlation을
 검증한다. AMQP trafficgen은 ACK/NACK frame이 BPF에서 분할되지 않도록
-`recv(4096)` 기반 buffered read를 사용한다. Cassandra 기본 demo는 경량 CQL sink로 parser/topology 경로를 빠르게
-검증하고, `make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서
-query accept와 latency correlation을 검증한다. live Cassandra demo는 JVM 비용이
-크므로 canary node와 짧은 soak에서만 실행하고 검증 후 제거한다.
+`recv(4096)` 기반 buffered read를 사용한다. MySQL 기본 demo는 frame-aware
+sink/client로 parser/topology 경로를 빠르게 검증하고,
+`make demo-mysql-live-test`는 실제 MySQL 8.x server/client 경로에서 command와
+latency correlation을 검증한다. Cassandra 기본 demo는 경량 CQL sink로
+parser/topology 경로를 빠르게 검증하고, `make demo-cassandra-live-test`는 실제
+Cassandra server/client 경로에서 query accept와 latency correlation을 검증한다.
+live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서만 실행하고
+검증 후 제거한다.
 
 세부 확장 계획은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md),
 edge 기대값은 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)를 기준으로

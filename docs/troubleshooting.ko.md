@@ -228,6 +228,15 @@ NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak
 make demo-sql-down
 make demo-protocol-disable PROTOCOL=sql
 
+# MySQL live server/client
+make demo-protocol-enable PROTOCOL=sql
+make demo-mysql-live-up
+make demo-mysql-live-test
+make demo-mysql-live-overhead
+NEFI_SOAK_DURATION_SECONDS=60 make demo-mysql-live-soak
+make demo-mysql-live-down
+make demo-protocol-disable PROTOCOL=sql
+
 # Kafka
 make demo-protocol-enable PROTOCOL=kafka
 make demo-kafka-up

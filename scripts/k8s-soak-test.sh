@@ -20,6 +20,10 @@ SMOKE_EXPECT_AMQP="${NEFI_SMOKE_EXPECT_AMQP:-0}"
 SMOKE_EXPECT_NATS="${NEFI_SMOKE_EXPECT_NATS:-0}"
 SMOKE_EXPECT_MONGO="${NEFI_SMOKE_EXPECT_MONGO:-0}"
 SMOKE_EXPECT_CASSANDRA="${NEFI_SMOKE_EXPECT_CASSANDRA:-0}"
+SMOKE_EXPECT_POSTGRES="${NEFI_SMOKE_EXPECT_POSTGRES:-}"
+SMOKE_EXPECT_MYSQL="${NEFI_SMOKE_EXPECT_MYSQL:-}"
+SMOKE_MYSQL_SRC="${NEFI_SMOKE_MYSQL_SRC:-}"
+SMOKE_MYSQL_DST_CONTAINS="${NEFI_SMOKE_MYSQL_DST_CONTAINS:-}"
 SMOKE_CASSANDRA_SRC="${NEFI_SMOKE_CASSANDRA_SRC:-}"
 SMOKE_CASSANDRA_DST_CONTAINS="${NEFI_SMOKE_CASSANDRA_DST_CONTAINS:-}"
 
@@ -122,6 +126,10 @@ run_smoke_check() {
   NEFI_SMOKE_EXPECT_NATS="$SMOKE_EXPECT_NATS" \
   NEFI_SMOKE_EXPECT_MONGO="$SMOKE_EXPECT_MONGO" \
   NEFI_SMOKE_EXPECT_CASSANDRA="$SMOKE_EXPECT_CASSANDRA" \
+  NEFI_SMOKE_EXPECT_POSTGRES="$SMOKE_EXPECT_POSTGRES" \
+  NEFI_SMOKE_EXPECT_MYSQL="$SMOKE_EXPECT_MYSQL" \
+  NEFI_SMOKE_MYSQL_SRC="$SMOKE_MYSQL_SRC" \
+  NEFI_SMOKE_MYSQL_DST_CONTAINS="$SMOKE_MYSQL_DST_CONTAINS" \
   NEFI_SMOKE_CASSANDRA_SRC="$SMOKE_CASSANDRA_SRC" \
   NEFI_SMOKE_CASSANDRA_DST_CONTAINS="$SMOKE_CASSANDRA_DST_CONTAINS" \
     scripts/k8s-smoke-test.sh
@@ -164,7 +172,7 @@ PY
 }
 
 print_soak_summary() {
-  python3 - "$before_restarts" "$after_restarts" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$RUN_SMOKE" "$SMOKE_WAIT_SECONDS" "$SMOKE_OUTPUT" "$OVERHEAD_OUTPUT" "$OVERHEAD_PROTOCOL" "$RESTART_NAMESPACES" "$SMOKE_EXPECT_SQL" "$SMOKE_EXPECT_KAFKA" "$SMOKE_EXPECT_AMQP" "$SMOKE_EXPECT_NATS" "$SMOKE_EXPECT_MONGO" "$SMOKE_EXPECT_CASSANDRA" "$SMOKE_CASSANDRA_SRC" "$SMOKE_CASSANDRA_DST_CONTAINS" <<'PY'
+  python3 - "$before_restarts" "$after_restarts" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$RUN_SMOKE" "$SMOKE_WAIT_SECONDS" "$SMOKE_OUTPUT" "$OVERHEAD_OUTPUT" "$OVERHEAD_PROTOCOL" "$RESTART_NAMESPACES" "$SMOKE_EXPECT_SQL" "$SMOKE_EXPECT_KAFKA" "$SMOKE_EXPECT_AMQP" "$SMOKE_EXPECT_NATS" "$SMOKE_EXPECT_MONGO" "$SMOKE_EXPECT_CASSANDRA" "$SMOKE_EXPECT_POSTGRES" "$SMOKE_EXPECT_MYSQL" "$SMOKE_MYSQL_SRC" "$SMOKE_MYSQL_DST_CONTAINS" "$SMOKE_CASSANDRA_SRC" "$SMOKE_CASSANDRA_DST_CONTAINS" <<'PY'
 import json
 import sys
 
@@ -218,9 +226,13 @@ summary = {
             "nats": boolish(sys.argv[14]),
             "mongo": boolish(sys.argv[15]),
             "cassandra": boolish(sys.argv[16]),
+            "postgres": boolish(sys.argv[17]) if sys.argv[17] else boolish(sys.argv[11]),
+            "mysql": boolish(sys.argv[18]) if sys.argv[18] else boolish(sys.argv[11]),
         },
-        "cassandra_source": sys.argv[17],
-        "cassandra_target_contains": sys.argv[18],
+        "mysql_source": sys.argv[19],
+        "mysql_target_contains": sys.argv[20],
+        "cassandra_source": sys.argv[21],
+        "cassandra_target_contains": sys.argv[22],
     },
     "overhead": {
         "output": sys.argv[8],

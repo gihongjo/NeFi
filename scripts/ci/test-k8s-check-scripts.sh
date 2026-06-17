@@ -62,7 +62,7 @@ require_text() {
   local file="$1"
   local expected="$2"
 
-  if ! grep -Fq "$expected" "$file"; then
+  if ! grep -Fq -- "$expected" "$file"; then
     echo "[ci] expected ${file} to contain: ${expected}" >&2
     exit 1
   fi
@@ -74,7 +74,7 @@ require_text_count_at_least() {
   local min_count="$3"
   local count
 
-  count="$(grep -F "$expected" "$file" | wc -l | tr -d '[:space:]')"
+  count="$(grep -F -- "$expected" "$file" | wc -l | tr -d '[:space:]')"
   if (( count < min_count )); then
     echo "[ci] expected ${file} to contain at least ${min_count} copies of: ${expected}; got ${count}" >&2
     exit 1
@@ -85,7 +85,7 @@ reject_text() {
   local file="$1"
   local unexpected="$2"
 
-  if grep -Fq "$unexpected" "$file"; then
+  if grep -Fq -- "$unexpected" "$file"; then
     echo "[ci] expected ${file} not to contain: ${unexpected}" >&2
     exit 1
   fi
@@ -122,7 +122,12 @@ require_text scripts/k8s-smoke-test.sh 'attrs.get("key_shape")'
 
 echo "[ci] k8s smoke script supports optional SQL semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_SQL"
-require_text scripts/k8s-smoke-test.sh "PostgreSQL and MySQL semantic edges and latency details"
+require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_POSTGRES"
+require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_MYSQL"
+require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_MYSQL_SRC"
+require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_MYSQL_DST_CONTAINS"
+require_text scripts/k8s-smoke-test.sh "PostgreSQL semantic edge and latency detail"
+require_text scripts/k8s-smoke-test.sh "MySQL semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "postgres-trafficgen"
 require_text scripts/k8s-smoke-test.sh "mysql-trafficgen"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("table") == "demo_items"'
@@ -176,6 +181,10 @@ require_text deploy/demo-sql-workloads.yaml "MYSQL_SERVICE_HOST"
 require_text deploy/demo-sql-workloads.yaml "send_query"
 require_text deploy/demo-sql-workloads.yaml "self.sock.recv(4096)"
 require_text deploy/demo-sql-workloads.yaml "COM_QUERY"
+require_text deploy/demo-mysql-live-workloads.yaml "docker.io/library/mysql@sha256:"
+require_text deploy/demo-mysql-live-workloads.yaml "MYSQL_LIVE_SERVICE_HOST"
+require_text deploy/demo-mysql-live-workloads.yaml "--ssl-mode=DISABLED"
+require_text deploy/demo-mysql-live-workloads.yaml "mysql live trafficgen query count="
 require_text deploy/demo-kafka-workloads.yaml "docker.io/library/python@sha256:"
 require_text deploy/demo-kafka-workloads.yaml "KAFKA_SERVICE_HOST"
 require_text deploy/demo-kafka-workloads.yaml "API_PRODUCE = 0"
@@ -214,12 +223,21 @@ require_text deploy/demo-cassandra-live-workloads.yaml "self.sock.recv(4096)"
 reject_text deploy/demo-cassandra-live-workloads.yaml "cqlsh"
 require_text deploy/demo-sql-workloads.yaml "postgres trafficgen query count="
 require_text deploy/demo-sql-workloads.yaml "mysql trafficgen query count="
+require_text deploy/demo-mysql-live-workloads.yaml "mysql live trafficgen query count="
 require_text deploy/demo-kafka-workloads.yaml "kafka trafficgen request count="
 require_text Makefile "demo-sql-up:"
 require_text Makefile "demo-wait-log:"
 require_text Makefile "postgres trafficgen query count="
 require_text Makefile "demo-sql-overhead:"
 require_text Makefile "demo-sql-soak:"
+require_text Makefile "demo-mysql-live-up:"
+require_text Makefile "mysql live trafficgen query count="
+require_text Makefile "demo-mysql-live-overhead:"
+require_text Makefile "demo-mysql-live-soak:"
+require_text Makefile "NEFI_SMOKE_EXPECT_POSTGRES=0"
+require_text Makefile "NEFI_SMOKE_EXPECT_MYSQL=1"
+require_text Makefile "NEFI_SMOKE_MYSQL_SRC="
+require_text Makefile "NEFI_SMOKE_MYSQL_DST_CONTAINS=mysql-live"
 require_text Makefile "demo-kafka-up:"
 require_text Makefile "kafka trafficgen request count="
 require_text Makefile "demo-kafka-overhead:"
@@ -250,6 +268,7 @@ require_text Makefile "demo-protocol-enable:"
 require_text Makefile "demo-protocol-disable:"
 require_text Makefile "demo-protocol-validate:"
 reject_text Makefile "delete -f deploy/demo-sql-workloads.yaml"
+reject_text Makefile "delete -f deploy/demo-mysql-live-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-kafka-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-amqp-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-nats-workloads.yaml"
@@ -269,7 +288,8 @@ require_text scripts/k8s-demo-protocol-validate.sh "demo-protocol-disable"
 require_text scripts/k8s-demo-protocol-validate.sh "MAKE_BIN"
 require_text scripts/k8s-demo-protocol-validate.sh "cleanup"
 require_text scripts/k8s-demo-protocol-validate.sh "cassandra-live"
-require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=sql" 3
+require_text scripts/k8s-demo-protocol-validate.sh "mysql-live"
+require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=sql" 6
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=kafka" 3
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=amqp" 3
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=nats" 3
@@ -281,8 +301,13 @@ require_text Makefile "NEFI_SMOKE_EXPECT_AMQP=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_NATS=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_MONGO=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_CASSANDRA=1"
+require_text Makefile "NEFI_SMOKE_EXPECT_MYSQL=1"
 require_text Makefile "NEFI_SMOKE_CASSANDRA_SRC="
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_SQL"
+require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_POSTGRES"
+require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_MYSQL"
+require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_MYSQL_SRC"
+require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_MYSQL_DST_CONTAINS"
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_KAFKA"
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_AMQP"
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_NATS"
@@ -424,6 +449,26 @@ if targets != want:
 PY
 
 : >"$fake_make_log"
+FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=mysql-live RUN_SOAK=1 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate-mysql-live.out"
+python3 - "$fake_make_log" <<'PY'
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    targets = [line.split()[0] for line in f if line.strip()]
+want = [
+    "demo-protocol-enable",
+    "demo-mysql-live-up",
+    "demo-mysql-live-test",
+    "demo-mysql-live-overhead",
+    "demo-mysql-live-soak",
+    "demo-mysql-live-down",
+    "demo-protocol-disable",
+]
+if targets != want:
+    raise SystemExit(f"validate mysql-live targets = {targets!r}, want {want!r}")
+PY
+
+: >"$fake_make_log"
 FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=nats RUN_SOAK=0 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate-no-soak.out"
 python3 - "$fake_make_log" <<'PY'
 import sys
@@ -475,6 +520,16 @@ require_invalid_output_mode \
   smoke-expect-sql \
   "NEFI_SMOKE_EXPECT_SQL must be 0/1 or true/false" \
   env NEFI_SMOKE_EXPECT_SQL=bad scripts/k8s-smoke-test.sh
+
+require_invalid_output_mode \
+  smoke-expect-postgres \
+  "NEFI_SMOKE_EXPECT_POSTGRES must be 0/1 or true/false" \
+  env NEFI_SMOKE_EXPECT_POSTGRES=bad scripts/k8s-smoke-test.sh
+
+require_invalid_output_mode \
+  smoke-expect-mysql \
+  "NEFI_SMOKE_EXPECT_MYSQL must be 0/1 or true/false" \
+  env NEFI_SMOKE_EXPECT_MYSQL=bad scripts/k8s-smoke-test.sh
 
 require_invalid_output_mode \
   smoke-expect-kafka \
@@ -533,6 +588,7 @@ require_text scripts/k8s-overhead-check.sh '"bpf_ssl_events_submitted"'
 require_text scripts/k8s-overhead-check.sh 'key + "_per_sec"'
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=base"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=sql"
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=mysql-live"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=kafka"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=amqp"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=nats"
@@ -564,6 +620,7 @@ require_text scripts/k8s-soak-test.sh '"restart_check"'
 require_text scripts/k8s-soak-test.sh '"expectations"'
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=base"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=sql"
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=mysql-live"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=kafka"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=amqp"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=nats"

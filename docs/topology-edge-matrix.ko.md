@@ -66,7 +66,7 @@ UI summary와 filter label은 TCP hint가 병합된 metric edge와 혼동되지 
 - API matrix: `internal/server/api/handler_test.go`
 - Demo smoke: `scripts/k8s-smoke-test.sh`
 - OwnerReference smoke: `scripts/k8s-owner-smoke-test.sh`
-- Optional protocol demo manifests: `deploy/demo-sql-workloads.yaml`, `deploy/demo-kafka-workloads.yaml`, `deploy/demo-amqp-workloads.yaml`, `deploy/demo-nats-workloads.yaml`, `deploy/demo-mongo-workloads.yaml`, `deploy/demo-cassandra-workloads.yaml`, `deploy/demo-cassandra-live-workloads.yaml`
+- Optional protocol demo manifests: `deploy/demo-sql-workloads.yaml`, `deploy/demo-mysql-live-workloads.yaml`, `deploy/demo-kafka-workloads.yaml`, `deploy/demo-amqp-workloads.yaml`, `deploy/demo-nats-workloads.yaml`, `deploy/demo-mongo-workloads.yaml`, `deploy/demo-cassandra-workloads.yaml`, `deploy/demo-cassandra-live-workloads.yaml`
 - UI transform/detail/tooltip policy: `npm --prefix ui run test:topology`
 - UI topology semantics CI: `make ci-ui-topology`
 - UI screenshot review: `make ui-topology-screenshot`
@@ -96,6 +96,7 @@ production build를 고정한다. 실제 screenshot review를 대체하지는 �
 | Protocol | Enable flag | Demo target | Smoke target | Matrix 기대값 |
 | --- | --- | --- | --- | --- |
 | PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `TM-SQL-WORKLOAD`, `protocols[]`에 `postgresql`/`mysql`, query fingerprint/table summary, SQL 원문 미노출. PostgreSQL live DB와 MySQL frame-aware sink 선택형 smoke/overhead/60초 short soak는 통과한다. |
+| MySQL live server/client | `enable_sql_semantic=true` | `make demo-mysql-live-up` | `make demo-mysql-live-test` | 실제 MySQL 8.x server/client 경로에서 `TM-SQL-WORKLOAD`, `protocols[]`에 `mysql`, command/query fingerprint/table summary, SQL 원문 미노출을 별도 canary로 검증한다. |
 | Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce/FETCH topic summary와 producer/consumer direction, payload/key/value 미노출. Kafka live optional smoke와 60초 short soak는 frame-aware broker sink/producer-consumer trafficgen 기준으로 통과한다. |
 | AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary와 producer direction, Basic.Deliver consumer metadata 단위 검증, Basic.Return/Close error status, confirm-mode Ack/Nack latency, body/header/reply-text 미노출. RabbitMQ live optional smoke와 60초 short soak는 buffered-read trafficgen 기준으로 통과한다. |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `nats`, request subject/reply-to/status summary와 latency, PUB/REQUEST producer direction, SUB/MSG consumer direction, body 미노출. NATS live optional smoke와 60초 short soak는 buffered-read request-reply trafficgen 기준으로 통과한다. |

@@ -9,8 +9,8 @@ RUN_SOAK="${RUN_SOAK:-1}"
 PROTOCOL="${PROTOCOL:-${1:-}}"
 
 usage() {
-  echo "usage: PROTOCOL=sql|kafka|amqp|nats|mongo|cassandra|cassandra-live RUN_SOAK=0|1 $0" >&2
-  echo "       $0 sql|kafka|amqp|nats|mongo|cassandra|cassandra-live" >&2
+  echo "usage: PROTOCOL=sql|mysql-live|kafka|amqp|nats|mongo|cassandra|cassandra-live RUN_SOAK=0|1 $0" >&2
+  echo "       $0 sql|mysql-live|kafka|amqp|nats|mongo|cassandra|cassandra-live" >&2
 }
 
 bool_enabled() {
@@ -35,6 +35,11 @@ case "$PROTOCOL" in
     canonical_protocol="sql"
     toggle_protocol="sql"
     target_prefix="demo-sql"
+    ;;
+  mysql-live)
+    canonical_protocol="mysql-live"
+    toggle_protocol="sql"
+    target_prefix="demo-mysql-live"
     ;;
   kafka)
     canonical_protocol="kafka"
@@ -71,7 +76,7 @@ case "$PROTOCOL" in
     exit 2
     ;;
   *)
-    echo "unsupported PROTOCOL=${PROTOCOL}; use sql|kafka|amqp|nats|mongo|cassandra|cassandra-live" >&2
+    echo "unsupported PROTOCOL=${PROTOCOL}; use sql|mysql-live|kafka|amqp|nats|mongo|cassandra|cassandra-live" >&2
     exit 2
     ;;
 esac

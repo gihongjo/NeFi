@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql-live
+  namespace: nefi-demo
+  labels:
+    app: mysql-live
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql-live
+  template:
+    metadata:
+      labels:
+        app: mysql-live
+    spec:
+      containers:
+        - name: mysql
+          image: docker.io/library/mysql@sha256:563602a18ffd5be220968e8508d84c9dcd80fbffe69e28af51572db29e3285b2
+          env:
+            - name: MYSQL_DATABASE
+              value: nefi
+            - name: MYSQL_USER
+              value: nefi
+            - name: MYSQL_PASSWORD
+              value: nefi-demo
+            - name: MYSQL_ROOT_PASSWORD
+              value: nefi-root-demo
+          ports:
+            - containerPort: 3306
+              name: mysql
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - MYSQL_PWD=nefi-root-demo mysqladmin ping --protocol=TCP -h 127.0.0.1 -P 3306 -uroot --silent
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              cpu: 700m
+              memory: 768Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-live
+  namespace: nefi-demo
+spec:
+  selector:
+    app: mysql-live
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql-live-trafficgen
+  namespace: nefi-demo
+  labels:
+    app: mysql-live-trafficgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql-live-trafficgen
+  template:
+    metadata:
+      labels:
+        app: mysql-live-trafficgen
+    spec:
+      containers:
+        - name: mysql-client
+          image: docker.io/library/mysql@sha256:563602a18ffd5be220968e8508d84c9dcd80fbffe69e28af51572db29e3285b2
+          env:
+            - name: MYSQL_PWD
+              value: nefi-demo
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              host="${MYSQL_LIVE_SERVICE_HOST:-mysql-live}"
+              port="${MYSQL_LIVE_SERVICE_PORT_MYSQL:-3306}"
+              mysql_base="mysql --protocol=TCP -h ${host} -P ${port} -u nefi --ssl-mode=DISABLED --database=nefi --batch --skip-column-names"
+              until mysqladmin ping --protocol=TCP -h "${host}" -P "${port}" -u nefi --ssl-mode=DISABLED --silent >/dev/null 2>&1; do
+                sleep 1
+              done
+              count=0
+              while true; do
+                if ${mysql_base} -e "CREATE TABLE IF NOT EXISTS demo_items (id integer primary key, note varchar(64));" >/dev/null && \
+                  ${mysql_base} -e "INSERT INTO demo_items (id, note) VALUES (1, 'nefi') ON DUPLICATE KEY UPDATE note = VALUES(note);" >/dev/null && \
+                  ${mysql_base} -e "SELECT id FROM demo_items WHERE id = 1;" >/dev/null; then
+                  count=$((count + 1))
+                  if [ "$count" -eq 1 ] || [ $((count % 10)) -eq 0 ]; then
+                    echo "mysql live trafficgen query count=$count"
+                  fi
+                fi
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
