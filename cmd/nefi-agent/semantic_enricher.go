@@ -932,10 +932,11 @@ func amqpPublishConfirmMetadata(entry semanticAMQPPublishEntry, resp *amqpparse.
 }
 
 func amqpPublishAttributes(entry semanticAMQPPublishEntry, status string) map[string]string {
-	attrs := make(map[string]string, 5)
+	attrs := make(map[string]string, 6)
 	if entry.operation != "" {
 		attrs["method"] = entry.operation
 	}
+	attrs["direction"] = "producer"
 	if entry.exchange != "" {
 		attrs["exchange"] = entry.exchange
 	}

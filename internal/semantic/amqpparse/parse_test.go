@@ -120,7 +120,8 @@ func TestParseBasicPublish(t *testing.T) {
 		t.Fatalf("message = %+v", msg)
 	}
 	attrs := Attributes(msg)
-	if attrs["exchange"] != "events" || attrs["routing_key"] != "tenant.order.created" || attrs["channel"] != "1" {
+	if attrs["exchange"] != "events" || attrs["routing_key"] != "tenant.order.created" ||
+		attrs["channel"] != "1" || attrs["direction"] != "producer" {
 		t.Fatalf("attributes = %+v", attrs)
 	}
 }
@@ -133,6 +134,11 @@ func TestParseBasicDeliver(t *testing.T) {
 	if msg.Operation != operationDeliver || msg.Resource != "routing:tenant.order.created" ||
 		msg.Channel != 2 || msg.Status != statusObserved {
 		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["exchange"] != "events" || attrs["routing_key"] != "tenant.order.created" ||
+		attrs["channel"] != "2" || attrs["direction"] != "consumer" {
+		t.Fatalf("attributes = %+v", attrs)
 	}
 }
 

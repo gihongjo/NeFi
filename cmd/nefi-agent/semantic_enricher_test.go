@@ -245,6 +245,18 @@ func amqpSemanticPublishFrame(exchange string, routingKey string) []byte {
 	return amqpSemanticFrame(1, body)
 }
 
+func amqpSemanticDeliverFrame(exchange string, routingKey string) []byte {
+	body := make([]byte, 4)
+	binary.BigEndian.PutUint16(body[0:2], 60)
+	binary.BigEndian.PutUint16(body[2:4], 60)
+	body = append(body, amqpSemanticShortString("consumer-a")...)
+	body = binary.BigEndian.AppendUint64(body, 10)
+	body = append(body, 0)
+	body = append(body, amqpSemanticShortString(exchange)...)
+	body = append(body, amqpSemanticShortString(routingKey)...)
+	return amqpSemanticFrame(2, body)
+}
+
 func amqpSemanticReturnFrame(replyCode uint16, replyText string, exchange string, routingKey string) []byte {
 	body := make([]byte, 4)
 	binary.BigEndian.PutUint16(body[0:2], 60)
@@ -1221,9 +1233,36 @@ func TestSemanticEnricherAMQPPublish(t *testing.T) {
 		md.SemanticResource != "routing:tenant.order.created" ||
 		md.SemanticStatus != "OBSERVED" ||
 		md.SemanticResult != model.SemanticResultSuccess ||
+		md.SemanticAttributes["direction"] != "producer" ||
 		md.SemanticAttributes["exchange"] != "events" ||
 		md.SemanticAttributes["routing_key"] != "tenant.order.created" {
 		t.Fatalf("metadata = %+v", md)
+	}
+}
+
+func TestSemanticEnricherAMQPDeliver(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	ev := dataEventWithPayload(
+		model.ProtoAMQP,
+		630,
+		61,
+		9_100,
+		amqpSemanticDeliverFrame("events", "tenant.order.created"),
+	)
+	md := enricher.enrich(ev, "amqp-consumer-abc12-def34")
+	if md.SemanticProtocol != model.SemanticProtocolAMQP ||
+		md.SemanticOperation != "DELIVER" ||
+		md.SemanticResource != "routing:tenant.order.created" ||
+		md.SemanticStatus != "OBSERVED" ||
+		md.SemanticResult != model.SemanticResultSuccess ||
+		md.SemanticAttributes["direction"] != "consumer" ||
+		md.SemanticAttributes["exchange"] != "events" ||
+		md.SemanticAttributes["routing_key"] != "tenant.order.created" {
+		t.Fatalf("metadata = %+v", md)
+	}
+	if strings.Contains(md.SemanticResource, "consumer-a") {
+		t.Fatalf("amqp deliver metadata leaked consumer tag: %+v", md)
 	}
 }
 
@@ -1280,6 +1319,7 @@ func TestSemanticEnricherAMQPConfirmAckLatency(t *testing.T) {
 		reqMD.SemanticOperation != "PUBLISH" ||
 		reqMD.SemanticResource != "routing:tenant.order.created" ||
 		reqMD.SemanticResult != model.SemanticResultUnknown ||
+		reqMD.SemanticAttributes["direction"] != "producer" ||
 		reqMD.SemanticAttributes["exchange"] != "events" ||
 		reqMD.SemanticAttributes["routing_key"] != "tenant.order.created" {
 		t.Fatalf("request metadata = %+v", reqMD)
@@ -1298,6 +1338,7 @@ func TestSemanticEnricherAMQPConfirmAckLatency(t *testing.T) {
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "ACK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["direction"] != "producer" ||
 		respMD.SemanticAttributes["status"] != "ACK" ||
 		respMD.SemanticAttributes["routing_key"] != "tenant.order.created" {
 		t.Fatalf("response metadata = %+v", respMD)

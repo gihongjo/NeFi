@@ -27,7 +27,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `postgresql` | PostgreSQL simple query metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, SQLSTATE, latency |
 | `mysql` | MySQL COM_QUERY metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
-| `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only 1차 pipeline, confirm-mode publish latency correlation, 기본 off | publish/deliver, capped exchange/routing key, return/close error status, Ack/Nack latency |
+| `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only 1차 pipeline, confirm-mode publish latency correlation, 기본 off | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, capped subject/reply-to, error/latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off | command, capped collection, status, latency |
 | `cassandra` | Cassandra CQL QUERY/PREPARE metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, status, latency |
@@ -247,6 +247,7 @@ AMQP 검증도 기본 demo에 포함하지 않고 선택형 AMQP demo로 분리�
 - `make demo-amqp-up`으로 RabbitMQ endpoint와 `amqp-trafficgen` confirm-mode publish loop를 추가한다.
 - `make demo-amqp-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_AMQP=1`로 AMQP publish semantic edge와 latency detail을 요구한다.
 - 이 smoke는 Confirm.Select, Basic.Publish, Basic.Ack 기반 metadata-only correlation을 실제 broker 경로에서 검증한다.
+- parser와 agent 단위 테스트는 Basic.Publish/Basic.Deliver의 `direction=producer|consumer` metadata와 Basic.Deliver consumer summary를 검증한다.
 - `make demo-amqp-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-amqp-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-amqp-down`으로 AMQP demo workload만 제거한다.
 
