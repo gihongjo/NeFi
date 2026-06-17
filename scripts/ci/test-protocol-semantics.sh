@@ -14,6 +14,26 @@ GO_TEST_PARALLELISM="${GO_TEST_PARALLELISM:-2}"
 echo "[ci] protocol registry drift"
 scripts/ci/test-protocol-registry-drift.sh
 
+echo "[ci] BPF protocol inference invariants"
+python3 - <<'PY'
+from pathlib import Path
+
+src = Path("bpf/nefi_trace.c").read_text(encoding="utf-8")
+required = [
+    "static __always_inline int protocol_pins_connection",
+    "protocol != PROTO_UNKNOWN && protocol != PROTO_TLS",
+    "protocol_pins_connection(r.protocol)",
+    "cs && protocol_pins_connection(proto)",
+    "bpf_map_delete_elem(&conn_state, &conn_key);",
+]
+missing = [text for text in required if text not in src]
+if missing:
+    raise SystemExit(
+        "bpf/nefi_trace.c must not pin TLS handshakes in conn_state; missing "
+        + ", ".join(repr(text) for text in missing)
+    )
+PY
+
 echo "[ci] protocol semantic Go regression tests"
 go test -p="$GO_TEST_PARALLELISM" \
   ./internal/model \

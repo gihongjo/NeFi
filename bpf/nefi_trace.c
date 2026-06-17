@@ -278,6 +278,14 @@ static __always_inline int protocol_enabled(u64 mask, u8 protocol)
 	return (mask & (1ULL << protocol)) != 0;
 }
 
+static __always_inline int protocol_pins_connection(u8 protocol)
+{
+	// TLS handshake frames are an observation path, not a stable semantic
+	// protocol for the fd. If pinned, a MySQL 8.x auth handshake can lock the
+	// connection as TLS and hide later plaintext COM_QUERY packets.
+	return protocol != PROTO_UNKNOWN && protocol != PROTO_TLS;
+}
+
 // ─── Helpers (ported from Pixie bpf_tools/utils.h) ──────────────
 
 static __always_inline s32 read_big_endian_s32(const char *buf)
@@ -872,7 +880,7 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		proto = r.protocol;
 		mtype = r.msg_type;
 
-		if (r.protocol != PROTO_UNKNOWN) {
+		if (protocol_pins_connection(r.protocol)) {
 			struct conn_state_t new_cs = {};
 			new_cs.protocol = r.protocol;
 			bpf_map_update_elem(&conn_state, &conn_key, &new_cs, BPF_ANY);
@@ -890,11 +898,13 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		new_cs.prev_buf[2] = probe[2];
 		new_cs.prev_buf[3] = probe[3];
 		bpf_map_update_elem(&conn_state, &conn_key, &new_cs, BPF_ANY);
-	} else if (cs) {
+	} else if (cs && protocol_pins_connection(proto)) {
 		struct conn_state_t new_cs = {};
 		new_cs.protocol = proto;
 		new_cs.prev_count = 0;
 		bpf_map_update_elem(&conn_state, &conn_key, &new_cs, BPF_ANY);
+	} else if (cs) {
+		bpf_map_delete_elem(&conn_state, &conn_key);
 	}
 
 	if (proto == PROTO_UNKNOWN)
