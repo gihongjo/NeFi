@@ -238,6 +238,11 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 선택형 protocol은 smoke 전에 `make demo-protocol-enable PROTOCOL=<name>`으로
 canary ConfigMap을 patch하고 agent rollout을 기다린다. 검증이 끝나면
 `make demo-protocol-disable PROTOCOL=<name>`으로 해당 flag를 원복한다.
+`make demo-protocol-check PROTOCOL=<name>` 또는 enable/disable 내부 preflight는
+live `nefi-agent` DaemonSet이 해당 `--enable-*-semantic=$(NEFI_ENABLE_*)`
+인자와 ConfigMap env binding을 실제로 가지고 있는지 먼저 확인한다. 이 검사는
+이미지나 ConfigMap만 갱신되고 manifest가 오래된 상태에서 protocol이 켜진 것처럼
+보이는 drift를 smoke 실행 전에 막기 위한 필수 절차다.
 
 | 단계 | Demo workload | Smoke 기준 |
 | --- | --- | --- |

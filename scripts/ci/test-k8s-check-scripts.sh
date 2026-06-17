@@ -21,6 +21,7 @@ require_invalid_output_mode() {
 }
 
 bash -n \
+  scripts/k8s-demo-protocol-toggle.sh \
   scripts/k8s-smoke-test.sh \
   scripts/k8s-owner-smoke-test.sh \
   scripts/k8s-overhead-check.sh \
@@ -31,6 +32,7 @@ python3 - <<'PY'
 from pathlib import Path
 
 scripts = [
+    "scripts/k8s-demo-protocol-toggle.sh",
     "scripts/k8s-smoke-test.sh",
     "scripts/k8s-owner-smoke-test.sh",
     "scripts/k8s-overhead-check.sh",
@@ -190,6 +192,7 @@ require_text Makefile "demo-cassandra-soak:"
 require_text Makefile "demo-cassandra-live-up:"
 require_text Makefile "demo-cassandra-live-overhead:"
 require_text Makefile "demo-cassandra-live-soak:"
+require_text Makefile "demo-protocol-check:"
 require_text Makefile "demo-protocol-enable:"
 require_text Makefile "demo-protocol-disable:"
 reject_text Makefile "delete -f deploy/demo-sql-workloads.yaml"
@@ -199,8 +202,12 @@ reject_text Makefile "delete -f deploy/demo-nats-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-mongo-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-cassandra-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-cassandra-live-workloads.yaml"
-require_text Makefile "enable_kafka_semantic"
-require_text Makefile "rollout restart daemonset/nefi-agent"
+require_text scripts/k8s-demo-protocol-toggle.sh "enable_kafka_semantic"
+require_text scripts/k8s-demo-protocol-toggle.sh "manifest preflight failed"
+require_text scripts/k8s-demo-protocol-toggle.sh "missing arg"
+require_text scripts/k8s-demo-protocol-toggle.sh "missing env"
+require_text scripts/k8s-demo-protocol-toggle.sh "make deploy-canary or make deploy-prod"
+require_text scripts/k8s-demo-protocol-toggle.sh "rollout restart"
 require_text Makefile "NEFI_SMOKE_EXPECT_SQL=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_KAFKA=1"
 require_text Makefile "NEFI_SMOKE_EXPECT_AMQP=1"
@@ -221,6 +228,74 @@ require_invalid_output_mode \
   smoke-output \
   "NEFI_SMOKE_OUTPUT must be full or summary" \
   env NEFI_SMOKE_OUTPUT=bad scripts/k8s-smoke-test.sh
+
+require_invalid_output_mode \
+  demo-protocol-action \
+  "usage: PROTOCOL=sql|kafka|amqp|nats|mongo|cassandra" \
+  scripts/k8s-demo-protocol-toggle.sh invalid
+
+require_invalid_output_mode \
+  demo-protocol-name \
+  "unsupported PROTOCOL=bad" \
+  env PROTOCOL=bad scripts/k8s-demo-protocol-toggle.sh check
+
+echo "[ci] demo protocol toggle preflight catches manifest drift"
+fake_kubectl="$tmp_dir/fake-kubectl"
+cat >"$fake_kubectl" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+
+mode="${FAKE_KUBECTL_MODE:-ok}"
+if [[ "${1:-}" == "-n" ]]; then
+  shift 2
+fi
+
+case "${1:-} ${2:-} ${3:-}" in
+  "get configmap nefi-agent-config")
+    cat <<'JSON'
+{"data":{"enable_kafka_semantic":"false"}}
+JSON
+    ;;
+  "get daemonset nefi-agent")
+    if [[ "$mode" == "missing_arg" ]]; then
+      cat <<'JSON'
+{"spec":{"template":{"spec":{"containers":[{"name":"nefi-agent","args":["--server-addr=nefi-collector.nefi.svc.cluster.local:9090"],"env":[{"name":"NEFI_ENABLE_KAFKA_SEMANTIC","valueFrom":{"configMapKeyRef":{"name":"nefi-agent-config","key":"enable_kafka_semantic"}}}]}]}}}}
+JSON
+    else
+      cat <<'JSON'
+{"spec":{"template":{"spec":{"containers":[{"name":"nefi-agent","args":["--enable-kafka-semantic=$(NEFI_ENABLE_KAFKA_SEMANTIC)"],"env":[{"name":"NEFI_ENABLE_KAFKA_SEMANTIC","valueFrom":{"configMapKeyRef":{"name":"nefi-agent-config","key":"enable_kafka_semantic"}}}]}]}}}}
+JSON
+    fi
+    ;;
+  "patch configmap nefi-agent-config")
+    echo "configmap/nefi-agent-config patched"
+    ;;
+  "rollout restart daemonset/nefi-agent")
+    echo "daemonset.apps/nefi-agent restarted"
+    ;;
+  "rollout status daemonset/nefi-agent")
+    echo "daemon set \"nefi-agent\" successfully rolled out"
+    ;;
+  *)
+    echo "unexpected fake kubectl args: $*" >&2
+    exit 99
+    ;;
+esac
+SH
+chmod +x "$fake_kubectl"
+
+KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh check >"$tmp_dir/protocol-check.out"
+grep -Fq "preflight OK" "$tmp_dir/protocol-check.out"
+
+KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh enable >"$tmp_dir/protocol-enable.out"
+grep -Fq "enabling kafka semantic via enable_kafka_semantic" "$tmp_dir/protocol-enable.out"
+grep -Fq "configmap/nefi-agent-config patched" "$tmp_dir/protocol-enable.out"
+
+if FAKE_KUBECTL_MODE=missing_arg KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh check >"$tmp_dir/protocol-missing.out" 2>&1; then
+  echo "[ci] expected protocol preflight to fail when live DaemonSet is missing the protocol arg" >&2
+  exit 1
+fi
+grep -Fq 'missing arg --enable-kafka-semantic=$(NEFI_ENABLE_KAFKA_SEMANTIC)' "$tmp_dir/protocol-missing.out"
 
 require_invalid_output_mode \
   smoke-expect-sql \
