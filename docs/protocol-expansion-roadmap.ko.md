@@ -43,7 +43,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only parser/enricher와 confirm-mode publish latency correlation 구현, 기본 off. 2026-06-18 RabbitMQ live optional smoke와 AMQP overhead gate 통과 | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off. 2026-06-18 NATS live optional smoke와 NATS overhead gate 통과 | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off. 2026-06-18 MongoDB live optional smoke와 MongoDB overhead gate 통과 | command, capped database/collection, status, latency |
-| `cassandra` | Cassandra CQL QUERY/PREPARE/EXECUTE metadata-only 1차 pipeline, prepared id hash 기반 execute fingerprint correlation, 기본 off | operation, query fingerprint 또는 prepared execution marker fallback, capped keyspace/table, status, latency |
+| `cassandra` | Cassandra CQL QUERY/PREPARE/EXECUTE metadata-only 1차 pipeline, prepared id hash 기반 execute fingerprint correlation, 기본 off. 2026-06-18 synthetic CQL optional smoke와 Cassandra overhead gate 통과, live Cassandra smoke는 별도 단계 | operation, query fingerprint 또는 prepared execution marker fallback, capped keyspace/table, status, latency |
 | `tcp` | established socket connection hint | 없음 |
 
 BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
@@ -350,6 +350,7 @@ Cassandra 검증도 기본 demo에 포함하지 않고 선택형 Cassandra CQL d
 - `make demo-cassandra-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_CASSANDRA=1`로 CQL request/response correlation, latency sample, `SELECT`/`INSERT` `query:` fingerprint detail을 요구한다.
 - parser와 agent 단위 테스트는 CQL `SELECT`, `INSERT`, `CREATE TABLE`의 keyspace/table metadata를 cap/sanitize해 추정하고, `PREPARE` 성공 후 같은 connection의 `EXECUTE`는 prepared id hash 기반으로 기존 query fingerprint/keyspace/table을 복원하는지 검증한다. cache miss 시에는 `EXECUTE`/`prepared` fallback을 유지하며, CQL 원문, prepared id, literal/bind value가 resource/attributes에 노출되지 않는지 검증한다.
 - 이 smoke는 parser/topology의 metadata-only CQL frame capture와 request/response correlation을 검증하는 1차 단계이며, 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
+- 2026-06-18 synthetic 재검증에서 `make demo-protocol-validate PROTOCOL=cassandra RUN_SOAK=0`가 통과했다. smoke summary에서 `topology_protocol_counts.cassandra=1`, CQL latency detail `SELECT`/`PREPARE`/`INSERT`, `keyspace=nefi_demo`, `table=demo_items`, `status=OK`, Cassandra overhead `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`을 확인했다.
 - `make demo-cassandra-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-cassandra-down`으로 Cassandra CQL demo workload만 제거한다.
 
