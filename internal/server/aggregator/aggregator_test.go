@@ -250,6 +250,108 @@ func TestAggregator_GenericDNSSemanticResponse(t *testing.T) {
 	}
 }
 
+func TestAggregator_ExpandedGenericSemanticProtocols(t *testing.T) {
+	cases := []struct {
+		bpfProtocol uint32
+		protocol    string
+		operation   string
+		resource    string
+		result      model.SemanticResult
+	}{
+		{uint32(model.ProtoRedis), model.SemanticProtocolRedis, "GET", "key:*", model.SemanticResultSuccess},
+		{uint32(model.ProtoPgSQL), model.SemanticProtocolPostgreSQL, "SELECT", "query:pg-fingerprint", model.SemanticResultSuccess},
+		{uint32(model.ProtoMySQL), model.SemanticProtocolMySQL, "SELECT", "query:mysql-fingerprint", model.SemanticResultError},
+		{uint32(model.ProtoKafka), model.SemanticProtocolKafka, "PRODUCE", "topic:orders", model.SemanticResultSuccess},
+		{uint32(model.ProtoAMQP), model.SemanticProtocolAMQP, "PUBLISH", "routing:orders.created", model.SemanticResultSuccess},
+		{uint32(model.ProtoNATS), model.SemanticProtocolNATS, "REQUEST", "subject:svc.lookup", model.SemanticResultSuccess},
+		{uint32(model.ProtoMongo), model.SemanticProtocolMongoDB, "FIND", "collection:orders", model.SemanticResultSuccess},
+		{uint32(model.ProtoCQL), model.SemanticProtocolCassandra, "SELECT", "query:cql-fingerprint", model.SemanticResultSuccess},
+	}
+
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	events := make([]*nefiv1.TraceEvent, 0, len(cases))
+	for i, tc := range cases {
+		statusCode := int32(0)
+		status := "OK"
+		if tc.result == model.SemanticResultError {
+			statusCode = 1
+			status = "ERROR"
+		}
+		events = append(events, &nefiv1.TraceEvent{
+			Protocol:           tc.bpfProtocol,
+			Namespace:          "default",
+			PodName:            "client-abcdef123-abcde",
+			RemoteNs:           "default",
+			RemotePod:          "server-abcdef123-abcde",
+			RemoteKind:         model.EndpointKindWorkload,
+			Direction:          1,
+			SemanticProtocol:   tc.protocol,
+			SemanticOperation:  tc.operation,
+			SemanticResource:   tc.resource,
+			SemanticStatusCode: statusCode,
+			SemanticStatus:     status,
+			SemanticResult:     uint32(tc.result),
+			LatencyNs:          uint64(i+1) * 1_000_000,
+		})
+	}
+	feedAndWait(s, events)
+
+	stats := a.Snapshot(DefaultWindowSec)
+	if len(stats) != len(cases) {
+		t.Fatalf("stats = %+v, want %d protocol/resource entries", stats, len(cases))
+	}
+
+	statsByKey := make(map[string]EndpointStat, len(stats))
+	for _, stat := range stats {
+		statsByKey[stat.Method+"\x00"+stat.Path] = stat
+	}
+	for _, tc := range cases {
+		stat, ok := statsByKey[tc.operation+"\x00"+tc.resource]
+		if !ok {
+			t.Fatalf("missing stat for %s %s in %+v", tc.operation, tc.resource, stats)
+		}
+		if stat.Total != 1 {
+			t.Fatalf("%s stat total = %d, want 1", tc.protocol, stat.Total)
+		}
+		if tc.result == model.SemanticResultError {
+			if stat.Success != 0 || stat.Error != 1 {
+				t.Fatalf("%s error stat = %+v, want success:0 error:1", tc.protocol, stat)
+			}
+		} else if stat.Success != 1 || stat.Error != 0 {
+			t.Fatalf("%s success stat = %+v, want success:1 error:0", tc.protocol, stat)
+		}
+		if stat.AvgLatencyMs <= 0 {
+			t.Fatalf("%s avg latency = %.3f, want positive", tc.protocol, stat.AvgLatencyMs)
+		}
+	}
+
+	edges := a.SnapshotEdges(DefaultWindowSec)
+	edge := edges[EdgeKey{Src: "default/client", Dst: "default/server"}]
+	if edge.Total != int64(len(cases)) {
+		t.Fatalf("edge total = %d, want %d; edges=%v", edge.Total, len(cases), edges)
+	}
+	if edge.Success != int64(len(cases)-1) || edge.Error != 1 {
+		t.Fatalf("edge success/error = %d/%d, want %d/1", edge.Success, edge.Error, len(cases)-1)
+	}
+	if edge.HTTPCount != 0 || edge.GRPCCount != 0 {
+		t.Fatalf("legacy counts = http:%d grpc:%d, want 0/0", edge.HTTPCount, edge.GRPCCount)
+	}
+	if len(edge.MethodKeys) != len(cases) {
+		t.Fatalf("edge method keys = %d, want %d", len(edge.MethodKeys), len(cases))
+	}
+	for _, tc := range cases {
+		if edge.ProtocolCounts[tc.protocol] != 1 {
+			t.Fatalf("edge protocol counts[%s] = %d, want 1 in %+v", tc.protocol, edge.ProtocolCounts[tc.protocol], edge.ProtocolCounts)
+		}
+		if _, ok := edge.MethodKeys[tc.operation+"\x00"+tc.resource]; !ok {
+			t.Fatalf("missing edge method key %s/%s in %+v", tc.operation, tc.resource, edge.MethodKeys)
+		}
+	}
+}
+
 func TestAggregator_GRPCAndHTTPIsolated(t *testing.T) {
 	// gRPC 이벤트와 HTTP 이벤트가 별도 엔드포인트로 집계되어야 함
 	s := newFakeStore()
