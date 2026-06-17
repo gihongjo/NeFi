@@ -169,7 +169,11 @@ require_text deploy/demo-kafka-workloads.yaml "kafka-consumer"
 require_text deploy/demo-amqp-workloads.yaml "docker.io/library/rabbitmq@sha256:"
 require_text deploy/demo-amqp-workloads.yaml "docker.io/library/python@sha256:"
 require_text deploy/demo-nats-workloads.yaml "docker.io/library/nats@sha256:"
-require_text deploy/demo-nats-workloads.yaml "docker.io/library/alpine@sha256:"
+require_text deploy/demo-nats-workloads.yaml "docker.io/library/python@sha256:"
+require_text deploy/demo-nats-workloads.yaml 'conn.send(f"PUB svc.lookup {reply} 4\r\nping\r\n".encode("ascii"))'
+require_text deploy/demo-nats-workloads.yaml 'conn.send(f"SUB {reply} requester-sid\r\n".encode("ascii"))'
+require_text deploy/demo-nats-workloads.yaml "self.sock.recv(4096)"
+reject_text deploy/demo-nats-workloads.yaml "sock.recv(1)"
 require_text deploy/demo-mongo-workloads.yaml "docker.io/library/mongo@sha256:"
 require_text deploy/demo-cassandra-workloads.yaml "docker.io/library/alpine@sha256:"
 require_text deploy/demo-cassandra-live-workloads.yaml "docker.io/library/cassandra@sha256:"

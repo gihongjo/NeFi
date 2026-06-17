@@ -297,6 +297,7 @@ NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리�
 
 - agent canary 설정에서 `enable_nats_semantic=true`를 명시적으로 켠다.
 - `make demo-nats-up`으로 plaintext NATS server와 `nats-trafficgen` request-reply loop를 추가한다.
+- `nats-trafficgen`은 BPF frame inference와 request-reply latency correlation을 검증하기 위해 `CONNECT`, `SUB`, `PUB`을 같은 socket에서 별도 send로 전송하고, 같은 fd에서 reply `MSG`를 buffered read로 수신한다. 한 바이트 단위 read는 BPF가 `MSG` frame을 인식하지 못하므로 사용하지 않는다.
 - `make demo-nats-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_NATS=1`로 NATS request semantic edge와 latency detail을 요구한다.
 - parser와 agent 단위 테스트는 PUB/REQUEST의 `direction=producer`, SUB/MSG의 `direction=consumer` metadata와 request-reply latency correlation을 검증한다.
 - `make demo-nats-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-nats-soak`로 drop/reserve failure와 short soak를 확인한다.

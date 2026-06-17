@@ -73,50 +73,107 @@ spec:
     spec:
       containers:
         - name: nats-publisher
-          image: docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
-          command: ["/bin/sh", "-c"]
+          image: docker.io/library/python@sha256:585f88f854292ed2e4c84b96f7f5a21a20a13cb84efdde7a67639aae93f46206
+          command: ["python", "-u", "-c"]
           args:
             - |
-              responder() {
-                while true; do
-                  {
-                    printf 'CONNECT {}\r\n'
-                    printf 'SUB svc.lookup responder-sid\r\n'
-                    while true; do sleep 30; done
-                  } | nc nats 4222 2>/dev/null | while IFS= read -r line; do
-                    case "$line" in
-                      MSG\ svc.lookup*)
-                        set -- $line
-                        reply_to="$4"
-                        if [ -n "$reply_to" ]; then
-                          {
-                            printf 'CONNECT {}\r\n'
-                            printf 'PUB %s 2\r\nok\r\n' "$reply_to"
-                          } | nc -w 2 nats 4222 >/dev/null 2>&1 || true
-                        fi
-                        ;;
-                    esac
-                  done
-                  sleep 1
-                done
-              }
-              responder &
-              i=0
-              while true; do
-                i=$((i + 1))
-                reply="_INBOX.nefi.${i}"
-                {
-                  printf 'CONNECT {}\r\n'
-                  printf 'SUB %s requester-sid\r\n' "$reply"
-                  printf 'PUB svc.lookup %s 4\r\nping\r\n' "$reply"
-                  sleep 1
-                } | nc -w 2 nats 4222 >/dev/null 2>&1 || true
-                sleep 2
-              done
+              import socket
+              import threading
+              import time
+
+              class NatsConn:
+                  def __init__(self):
+                      self.sock = socket.create_connection(("nats", 4222), timeout=5)
+                      self.sock.settimeout(5)
+                      self.buf = bytearray()
+
+                  def __enter__(self):
+                      return self
+
+                  def __exit__(self, exc_type, exc, tb):
+                      self.sock.close()
+
+                  def send(self, data):
+                      self.sock.sendall(data)
+
+                  def recv_more(self):
+                      chunk = self.sock.recv(4096)
+                      if not chunk:
+                          raise RuntimeError("NATS connection closed")
+                      self.buf.extend(chunk)
+
+                  def recv_line(self):
+                      while True:
+                          idx = self.buf.find(b"\r\n")
+                          if idx >= 0:
+                              line = bytes(self.buf[:idx + 2])
+                              del self.buf[:idx + 2]
+                              return line
+                          self.recv_more()
+
+                  def recv_payload(self, size):
+                      need = size + 2
+                      while len(self.buf) < need:
+                          self.recv_more()
+                      payload = bytes(self.buf[:need])
+                      del self.buf[:need]
+                      return payload
+
+              def connect():
+                  conn = NatsConn()
+                  conn.recv_line()  # INFO
+                  conn.send(b"CONNECT {}\r\n")
+                  return conn
+
+              def responder():
+                  while True:
+                      try:
+                          with connect() as conn:
+                              conn.send(b"SUB svc.lookup responder-sid\r\n")
+                              while True:
+                                  line = conn.recv_line().decode("utf-8", "replace").strip()
+                                  parts = line.split()
+                                  if len(parts) >= 5 and parts[0] == "MSG" and parts[1] == "svc.lookup":
+                                      reply_to = parts[3]
+                                      size = int(parts[4])
+                                      conn.recv_payload(size)
+                                      conn.send(f"PUB {reply_to} 2\r\nok\r\n".encode("ascii"))
+                                  elif len(parts) >= 4 and parts[0] == "MSG":
+                                      conn.recv_payload(int(parts[-1]))
+                      except Exception as exc:
+                          print(f"nats responder error: {exc}", flush=True)
+                          time.sleep(1)
+
+              def request_once(i):
+                  reply = f"_INBOX.nefi.{i}"
+                  with connect() as conn:
+                      conn.send(f"SUB {reply} requester-sid\r\n".encode("ascii"))
+                      time.sleep(0.05)
+                      conn.send(f"PUB svc.lookup {reply} 4\r\nping\r\n".encode("ascii"))
+                      deadline = time.time() + 5
+                      while time.time() < deadline:
+                          line = conn.recv_line().decode("utf-8", "replace").strip()
+                          parts = line.split()
+                          if len(parts) >= 4 and parts[0] == "MSG":
+                              size = int(parts[-1])
+                              conn.recv_payload(size)
+                              if parts[1] == reply:
+                                  return
+                      raise TimeoutError("timed out waiting for NATS reply")
+
+              threading.Thread(target=responder, daemon=True).start()
+              i = 0
+              while True:
+                  i += 1
+                  try:
+                      request_once(i)
+                  except Exception as exc:
+                      print(f"nats request error: {exc}", flush=True)
+                  time.sleep(2)
           resources:
             requests:
               cpu: 5m
-              memory: 16Mi
+              memory: 32Mi
             limits:
               cpu: 100m
-              memory: 64Mi
+              memory: 128Mi
