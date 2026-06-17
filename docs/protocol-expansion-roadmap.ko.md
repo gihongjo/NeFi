@@ -38,7 +38,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only 1차 pipeline, confirm-mode publish latency correlation, 기본 off | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off | command, capped database/collection, status, latency |
-| `cassandra` | Cassandra CQL QUERY/PREPARE metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, capped keyspace/table, status, latency |
+| `cassandra` | Cassandra CQL QUERY/PREPARE/EXECUTE metadata-only 1차 pipeline, prepared id hash 기반 execute fingerprint correlation, 기본 off | operation, query fingerprint 또는 prepared execution marker fallback, capped keyspace/table, status, latency |
 | `tcp` | established socket connection hint | 없음 |
 
 BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
@@ -173,7 +173,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 | AMQP | publish/deliver/return/close/ack/nack, exchange, queue/routing key redacted, error status, confirm-mode publish latency | message body, headers 원문, reply-text 원문 | workload -> broker edge와 queue/exchange/error/latency summary | frame 분할, routing metadata 민감도, confirm correlation |
 | NATS | publish/subscribe/message/request, subject/reply-to redacted, OK/error status, latency | message body | workload -> broker edge와 subject/status summary | subject cardinality, request-reply correlation |
 | MongoDB | command, database, collection, status/error, latency | document body, filter/update document | workload -> mongodb edge detail에 command/status/latency summary | OP_MSG section parsing, responseTo correlation, OP_COMPRESSED는 decompression 지원 전까지 TCP-only fallback |
-| Cassandra | operation, keyspace/table 추정, status/error, latency | CQL 원문, bind value | workload -> cassandra edge detail에 operation summary | binary frame, prepared statement |
+| Cassandra | operation, keyspace/table 추정, status/error, latency | CQL 원문, prepared id, bind value | workload -> cassandra edge detail에 operation summary | binary frame, prepared statement |
 
 ## TLS 확장
 
@@ -300,7 +300,7 @@ Cassandra 검증도 기본 demo에 포함하지 않고 선택형 Cassandra CQL d
 - agent canary 설정에서 `enable_cassandra_semantic=true`를 명시적으로 켠다.
 - `make demo-cassandra-up`으로 Alpine 기반 `cassandra-sink`와 `cassandra-trafficgen` CQL frame loop를 추가한다.
 - `make demo-cassandra-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_CASSANDRA=1`로 CQL request/response correlation, latency sample, `query:` fingerprint detail을 요구한다.
-- parser와 agent 단위 테스트는 CQL `SELECT`, `INSERT`, `CREATE TABLE`의 keyspace/table metadata를 cap/sanitize해 추정하고, `EXECUTE`의 prepared id와 bind value를 `prepared` resource로만 처리해 CQL 원문과 literal/bind value가 resource/attributes에 노출되지 않는지 검증한다.
+- parser와 agent 단위 테스트는 CQL `SELECT`, `INSERT`, `CREATE TABLE`의 keyspace/table metadata를 cap/sanitize해 추정하고, `PREPARE` 성공 후 같은 connection의 `EXECUTE`는 prepared id hash 기반으로 기존 query fingerprint/keyspace/table을 복원하는지 검증한다. cache miss 시에는 `EXECUTE`/`prepared` fallback을 유지하며, CQL 원문, prepared id, literal/bind value가 resource/attributes에 노출되지 않는지 검증한다.
 - 이 smoke는 parser/topology의 metadata-only CQL frame capture와 request/response correlation을 검증하는 1차 단계이며, 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
 - `make demo-cassandra-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-cassandra-down`으로 Cassandra CQL demo workload만 제거한다.

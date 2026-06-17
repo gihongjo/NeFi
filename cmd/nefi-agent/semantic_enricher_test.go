@@ -494,6 +494,13 @@ func cqlSemanticExecuteBody(preparedID string, bindValue string) []byte {
 	return body
 }
 
+func cqlSemanticPreparedResultBody(preparedID string) []byte {
+	body := []byte{0, 0, 0, 4}
+	body = binary.BigEndian.AppendUint16(body, uint16(len(preparedID)))
+	body = append(body, []byte(preparedID)...)
+	return body
+}
+
 func TestTraceProtocolAllowedOptInGates(t *testing.T) {
 	disabled := agentConfig{}
 	if !traceProtocolAllowed(model.ProtoHTTP, disabled) ||
@@ -767,6 +774,16 @@ func TestSemanticEnricherCorrelationCachesAreBounded(t *testing.T) {
 	}
 	if len(enricher.cqlCache) > semanticCQLMaxEntries {
 		t.Fatalf("cql cache len = %d, want <= %d", len(enricher.cqlCache), semanticCQLMaxEntries)
+	}
+	for i := 0; i < semanticCQLPreparedMaxEntries+16; i++ {
+		enricher.rememberCQLPrepared(
+			semanticCQLKey{podName: "pod", pid: 1, fd: 1, streamID: int16(i + 1)},
+			uint64(i+1),
+			semanticCQLEntry{operation: "PREPARE", preparedOperation: "SELECT", resource: "query:abc", expiresAt: expiresAt},
+		)
+	}
+	if len(enricher.cqlPrepared) > semanticCQLPreparedMaxEntries {
+		t.Fatalf("cql prepared cache len = %d, want <= %d", len(enricher.cqlPrepared), semanticCQLPreparedMaxEntries)
 	}
 
 	for i := 0; i < semanticHPACKMaxEntries+16; i++ {
@@ -2920,6 +2937,99 @@ func TestSemanticEnricherCQLExecuteRedactsPreparedIDAndBindValues(t *testing.T) 
 			strings.Contains(respMD.SemanticAttributes["status"], forbidden) {
 			t.Fatalf("response metadata leaked %q: %+v", forbidden, respMD)
 		}
+	}
+}
+
+func TestSemanticEnricherCQLPrepareExecuteUsesPreparedMetadata(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "cql-client-abc12-def34"
+	preparedID := "prepared-secret-id"
+	query := "INSERT INTO nefi_demo.accounts (id, token) VALUES (1, 'secret-token')"
+
+	prepareReq := dataEventWithPayload(
+		model.ProtoCQL,
+		663,
+		94,
+		20_000,
+		cqlSemanticFrame(false, 10, 0x09, cqlSemanticLongString(query)),
+	)
+	prepareReqMD := enricher.enrich(prepareReq, podName)
+	if prepareReqMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		prepareReqMD.SemanticOperation != "PREPARE" ||
+		!strings.HasPrefix(prepareReqMD.SemanticResource, "query:") ||
+		prepareReqMD.SemanticAttributes["operation"] != "PREPARE" ||
+		prepareReqMD.SemanticAttributes["keyspace"] != "nefi_demo" ||
+		prepareReqMD.SemanticAttributes["table"] != "accounts" {
+		t.Fatalf("prepare request metadata = %+v", prepareReqMD)
+	}
+	for _, forbidden := range []string{"secret-token", preparedID} {
+		if strings.Contains(prepareReqMD.SemanticResource, forbidden) {
+			t.Fatalf("prepare request resource leaked %q: %q", forbidden, prepareReqMD.SemanticResource)
+		}
+	}
+
+	prepareResp := dataEventWithPayload(
+		model.ProtoCQL,
+		663,
+		94,
+		21_000,
+		cqlSemanticFrame(true, 10, 0x08, cqlSemanticPreparedResultBody(preparedID)),
+	)
+	prepareRespMD := enricher.enrich(prepareResp, podName)
+	if prepareRespMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		prepareRespMD.SemanticOperation != "PREPARE" ||
+		prepareRespMD.SemanticResource != prepareReqMD.SemanticResource ||
+		prepareRespMD.SemanticStatus != "OK" ||
+		prepareRespMD.SemanticResult != model.SemanticResultSuccess ||
+		prepareRespMD.LatencyNs != 1_000 {
+		t.Fatalf("prepare response metadata = %+v", prepareRespMD)
+	}
+	if len(enricher.cqlPrepared) != 1 {
+		t.Fatalf("cql prepared cache len = %d, want 1", len(enricher.cqlPrepared))
+	}
+
+	executeReq := dataEventWithPayload(
+		model.ProtoCQL,
+		663,
+		94,
+		30_000,
+		cqlSemanticFrame(false, 11, 0x0a, cqlSemanticExecuteBody(preparedID, "secret-bind-value")),
+	)
+	executeReqMD := enricher.enrich(executeReq, podName)
+	if executeReqMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		executeReqMD.SemanticOperation != "INSERT" ||
+		executeReqMD.SemanticResource != prepareReqMD.SemanticResource ||
+		executeReqMD.SemanticAttributes["operation"] != "INSERT" ||
+		executeReqMD.SemanticAttributes["keyspace"] != "nefi_demo" ||
+		executeReqMD.SemanticAttributes["table"] != "accounts" ||
+		executeReqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("execute request metadata = %+v", executeReqMD)
+	}
+	for _, forbidden := range []string{preparedID, "secret-bind-value", "secret", "bind"} {
+		if strings.Contains(executeReqMD.SemanticResource, forbidden) ||
+			strings.Contains(executeReqMD.SemanticOperation, forbidden) ||
+			strings.Contains(executeReqMD.SemanticAttributes["operation"], forbidden) ||
+			strings.Contains(executeReqMD.SemanticAttributes["keyspace"], forbidden) ||
+			strings.Contains(executeReqMD.SemanticAttributes["table"], forbidden) {
+			t.Fatalf("execute request metadata leaked %q: %+v", forbidden, executeReqMD)
+		}
+	}
+
+	executeResp := dataEventWithPayload(
+		model.ProtoCQL,
+		663,
+		94,
+		39_000,
+		cqlSemanticFrame(true, 11, 0x08, []byte{0, 0, 0, 1}),
+	)
+	executeRespMD := enricher.enrich(executeResp, podName)
+	if executeRespMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		executeRespMD.SemanticOperation != "INSERT" ||
+		executeRespMD.SemanticResource != prepareReqMD.SemanticResource ||
+		executeRespMD.SemanticStatus != "OK" ||
+		executeRespMD.SemanticResult != model.SemanticResultSuccess ||
+		executeRespMD.LatencyNs != 9_000 {
+		t.Fatalf("execute response metadata = %+v", executeRespMD)
 	}
 }
 

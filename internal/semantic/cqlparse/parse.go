@@ -3,6 +3,7 @@ package cqlparse
 
 import (
 	"encoding/binary"
+	"hash/fnv"
 	"strconv"
 	"strings"
 
@@ -31,26 +32,33 @@ const (
 	opAuthSuccess   = 0x10
 )
 
+const resultKindPrepared = 0x0004
+
 type Message struct {
 	Request  *Request
 	Response *Response
 }
 
 type Request struct {
-	StreamID  int16
-	Operation string
-	Resource  string
-	Keyspace  string
-	Table     string
-	Truncated bool
+	StreamID          int16
+	Operation         string
+	Resource          string
+	Keyspace          string
+	Table             string
+	PreparedOperation string
+	PreparedKey       uint64
+	HasPreparedKey    bool
+	Truncated         bool
 }
 
 type Response struct {
-	StreamID   int16
-	Status     string
-	StatusCode int32
-	Error      bool
-	Truncated  bool
+	StreamID       int16
+	Status         string
+	StatusCode     int32
+	PreparedKey    uint64
+	HasPreparedKey bool
+	Error          bool
+	Truncated      bool
 }
 
 // Parse returns metadata for Cassandra native protocol frames. It never returns
@@ -115,15 +123,22 @@ func parseRequest(streamID int16, opcode byte, body []byte, truncated bool) *Req
 			return nil
 		}
 		return &Request{
-			StreamID:  streamID,
-			Operation: "PREPARE",
-			Resource:  summary.Resource,
-			Keyspace:  summary.Keyspace,
-			Table:     summary.Table,
-			Truncated: summary.Truncated || t,
+			StreamID:          streamID,
+			Operation:         "PREPARE",
+			Resource:          summary.Resource,
+			Keyspace:          summary.Keyspace,
+			Table:             summary.Table,
+			PreparedOperation: summary.Operation,
+			Truncated:         summary.Truncated || t,
 		}
 	case opExecute:
-		return &Request{StreamID: streamID, Operation: "EXECUTE", Resource: "prepared", Truncated: truncated}
+		req := &Request{StreamID: streamID, Operation: "EXECUTE", Resource: "prepared", Truncated: truncated}
+		preparedKey, next, ok := shortBytesKey(body, 0)
+		if ok && next+2 <= len(body) {
+			req.PreparedKey = preparedKey
+			req.HasPreparedKey = true
+		}
+		return req
 	case opBatch:
 		return &Request{StreamID: streamID, Operation: "BATCH", Resource: "batch", Truncated: truncated}
 	case opStartup, opOptions, opRegister, opAuthResponse:
@@ -145,10 +160,35 @@ func parseResponse(streamID int16, opcode byte, body []byte, truncated bool) *Re
 		if len(body) < 4 {
 			return nil
 		}
-		return &Response{StreamID: streamID, Status: "OK", StatusCode: 0, Truncated: truncated}
+		resp := &Response{StreamID: streamID, Status: "OK", StatusCode: 0, Truncated: truncated}
+		if binary.BigEndian.Uint32(body[:4]) == resultKindPrepared {
+			if preparedKey, _, ok := shortBytesKey(body, 4); ok {
+				resp.PreparedKey = preparedKey
+				resp.HasPreparedKey = true
+			}
+		}
+		return resp
 	default:
 		return nil
 	}
+}
+
+func shortBytesKey(body []byte, off int) (uint64, int, bool) {
+	if off < 0 || off+2 > len(body) {
+		return 0, off, false
+	}
+	n := int(binary.BigEndian.Uint16(body[off : off+2]))
+	off += 2
+	if n <= 0 || off+n > len(body) {
+		return 0, off, false
+	}
+	return stableKey(body[off : off+n]), off + n, true
+}
+
+func stableKey(value []byte) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write(value)
+	return h.Sum64()
 }
 
 type querySummary struct {

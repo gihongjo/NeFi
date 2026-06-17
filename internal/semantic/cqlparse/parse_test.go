@@ -27,6 +27,19 @@ func cqlLongString(s string) []byte {
 	return body
 }
 
+func cqlShortBytes(s string) []byte {
+	body := make([]byte, 2+len(s))
+	binary.BigEndian.PutUint16(body[:2], uint16(len(s)))
+	copy(body[2:], s)
+	return body
+}
+
+func cqlPreparedResultBody(preparedID string) []byte {
+	body := []byte{0, 0, 0, resultKindPrepared}
+	body = append(body, cqlShortBytes(preparedID)...)
+	return body
+}
+
 func TestParseQueryRequest(t *testing.T) {
 	msg := Parse(cqlFrame(false, 7, opQuery, cqlLongString("SELECT * FROM nefi_demo.accounts WHERE token = 'secret' AND id = 123")))
 	if msg == nil || msg.Request == nil {
@@ -54,6 +67,9 @@ func TestParsePrepareRequest(t *testing.T) {
 	if msg.Request.Operation != "PREPARE" || !strings.HasPrefix(msg.Request.Resource, "query:") {
 		t.Fatalf("request = %+v", msg.Request)
 	}
+	if msg.Request.PreparedOperation != "INSERT" {
+		t.Fatalf("prepared operation = %q, want INSERT", msg.Request.PreparedOperation)
+	}
 	if msg.Request.Keyspace != "nefi_demo" || msg.Request.Table != "accounts" {
 		t.Fatalf("request target = keyspace:%q table:%q", msg.Request.Keyspace, msg.Request.Table)
 	}
@@ -76,6 +92,9 @@ func TestParseExecuteDoesNotExposePreparedIDOrBindValues(t *testing.T) {
 	req := msg.Request
 	if req.Operation != "EXECUTE" || req.Resource != "prepared" || req.Keyspace != "" || req.Table != "" {
 		t.Fatalf("request = %+v", req)
+	}
+	if !req.HasPreparedKey || req.PreparedKey == 0 {
+		t.Fatalf("prepared key = %d/%v, want hashed key", req.PreparedKey, req.HasPreparedKey)
 	}
 	for _, forbidden := range []string{"prepared1", "secret", "bind"} {
 		if strings.Contains(req.Operation, forbidden) ||
@@ -119,6 +138,23 @@ func TestParseResultResponse(t *testing.T) {
 	}
 	if msg.Response.StreamID != 7 || msg.Response.Status != "OK" || msg.Response.Error {
 		t.Fatalf("response = %+v", msg.Response)
+	}
+	if msg.Response.HasPreparedKey {
+		t.Fatalf("response prepared key = %d/%v, want none", msg.Response.PreparedKey, msg.Response.HasPreparedKey)
+	}
+}
+
+func TestParsePreparedResultResponse(t *testing.T) {
+	msg := Parse(cqlFrame(true, 8, opResult, cqlPreparedResultBody("prepared-secret-id")))
+	if msg == nil || msg.Response == nil {
+		t.Fatalf("Parse() = %+v, want response", msg)
+	}
+	resp := msg.Response
+	if resp.StreamID != 8 || resp.Status != "OK" || resp.Error {
+		t.Fatalf("response = %+v", resp)
+	}
+	if !resp.HasPreparedKey || resp.PreparedKey == 0 {
+		t.Fatalf("prepared key = %d/%v, want hashed key", resp.PreparedKey, resp.HasPreparedKey)
 	}
 }
 

@@ -43,6 +43,8 @@ const (
 	semanticNATSMaxEntries               = 1024
 	semanticMongoMaxEntries              = 1024
 	semanticCQLMaxEntries                = 1024
+	semanticCQLPreparedTTL               = 5 * time.Minute
+	semanticCQLPreparedMaxEntries        = 2048
 	semanticHPACKMaxEntries              = 1024
 )
 
@@ -232,14 +234,24 @@ type semanticCQLKey struct {
 	streamID int16
 }
 
+type semanticCQLPreparedKey struct {
+	podName     string
+	pid         uint32
+	fd          uint32
+	preparedKey uint64
+}
+
 type semanticCQLEntry struct {
-	operation string
-	resource  string
-	keyspace  string
-	table     string
-	truncated bool
-	timestamp uint64
-	expiresAt time.Time
+	operation         string
+	resource          string
+	keyspace          string
+	table             string
+	preparedOperation string
+	preparedKey       uint64
+	hasPreparedKey    bool
+	truncated         bool
+	timestamp         uint64
+	expiresAt         time.Time
 }
 
 type semanticHpackEntry struct {
@@ -262,6 +274,7 @@ type semanticEnricher struct {
 	natsCache     map[semanticNATSKey]semanticNATSEntry
 	mongoCache    map[semanticMongoKey]semanticMongoEntry
 	cqlCache      map[semanticCQLKey]semanticCQLEntry
+	cqlPrepared   map[semanticCQLPreparedKey]semanticCQLEntry
 	hpackDecoders map[semanticConnKey]semanticHpackEntry
 	nextCleanup   time.Time
 }
@@ -282,6 +295,7 @@ func newSemanticEnricher() *semanticEnricher {
 		natsCache:     make(map[semanticNATSKey]semanticNATSEntry),
 		mongoCache:    make(map[semanticMongoKey]semanticMongoEntry),
 		cqlCache:      make(map[semanticCQLKey]semanticCQLEntry),
+		cqlPrepared:   make(map[semanticCQLPreparedKey]semanticCQLEntry),
 		hpackDecoders: make(map[semanticConnKey]semanticHpackEntry),
 		nextCleanup:   time.Now().Add(semanticCleanupInterval),
 	}
@@ -1472,16 +1486,25 @@ func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentg
 		return agentgrpc.EventMetadata{}
 	}
 	if parsed.Request != nil {
+		now := time.Now()
 		entry := semanticCQLEntry{
-			operation: parsed.Request.Operation,
-			resource:  parsed.Request.Resource,
-			keyspace:  parsed.Request.Keyspace,
-			table:     parsed.Request.Table,
-			truncated: parsed.Request.Truncated,
-			timestamp: ev.TimestampNs,
-			expiresAt: time.Now().Add(semanticCacheTTL),
+			operation:         parsed.Request.Operation,
+			resource:          parsed.Request.Resource,
+			keyspace:          parsed.Request.Keyspace,
+			table:             parsed.Request.Table,
+			preparedOperation: parsed.Request.PreparedOperation,
+			preparedKey:       parsed.Request.PreparedKey,
+			hasPreparedKey:    parsed.Request.HasPreparedKey,
+			truncated:         parsed.Request.Truncated,
+			timestamp:         ev.TimestampNs,
+			expiresAt:         now.Add(semanticCacheTTL),
 		}
 		key := semanticCQLKey{podName: podName, pid: ev.PID, fd: ev.FD, streamID: parsed.Request.StreamID}
+		if parsed.Request.Operation == "EXECUTE" && parsed.Request.HasPreparedKey {
+			if prepared, ok := e.lookupCQLPrepared(key, parsed.Request.PreparedKey, now); ok {
+				entry = cqlPreparedExecuteEntry(prepared, parsed.Request, ev.TimestampNs, now.Add(semanticCacheTTL))
+			}
+		}
 		e.setCQL(key, entry)
 		return agentgrpc.EventMetadata{
 			SemanticProtocol:   model.SemanticProtocolCassandra,
@@ -1498,6 +1521,9 @@ func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentg
 	entry, ok := e.popCQL(key)
 	if !ok {
 		return agentgrpc.EventMetadata{}
+	}
+	if entry.operation == "PREPARE" && !parsed.Response.Error && parsed.Response.HasPreparedKey {
+		e.rememberCQLPrepared(key, parsed.Response.PreparedKey, entry)
 	}
 	result := model.SemanticResultSuccess
 	if parsed.Response.Error {
@@ -1553,6 +1579,44 @@ func (e *semanticEnricher) popCQL(key semanticCQLKey) (semanticCQLEntry, bool) {
 		return semanticCQLEntry{}, false
 	}
 	delete(e.cqlCache, key)
+	return entry, true
+}
+
+func cqlPreparedExecuteEntry(prepared semanticCQLEntry, req *cqlparse.Request, timestamp uint64, expiresAt time.Time) semanticCQLEntry {
+	entry := prepared
+	entry.preparedKey = req.PreparedKey
+	entry.hasPreparedKey = req.HasPreparedKey
+	entry.timestamp = timestamp
+	entry.expiresAt = expiresAt
+	entry.truncated = prepared.truncated || req.Truncated
+	return entry
+}
+
+func (e *semanticEnricher) rememberCQLPrepared(key semanticCQLKey, preparedKey uint64, entry semanticCQLEntry) {
+	if entry.preparedOperation == "" {
+		return
+	}
+	cacheKey := semanticCQLPreparedKey{podName: key.podName, pid: key.pid, fd: key.fd, preparedKey: preparedKey}
+	prepared := entry
+	prepared.operation = entry.preparedOperation
+	prepared.timestamp = 0
+	prepared.preparedKey = preparedKey
+	prepared.hasPreparedKey = true
+	prepared.expiresAt = time.Now().Add(semanticCQLPreparedTTL)
+	evictOneIfFull(e.cqlPrepared, cacheKey, semanticCQLPreparedMaxEntries)
+	e.cqlPrepared[cacheKey] = prepared
+}
+
+func (e *semanticEnricher) lookupCQLPrepared(key semanticCQLKey, preparedKey uint64, now time.Time) (semanticCQLEntry, bool) {
+	cacheKey := semanticCQLPreparedKey{podName: key.podName, pid: key.pid, fd: key.fd, preparedKey: preparedKey}
+	entry, ok := e.cqlPrepared[cacheKey]
+	if !ok {
+		return semanticCQLEntry{}, false
+	}
+	if now.After(entry.expiresAt) {
+		delete(e.cqlPrepared, cacheKey)
+		return semanticCQLEntry{}, false
+	}
 	return entry, true
 }
 
@@ -1706,6 +1770,11 @@ func (e *semanticEnricher) cleanupIfNeeded(now time.Time) {
 	for k, entry := range e.cqlCache {
 		if now.After(entry.expiresAt) {
 			delete(e.cqlCache, k)
+		}
+	}
+	for k, entry := range e.cqlPrepared {
+		if now.After(entry.expiresAt) {
+			delete(e.cqlPrepared, k)
 		}
 	}
 	for k, entry := range e.hpackDecoders {
