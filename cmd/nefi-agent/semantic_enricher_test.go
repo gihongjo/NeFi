@@ -12,6 +12,7 @@ import (
 
 	agentgrpc "github.com/gihongjo/nefi/internal/agent/grpc"
 	"github.com/gihongjo/nefi/internal/model"
+	"github.com/gihongjo/nefi/internal/semantic/kafkaparse"
 	"golang.org/x/net/http2/hpack"
 )
 
@@ -1362,6 +1363,35 @@ func TestSemanticEnricherKafkaSkipsUnmatchedResponse(t *testing.T) {
 	respMD := enricher.enrich(resp, "kafka-client-abc12-def34")
 	if respMD.SemanticProtocol != "" || respMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("unmatched response metadata = %+v, want empty", respMD)
+	}
+}
+
+func TestSemanticEnricherKafkaRequiresTopicForResponseMatch(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "kafka-client-abc12-def34"
+	key := semanticKafkaKey{podName: pod, pid: 622, fd: 53, correlationID: 79}
+	enricher.setKafka(key, semanticKafkaEntry{
+		apiKey:     kafkaparse.APIProduce,
+		apiVersion: 2,
+		operation:  "PRODUCE",
+		resource:   "api:PRODUCE",
+		timestamp:  1_000,
+		expiresAt:  time.Now().Add(semanticCacheTTL),
+	})
+
+	resp := dataEventWithPayload(
+		model.ProtoKafka,
+		622,
+		53,
+		8_000,
+		kafkaSemanticProduceResponse(79, "orders", 0),
+	)
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != "" || respMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("topicless response match metadata = %+v, want empty", respMD)
+	}
+	if _, ok := enricher.kafkaCache[key]; !ok {
+		t.Fatal("topicless kafka cache entry was popped by unmatched response")
 	}
 }
 

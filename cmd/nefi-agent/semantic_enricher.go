@@ -836,7 +836,7 @@ func kafkaResponseMatchesEntry(entry semanticKafkaEntry, resp *kafkaparse.Respon
 		return false
 	}
 	if entry.topic == "" || resp.Topic == "" {
-		return true
+		return false
 	}
 	return entry.topic == resp.Topic
 }
