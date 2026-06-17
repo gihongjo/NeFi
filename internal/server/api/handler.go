@@ -876,6 +876,8 @@ const (
 	edgeLatencySampleLimit        = 1000
 	edgeLatencyScanLimit          = 10000
 	edgeLatencyMethodSummaryLimit = 8
+	edgeMethodAttributeKeyLimit   = 8
+	edgeMethodAttributeValueLimit = 96
 )
 
 type edgeLatencyQuery struct {
@@ -910,6 +912,7 @@ type edgeMethodResponse struct {
 	Protocol     string                    `json:"protocol"`
 	Method       string                    `json:"method"`
 	Path         string                    `json:"path"`
+	Attributes   map[string]string         `json:"attributes,omitempty"`
 	Total        int                       `json:"total"`
 	Success      int                       `json:"success"`
 	Error        int                       `json:"error"`
@@ -936,6 +939,7 @@ type edgeMethodAccumulator struct {
 	latencySum   uint64
 	latencyCount int
 	statusCounts map[int32]int
+	attributes   map[string]string
 }
 
 // GET /api/v1/topology/edge/latency?src=ns/wl-a&dst=ns/wl-b&window=300
@@ -1074,7 +1078,59 @@ func recordEdgeMethod(methods map[edgeMethodKey]edgeMethodAccumulator, ev *nefiv
 		acc.statusCounts = make(map[int32]int)
 	}
 	acc.statusCounts[status]++
+	recordEdgeMethodAttributes(&acc, ev.SemanticProtocol, ev.SemanticAttributes)
 	methods[key] = acc
+}
+
+func recordEdgeMethodAttributes(acc *edgeMethodAccumulator, protocol string, attrs map[string]string) {
+	if acc == nil || len(attrs) == 0 {
+		return
+	}
+	for _, key := range edgeMethodAttributeKeys(protocol) {
+		value := strings.TrimSpace(attrs[key])
+		if value == "" {
+			continue
+		}
+		if len(value) > edgeMethodAttributeValueLimit {
+			value = value[:edgeMethodAttributeValueLimit] + "..."
+		}
+		if acc.attributes == nil {
+			acc.attributes = make(map[string]string, edgeMethodAttributeKeyLimit)
+		}
+		if existing, ok := acc.attributes[key]; ok {
+			if existing != value {
+				acc.attributes[key] = "(multiple)"
+			}
+			continue
+		}
+		if len(acc.attributes) >= edgeMethodAttributeKeyLimit {
+			continue
+		}
+		acc.attributes[key] = value
+	}
+}
+
+func edgeMethodAttributeKeys(protocol string) []string {
+	switch protocol {
+	case model.SemanticProtocolDNS:
+		return []string{"qtype", "rcode", "truncated"}
+	case model.SemanticProtocolRedis:
+		return []string{"command", "key", "key_shape", "status", "truncated"}
+	case model.SemanticProtocolPostgreSQL, model.SemanticProtocolMySQL:
+		return []string{"operation", "command", "status", "truncated"}
+	case model.SemanticProtocolKafka:
+		return []string{"api", "direction", "topic", "status", "truncated"}
+	case model.SemanticProtocolAMQP:
+		return []string{"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"}
+	case model.SemanticProtocolNATS:
+		return []string{"command", "direction", "subject", "reply_to", "queue", "truncated"}
+	case model.SemanticProtocolMongoDB:
+		return []string{"command", "database", "collection", "status", "truncated"}
+	case model.SemanticProtocolCassandra:
+		return []string{"operation", "keyspace", "table", "status", "truncated"}
+	default:
+		return nil
+	}
 }
 
 func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, status int32, success, failed, ok bool) {
@@ -1133,6 +1189,7 @@ func edgeMethodResponses(methods map[edgeMethodKey]edgeMethodAccumulator, limit 
 			Protocol:     key.protocol,
 			Method:       key.method,
 			Path:         key.path,
+			Attributes:   edgeMethodAttributes(acc.attributes),
 			Total:        acc.total,
 			Success:      acc.success,
 			Error:        acc.err,
@@ -1155,6 +1212,17 @@ func edgeMethodResponses(methods map[edgeMethodKey]edgeMethodAccumulator, limit 
 	})
 	if limit > 0 && len(out) > limit {
 		return out[:limit]
+	}
+	return out
+}
+
+func edgeMethodAttributes(attrs map[string]string) map[string]string {
+	if len(attrs) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(attrs))
+	for key, value := range attrs {
+		out[key] = value
 	}
 	return out
 }

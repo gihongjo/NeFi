@@ -94,6 +94,13 @@
     if (!counts.length) return '—';
     return counts.map(s => `${s.status}:${s.count}`).join(' ');
   }
+  function methodAttributesText(method) {
+    const attrs = method?.attributes ?? {};
+    return Object.keys(attrs)
+      .sort()
+      .map(key => `${key}=${attrs[key]}`)
+      .join(' · ');
+  }
   function methodSummaryLabels(methods) {
     return protocolSummaryLabels((methods || []).map(m => m.protocol));
   }
@@ -307,6 +314,9 @@
                       <span>{m.avg_latency_ms > 0 ? fmtMs(m.avg_latency_ms) + ' ms' : '—'}</span>
                       <span class="status-counts">{statusText(m)}</span>
                     </div>
+                    {#if methodAttributesText(m)}
+                      <div class="method-attrs" title={methodAttributesText(m)}>{methodAttributesText(m)}</div>
+                    {/if}
                   </div>
                 {/each}
               </div>
@@ -624,6 +634,16 @@
     flex-wrap: wrap;
     gap: 8px;
     color: #64748b;
+    font-size: 10px;
+  }
+  .method-attrs {
+    margin-top: 5px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #7dd3fc;
+    font-family: monospace;
     font-size: 10px;
   }
   .status-counts {

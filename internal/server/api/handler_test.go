@@ -1862,14 +1862,16 @@ func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
 		operation   string
 		resource    string
 		status      int32
+		attrs       map[string]string
+		wantAttrs   map[string]string
 	}{
-		{uint32(model.ProtoPgSQL), model.SemanticProtocolPostgreSQL, "SELECT", "query:pg-fingerprint", 0},
-		{uint32(model.ProtoMySQL), model.SemanticProtocolMySQL, "SELECT", "query:mysql-fingerprint", 0},
-		{uint32(model.ProtoKafka), model.SemanticProtocolKafka, "PRODUCE", "topic:orders", 0},
-		{uint32(model.ProtoAMQP), model.SemanticProtocolAMQP, "PUBLISH", "routing:orders.created", 0},
-		{uint32(model.ProtoNATS), model.SemanticProtocolNATS, "PUBLISH", "subject:orders.created", 0},
-		{uint32(model.ProtoMongo), model.SemanticProtocolMongoDB, "FIND", "collection:orders", 0},
-		{uint32(model.ProtoCQL), model.SemanticProtocolCassandra, "SELECT", "query:cql-fingerprint", 0},
+		{uint32(model.ProtoPgSQL), model.SemanticProtocolPostgreSQL, "SELECT", "query:pg-fingerprint", 0, map[string]string{"operation": "SELECT"}, map[string]string{"operation": "SELECT"}},
+		{uint32(model.ProtoMySQL), model.SemanticProtocolMySQL, "SELECT", "query:mysql-fingerprint", 0, map[string]string{"command": "COM_QUERY"}, map[string]string{"command": "COM_QUERY"}},
+		{uint32(model.ProtoKafka), model.SemanticProtocolKafka, "PRODUCE", "topic:orders", 0, map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders"}, map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders"}},
+		{uint32(model.ProtoAMQP), model.SemanticProtocolAMQP, "PUBLISH", "routing:orders.created", 0, map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created"}, map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created"}},
+		{uint32(model.ProtoNATS), model.SemanticProtocolNATS, "PUBLISH", "subject:orders.created", 0, map[string]string{"command": "PUBLISH", "direction": "producer", "subject": "orders.created"}, map[string]string{"command": "PUBLISH", "direction": "producer", "subject": "orders.created"}},
+		{uint32(model.ProtoMongo), model.SemanticProtocolMongoDB, "FIND", "collection:orders", 0, map[string]string{"command": "FIND", "database": "shop", "collection": "orders", "document": "secret"}, map[string]string{"command": "FIND", "database": "shop", "collection": "orders"}},
+		{uint32(model.ProtoCQL), model.SemanticProtocolCassandra, "SELECT", "query:cql-fingerprint", 0, map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders", "query": "SELECT secret"}, map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders"}},
 	}
 	events := make([]*nefiv1.TraceEvent, 0, len(cases))
 	for i, tc := range cases {
@@ -1886,6 +1888,7 @@ func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
 			SemanticResource:   tc.resource,
 			SemanticStatusCode: tc.status,
 			SemanticStatus:     "OK",
+			SemanticAttributes: tc.attrs,
 			SemanticResult:     uint32(model.SemanticResultSuccess),
 			LatencyNs:          uint64(i+1) * 1_000_000,
 		})
@@ -1929,6 +1932,16 @@ func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
 		}
 		if len(got.StatusCounts) != 1 || got.StatusCounts[0].Status != tc.status || got.StatusCounts[0].Count != 1 {
 			t.Fatalf("%s status counts = %+v", tc.protocol, got.StatusCounts)
+		}
+		for key, want := range tc.wantAttrs {
+			if got.Attributes[key] != want {
+				t.Fatalf("%s attributes[%s] = %q, want %q in %+v", tc.protocol, key, got.Attributes[key], want, got.Attributes)
+			}
+		}
+		for _, forbidden := range []string{"document", "query"} {
+			if got.Attributes[forbidden] != "" {
+				t.Fatalf("%s leaked forbidden attribute %s in %+v", tc.protocol, forbidden, got.Attributes)
+			}
 		}
 	}
 }
