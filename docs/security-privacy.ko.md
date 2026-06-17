@@ -29,8 +29,8 @@ REST API와 WebSocket에서 허용되는 정보:
 
 - namespace, pod/workload, node 이름
 - remote endpoint 이름, IP, port, endpoint kind
-- HTTP method/path/status/content-type
-- gRPC path/status/stream id
+- HTTP method/path-only/status/content-type. Query string은 agent 단계에서 제거하고 path는 길이 제한한다.
+- gRPC path-only/status/stream id. Query string은 agent 단계에서 제거하고 path는 길이 제한한다.
 - DNS qtype, capped/redacted query name, rcode
 - Redis command, redacted key shape, OK/ERR status
 - SQL operation, non-reversible query fingerprint, capped table metadata, SQLSTATE/error code
@@ -45,7 +45,7 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 노출하지 않아야 하는 정보:
 
 - raw payload bytes
-- HTTP body, gRPC message body, authorization header, cookie, token
+- HTTP body, HTTP query string, gRPC message body, authorization header, cookie, token
 - DNS full packet, unbounded raw query name list
 - Redis full key, value, MONITOR payload
 - SQL 원문, bind value, row/document payload
@@ -62,12 +62,13 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 - agent sender는 `SendPayload=false`일 때 `TraceEvent.Payload`를 전송하지 않는다.
 - agent sender, collector 저장 경로, REST API, WebSocket event serialization은 protocol registry의 semantic attribute allowlist를 적용해 `payload`, `body`, `query`, `document`, `headers` 같은 원문성 key를 노출하지 않는다.
 - agent sender, collector 저장 경로, topology aggregation, REST API, WebSocket event serialization은 `semantic_operation`, `semantic_resource`, `semantic_status` 값을 trim하고 최대 256바이트 + `...` suffix로 제한한다.
+- HTTP/gRPC path는 agent 단계에서 query string을 제거하고 최대 256바이트 + `...` suffix로 제한한다.
 - collector는 agent-side metadata를 우선 신뢰하며, compatibility/debug payload가 들어와도 metadata가 있으면 payload parser를 건너뛰고 store 저장 전 `Payload`를 제거한다.
 - `/api/v1/events`와 `/ws` serialization에는 payload 필드가 없다.
 
 남은 주의점:
 
-- HTTP/gRPC path 자체가 고객 ID, 계정 ID, token-like segment를 포함할 수 있다.
+- HTTP/gRPC path query string은 제거되지만, path segment 자체가 고객 ID, 계정 ID, token-like 값을 포함할 수 있다.
 - DNS query name도 tenant, internal service, account fragment를 포함할 수 있으므로 cap/redaction 정책을 유지한다.
 - Redis command는 허용하지만 key/resource는 shape만 표시하고 value는 전송하지 않는다.
 - SQL semantic은 기본 off이며, 켜더라도 query 원문이 아닌 hash fingerprint와 capped table metadata만 전송한다.

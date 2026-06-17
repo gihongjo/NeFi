@@ -11,6 +11,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 - raw payload, SQL 원문, message body, Redis value, Kafka payload, AMQP/NATS body, MongoDB document, Cassandra CQL 원문은 agent 밖으로 보내지 않는다.
 - protocol parser는 topology와 latency 판단에 필요한 구조화 metadata만 만든다.
 - metadata도 cardinality와 민감도 기준으로 제한한다. query name, key, topic, subject, table, collection 같은 값은 cap, redaction, fingerprint를 기본으로 한다.
+- HTTP/gRPC path는 path-only로 전송한다. query string은 agent 단계에서 제거하고 path 길이는 cap을 적용한다.
 - 새 protocol은 canary에서 명시 flag로 켜고, drop/reserve failure와 CPU/memory 기준을 통과한 뒤 기본 활성화 여부를 결정한다.
 - TLS 위 protocol parsing은 plaintext protocol parser와 redaction 정책이 먼저 안정화된 뒤 별도 단계로 검토한다.
 
@@ -302,6 +303,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 
 - 빠른 host-safe protocol semantic 회귀: `make ci-protocol-semantics`. Linux agent semantic enricher 실행 검증은 `make ci-linux-agent`로 확인한다.
 - parser unit test: 정상 frame, truncated frame, malformed payload, redaction.
+- HTTP/gRPC parser unit test: query string 미노출, path cap, malformed path 무시.
 - agent test: protocol filter, metadata-only 전송, sender queue drop 없음.
 - server test: generic semantic aggregation, latency summary, method/resource cap.
 - UI test: protocol badge/filter/detail panel, truncation 표시.
