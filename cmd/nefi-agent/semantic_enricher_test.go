@@ -217,6 +217,17 @@ func kafkaSemanticFetchResponse(correlationID int32, topic string, errorCode int
 	return kafkaSemanticFrame(body)
 }
 
+func kafkaSemanticMetadataRequest(correlationID int32, topic string) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint16(body, 3) // Metadata
+	body = binary.BigEndian.AppendUint16(body, 2)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, kafkaSemanticString("client-a")...)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = append(body, kafkaSemanticString(topic)...)
+	return kafkaSemanticFrame(body)
+}
+
 func amqpSemanticFrame(channel uint16, body []byte) []byte {
 	payload := make([]byte, 7+len(body)+1)
 	payload[0] = 1
@@ -1231,6 +1242,25 @@ func TestSemanticEnricherKafkaRequestMsgTypeAvoidsResponseMisclassification(t *t
 		reqMD.SemanticResource != "topic:new-topic" ||
 		reqMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("request metadata = %+v", reqMD)
+	}
+}
+
+func TestSemanticEnricherKafkaSkipsUnsupportedSemanticAPI(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoKafka,
+		626,
+		57,
+		7_000,
+		kafkaSemanticMetadataRequest(91, "orders.secret-tenant"),
+	)
+	reqMD := enricher.enrich(req, "kafka-client-abc12-def34")
+	if reqMD.SemanticProtocol != "" || reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("metadata request semantic metadata = %+v, want empty", reqMD)
+	}
+	if len(enricher.kafkaCache) != 0 {
+		t.Fatalf("kafka cache size = %d, want 0", len(enricher.kafkaCache))
 	}
 }
 

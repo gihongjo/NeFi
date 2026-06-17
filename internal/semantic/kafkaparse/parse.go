@@ -52,6 +52,9 @@ func ParseRequest(payload []byte) *Request {
 	if apiKey < 0 || apiKey > 62 || apiVersion < 0 || apiVersion > 32 || correlationID < 0 {
 		return nil
 	}
+	if !isSemanticRequestAPI(apiKey) {
+		return nil
+	}
 
 	operation := APIName(apiKey)
 	off := kafkaRequestMinLen
@@ -161,6 +164,15 @@ func requestHeaderFlexible(apiKey int16, apiVersion int16) bool {
 
 func responseHeaderFlexible(apiKey int16, apiVersion int16) bool {
 	return requestHeaderFlexible(apiKey, apiVersion)
+}
+
+func isSemanticRequestAPI(apiKey int16) bool {
+	switch apiKey {
+	case APIProduce, APIFetch:
+		return true
+	default:
+		return false
+	}
 }
 
 func frameBody(payload []byte) ([]byte, bool, bool) {

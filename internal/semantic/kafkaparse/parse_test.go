@@ -150,6 +150,26 @@ func flexibleFetchRequest(correlationID int32, topic string) []byte {
 	return kafkaFrame(body)
 }
 
+func metadataRequest(correlationID int32, topic string) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint16(body, uint16(APIMetadata))
+	body = binary.BigEndian.AppendUint16(body, 2)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, kafkaNullableString("client-a")...)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = append(body, kafkaString(topic)...)
+	return kafkaFrame(body)
+}
+
+func apiVersionsRequest(correlationID int32) []byte {
+	body := make([]byte, 0, 32)
+	body = binary.BigEndian.AppendUint16(body, uint16(APIVersions))
+	body = binary.BigEndian.AppendUint16(body, 2)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, kafkaNullableString("client-a")...)
+	return kafkaFrame(body)
+}
+
 func fetchResponse(correlationID int32, topic string, errorCode int16) []byte {
 	body := make([]byte, 0, 64)
 	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
@@ -244,6 +264,18 @@ func TestParseFlexibleFetchRequest(t *testing.T) {
 	for _, forbidden := range []string{"record-payload", "client-a"} {
 		if strings.Contains(msg.Resource, forbidden) {
 			t.Fatalf("request resource leaked %q: %q", forbidden, msg.Resource)
+		}
+	}
+}
+
+func TestParseRequestSkipsUnsupportedSemanticAPIs(t *testing.T) {
+	cases := map[string][]byte{
+		"metadata":     metadataRequest(44, "orders.secret-tenant"),
+		"api versions": apiVersionsRequest(45),
+	}
+	for name, payload := range cases {
+		if msg := ParseRequest(payload); msg != nil {
+			t.Fatalf("%s: ParseRequest() = %+v, want nil", name, msg)
 		}
 	}
 }
