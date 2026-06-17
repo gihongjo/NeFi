@@ -312,7 +312,7 @@ func mongoSemanticHeader(opcode int32, requestID int32, responseTo int32, body [
 	return payload
 }
 
-func mongoSemanticBSONStringCommand(command string, collection string, trailingSecret string) []byte {
+func mongoSemanticBSONStringCommand(command string, collection string, database string, trailingSecret string) []byte {
 	body := make([]byte, 4)
 	body = append(body, 0x02)
 	body = append(body, []byte(command)...)
@@ -320,6 +320,14 @@ func mongoSemanticBSONStringCommand(command string, collection string, trailingS
 	body = binary.LittleEndian.AppendUint32(body, uint32(len(collection)+1))
 	body = append(body, []byte(collection)...)
 	body = append(body, 0)
+	if database != "" {
+		body = append(body, 0x02)
+		body = append(body, []byte("$db")...)
+		body = append(body, 0)
+		body = binary.LittleEndian.AppendUint32(body, uint32(len(database)+1))
+		body = append(body, []byte(database)...)
+		body = append(body, 0)
+	}
 	if trailingSecret != "" {
 		body = append(body, 0x02)
 		body = append(body, []byte("filter")...)
@@ -340,7 +348,7 @@ func mongoSemanticOPMsg(command string, collection string, trailingSecret string
 func mongoSemanticOPMsgWithIDs(requestID int32, responseTo int32, command string, collection string, trailingSecret string) []byte {
 	body := make([]byte, 4)
 	body = append(body, 0)
-	body = append(body, mongoSemanticBSONStringCommand(command, collection, trailingSecret)...)
+	body = append(body, mongoSemanticBSONStringCommand(command, collection, "nefi", trailingSecret)...)
 	return mongoSemanticHeader(2013, requestID, responseTo, body)
 }
 
@@ -1509,6 +1517,7 @@ func TestSemanticEnricherMongoOPMsgResponseLatency(t *testing.T) {
 		reqMD.SemanticOperation != "FIND" ||
 		reqMD.SemanticResource != "collection:orders" ||
 		reqMD.SemanticResult != model.SemanticResultUnknown ||
+		reqMD.SemanticAttributes["database"] != "nefi" ||
 		reqMD.SemanticAttributes["collection"] != "orders" {
 		t.Fatalf("request metadata = %+v", reqMD)
 	}
@@ -1529,6 +1538,7 @@ func TestSemanticEnricherMongoOPMsgResponseLatency(t *testing.T) {
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["database"] != "nefi" ||
 		respMD.SemanticAttributes["collection"] != "orders" ||
 		respMD.SemanticAttributes["status"] != "OK" {
 		t.Fatalf("response metadata = %+v", respMD)

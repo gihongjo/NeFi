@@ -16,7 +16,7 @@ func mongoHeader(opcode int32, requestID int32, responseTo int32, body []byte) [
 	return payload
 }
 
-func bsonStringCommand(command string, collection string, trailingSecret string) []byte {
+func bsonStringCommand(command string, collection string, database string, trailingSecret string) []byte {
 	body := make([]byte, 4)
 	body = append(body, bsonTypeString)
 	body = append(body, []byte(command)...)
@@ -24,6 +24,14 @@ func bsonStringCommand(command string, collection string, trailingSecret string)
 	body = binary.LittleEndian.AppendUint32(body, uint32(len(collection)+1))
 	body = append(body, []byte(collection)...)
 	body = append(body, 0)
+	if database != "" {
+		body = append(body, bsonTypeString)
+		body = append(body, []byte("$db")...)
+		body = append(body, 0)
+		body = binary.LittleEndian.AppendUint32(body, uint32(len(database)+1))
+		body = append(body, []byte(database)...)
+		body = append(body, 0)
+	}
 	if trailingSecret != "" {
 		body = append(body, bsonTypeString)
 		body = append(body, []byte("filter")...)
@@ -40,7 +48,7 @@ func bsonStringCommand(command string, collection string, trailingSecret string)
 func opMsgFrame(command string, collection string, trailingSecret string) []byte {
 	body := make([]byte, 4)
 	body = append(body, opMsgSectionBody)
-	body = append(body, bsonStringCommand(command, collection, trailingSecret)...)
+	body = append(body, bsonStringCommand(command, collection, "nefi", trailingSecret)...)
 	return mongoHeader(opMsg, 1, 0, body)
 }
 
@@ -82,7 +90,8 @@ func TestParseOPMsgCommand(t *testing.T) {
 		t.Fatal("Parse() = nil")
 	}
 	if msg.Operation != "FIND" || msg.Resource != "collection:orders" ||
-		msg.Command != "FIND" || msg.Collection != "orders" || msg.Status != statusObserved {
+		msg.Command != "FIND" || msg.Database != "nefi" || msg.Collection != "orders" ||
+		msg.Status != statusObserved {
 		t.Fatalf("message = %+v", msg)
 	}
 	if strings.Contains(msg.Resource, "secret-token") {
@@ -90,6 +99,10 @@ func TestParseOPMsgCommand(t *testing.T) {
 	}
 	if msg.RequestID != 1 || msg.ResponseTo != 0 || msg.IsResponse {
 		t.Fatalf("header = requestID:%d responseTo:%d response:%v", msg.RequestID, msg.ResponseTo, msg.IsResponse)
+	}
+	attrs := Attributes(msg)
+	if attrs["database"] != "nefi" || attrs["collection"] != "orders" {
+		t.Fatalf("attributes = %+v", attrs)
 	}
 }
 

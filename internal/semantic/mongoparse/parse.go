@@ -98,11 +98,11 @@ func parseOPMsg(body []byte, truncated bool) *Message {
 		off++
 		switch kind {
 		case opMsgSectionBody:
-			cmd, coll, ok, t := firstBSONCommand(body[off:])
+			cmd, db, coll, ok, t := firstBSONCommand(body[off:])
 			if !ok {
 				return nil
 			}
-			return newMessage(cmd, "", coll, truncated || t)
+			return newMessage(cmd, db, coll, truncated || t)
 		default:
 			return nil
 		}
@@ -126,21 +126,24 @@ func parseOPQuery(body []byte, truncated bool) *Message {
 	}
 	off += 8 // numberToSkip + numberToReturn
 	if collection == "$cmd" {
-		cmd, coll, ok, bsonTruncated := firstBSONCommand(body[off:])
+		cmd, cmdDB, coll, ok, bsonTruncated := firstBSONCommand(body[off:])
 		if ok {
+			if cmdDB != "" {
+				db = cmdDB
+			}
 			return newMessage(cmd, db, coll, truncated || t || bsonTruncated)
 		}
 	}
 	return newMessage("QUERY", db, collection, truncated || t)
 }
 
-func firstBSONCommand(doc []byte) (command string, collection string, ok bool, truncated bool) {
+func firstBSONCommand(doc []byte) (command string, database string, collection string, ok bool, truncated bool) {
 	if len(doc) < 5 {
-		return "", "", false, true
+		return "", "", "", false, true
 	}
 	declared := int(int32(binary.LittleEndian.Uint32(doc[:4])))
 	if declared < 5 {
-		return "", "", false, false
+		return "", "", "", false, false
 	}
 	end := declared
 	if end > len(doc) {
@@ -148,31 +151,47 @@ func firstBSONCommand(doc []byte) (command string, collection string, ok bool, t
 		truncated = true
 	}
 	if end <= 5 {
-		return "", "", false, truncated
+		return "", "", "", false, truncated
 	}
-	elemType := doc[4]
-	key, valueOff, ok, t := readCString(doc[:end], 5, truncated)
-	if !ok || key == "" {
-		return "", "", false, t
-	}
-	var keyCapped bool
-	command, keyCapped = sanitizeMongoName([]byte(key))
-	t = t || keyCapped
-	if elemType == bsonTypeString && valueOff+4 <= end {
-		n := int(int32(binary.LittleEndian.Uint32(doc[valueOff : valueOff+4])))
-		valueStart := valueOff + 4
-		valueEnd := valueStart + n
-		if n > 0 && valueEnd <= end {
-			var capped bool
-			collection, capped = sanitizeMongoName(doc[valueStart : valueEnd-1])
-			t = t || capped
-		} else {
-			t = true
+	for off := 4; off < end; {
+		if doc[off] == 0 {
+			break
 		}
-	} else if !knownBSONType(elemType) {
-		t = true
+		elemType := doc[off]
+		off++
+		key, valueOff, keyOK, t := readRawCString(doc[:end], off)
+		truncated = truncated || t
+		if !keyOK {
+			return command, database, collection, command != "", truncated
+		}
+		if command == "" {
+			var capped bool
+			command, capped = sanitizeMongoName([]byte(key))
+			truncated = truncated || capped
+			if elemType == bsonTypeString {
+				value, valueOK, valueTruncated := readBSONStringName(doc, valueOff, end)
+				truncated = truncated || valueTruncated
+				if valueOK {
+					collection = value
+				}
+			} else if !knownBSONType(elemType) {
+				return command, database, collection, true, true
+			}
+		} else if key == "$db" && elemType == bsonTypeString {
+			value, valueOK, valueTruncated := readBSONStringName(doc, valueOff, end)
+			truncated = truncated || valueTruncated
+			if valueOK {
+				database = value
+			}
+		}
+		next, skipOK, t := skipBSONValue(elemType, doc, valueOff, end)
+		truncated = truncated || t
+		if !skipOK {
+			return command, database, collection, command != "", truncated
+		}
+		off = next
 	}
-	return command, collection, true, t
+	return command, database, collection, command != "", truncated
 }
 
 func parseResponseMessage(requestID int32, responseTo int32, opcode int32, body []byte, truncated bool) *Message {
@@ -411,6 +430,23 @@ func skipBSONBinaryValue(doc []byte, off int, end int) (int, bool, bool) {
 	return next, true, false
 }
 
+func readBSONStringName(doc []byte, off int, end int) (string, bool, bool) {
+	if off+4 > end {
+		return "", false, true
+	}
+	n := int(int32(binary.LittleEndian.Uint32(doc[off : off+4])))
+	if n <= 0 {
+		return "", false, true
+	}
+	valueStart := off + 4
+	valueEnd := valueStart + n
+	if valueEnd > end {
+		return "", false, true
+	}
+	value, capped := sanitizeMongoName(doc[valueStart : valueEnd-1])
+	return value, true, capped
+}
+
 func newMessage(command string, database string, collection string, truncated bool) *Message {
 	if command == "" {
 		command = "COMMAND"
@@ -471,6 +507,20 @@ func readCString(buf []byte, off int, truncated bool) (string, int, bool, bool) 
 	}
 	value, capped := sanitizeMongoName(buf[start:off])
 	return value, off + 1, true, truncated || capped
+}
+
+func readRawCString(buf []byte, off int) (string, int, bool, bool) {
+	if off >= len(buf) {
+		return "", off, false, true
+	}
+	start := off
+	for off < len(buf) && buf[off] != 0 {
+		off++
+	}
+	if off >= len(buf) {
+		return "", off, false, true
+	}
+	return string(buf[start:off]), off + 1, true, false
 }
 
 func splitNamespace(ns string) (string, string) {
