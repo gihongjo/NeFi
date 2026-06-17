@@ -481,21 +481,7 @@ static __noinline u8 infer_mongo(const char *buf, u32 count)
 // PostgreSQL (Pixie: infer_pgsql_message)
 static __noinline u8 infer_pgsql(const char *buf, u32 count)
 {
-	// Startup message: 4-byte length + protocol version 3.0
-	if (count >= 12) {
-		s32 length = read_big_endian_s32(buf);
-		if (length >= 12 && length <= 10240) {
-			if ((u8)buf[4] == 0x00 && (u8)buf[5] == 0x03 &&
-			    (u8)buf[6] == 0x00 && (u8)buf[7] == 0x00) {
-				// Verify key starts with alpha chars
-				if ((u8)buf[8] >= 'A' && (u8)buf[9] >= 'A' &&
-				    (u8)buf[10] >= 'A')
-					return MSG_REQUEST;
-			}
-		}
-	}
-
-	// Query message: tag 'Q' + length
+	// Metadata parser supports simple query messages only.
 	if (count >= 5 && (u8)buf[0] == 'Q') {
 		s32 len = read_big_endian_s32(buf + 1);
 		if (len >= 8 && len <= 30000)
