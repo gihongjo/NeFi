@@ -288,34 +288,22 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 }
 
 func shouldSendTraceEvent(protocol model.Protocol, metadata agentgrpc.EventMetadata) bool {
-	if hasTraceMetadata(metadata) {
-		return true
-	}
 	switch protocol {
 	case model.ProtoPgSQL, model.ProtoMySQL, model.ProtoKafka, model.ProtoAMQP,
 		model.ProtoNATS, model.ProtoMongo, model.ProtoCQL:
-		return false
+		return hasSemanticTraceMetadata(metadata)
 	default:
 		return true
 	}
 }
 
-func hasTraceMetadata(metadata agentgrpc.EventMetadata) bool {
-	return metadata.HTTPMethod != "" ||
-		metadata.HTTPPath != "" ||
-		metadata.HTTPStatus != 0 ||
-		metadata.HTTPContentType != "" ||
-		metadata.GRPCPath != "" ||
-		metadata.GRPCStreamID != 0 ||
-		metadata.LatencyNs != 0 ||
-		metadata.SemanticProtocol != "" ||
-		metadata.SemanticOperation != "" ||
-		metadata.SemanticResource != "" ||
+func hasSemanticTraceMetadata(metadata agentgrpc.EventMetadata) bool {
+	return model.FilterSemanticFieldValue(metadata.SemanticOperation) != "" ||
+		model.FilterSemanticFieldValue(metadata.SemanticResource) != "" ||
 		metadata.SemanticStatusCode != 0 ||
-		metadata.SemanticStatus != "" ||
+		model.FilterSemanticFieldValue(metadata.SemanticStatus) != "" ||
 		metadata.SemanticResult != model.SemanticResultUnknown ||
-		len(metadata.SemanticAttributes) != 0 ||
-		metadata.SemanticTruncated
+		len(model.FilterSemanticProtocolAttributes(metadata.SemanticProtocol, metadata.SemanticAttributes)) != 0
 }
 
 func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {

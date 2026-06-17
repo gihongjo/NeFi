@@ -477,6 +477,16 @@ func TestShouldSendTraceEventDropsEmptyOptInProtocolMetadata(t *testing.T) {
 			t.Fatalf("shouldSendTraceEvent(%s, empty) = true, want false", protocol)
 		}
 	}
+	for _, metadata := range []agentgrpc.EventMetadata{
+		{SemanticProtocol: model.SemanticProtocolKafka},
+		{SemanticProtocol: model.SemanticProtocolKafka, SemanticTruncated: true},
+		{SemanticProtocol: model.SemanticProtocolKafka, SemanticOperation: "  ", SemanticResource: "  ", SemanticStatus: "  "},
+		{SemanticProtocol: model.SemanticProtocolKafka, SemanticAttributes: map[string]string{"payload": "secret-record"}},
+	} {
+		if shouldSendTraceEvent(model.ProtoKafka, metadata) {
+			t.Fatalf("shouldSendTraceEvent(kafka, %+v) = true, want false", metadata)
+		}
+	}
 
 	if !shouldSendTraceEvent(model.ProtoAMQP, agentgrpc.EventMetadata{
 		SemanticProtocol:  model.SemanticProtocolAMQP,
@@ -484,6 +494,12 @@ func TestShouldSendTraceEventDropsEmptyOptInProtocolMetadata(t *testing.T) {
 		SemanticResource:  "routing:orders.created",
 	}) {
 		t.Fatal("semantic AMQP metadata should be sent")
+	}
+	if !shouldSendTraceEvent(model.ProtoKafka, agentgrpc.EventMetadata{
+		SemanticProtocol:   model.SemanticProtocolKafka,
+		SemanticAttributes: map[string]string{"api": "PRODUCE"},
+	}) {
+		t.Fatal("allowlisted semantic attributes should be sent")
 	}
 	if !shouldSendTraceEvent(model.ProtoHTTP, empty) {
 		t.Fatal("default protocols without semantic metadata should keep existing send behavior")
