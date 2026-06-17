@@ -155,7 +155,6 @@ type semanticAMQPPublishEntry struct {
 	resource   string
 	exchange   string
 	routingKey string
-	channel    uint16
 	truncated  bool
 	timestamp  uint64
 	expiresAt  time.Time
@@ -887,7 +886,6 @@ func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent, podName string) agent
 				resource:   parsed.Resource,
 				exchange:   parsed.Exchange,
 				routingKey: parsed.RoutingKey,
-				channel:    parsed.Channel,
 				truncated:  parsed.Truncated,
 				timestamp:  ev.TimestampNs,
 				expiresAt:  time.Now().Add(semanticCacheTTL),
