@@ -27,6 +27,7 @@ typedef short          s16;
 
 #define MAX_MSG_SIZE 4096
 #define PROBE_BUF_SIZE 64
+#define MAX_IOVEC_COPY 4
 #define AF_INET 2
 
 #define EVENT_STAT_MAIN_SUBMITTED       0
@@ -129,7 +130,16 @@ _Static_assert(__builtin_offsetof(struct data_event_t, msg) == 47, "data_event_t
 
 struct args_t {
 	u64 buf; // userspace buffer pointer
+	u64 iov; // userspace struct iovec pointer for scatter-gather I/O
 	u32 fd;
+	u32 iovcnt;
+	u8  is_iov;
+	u8  _pad[3];
+};
+
+struct user_iovec_t {
+	u64 iov_base;
+	u64 iov_len;
 };
 
 // Per-connection remote endpoint info (populated on accept/connect).
@@ -834,6 +844,47 @@ static __always_inline struct infer_result_t infer_protocol(
 	return r;
 }
 
+static __always_inline u32 copy_iovecs_prefix(char *dst, u32 dst_cap,
+					      u64 iov_ptr, u32 iovcnt,
+					      u32 target)
+{
+	if (!dst || !iov_ptr || dst_cap == 0)
+		return 0;
+
+	if (target >= dst_cap)
+		target = dst_cap - 1;
+
+	u32 copied = 0;
+
+#pragma unroll
+	for (int i = 0; i < MAX_IOVEC_COPY; i++) {
+		if ((u32)i >= iovcnt)
+			continue;
+		if (copied >= target)
+			continue;
+
+		struct user_iovec_t iov = {};
+		bpf_probe_read_user(&iov, sizeof(iov),
+				    (void *)(iov_ptr + (u64)i * sizeof(iov)));
+		if (!iov.iov_base || iov.iov_len == 0)
+			continue;
+
+		u32 remaining = target - copied;
+		u32 to_copy = remaining;
+		if (iov.iov_len < (u64)remaining)
+			to_copy = (u32)iov.iov_len;
+		if (to_copy == 0)
+			continue;
+
+		bpf_probe_read_user(dst + copied, to_copy, (void *)iov.iov_base);
+		copied += to_copy;
+	}
+
+	if (copied < dst_cap)
+		dst[copied] = 0;
+	return copied;
+}
+
 // ─── Emit helper ────────────────────────────────────────────────
 
 static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction)
@@ -857,7 +908,12 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	if (probe_len >= PROBE_BUF_SIZE)
 		probe_len = PROBE_BUF_SIZE - 1;
 	probe_len &= (PROBE_BUF_SIZE - 1); // verifier: prove max 63
-	bpf_probe_read_user(probe, probe_len + 1, (void *)a->buf);
+	if (a->is_iov) {
+		probe_len = copy_iovecs_prefix(probe, PROBE_BUF_SIZE,
+					       a->iov, a->iovcnt, probe_len);
+	} else {
+		bpf_probe_read_user(probe, probe_len + 1, (void *)a->buf);
+	}
 
 	struct conn_state_t *cs = bpf_map_lookup_elem(&conn_state, &conn_key);
 
@@ -932,7 +988,13 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	if (copy >= MAX_MSG_SIZE)
 		copy = MAX_MSG_SIZE - 1;
 	copy &= (MAX_MSG_SIZE - 1);
-	bpf_probe_read_user(&event->msg, copy + 1, (void *)a->buf);
+	if (a->is_iov) {
+		copy = copy_iovecs_prefix(event->msg, MAX_MSG_SIZE,
+					  a->iov, a->iovcnt, copy);
+		event->msg_size = copy;
+	} else {
+		bpf_probe_read_user(&event->msg, copy + 1, (void *)a->buf);
+	}
 
 	inc_event_stat(EVENT_STAT_MAIN_SUBMITTED);
 	bpf_ringbuf_submit(event, 0);
@@ -1234,7 +1296,8 @@ int tp_sys_exit_sendto(struct trace_event_raw_sys_exit *ctx)
 
 // ─── sendmsg ────────────────────────────────────────────────────
 // libcurl and some runtimes use sendmsg() instead of write()/sendto().
-// We capture msg_iov[0].iov_base from struct msghdr.
+// We capture a short prefix across msg_iov entries to support framed protocols
+// whose header/payload/end marker are split across scatter-gather buffers.
 
 SEC("tracepoint/syscalls/sys_enter_sendmsg")
 int tp_sys_enter_sendmsg(struct trace_event_raw_sys_enter *ctx)
@@ -1256,17 +1319,17 @@ int tp_sys_enter_sendmsg(struct trace_event_raw_sys_enter *ctx)
 	u64 msghdr_ptr = ctx->args[1];
 	u64 iov_ptr    = 0;
 	bpf_probe_read_user(&iov_ptr, sizeof(iov_ptr),
-	                    (void *)(msghdr_ptr + 16));
+		                    (void *)(msghdr_ptr + 16));
 	if (!iov_ptr)
 		return 0;
-
-	u64 buf = 0;
-	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
-	if (!buf)
-		return 0;
+	u64 iovcnt = 0;
+	bpf_probe_read_user(&iovcnt, sizeof(iovcnt),
+			    (void *)(msghdr_ptr + 24));
 
 	struct args_t a = {};
-	a.buf = buf;
+	a.iov = iov_ptr;
+	a.iovcnt = (u32)iovcnt;
+	a.is_iov = 1;
 	a.fd  = (u32)fd;
 	bpf_map_update_elem(&active_send_args, &id, &a, BPF_ANY);
 	return 0;
@@ -1361,22 +1424,20 @@ int tp_sys_enter_recvmsg(struct trace_event_raw_sys_enter *ctx)
 	if (!bpf_map_lookup_elem(&socket_fds, &sock_key))
 		return 0;
 
-	// Read msg_iov pointer from msghdr at offset 16.
 	u64 msghdr_ptr = ctx->args[1];
 	u64 iov_ptr    = 0;
 	bpf_probe_read_user(&iov_ptr, sizeof(iov_ptr),
-	                    (void *)(msghdr_ptr + 16));
+		                    (void *)(msghdr_ptr + 16));
 	if (!iov_ptr)
 		return 0;
-
-	// Read iov_base (first iovec, offset 0).
-	u64 buf = 0;
-	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
-	if (!buf)
-		return 0;
+	u64 iovcnt = 0;
+	bpf_probe_read_user(&iovcnt, sizeof(iovcnt),
+			    (void *)(msghdr_ptr + 24));
 
 	struct args_t a = {};
-	a.buf = buf;
+	a.iov = iov_ptr;
+	a.iovcnt = (u32)iovcnt;
+	a.is_iov = 1;
 	a.fd  = (u32)fd;
 	bpf_map_update_elem(&active_recv_args, &id, &a, BPF_ANY);
 	return 0;
@@ -1402,8 +1463,8 @@ int tp_sys_exit_recvmsg(struct trace_event_raw_sys_exit *ctx)
 }
 
 // ─── writev ─────────────────────────────────────────────────────
-// Some HTTP clients use writev() for request headers/body.
-// We capture iovec[0].iov_base as the buffer pointer.
+// Some runtimes use writev() for socket writes. Capture a short prefix across
+// iovec entries so binary frame parsers see a contiguous header and body.
 
 SEC("tracepoint/syscalls/sys_enter_writev")
 int tp_sys_enter_writev(struct trace_event_raw_sys_enter *ctx)
@@ -1423,13 +1484,13 @@ int tp_sys_enter_writev(struct trace_event_raw_sys_enter *ctx)
 		return 0;
 
 	u64 iov_ptr = ctx->args[1];
-	u64 buf     = 0;
-	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
-	if (!buf)
+	if (!iov_ptr)
 		return 0;
 
 	struct args_t a = {};
-	a.buf = buf;
+	a.iov = iov_ptr;
+	a.iovcnt = (u32)ctx->args[2];
+	a.is_iov = 1;
 	a.fd  = (u32)fd;
 	bpf_map_update_elem(&active_send_args, &id, &a, BPF_ANY);
 	return 0;
@@ -1456,7 +1517,7 @@ int tp_sys_exit_writev(struct trace_event_raw_sys_exit *ctx)
 
 // ─── readv ───────────────────────────────────────────────────────
 // Java NIO may use readv() (scatter-gather read) for socket I/O.
-// We capture iovec[0].iov_base as the buffer pointer.
+// Capture a short prefix across iovec entries.
 
 SEC("tracepoint/syscalls/sys_enter_readv")
 int tp_sys_enter_readv(struct trace_event_raw_sys_enter *ctx)
@@ -1475,15 +1536,14 @@ int tp_sys_enter_readv(struct trace_event_raw_sys_enter *ctx)
 	if (!bpf_map_lookup_elem(&socket_fds, &sock_key))
 		return 0;
 
-	// iovec[0].iov_base is at offset 0 of the first iovec.
 	u64 iov_ptr = ctx->args[1];
-	u64 buf     = 0;
-	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
-	if (!buf)
+	if (!iov_ptr)
 		return 0;
 
 	struct args_t a = {};
-	a.buf = buf;
+	a.iov = iov_ptr;
+	a.iovcnt = (u32)ctx->args[2];
+	a.is_iov = 1;
 	a.fd  = (u32)fd;
 	bpf_map_update_elem(&active_recv_args, &id, &a, BPF_ANY);
 	return 0;

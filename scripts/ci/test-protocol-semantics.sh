@@ -14,6 +14,22 @@ GO_TEST_PARALLELISM="${GO_TEST_PARALLELISM:-2}"
 echo "[ci] protocol registry drift"
 scripts/ci/test-protocol-registry-drift.sh
 
+require_text() {
+  local file="$1"
+  local needle="$2"
+  if ! grep -Fq "$needle" "$file"; then
+    echo "[ci] ${file} missing expected text: ${needle}" >&2
+    exit 1
+  fi
+}
+
+echo "[ci] BPF scatter-gather protocol capture guard"
+require_text bpf/nefi_trace.c "MAX_IOVEC_COPY"
+require_text bpf/nefi_trace.c "copy_iovecs_prefix"
+require_text bpf/nefi_trace.c "a.iovcnt = (u32)iovcnt"
+require_text bpf/nefi_trace.c "a.iovcnt = (u32)ctx->args[2]"
+require_text bpf/nefi_trace.c "event->msg_size = copy"
+
 echo "[ci] protocol semantic Go regression tests"
 go test -p="$GO_TEST_PARALLELISM" \
   ./internal/model \
