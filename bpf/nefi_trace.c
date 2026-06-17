@@ -543,10 +543,8 @@ static __noinline u8 infer_mysql(const char *buf, u32 count,
 	if (len == 0 || len > 10000)
 		return MSG_UNKNOWN;
 
-	// COM_QUERY(3), COM_CONNECT(0x0b), COM_STMT_PREPARE(0x16),
-	// COM_STMT_EXECUTE(0x17), COM_STMT_CLOSE(0x19)
-	if (com == 0x03 || com == 0x0b || com == 0x16 ||
-	    com == 0x17 || com == 0x19)
+	// Metadata parser supports COM_QUERY(0x03) and COM_STMT_PREPARE(0x16).
+	if (com == 0x03 || com == 0x16)
 		return MSG_REQUEST;
 
 	return MSG_UNKNOWN;
