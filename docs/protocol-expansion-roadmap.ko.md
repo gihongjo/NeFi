@@ -324,7 +324,7 @@ Cassandra 검증도 기본 demo에 포함하지 않고 선택형 Cassandra CQL d
 
 Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smoke를 별도로 실행한다.
 
-- `make demo-cassandra-live-up`으로 `cassandra-live` server와 `cassandra-live-trafficgen` `cqlsh` loop를 추가한다.
+- `make demo-cassandra-live-up`으로 `cassandra-live` server와 `cassandra-live-trafficgen` raw CQL frame loop를 추가한다. `cassandra-live-trafficgen`은 실제 Cassandra server에 native protocol v4 `STARTUP`/`QUERY` frame을 보내되, BPF frame inference와 response latency correlation을 검증하기 위해 같은 socket에서 짧은 `INSERT`/`SELECT` query와 buffered response read를 반복한다.
 - `make demo-cassandra-live-test`는 같은 smoke 기준을 `cassandra-live-trafficgen -> cassandra-live` edge에 적용해 실제 Cassandra가 `CREATE KEYSPACE`, `CREATE TABLE`, `INSERT`, `SELECT`를 accept하는 경로를 검증한다.
 - live target은 Cassandra JVM 비용이 크므로 기본 선택형 demo와 분리하고, canary node와 short soak에서만 사용한다.
 - `make demo-cassandra-live-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-cassandra-live-soak`로 drop/reserve failure와 short soak를 확인한다.

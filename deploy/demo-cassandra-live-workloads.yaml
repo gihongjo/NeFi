@@ -86,31 +86,128 @@ spec:
         app: cassandra-live-trafficgen
     spec:
       containers:
-        - name: cqlsh
-          image: docker.io/library/cassandra@sha256:755db0086160b6898e890959343dec1544ff27e7fa8ecc955c2f4b28c40a2f1a
-          command: ["/bin/bash", "-c"]
+        - name: cql-client
+          image: docker.io/library/python@sha256:585f88f854292ed2e4c84b96f7f5a21a20a13cb84efdde7a67639aae93f46206
+          command: ["python", "-u", "-c"]
           args:
             - |
-              until cqlsh cassandra-live 9042 -e "DESCRIBE KEYSPACES" >/dev/null 2>&1; do
-                sleep 5
-              done
-              while true; do
-                cqlsh cassandra-live 9042 >/dev/null 2>&1 <<'CQL' || true
-              CREATE KEYSPACE IF NOT EXISTS nefi_demo
-                WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1};
-              CREATE TABLE IF NOT EXISTS nefi_demo.demo_items (
-                id int PRIMARY KEY,
-                note text
-              );
-              INSERT INTO nefi_demo.demo_items (id, note) VALUES (1, 'nefi');
-              SELECT id FROM nefi_demo.demo_items WHERE id = 1;
-              CQL
-                sleep 5
-              done
+              import os
+              import socket
+              import struct
+              import time
+
+              OP_ERROR = 0x00
+              OP_STARTUP = 0x01
+              OP_READY = 0x02
+              OP_QUERY = 0x07
+
+              CONSISTENCY_ONE = 0x0001
+
+              def string_value(value):
+                  data = value.encode("utf-8")
+                  return struct.pack(">H", len(data)) + data
+
+              def long_string_value(value):
+                  data = value.encode("utf-8")
+                  return struct.pack(">i", len(data)) + data
+
+              def string_map(values):
+                  body = bytearray(struct.pack(">H", len(values)))
+                  for key, value in values.items():
+                      body.extend(string_value(key))
+                      body.extend(string_value(value))
+                  return bytes(body)
+
+              def frame(stream_id, opcode, body):
+                  return (
+                      b"\x04\x00"
+                      + struct.pack(">h", stream_id)
+                      + bytes([opcode])
+                      + struct.pack(">i", len(body))
+                      + body
+                  )
+
+              def query_body(query):
+                  return long_string_value(query) + struct.pack(">H", CONSISTENCY_ONE) + b"\x00"
+
+              class CQLConn:
+                  def __init__(self):
+                      host = os.environ.get("CASSANDRA_LIVE_SERVICE_HOST", "cassandra-live")
+                      port = int(os.environ.get("CASSANDRA_LIVE_SERVICE_PORT_CQL", "9042"))
+                      self.sock = socket.create_connection((host, port), timeout=5)
+                      self.sock.settimeout(5)
+                      self.buf = bytearray()
+                      self.stream_id = 1
+
+                  def close(self):
+                      self.sock.close()
+
+                  def recv_more(self):
+                      chunk = self.sock.recv(4096)
+                      if not chunk:
+                          raise RuntimeError("Cassandra connection closed")
+                      self.buf.extend(chunk)
+
+                  def recv_frame(self):
+                      while len(self.buf) < 9:
+                          self.recv_more()
+                      length = struct.unpack(">i", self.buf[5:9])[0]
+                      if length < 0 or length > 1000000:
+                          raise RuntimeError(f"invalid CQL frame length: {length}")
+                      need = 9 + length
+                      while len(self.buf) < need:
+                          self.recv_more()
+                      payload = bytes(self.buf[:need])
+                      del self.buf[:need]
+                      return payload
+
+                  def call(self, opcode, body):
+                      stream_id = self.stream_id
+                      self.stream_id += 1
+                      self.sock.sendall(frame(stream_id, opcode, body))
+                      resp = self.recv_frame()
+                      resp_opcode = resp[4]
+                      if resp_opcode == OP_ERROR:
+                          raise RuntimeError(f"CQL error response for opcode {opcode}")
+                      return resp
+
+              def connect():
+                  conn = CQLConn()
+                  resp = conn.call(OP_STARTUP, string_map({"CQL_VERSION": "3.0.0"}))
+                  if resp[4] != OP_READY:
+                      raise RuntimeError(f"unexpected startup response opcode: {resp[4]}")
+                  return conn
+
+              while True:
+                  conn = None
+                  try:
+                      conn = connect()
+                      conn.call(OP_QUERY, query_body(
+                          "CREATE KEYSPACE IF NOT EXISTS nefi_demo "
+                          "WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}"
+                      ))
+                      conn.call(OP_QUERY, query_body(
+                          "CREATE TABLE IF NOT EXISTS nefi_demo.demo_items "
+                          "(id int PRIMARY KEY, note text)"
+                      ))
+                      while True:
+                          conn.call(OP_QUERY, query_body(
+                              "INSERT INTO nefi_demo.demo_items (id, note) VALUES (1, 'nefi')"
+                          ))
+                          conn.call(OP_QUERY, query_body(
+                              "SELECT id FROM nefi_demo.demo_items WHERE id = 1"
+                          ))
+                          time.sleep(5)
+                  except Exception as exc:
+                      print(f"cassandra live trafficgen error: {exc}", flush=True)
+                      time.sleep(2)
+                  finally:
+                      if conn is not None:
+                          conn.close()
           resources:
             requests:
-              cpu: 25m
-              memory: 128Mi
+              cpu: 5m
+              memory: 32Mi
             limits:
-              cpu: 500m
-              memory: 512Mi
+              cpu: 100m
+              memory: 128Mi
