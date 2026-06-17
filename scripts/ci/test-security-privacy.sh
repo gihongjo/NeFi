@@ -56,8 +56,9 @@ require_text docs/security-privacy.ko.md "nefi-collector"
 
 echo "[ci] smoke test covers payload exposure checks"
 require_text scripts/k8s-smoke-test.sh "events_payload_clean"
+require_text scripts/k8s-smoke-test.sh "events_semantic_attributes_clean"
 require_text scripts/k8s-smoke-test.sh "websocket_payload_clean"
-require_text scripts/k8s-smoke-test.sh "payload-free events/websocket messages"
+require_text scripts/k8s-smoke-test.sh "payload-free and allowlisted events/websocket messages"
 
 echo "[ci] security/privacy Go regression tests"
 go test \

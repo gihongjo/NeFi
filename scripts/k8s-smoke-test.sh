@@ -325,6 +325,7 @@ def summarize_smoke(last):
             "service_edges": len(last.get("service_edges") or []),
             "service_backend_edges": len(last.get("service_backend_edges") or []),
             "events_payload_clean": bool(last.get("events_payload_clean")),
+            "events_semantic_attributes_clean": bool(last.get("events_semantic_attributes_clean")),
             "websocket_payload_clean": bool(last.get("websocket_payload_clean")),
             "unexpected_edges": len(last.get("unexpected_edges") or []),
             "unexpected_nodes": len(last.get("unexpected_nodes") or []),
@@ -685,19 +686,53 @@ def is_service_backend_edge(edge):
     )
 
 
+FORBIDDEN_PAYLOAD_FRAGMENTS = (
+    "Authorization:",
+    "Cookie:",
+    "Set-Cookie:",
+    "bearer-token",
+)
+FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS = {
+    "payload",
+    "body",
+    "document",
+    "query",
+    "headers",
+    "filter",
+    "raw_packet",
+    "record_payload",
+    "value",
+}
+
+
+def semantic_attributes_clean(message):
+    attrs = message.get("semantic_attributes") if isinstance(message, dict) else None
+    if not attrs:
+        return True
+    if not isinstance(attrs, dict):
+        return False
+    for key, value in attrs.items():
+        normalized_key = str(key).strip().lower()
+        if normalized_key in FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS:
+            return False
+        text = str(value)
+        if any(fragment in text for fragment in FORBIDDEN_PAYLOAD_FRAGMENTS):
+            return False
+    return True
+
+
 def events_payload_clean(events_resp):
     events = events_resp.get("events") or []
     for event in events:
         if isinstance(event, dict) and "payload" in event:
             return False
     body = json.dumps(events_resp)
-    forbidden_fragments = (
-        "Authorization:",
-        "Cookie:",
-        "Set-Cookie:",
-        "bearer-token",
-    )
-    return not any(fragment in body for fragment in forbidden_fragments)
+    return not any(fragment in body for fragment in FORBIDDEN_PAYLOAD_FRAGMENTS)
+
+
+def events_semantic_attributes_clean(events_resp):
+    events = events_resp.get("events") or []
+    return all(semantic_attributes_clean(event) for event in events if isinstance(event, dict))
 
 
 def recv_exact(sock, size):
@@ -772,6 +807,8 @@ def websocket_payload_clean():
                 continue
             if "payload" in msg:
                 return False, "websocket event exposed payload field"
+            if not semantic_attributes_clean(msg):
+                return False, "websocket event exposed unsafe semantic attributes"
             return True, ""
     return False, "websocket event message not observed"
 
@@ -824,6 +861,7 @@ while time.time() < deadline:
     edges = topo_resp.get("edges") or []
     nodes = topo_resp.get("nodes") or []
     payload_clean = events_payload_clean(events_resp)
+    semantic_attrs_clean = events_semantic_attributes_clean(events_resp)
     ws_payload_clean, ws_payload_error = websocket_payload_clean()
 
     http_edges = [edge for edge in edges if is_http_edge(edge)]
@@ -967,6 +1005,7 @@ while time.time() < deadline:
         "service_edges": service_edges[:5],
         "service_backend_edges": service_backend_edges[:5],
         "events_payload_clean": payload_clean,
+        "events_semantic_attributes_clean": semantic_attrs_clean,
         "websocket_payload_clean": ws_payload_clean,
         "websocket_payload_error": ws_payload_error,
         "unexpected_edges": unexpected_edges[:10],
@@ -1003,6 +1042,7 @@ while time.time() < deadline:
         and service_edges
         and service_backend_edges
         and payload_clean
+        and semantic_attrs_clean
         and ws_payload_clean
         and not unexpected_edges
         and not unexpected_nodes
@@ -1019,7 +1059,7 @@ amqp_expectation = ", AMQP semantic edge and latency detail" if expect_amqp else
 nats_expectation = ", NATS semantic edge and latency detail" if expect_nats else ""
 mongo_expectation = ", MongoDB semantic edge and latency detail" if expect_mongo else ""
 cassandra_expectation = ", Cassandra semantic edge and latency detail" if expect_cassandra else ""
-print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free events/websocket messages, and no unexpected namespace endpoints")
+print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free and allowlisted events/websocket messages, and no unexpected namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

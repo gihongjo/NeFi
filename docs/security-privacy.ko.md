@@ -162,12 +162,14 @@ make demo-overhead
 NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
 ```
 
-`make demo-test`는 HTTP/gRPC/DNS/Redis/node/external/service edge뿐 아니라 `/api/v1/events`와 `/ws` 메시지에 raw payload 필드와 대표 민감 fragment가 노출되지 않는지도 함께 확인한다.
+`make demo-test`는 HTTP/gRPC/DNS/Redis/node/external/service edge뿐 아니라 `/api/v1/events`와 `/ws` 메시지에 raw payload 필드, unsafe semantic attribute key, 대표 민감 fragment가 노출되지 않는지도 함께 확인한다.
 
 API/WebSocket 확인:
 
 - `/api/v1/events` 응답에 `payload` 필드가 없다.
+- `/api/v1/events` 응답의 `semantic_attributes`에는 registry allowlist 밖의 `payload`, `body`, `query`, `document`, `headers`, `filter` 같은 key가 없다.
 - `/ws` event message에 `payload` 필드가 없다.
+- `/ws` event message의 `semantic_attributes`도 같은 allowlist 기준을 통과한다.
 - 응답 본문에 payload byte, authorization/cookie/token 문자열이 없다.
 - `/api/v1/agents`는 counter와 상태만 노출하고 payload를 포함하지 않는다.
 - `/api/v1/agents`의 telemetry diagnostic 문자열과 gRPC uprobe target/reason에
