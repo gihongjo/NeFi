@@ -141,7 +141,7 @@ func parseResponse(streamID int16, opcode byte, body []byte, truncated bool) *Re
 			code = int32(binary.BigEndian.Uint32(body[:4]))
 		}
 		return &Response{StreamID: streamID, Status: "ERROR_" + strconv.Itoa(int(code)), StatusCode: code, Error: true, Truncated: truncated}
-	case opResult, opReady, opSupported, opAuthenticate, opEvent, opAuthChallenge, opAuthSuccess:
+	case opResult:
 		return &Response{StreamID: streamID, Status: "OK", StatusCode: 0, Truncated: truncated}
 	default:
 		return nil

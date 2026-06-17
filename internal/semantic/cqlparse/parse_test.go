@@ -105,6 +105,14 @@ func TestParseErrorResponse(t *testing.T) {
 	}
 }
 
+func TestParseSkipsHandshakeResponses(t *testing.T) {
+	for _, opcode := range []byte{opReady, opSupported, opAuthenticate, opEvent, opAuthChallenge, opAuthSuccess} {
+		if msg := Parse(cqlFrame(true, 7, opcode, nil)); msg != nil {
+			t.Fatalf("opcode %d Parse() = %+v, want nil", opcode, msg)
+		}
+	}
+}
+
 func TestParseTruncatedQuery(t *testing.T) {
 	payload := cqlFrame(false, 7, opQuery, cqlLongString("SELECT * FROM accounts"))
 	payload = payload[:len(payload)-3]
