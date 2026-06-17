@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 )
@@ -292,6 +293,23 @@ func MainTracepointProtocols(enabledGroups map[ProtocolEnableGroup]bool) []Proto
 		}
 	}
 	return out
+}
+
+// ProtocolEnableMask returns the bit mask consumed by the main tracepoint BPF
+// protocol gate. ProtoUnknown is ignored so callers can pass raw protocol
+// slices without accidentally enabling bit zero.
+func ProtocolEnableMask(protocols []Protocol) (uint64, error) {
+	var mask uint64
+	for _, protocol := range protocols {
+		if protocol >= 64 {
+			return 0, fmt.Errorf("protocol %d cannot fit in BPF enable mask", protocol)
+		}
+		if protocol == ProtoUnknown {
+			continue
+		}
+		mask |= uint64(1) << uint(protocol)
+	}
+	return mask, nil
 }
 
 func cloneProtocolSpec(spec ProtocolSpec) ProtocolSpec {

@@ -240,15 +240,9 @@ func replaceAllowedCgroups(m *ciliumebpf.Map, cgroups []uint64) error {
 }
 
 func replaceEnabledProtocols(m *ciliumebpf.Map, protocols []model.Protocol) error {
-	var mask uint64
-	for _, protocol := range protocols {
-		if protocol >= 64 {
-			return fmt.Errorf("protocol %d cannot fit in BPF enable mask", protocol)
-		}
-		if protocol == model.ProtoUnknown {
-			continue
-		}
-		mask |= uint64(1) << uint(protocol)
+	mask, err := model.ProtocolEnableMask(protocols)
+	if err != nil {
+		return err
 	}
 	key := uint32(0)
 	if err := m.Put(key, mask); err != nil {
