@@ -21,6 +21,10 @@ cat >"$fakebin/kubectl" <<'SH'
 set -euo pipefail
 
 mutate_render() {
+  local semantic_protocol="${NEFI_DEPLOY_VERIFY_PROTOCOL:-kafka}"
+  local semantic_protocol_upper
+  semantic_protocol_upper="$(printf '%s' "$semantic_protocol" | tr '[:lower:]' '[:upper:]')"
+
   case "${NEFI_DEPLOY_VERIFY_MUTATION:-}" in
     "")
       cat
@@ -41,13 +45,13 @@ mutate_render() {
       sed '/grpc_uprobe_scan_interval:/d'
       ;;
     missing-protocol-semantic-setting)
-      sed '/enable_kafka_semantic:/d'
+      sed "/enable_${semantic_protocol}_semantic:/d"
       ;;
     missing-protocol-semantic-arg)
-      sed '/--enable-kafka-semantic=$(NEFI_ENABLE_KAFKA_SEMANTIC)/d'
+      sed "/--enable-${semantic_protocol}-semantic=\$(NEFI_ENABLE_${semantic_protocol_upper}_SEMANTIC)/d"
       ;;
     invalid-protocol-semantic-bool)
-      sed 's/enable_kafka_semantic: "false"/enable_kafka_semantic: "maybe"/g'
+      sed "s/enable_${semantic_protocol}_semantic: \"false\"/enable_${semantic_protocol}_semantic: \"maybe\"/g"
       ;;
     invalid-sender-queue-size)
       sed 's/sender_queue_size: "512"/sender_queue_size: "0"/g'
@@ -118,6 +122,34 @@ expect_failure() {
   grep -Fq "$expected" "$out"
 }
 
+expect_protocol_failure() {
+  local protocol="$1"
+  local mutation="$2"
+  local expected="$3"
+  local out="$tmp_dir/${mutation}-${protocol}.out"
+
+  if NEFI_DEPLOY_VERIFY_PROTOCOL="$protocol" run_verify "$mutation" "$out"; then
+    echo "[ci] expected deploy verifier to reject mutation: ${mutation} (${protocol})" >&2
+    exit 1
+  fi
+  grep -Fq "$expected" "$out"
+}
+
+protocol_display_name() {
+  case "$1" in
+    sql) echo "SQL" ;;
+    kafka) echo "Kafka" ;;
+    amqp) echo "AMQP" ;;
+    nats) echo "NATS" ;;
+    mongo) echo "Mongo" ;;
+    cassandra) echo "Cassandra" ;;
+    *)
+      echo "[ci] unknown protocol display name: $1" >&2
+      exit 1
+      ;;
+  esac
+}
+
 target_body() {
   local target="$1"
   awk -v target="$target" '
@@ -176,14 +208,22 @@ expect_failure "trace-scope-namespaces" "trace_scope must remain all-app-namespa
 echo "[ci] deploy verifier rejects missing agent tuning settings"
 expect_failure "missing-agent-tuning" "missing agent gRPC uprobe scan interval setting"
 
-echo "[ci] deploy verifier rejects missing protocol semantic setting"
-expect_failure "missing-protocol-semantic-setting" "missing agent Kafka semantic enable setting"
+echo "[ci] deploy verifier rejects missing protocol semantic settings"
+for protocol in sql kafka amqp nats mongo cassandra; do
+  display="$(protocol_display_name "$protocol")"
+  expect_protocol_failure "$protocol" "missing-protocol-semantic-setting" "missing agent ${display} semantic enable setting"
+done
 
-echo "[ci] deploy verifier rejects missing protocol semantic arg"
-expect_failure "missing-protocol-semantic-arg" "missing agent Kafka semantic enable arg"
+echo "[ci] deploy verifier rejects missing protocol semantic args"
+for protocol in sql kafka amqp nats mongo cassandra; do
+  display="$(protocol_display_name "$protocol")"
+  expect_protocol_failure "$protocol" "missing-protocol-semantic-arg" "missing agent ${display} semantic enable arg"
+done
 
-echo "[ci] deploy verifier rejects invalid protocol semantic bool"
-expect_failure "invalid-protocol-semantic-bool" "enable_kafka_semantic must be true or false"
+echo "[ci] deploy verifier rejects invalid protocol semantic bools"
+for protocol in sql kafka amqp nats mongo cassandra; do
+  expect_protocol_failure "$protocol" "invalid-protocol-semantic-bool" "enable_${protocol}_semantic must be true or false"
+done
 
 echo "[ci] deploy verifier rejects invalid sender queue size"
 expect_failure "invalid-sender-queue-size" "sender_queue_size must be a positive integer"
