@@ -3,8 +3,8 @@ const PROTOCOLS = {
   grpc: { label: 'GRPC', color: '#dbeafe', bg: '#1d4ed8' },
   dns: { label: 'DNS', color: '#ccfbf1', bg: '#0f766e' },
   redis: { label: 'REDIS', color: '#fee2e2', bg: '#b91c1c' },
-  postgresql: { label: 'SQL', color: '#ede9fe', bg: '#6d28d9' },
-  mysql: { label: 'SQL', color: '#ede9fe', bg: '#6d28d9' },
+  postgresql: { label: 'SQL', filterLabel: 'PostgreSQL', color: '#ede9fe', bg: '#6d28d9' },
+  mysql: { label: 'SQL', filterLabel: 'MySQL', color: '#ede9fe', bg: '#6d28d9' },
   kafka: { label: 'KAFKA', color: '#fef3c7', bg: '#b45309' },
   amqp: { label: 'AMQP', color: '#ffedd5', bg: '#c2410c' },
   nats: { label: 'NATS', color: '#e0f2fe', bg: '#0369a1' },
@@ -159,6 +159,12 @@ export function protocolDisplayLabel(protocol) {
   return PROTOCOLS[normalized]?.label || normalized.toUpperCase();
 }
 
+export function protocolFilterLabel(protocol) {
+  const normalized = normalizeProtocol(protocol);
+  if (!normalized) return '';
+  return PROTOCOLS[normalized]?.filterLabel || protocolDisplayLabel(normalized);
+}
+
 export function protocolGraphLabel(protocols) {
   const labels = [];
   for (const protocol of protocols || []) {
@@ -211,6 +217,6 @@ export function protocolSelectionMatches(protocols, selectedProtocols) {
 export function protocolFilterOptions() {
   return PROTOCOL_FILTER_ORDER.map(protocol => ({
     id: protocol,
-    label: protocolDisplayLabel(protocol),
+    label: protocolFilterLabel(protocol),
   }));
 }

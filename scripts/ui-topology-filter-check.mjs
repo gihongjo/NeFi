@@ -387,6 +387,20 @@ assert.deepEqual(protocolFilterOptions().map(protocol => protocol.id), [
   'cassandra',
   'tcp',
 ]);
+assert.deepEqual(protocolFilterOptions().map(({ id, label }) => ({ id, label })), [
+  { id: 'http', label: 'HTTP' },
+  { id: 'grpc', label: 'GRPC' },
+  { id: 'dns', label: 'DNS' },
+  { id: 'redis', label: 'REDIS' },
+  { id: 'postgresql', label: 'PostgreSQL' },
+  { id: 'mysql', label: 'MySQL' },
+  { id: 'kafka', label: 'KAFKA' },
+  { id: 'amqp', label: 'AMQP' },
+  { id: 'nats', label: 'NATS' },
+  { id: 'mongodb', label: 'MONGO' },
+  { id: 'cassandra', label: 'CQL' },
+  { id: 'tcp', label: 'TCP' },
+]);
 assert.equal(protocolSelectionMatches(['redis', 'tcp'], ['redis']), true);
 assert.equal(protocolSelectionMatches(['redis', 'tcp'], ['dns']), false);
 assert.equal(protocolSelectionMatches(['redis', 'tcp'], []), true);
