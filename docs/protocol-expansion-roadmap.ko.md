@@ -26,7 +26,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `redis` | Redis RESP metadata-only 1차 pipeline | command, redacted key shape, OK/ERR, latency |
 | `postgresql` | PostgreSQL simple query metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, SQLSTATE, latency |
 | `mysql` | MySQL COM_QUERY metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, error code/SQLSTATE, latency |
-| `kafka` | Kafka Produce metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, error code, latency |
+| `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only 1차 pipeline, confirm-mode publish latency correlation, 기본 off | publish/deliver, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, capped subject/reply-to, error/latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off | command, capped collection, status, latency |
@@ -46,7 +46,7 @@ BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
 | 7 | Redis | metadata-only semantic pipeline 1차 연결, 기본 demo smoke와 `demo-soak` 기준에 포함 |
 | 8 | NATS | metadata-only semantic pipeline 1차 연결, `--enable-nats-semantic` 기본 off |
 | 9 | Mongo | metadata-only semantic pipeline 1차 연결, `--enable-mongo-semantic` 기본 off |
-| 10 | Kafka | Produce legacy/flexible frame metadata-only semantic pipeline 1차 연결, `--enable-kafka-semantic` 기본 off |
+| 10 | Kafka | Produce/FETCH legacy/flexible frame metadata-only semantic pipeline 1차 연결, `--enable-kafka-semantic` 기본 off |
 | 12 | AMQP | metadata-only semantic pipeline 1차 연결, `--enable-amqp-semantic` 기본 off |
 | 13 | TLS | uprobe 구현 존재, 기본 manifest off |
 | 14 | GRPC_HDR | Go gRPC uprobe semantic metric 사용 |
@@ -218,7 +218,7 @@ protocol별 demo workload는 한 번에 모두 추가하지 않고 단계별로 
 | DNS | dnsutils 또는 busybox nslookup loop | DNS semantic edge와 rcode summary 표시 |
 | Redis | 기존 redis demo 확장 | Redis command summary와 TCP fallback 병합 |
 | PostgreSQL/MySQL | 경량 DB + client loop | SQL operation summary와 query 원문 미노출 |
-| Kafka | single broker + producer/consumer | Produce topic summary와 broker edge 표시 |
+| Kafka | single broker + producer 우선, consumer live smoke는 후속 | Produce topic summary와 broker edge 표시. FETCH consumer direction은 parser/agent 단위에서 먼저 고정 |
 | AMQP/NATS | AMQP confirm-mode publisher + NATS broker/client | AMQP/NATS latency summary 표시 |
 | MongoDB/Cassandra | MongoDB server/client + CQL frame smoke + optional live Cassandra | command/operation summary 표시 |
 
@@ -237,6 +237,7 @@ Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분�
 - agent canary 설정에서 `enable_kafka_semantic=true`를 명시적으로 켠다.
 - `make demo-kafka-up`으로 plaintext single broker와 `kafka-trafficgen` producer loop를 추가한다.
 - `make demo-kafka-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_KAFKA=1`로 Kafka Produce semantic edge와 latency detail을 요구한다.
+- Kafka parser와 agent semantic enricher는 Produce/FETCH를 metadata-only로 처리하고 `direction=producer|consumer` attribute를 생성한다. 현재 Kubernetes smoke는 Produce live 경로를 우선 검증하며, consumer Fetch workload smoke는 후속 단계에서 추가한다.
 - `make demo-kafka-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-kafka-down`으로 Kafka demo workload만 제거한다.
 

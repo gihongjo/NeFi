@@ -96,7 +96,7 @@ production build를 고정한다. 실제 screenshot review를 대체하지는 �
 | Protocol | Enable flag | Demo target | Smoke target | Matrix 기대값 |
 | --- | --- | --- | --- | --- |
 | PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `TM-SQL-WORKLOAD`, `protocols[]`에 `postgresql`/`mysql`, query fingerprint, SQL 원문 미노출 |
-| Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce topic summary, payload/key/value 미노출 |
+| Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce topic summary, parser/agent 단위 FETCH consumer direction, payload/key/value 미노출 |
 | AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary, Basic.Return/Close error status, confirm-mode Ack/Nack latency, body/header/reply-text 미노출 |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `nats`, request subject/reply-to summary와 latency, body 미노출 |
 | MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `mongodb`, command/collection/status/latency summary, document/filter 미노출 |

@@ -790,9 +790,12 @@ func kafkaResponseMetadata(entry semanticKafkaEntry, resp *kafkaparse.Response, 
 }
 
 func kafkaAttributes(entry semanticKafkaEntry, status string) map[string]string {
-	attrs := make(map[string]string, 4)
+	attrs := make(map[string]string, 5)
 	if entry.operation != "" {
 		attrs["api"] = entry.operation
+	}
+	if direction := kafkaDirection(entry.operation); direction != "" {
+		attrs["direction"] = direction
 	}
 	if entry.topic != "" {
 		attrs["topic"] = entry.topic
@@ -807,6 +810,17 @@ func kafkaAttributes(entry semanticKafkaEntry, status string) map[string]string 
 		return nil
 	}
 	return attrs
+}
+
+func kafkaDirection(operation string) string {
+	switch operation {
+	case "PRODUCE":
+		return "producer"
+	case "FETCH":
+		return "consumer"
+	default:
+		return ""
+	}
 }
 
 func (e *semanticEnricher) setKafka(key semanticKafkaKey, entry semanticKafkaEntry) {

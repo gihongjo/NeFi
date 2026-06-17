@@ -188,6 +188,35 @@ func kafkaSemanticFlexibleProduceResponse(correlationID int32, topic string, err
 	return kafkaSemanticFrame(body)
 }
 
+func kafkaSemanticFetchRequest(correlationID int32, topic string) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint16(body, 1) // Fetch
+	body = binary.BigEndian.AppendUint16(body, 2)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, kafkaSemanticString("client-a")...)
+	body = binary.BigEndian.AppendUint32(body, 0xffffffff)
+	body = binary.BigEndian.AppendUint32(body, 1000)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = append(body, kafkaSemanticString(topic)...)
+	body = binary.BigEndian.AppendUint32(body, 0)
+	return kafkaSemanticFrame(body)
+}
+
+func kafkaSemanticFetchResponse(correlationID int32, topic string, errorCode int16) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = binary.BigEndian.AppendUint32(body, 0)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = append(body, kafkaSemanticString(topic)...)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = binary.BigEndian.AppendUint32(body, 0)
+	body = binary.BigEndian.AppendUint16(body, uint16(errorCode))
+	body = binary.BigEndian.AppendUint64(body, 123)
+	body = append(body, []byte("record-payload")...)
+	return kafkaSemanticFrame(body)
+}
+
 func amqpSemanticFrame(channel uint16, body []byte) []byte {
 	payload := make([]byte, 7+len(body)+1)
 	payload[0] = 1
@@ -972,6 +1001,7 @@ func TestSemanticEnricherKafkaResponseLatency(t *testing.T) {
 		reqMD.SemanticOperation != "PRODUCE" ||
 		reqMD.SemanticResource != "topic:orders.secret-tenant" ||
 		reqMD.SemanticAttributes["api"] != "PRODUCE" ||
+		reqMD.SemanticAttributes["direction"] != "producer" ||
 		reqMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("request metadata = %+v", reqMD)
 	}
@@ -993,6 +1023,7 @@ func TestSemanticEnricherKafkaResponseLatency(t *testing.T) {
 		respMD.SemanticOperation != "PRODUCE" ||
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticAttributes["direction"] != "producer" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
 	}
@@ -1016,6 +1047,7 @@ func TestSemanticEnricherKafkaFlexibleResponseLatency(t *testing.T) {
 		reqMD.SemanticOperation != "PRODUCE" ||
 		reqMD.SemanticResource != "topic:orders.secret-tenant" ||
 		reqMD.SemanticAttributes["api"] != "PRODUCE" ||
+		reqMD.SemanticAttributes["direction"] != "producer" ||
 		reqMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("request metadata = %+v", reqMD)
 	}
@@ -1037,6 +1069,7 @@ func TestSemanticEnricherKafkaFlexibleResponseLatency(t *testing.T) {
 		respMD.SemanticOperation != "PRODUCE" ||
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticAttributes["direction"] != "producer" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
 	}
@@ -1069,8 +1102,61 @@ func TestSemanticEnricherKafkaErrorResponse(t *testing.T) {
 		respMD.SemanticOperation != "PRODUCE" ||
 		respMD.SemanticStatus != "ERROR_3" ||
 		respMD.SemanticStatusCode != 3 ||
+		respMD.SemanticAttributes["direction"] != "producer" ||
 		respMD.SemanticResult != model.SemanticResultError {
 		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherKafkaFetchResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoKafka,
+		625,
+		56,
+		7_000,
+		kafkaSemanticFetchRequest(90, "orders.secret-tenant"),
+	)
+	reqMD := enricher.enrich(req, "kafka-consumer-abc12-def34")
+	if reqMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		reqMD.SemanticOperation != "FETCH" ||
+		reqMD.SemanticResource != "topic:orders.secret-tenant" ||
+		reqMD.SemanticAttributes["api"] != "FETCH" ||
+		reqMD.SemanticAttributes["direction"] != "consumer" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	for _, forbidden := range []string{"record-payload", "client-a"} {
+		if strings.Contains(reqMD.SemanticResource, forbidden) {
+			t.Fatalf("request resource leaked %q: %q", forbidden, reqMD.SemanticResource)
+		}
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoKafka,
+		625,
+		56,
+		15_000,
+		kafkaSemanticFetchResponse(90, "orders.secret-tenant", 0),
+	)
+	respMD := enricher.enrich(resp, "kafka-consumer-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		respMD.SemanticOperation != "FETCH" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticAttributes["direction"] != "consumer" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 8_000 {
+		t.Fatalf("LatencyNs = %d, want 8000", respMD.LatencyNs)
+	}
+	for _, forbidden := range []string{"record-payload", "client-a"} {
+		if strings.Contains(respMD.SemanticResource, forbidden) ||
+			strings.Contains(respMD.SemanticStatus, forbidden) {
+			t.Fatalf("response metadata leaked %q: %+v", forbidden, respMD)
+		}
 	}
 }
 

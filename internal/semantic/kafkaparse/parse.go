@@ -244,6 +244,9 @@ func firstFlexibleProduceTopic(frame []byte, off int) (string, bool) {
 }
 
 func firstFetchTopic(apiVersion int16, frame []byte, off int) (string, bool) {
+	if apiVersion >= 12 {
+		return firstFlexibleFetchTopic(frame, off)
+	}
 	if off+12 > len(frame) {
 		return "", true
 	}
@@ -261,6 +264,25 @@ func firstFetchTopic(apiVersion int16, frame []byte, off int) (string, bool) {
 		off++ // isolation_level INT8
 	}
 	topic, truncated := firstTopicFromArray(frame, off)
+	return topic, truncated
+}
+
+func firstFlexibleFetchTopic(frame []byte, off int) (string, bool) {
+	if off+25 > len(frame) {
+		return "", true
+	}
+	off += 25 // replica_id, max_wait_ms, min_bytes, max_bytes, isolation_level, session_id, session_epoch
+	topicCount, off, ok, truncated := readCompactArrayLength(frame, off, false)
+	if !ok {
+		return "", truncated
+	}
+	if topicCount <= 0 {
+		return "", truncated
+	}
+	topic, _, ok, truncated := readCompactString(frame, off, truncated)
+	if !ok {
+		return "", truncated
+	}
 	return topic, truncated
 }
 
@@ -284,6 +306,17 @@ func responseErrorCode(apiKey int16, apiVersion int16, body []byte) (int16, bool
 	case APIProduce:
 		if apiVersion >= 9 {
 			return firstFlexibleTopicPartitionError(body)
+		}
+		return firstTopicPartitionError(body)
+	case APIFetch:
+		if apiVersion >= 12 {
+			return firstFlexibleFetchError(body)
+		}
+		if apiVersion >= 1 {
+			if len(body) < 4 {
+				return 0, false, true
+			}
+			body = body[4:] // throttle_time_ms
 		}
 		return firstTopicPartitionError(body)
 	default:
@@ -345,6 +378,43 @@ func firstFlexibleTopicPartitionError(body []byte) (int16, bool, bool) {
 		return 0, false, true
 	}
 	off += 4 // partition_index INT32
+	return int16(binary.BigEndian.Uint16(body[off : off+2])), true, truncated
+}
+
+func firstFlexibleFetchError(body []byte) (int16, bool, bool) {
+	if len(body) < 10 {
+		return 0, false, true
+	}
+	off := 4 // throttle_time_ms
+	topLevelError := int16(binary.BigEndian.Uint16(body[off : off+2]))
+	off += 2
+	off += 4 // session_id
+	if topLevelError != 0 {
+		return topLevelError, true, false
+	}
+	topicCount, next, ok, truncated := readCompactArrayLength(body, off, false)
+	if !ok {
+		return 0, false, truncated
+	}
+	off = next
+	if topicCount <= 0 {
+		return 0, true, truncated
+	}
+	_, off, ok, truncated = readCompactString(body, off, truncated)
+	if !ok {
+		return 0, false, truncated
+	}
+	partitionCount, off, ok, truncated := readCompactArrayLength(body, off, truncated)
+	if !ok {
+		return 0, false, truncated
+	}
+	if partitionCount <= 0 {
+		return 0, true, truncated
+	}
+	if off+6 > len(body) {
+		return 0, false, true
+	}
+	off += 4 // partition_index
 	return int16(binary.BigEndian.Uint16(body[off : off+2])), true, truncated
 }
 
