@@ -40,7 +40,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `postgresql` | PostgreSQL simple query/Parse/Bind/Execute metadata-only 1차 pipeline, statement/portal hash key 기반 execute fingerprint correlation, 기본 off | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, SQLSTATE, latency |
 | `mysql` | MySQL COM_QUERY/COM_STMT_PREPARE/COM_STMT_EXECUTE metadata-only 1차 pipeline, prepare OK statement id 기반 execute fingerprint correlation, 기본 off | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
-| `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only 1차 pipeline, confirm-mode publish latency correlation, 기본 off | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
+| `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only parser/enricher와 confirm-mode publish latency correlation 구현, 기본 off. 2026-06-18 live optional smoke에서는 AMQP protocol event가 topology에 생성되지 않아 BPF event emission 원인 분석 전까지 운영 승격 불가 | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off | command, capped database/collection, status, latency |
 | `cassandra` | Cassandra CQL QUERY/PREPARE/EXECUTE metadata-only 1차 pipeline, prepared id hash 기반 execute fingerprint correlation, 기본 off | operation, query fingerprint 또는 prepared execution marker fallback, capped keyspace/table, status, latency |
@@ -298,6 +298,7 @@ AMQP 검증도 기본 demo에 포함하지 않고 선택형 AMQP demo로 분리�
 - `make demo-amqp-up`으로 RabbitMQ endpoint와 `amqp-trafficgen` confirm-mode publish loop를 추가한다.
 - `make demo-amqp-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_AMQP=1`로 AMQP publish semantic edge와 latency detail을 요구한다.
 - 이 smoke는 Confirm.Select, Basic.Publish, Basic.Ack 기반 metadata-only correlation을 실제 broker 경로에서 검증한다.
+- 현재 `make demo-protocol-validate PROTOCOL=amqp RUN_SOAK=0`는 RabbitMQ demo와 synthetic frame-aware sink/client 실험 모두에서 AMQP semantic edge가 0으로 실패했다. `enable_amqp_semantic=true`일 때 agent 로그의 BPF protocol filter에는 `AMQP`가 포함되므로, 다음 작업은 demo 교체가 아니라 main BPF AMQP event emission과 payload parsing 경로를 직접 계측/수정하는 것이다.
 - parser와 agent 단위 테스트는 Basic.Publish/Basic.Deliver의 `direction=producer|consumer` metadata와 Basic.Deliver consumer summary를 검증한다.
 - `make demo-amqp-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-amqp-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-amqp-down`으로 AMQP demo workload만 제거한다.
