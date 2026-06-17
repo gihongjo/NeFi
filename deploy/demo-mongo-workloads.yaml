@@ -75,22 +75,105 @@ spec:
         app: mongodb-trafficgen
     spec:
       containers:
-        - name: mongosh
-          image: docker.io/library/mongo@sha256:3dfcd54118850ef1dc583ce991fecca8bba8a9eeccb1ea62a662e2a9c24f5b81
-          command: ["/bin/bash", "-c"]
+        - name: mongo-client
+          image: docker.io/library/python@sha256:585f88f854292ed2e4c84b96f7f5a21a20a13cb84efdde7a67639aae93f46206
+          command: ["python", "-u", "-c"]
           args:
             - |
-              while true; do
-                mongosh "mongodb://mongodb:27017/nefi?directConnection=true" --quiet --eval '
-                  db.demo_items.updateOne({_id: 1}, {$set: {note: "nefi"}}, {upsert: true});
-                  db.demo_items.findOne({_id: 1});
-                ' >/dev/null 2>&1 || true
-                sleep 2
-              done
+              import socket
+              import struct
+              import time
+
+              OP_MSG = 2013
+
+              def bson_string(value):
+                  data = value.encode("utf-8")
+                  return struct.pack("<i", len(data) + 1) + data + b"\x00"
+
+              def bson_int32(value):
+                  return struct.pack("<i", value)
+
+              def bson_doc(elements):
+                  body = bytearray()
+                  for elem_type, key, value in elements:
+                      body.append(elem_type)
+                      body.extend(key.encode("utf-8"))
+                      body.append(0)
+                      body.extend(value)
+                  body.append(0)
+                  return struct.pack("<i", len(body) + 4) + body
+
+              def op_msg(request_id, doc):
+                  body = struct.pack("<i", 0) + b"\x00" + doc
+                  length = 16 + len(body)
+                  return struct.pack("<iiii", length, request_id, 0, OP_MSG) + body
+
+              def command_doc(command, collection, database):
+                  return bson_doc([
+                      (0x02, command, bson_string(collection)),
+                      (0x03, "filter", bson_doc([])),
+                      (0x10, "limit", bson_int32(1)),
+                      (0x02, "$db", bson_string(database)),
+                  ])
+
+              def hello_doc():
+                  return bson_doc([
+                      (0x10, "hello", bson_int32(1)),
+                      (0x02, "$db", bson_string("admin")),
+                  ])
+
+              class MongoWireConn:
+                  def __init__(self):
+                      self.sock = socket.create_connection(("mongodb", 27017), timeout=5)
+                      self.sock.settimeout(5)
+                      self.buf = bytearray()
+                      self.request_id = 1
+
+                  def close(self):
+                      self.sock.close()
+
+                  def recv_more(self):
+                      chunk = self.sock.recv(4096)
+                      if not chunk:
+                          raise RuntimeError("MongoDB connection closed")
+                      self.buf.extend(chunk)
+
+                  def recv_message(self):
+                      while len(self.buf) < 4:
+                          self.recv_more()
+                      length = struct.unpack("<i", self.buf[:4])[0]
+                      if length < 16 or length > 48000000:
+                          raise RuntimeError(f"invalid MongoDB message length: {length}")
+                      while len(self.buf) < length:
+                          self.recv_more()
+                      msg = bytes(self.buf[:length])
+                      del self.buf[:length]
+                      return msg
+
+                  def call(self, doc):
+                      request_id = self.request_id
+                      self.request_id += 1
+                      self.sock.sendall(op_msg(request_id, doc))
+                      return self.recv_message()
+
+              while True:
+                  conn = None
+                  try:
+                      conn = MongoWireConn()
+                      conn.call(hello_doc())
+                      while True:
+                          conn.call(command_doc("find", "demo_items", "nefi"))
+                          time.sleep(2)
+                  except Exception as exc:
+                      print(f"mongodb trafficgen error: {exc}", flush=True)
+                      time.sleep(1)
+                  finally:
+                      if conn is not None:
+                          conn.close()
           resources:
             requests:
-              cpu: 25m
-              memory: 96Mi
+              cpu: 5m
+              memory: 32Mi
             limits:
-              cpu: 300m
-              memory: 256Mi
+              cpu: 100m
+              memory: 128Mi

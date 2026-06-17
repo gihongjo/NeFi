@@ -175,6 +175,11 @@ require_text deploy/demo-nats-workloads.yaml 'conn.send(f"SUB {reply} requester-
 require_text deploy/demo-nats-workloads.yaml "self.sock.recv(4096)"
 reject_text deploy/demo-nats-workloads.yaml "sock.recv(1)"
 require_text deploy/demo-mongo-workloads.yaml "docker.io/library/mongo@sha256:"
+require_text deploy/demo-mongo-workloads.yaml "docker.io/library/python@sha256:"
+require_text deploy/demo-mongo-workloads.yaml "OP_MSG = 2013"
+require_text deploy/demo-mongo-workloads.yaml 'conn.call(command_doc("find", "demo_items", "nefi"))'
+require_text deploy/demo-mongo-workloads.yaml "self.sock.recv(4096)"
+reject_text deploy/demo-mongo-workloads.yaml "mongosh"
 require_text deploy/demo-cassandra-workloads.yaml "docker.io/library/alpine@sha256:"
 require_text deploy/demo-cassandra-live-workloads.yaml "docker.io/library/cassandra@sha256:"
 require_text Makefile "demo-sql-up:"

@@ -306,7 +306,7 @@ NATS 검증도 기본 demo에 포함하지 않고 선택형 NATS demo로 분리�
 MongoDB 검증도 기본 demo에 포함하지 않고 선택형 MongoDB demo로 분리한다.
 
 - agent canary 설정에서 `enable_mongo_semantic=true`를 명시적으로 켠다.
-- `make demo-mongo-up`으로 plaintext MongoDB server와 `mongodb-trafficgen` `mongosh` loop를 추가한다.
+- `make demo-mongo-up`으로 plaintext MongoDB server와 `mongodb-trafficgen` raw OP_MSG loop를 추가한다. `mongodb-trafficgen`은 BPF frame inference와 response latency correlation을 검증하기 위해 짧은 BSON `find` command를 같은 socket에서 전송하고, 같은 fd에서 response OP_MSG를 buffered read로 수신한다. 드라이버/쉘이 만드는 압축 frame이나 분할 read에 의존하지 않는다.
 - `make demo-mongo-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_MONGO=1`로 MongoDB command semantic edge, `demo_items` collection detail, latency detail을 요구한다.
 - parser와 agent 단위 테스트는 OP_MSG top-level `$db` database metadata와 collection metadata를 검증하고, filter/update document value가 노출되지 않는지 확인한다.
 - `make demo-mongo-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-mongo-soak`로 drop/reserve failure와 short soak를 확인한다.
