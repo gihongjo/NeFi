@@ -463,13 +463,18 @@ def is_kafka_latency_detail(detail):
     found_methods = set()
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
+        attrs = method.get("attributes") or {}
+        operation = method.get("method")
+        want_direction = "producer" if operation == "PRODUCE" else "consumer" if operation == "FETCH" else ""
         if (
             method.get("protocol") == "kafka"
-            and method.get("method") in ("PRODUCE", "FETCH")
+            and operation in ("PRODUCE", "FETCH")
             and "nefi-demo" in path
+            and attrs.get("topic") == "nefi-demo"
+            and attrs.get("direction") == want_direction
             and (method.get("total") or 0) > 0
         ):
-            found_methods.add(method.get("method"))
+            found_methods.add(operation)
     return {"PRODUCE", "FETCH"}.issubset(found_methods)
 
 
@@ -495,10 +500,15 @@ def is_amqp_detail(detail):
         return False
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
+        attrs = method.get("attributes") or {}
         if (
             method.get("protocol") == "amqp"
             and method.get("method") == "PUBLISH"
             and "nefi.demo" in path
+            and attrs.get("direction") == "producer"
+            and attrs.get("exchange") == "amq.topic"
+            and attrs.get("routing_key") == "nefi.demo"
+            and attrs.get("status") in ("ACK", "(multiple)")
             and (method.get("total") or 0) > 0
             and (method.get("avg_latency_ms") or 0) > 0
         ):
@@ -528,10 +538,14 @@ def is_nats_detail(detail):
         return False
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
+        attrs = method.get("attributes") or {}
         if (
             method.get("protocol") == "nats"
             and method.get("method") == "REQUEST"
             and "svc.lookup" in path
+            and attrs.get("direction") == "producer"
+            and attrs.get("subject") == "svc.lookup"
+            and attrs.get("reply_to")
             and (method.get("total") or 0) > 0
             and (method.get("avg_latency_ms") or 0) > 0
         ):
@@ -561,10 +575,14 @@ def is_mongo_detail(detail):
         return False
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
+        attrs = method.get("attributes") or {}
         if (
             method.get("protocol") == "mongodb"
             and method.get("method") in ("FIND", "UPDATE", "INSERT")
             and "demo_items" in path
+            and attrs.get("database") == "nefi"
+            and attrs.get("collection") == "demo_items"
+            and attrs.get("command") == method.get("method")
             and (method.get("total") or 0) > 0
             and (method.get("avg_latency_ms") or 0) > 0
         ):
@@ -589,11 +607,15 @@ def is_cassandra_latency_detail(detail):
         return False
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
+        attrs = method.get("attributes") or {}
+        keyspace_ok = attrs.get("keyspace") in ("", "nefi_demo")
         if (
             method.get("protocol") == "cassandra"
             and method.get("method") == "SELECT"
             and path.startswith("query:")
             and "demo_items" not in path
+            and attrs.get("table") == "demo_items"
+            and keyspace_ok
             and (method.get("total") or 0) > 0
         ):
             return True

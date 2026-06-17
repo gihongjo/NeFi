@@ -88,21 +88,29 @@ require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_KAFKA"
 require_text scripts/k8s-smoke-test.sh "Kafka Produce/FETCH semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "kafka-trafficgen"
 require_text scripts/k8s-smoke-test.sh '"PRODUCE", "FETCH"'
+require_text scripts/k8s-smoke-test.sh 'attrs.get("topic") == "nefi-demo"'
+require_text scripts/k8s-smoke-test.sh 'attrs.get("direction") == want_direction'
 
 echo "[ci] k8s smoke script supports optional AMQP semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_AMQP"
 require_text scripts/k8s-smoke-test.sh "AMQP semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "amqp-trafficgen"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("exchange") == "amq.topic"'
+require_text scripts/k8s-smoke-test.sh 'attrs.get("routing_key") == "nefi.demo"'
 
 echo "[ci] k8s smoke script supports optional NATS semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_NATS"
 require_text scripts/k8s-smoke-test.sh "NATS semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "nats-trafficgen"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("subject") == "svc.lookup"'
+require_text scripts/k8s-smoke-test.sh 'attrs.get("reply_to")'
 
 echo "[ci] k8s smoke script supports optional MongoDB semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_MONGO"
 require_text scripts/k8s-smoke-test.sh "MongoDB semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "mongodb-trafficgen"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("database") == "nefi"'
+require_text scripts/k8s-smoke-test.sh 'attrs.get("collection") == "demo_items"'
 
 echo "[ci] k8s smoke script supports optional Cassandra semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_CASSANDRA"
@@ -110,6 +118,7 @@ require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_CASSANDRA_SRC"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_CASSANDRA_DST_CONTAINS"
 require_text scripts/k8s-smoke-test.sh "Cassandra semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "cassandra-trafficgen"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("table") == "demo_items"'
 
 echo "[ci] optional protocol demo manifests are digest-pinned and wired to Makefile targets"
 require_text deploy/demo-sql-workloads.yaml "docker.io/library/postgres@sha256:"
