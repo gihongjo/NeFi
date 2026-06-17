@@ -3,7 +3,8 @@
 // 역할:
 //
 //	NefiCollector.SendEvents: agent가 클라이언트 스트리밍으로 TraceEvent를 push하면
-//	HTTP 요청/응답을 연결(fd)단위로 추적해 메타데이터를 보강한 뒤 Store에 저장한다.
+//	agent-side metadata를 우선 신뢰하고, metadata가 없는 compatibility 이벤트만
+//	HTTP/gRPC payload fallback parser로 보강한 뒤 Store에 저장한다.
 //
 // HTTP 연결 추적:
 //
@@ -113,8 +114,12 @@ func (s *Service) processTraceEvent(event *nefiv1.TraceEvent) {
 //   - name="grpc-status" → 캐시에서 path를 꺼내 GrpcPath/GrpcStatus/LatencyNs 설정
 //
 // fd 필드에는 stream_id가 담겨 있다 (BPF에서 fd를 stream_id로 재사용).
+// agent-side metadata가 이미 있으면 payload fallback parser를 건너뛴다.
 func (s *Service) enrichGRPCHeader(event *nefiv1.TraceEvent) {
 	if event.Protocol != 14 { // ProtoGRPCHeader
+		return
+	}
+	if hasGRPCMetadata(event) {
 		return
 	}
 	if len(event.Payload) == 0 {
@@ -149,8 +154,12 @@ func (s *Service) enrichGRPCHeader(event *nefiv1.TraceEvent) {
 }
 
 // enrichGRPC는 Protocol=2 (HTTP/2) 이벤트에서 gRPC 메타데이터를 파싱한다.
+// agent-side metadata가 이미 있으면 payload fallback parser를 건너뛴다.
 func (s *Service) enrichGRPC(event *nefiv1.TraceEvent) {
 	if event.Protocol != 2 {
+		return
+	}
+	if hasGRPCMetadata(event) {
 		return
 	}
 	if len(event.Payload) == 0 {
@@ -248,11 +257,15 @@ func (s *Service) rememberGRPCPeer(event *nefiv1.TraceEvent) {
 }
 
 // enrichHTTP는 HTTP 이벤트의 payload를 파싱해 메타데이터 필드를 채운다.
+// agent-side metadata가 이미 있으면 payload fallback parser를 건너뛴다.
 //
 // 요청 이벤트: method/path를 connTracker에 저장.
 // 응답 이벤트: connTracker에서 같은 연결의 method/path를 꺼내 채움.
 func (s *Service) enrichHTTP(event *nefiv1.TraceEvent) {
 	if event.Protocol != 1 {
+		return
+	}
+	if hasHTTPMetadata(event) {
 		return
 	}
 	parsed := httpparse.Parse(event.Payload)
@@ -283,4 +296,19 @@ func (s *Service) enrichHTTP(event *nefiv1.TraceEvent) {
 			}
 		}
 	}
+}
+
+func hasHTTPMetadata(event *nefiv1.TraceEvent) bool {
+	return event.HttpMethod != "" ||
+		event.HttpPath != "" ||
+		event.HttpStatus != 0 ||
+		event.HttpContentType != "" ||
+		event.LatencyNs != 0
+}
+
+func hasGRPCMetadata(event *nefiv1.TraceEvent) bool {
+	return event.GrpcPath != "" ||
+		event.GrpcStatus != 0 ||
+		event.GrpcStreamId != 0 ||
+		event.LatencyNs != 0
 }

@@ -322,6 +322,58 @@ func TestEnrichGRPCPeer_UsesAgentSideMetadataWithoutPayload(t *testing.T) {
 	}
 }
 
+func TestEnrichGRPC_PreservesAgentSideMetadataOverPayload(t *testing.T) {
+	svc := newService()
+	payload := buildHeadersFrame(99, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":path", Value: "/wrong.Service/Method"},
+		{Name: "content-type", Value: "application/grpc"},
+	})
+	ev := &nefiv1.TraceEvent{
+		Protocol:     2,
+		PodName:      "grpc-client-abc12-def34",
+		Pid:          100,
+		Fd:           5,
+		GrpcPath:     "/right.Service/Method",
+		GrpcStatus:   -1,
+		GrpcStreamId: 7,
+		LatencyNs:    1234,
+		Payload:      payload,
+	}
+
+	svc.enrichGRPC(ev)
+
+	if ev.GrpcPath != "/right.Service/Method" ||
+		ev.GrpcStatus != -1 ||
+		ev.GrpcStreamId != 7 ||
+		ev.LatencyNs != 1234 {
+		t.Fatalf("agent-side gRPC metadata was modified: %+v", ev)
+	}
+}
+
+func TestEnrichGRPCHeader_PreservesAgentSideMetadataOverPayload(t *testing.T) {
+	svc := newService()
+	ev := &nefiv1.TraceEvent{
+		Protocol:     14,
+		PodName:      "grpc-client-abc12-def34",
+		Pid:          100,
+		Fd:           7,
+		GrpcPath:     "/right.Service/Method",
+		GrpcStatus:   -1,
+		GrpcStreamId: 7,
+		LatencyNs:    1234,
+		Payload:      []byte(":path\x00/wrong.Service/Method\x00"),
+	}
+
+	svc.enrichGRPCHeader(ev)
+
+	if ev.GrpcPath != "/right.Service/Method" ||
+		ev.GrpcStatus != -1 ||
+		ev.GrpcStreamId != 7 ||
+		ev.LatencyNs != 1234 {
+		t.Fatalf("agent-side gRPC header metadata was modified: %+v", ev)
+	}
+}
+
 func TestEnrichHTTP_PreservesAgentSideMetadataWithoutPayload(t *testing.T) {
 	svc := newService()
 	ev := &nefiv1.TraceEvent{
@@ -336,6 +388,26 @@ func TestEnrichHTTP_PreservesAgentSideMetadataWithoutPayload(t *testing.T) {
 	svc.enrichHTTP(ev)
 
 	if ev.HttpMethod != "GET" || ev.HttpPath != "/api" || ev.HttpStatus != 200 ||
+		ev.HttpContentType != "application/json" || ev.LatencyNs != 10_000 {
+		t.Fatalf("agent-side HTTP metadata was modified: %+v", ev)
+	}
+}
+
+func TestEnrichHTTP_PreservesAgentSideMetadataOverPayload(t *testing.T) {
+	svc := newService()
+	ev := &nefiv1.TraceEvent{
+		Protocol:        1,
+		HttpMethod:      "POST",
+		HttpPath:        "/right",
+		HttpStatus:      201,
+		HttpContentType: "application/json",
+		LatencyNs:       10_000,
+		Payload:         []byte("GET /wrong HTTP/1.1\r\nContent-Type: text/plain\r\n\r\n"),
+	}
+
+	svc.enrichHTTP(ev)
+
+	if ev.HttpMethod != "POST" || ev.HttpPath != "/right" || ev.HttpStatus != 201 ||
 		ev.HttpContentType != "application/json" || ev.LatencyNs != 10_000 {
 		t.Fatalf("agent-side HTTP metadata was modified: %+v", ev)
 	}
