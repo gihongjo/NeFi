@@ -288,6 +288,86 @@ func TestFilterSemanticProtocolAttributes(t *testing.T) {
 	if _, ok := nats["body"]; ok {
 		t.Fatalf("nats body should be filtered: %+v", nats)
 	}
+
+	metadataOnlyCases := []struct {
+		name      string
+		protocol  string
+		attrs     map[string]string
+		wantAttrs map[string]string
+		forbidden []string
+	}{
+		{
+			name:     "kafka",
+			protocol: SemanticProtocolKafka,
+			attrs: map[string]string{
+				"api":       "PRODUCE",
+				"direction": "producer",
+				"topic":     "orders",
+				"status":    "OK",
+				"payload":   "secret-record",
+				"key":       "raw-key",
+			},
+			wantAttrs: map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders", "status": "OK"},
+			forbidden: []string{"payload", "key"},
+		},
+		{
+			name:     "amqp",
+			protocol: SemanticProtocolAMQP,
+			attrs: map[string]string{
+				"method":      "PUBLISH",
+				"direction":   "producer",
+				"exchange":    "events",
+				"routing_key": "orders.created",
+				"status":      "ACK",
+				"status_code": "0",
+				"body":        "secret-body",
+				"headers":     "token",
+				"channel":     "1",
+			},
+			wantAttrs: map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created", "status": "ACK", "status_code": "0"},
+			forbidden: []string{"body", "headers", "channel"},
+		},
+		{
+			name:     "mongodb",
+			protocol: SemanticProtocolMongoDB,
+			attrs: map[string]string{
+				"command":    "FIND",
+				"database":   "shop",
+				"collection": "orders",
+				"status":     "OK",
+				"document":   "secret-document",
+				"filter":     "token",
+			},
+			wantAttrs: map[string]string{"command": "FIND", "database": "shop", "collection": "orders", "status": "OK"},
+			forbidden: []string{"document", "filter"},
+		},
+		{
+			name:     "cassandra",
+			protocol: SemanticProtocolCassandra,
+			attrs: map[string]string{
+				"operation": "SELECT",
+				"keyspace":  "shop",
+				"table":     "orders",
+				"status":    "OK",
+				"query":     "SELECT secret",
+			},
+			wantAttrs: map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders", "status": "OK"},
+			forbidden: []string{"query"},
+		},
+	}
+	for _, tc := range metadataOnlyCases {
+		got := FilterSemanticProtocolAttributes(tc.protocol, tc.attrs)
+		for key, want := range tc.wantAttrs {
+			if got[key] != want {
+				t.Fatalf("%s attribute %s = %q, want %q in %+v", tc.name, key, got[key], want, got)
+			}
+		}
+		for _, key := range tc.forbidden {
+			if _, ok := got[key]; ok {
+				t.Fatalf("%s forbidden attribute %s should be filtered: %+v", tc.name, key, got)
+			}
+		}
+	}
 }
 
 func protocolSliceContains(protocols []Protocol, want Protocol) bool {
