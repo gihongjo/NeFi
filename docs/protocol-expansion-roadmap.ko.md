@@ -42,7 +42,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only parser/enricher와 confirm-mode publish latency correlation 구현, 기본 off. 2026-06-18 RabbitMQ live optional smoke와 AMQP overhead gate 통과 | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off. 2026-06-18 NATS live optional smoke와 NATS overhead gate 통과 | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
-| `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off. 2026-06-18 MongoDB live optional smoke와 MongoDB overhead gate 통과 | command, capped database/collection, status, latency |
+| `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off. 2026-06-18 MongoDB live optional smoke, overhead gate, 60초 short soak 통과 | command, capped database/collection, status, latency |
 | `cassandra` | Cassandra CQL QUERY/PREPARE/EXECUTE metadata-only 1차 pipeline, prepared id hash 기반 execute fingerprint correlation, 기본 off. 2026-06-18 synthetic CQL optional smoke와 live Cassandra optional smoke/overhead gate 통과 | operation, query fingerprint 또는 prepared execution marker fallback, capped keyspace/table, status, latency |
 | `tcp` | established socket connection hint | 없음 |
 
@@ -271,6 +271,9 @@ runner는 `enable -> up -> test -> overhead -> optional soak -> down -> disable`
 순서를 사용하고, 중간 단계가 실패해도 protocol demo workload 제거와 semantic flag
 disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassandra-live`로
 선택하며 toggle flag는 Cassandra CQL과 같은 `enable_cassandra_semantic`을 사용한다.
+short soak를 의도한 경우에는 `RUN_SOAK=1`만 사용하지 않고
+`NEFI_SOAK_DURATION_SECONDS=60 RUN_SOAK=1`처럼 duration을 명시한다. duration을
+지정하지 않으면 soak script의 운영 기본값인 1800초가 적용된다.
 모든 선택형 `demo-<protocol>-up` target은 rollout 완료만으로 통과하지 않고
 trafficgen의 protocol별 성공 로그를 기다린다. 이 gate는 smoke 실패가 demo traffic
 미발생인지, BPF event emission/parser/server aggregation 문제인지 먼저 분리하기
@@ -339,6 +342,7 @@ MongoDB 검증도 기본 demo에 포함하지 않고 선택형 MongoDB demo로 �
 - `make demo-mongo-up`으로 plaintext MongoDB server와 `mongodb-trafficgen` raw OP_MSG loop를 추가하고, `mongodb trafficgen command count=` 로그를 기다린다. `mongodb-trafficgen`은 BPF frame inference와 response latency correlation을 검증하기 위해 짧은 BSON `find` command를 같은 socket에서 전송하고, 같은 fd에서 response OP_MSG를 buffered read로 수신한다. 드라이버/쉘이 만드는 압축 frame이나 분할 read에 의존하지 않는다.
 - `make demo-mongo-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_MONGO=1`로 MongoDB command semantic edge, `demo_items` collection detail, latency detail을 요구한다.
 - 2026-06-18 live 재검증에서 `make demo-protocol-validate PROTOCOL=mongo RUN_SOAK=0`가 통과했다. smoke summary에서 `topology_protocol_counts.mongodb=1`, MongoDB latency detail `command=FIND`, `database=nefi`, `collection=demo_items`, `status=OK`, MongoDB overhead `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`을 확인했다.
+- 2026-06-18 short soak 재검증에서 `NEFI_SOAK_DURATION_SECONDS=60 RUN_SOAK=1 make demo-protocol-validate PROTOCOL=mongo`가 통과했다. soak summary는 `status=pass`, restart failure 0, `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`, server `hub_client_drops=0`, `store_subscriber_drops=0`을 보고했다.
 - parser와 agent 단위 테스트는 OP_MSG top-level `$db` database metadata와 collection metadata를 검증하고, filter/update document value가 노출되지 않는지 확인한다.
 - `make demo-mongo-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-mongo-soak`로 drop/reserve failure와 short soak를 확인한다.
 - 검증 후 `make demo-mongo-down`으로 MongoDB demo workload만 제거한다.
