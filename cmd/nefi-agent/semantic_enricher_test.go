@@ -1747,6 +1747,37 @@ func TestSemanticEnricherMongoSkipsUnmatchedResponse(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherMongoSkipsCompressedFrames(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoMongo,
+		653,
+		84,
+		12_000,
+		mongoSemanticHeader(2012, 103, 0, []byte{1, 2, 3, 4}),
+	)
+	reqMD := enricher.enrich(req, "mongo-client-abc12-def34")
+	if reqMD.SemanticProtocol != "" || reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("compressed request metadata = %+v, want empty", reqMD)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMongo,
+		653,
+		84,
+		13_000,
+		mongoSemanticHeader(2012, 203, 103, []byte{1, 2, 3, 4}),
+	)
+	respMD := enricher.enrich(resp, "mongo-client-abc12-def34")
+	if respMD.SemanticProtocol != "" || respMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("compressed response metadata = %+v, want empty", respMD)
+	}
+	if len(enricher.mongoCache) != 0 {
+		t.Fatalf("mongo cache len = %d, want 0", len(enricher.mongoCache))
+	}
+}
+
 func TestSemanticEnricherCQLResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 

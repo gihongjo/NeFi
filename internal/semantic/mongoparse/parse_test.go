@@ -193,13 +193,13 @@ func TestParseOPMsgResponseStatusError(t *testing.T) {
 	}
 }
 
-func TestParseCompressedMarksTruncated(t *testing.T) {
-	msg := Parse(mongoHeader(opCompressed, 3, 0, []byte{1, 2, 3, 4}))
-	if msg == nil {
-		t.Fatal("Parse() = nil")
+func TestParseCompressedFramesAreUnsupported(t *testing.T) {
+	if msg := Parse(mongoHeader(opCompressed, 3, 0, []byte{1, 2, 3, 4})); msg != nil {
+		t.Fatalf("compressed request Parse() = %+v, want nil", msg)
 	}
-	if msg.Operation != "COMPRESSED" || !msg.Truncated {
-		t.Fatalf("message = %+v", msg)
+
+	if msg := Parse(mongoHeader(opCompressed, 4, 3, []byte{1, 2, 3, 4})); msg != nil {
+		t.Fatalf("compressed response Parse() = %+v, want nil", msg)
 	}
 }
 

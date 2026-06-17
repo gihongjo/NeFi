@@ -77,7 +77,7 @@ func Parse(payload []byte) *Message {
 	case opQuery:
 		msg = parseOPQuery(payload[mongoHeaderLen:end], truncated)
 	case opCompressed:
-		msg = &Message{Operation: "COMPRESSED", Resource: "command:COMPRESSED", Command: "COMPRESSED", Status: statusObserved, Truncated: true}
+		return nil
 	default:
 		return nil
 	}
@@ -217,8 +217,10 @@ func responseStatus(opcode int32, body []byte) (status string, statusCode int32,
 	switch opcode {
 	case opMsg:
 		return opMsgResponseStatus(body)
-	case opReply, opCompressed:
+	case opReply:
 		return statusOK, 0, false, true, false
+	case opCompressed:
+		return "", 0, false, false, true
 	default:
 		return "", 0, false, false, false
 	}

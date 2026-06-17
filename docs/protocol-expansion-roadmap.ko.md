@@ -158,7 +158,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 | Kafka | api key, topic, producer/consumer 방향, error code, latency | record payload, key/value | workload -> broker edge 우선. topic virtual node는 후순위 | correlation id, batching, topic cardinality |
 | AMQP | publish/deliver/return/close/ack/nack, exchange, queue/routing key redacted, error status, confirm-mode publish latency | message body, headers 원문, reply-text 원문 | workload -> broker edge와 queue/exchange/error/latency summary | frame 분할, routing metadata 민감도, confirm correlation |
 | NATS | publish/subscribe/message/request, subject/reply-to redacted, OK/error status, latency | message body | workload -> broker edge와 subject/status summary | subject cardinality, request-reply correlation |
-| MongoDB | command, database, collection, status/error, latency | document body, filter/update document | workload -> mongodb edge detail에 command/status/latency summary | OP_MSG section parsing, responseTo correlation, compression |
+| MongoDB | command, database, collection, status/error, latency | document body, filter/update document | workload -> mongodb edge detail에 command/status/latency summary | OP_MSG section parsing, responseTo correlation, OP_COMPRESSED는 decompression 지원 전까지 TCP-only fallback |
 | Cassandra | operation, keyspace/table 추정, status/error, latency | CQL 원문, bind value | workload -> cassandra edge detail에 operation summary | binary frame, prepared statement |
 
 ## TLS 확장
