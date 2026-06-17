@@ -1024,6 +1024,53 @@ func TestSemanticEnricherPostgreSQLResponseLatency(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherPostgreSQLMalformedResponseDoesNotPopRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "postgres-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoPgSQL,
+		600,
+		31,
+		3_000,
+		pgSemanticMessage('Q', []byte("SELECT * FROM accounts WHERE id = 1\x00")),
+	)
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL {
+		t.Fatalf("request metadata = %+v, want postgres request", reqMD)
+	}
+
+	malformed := dataEventWithPayload(
+		model.ProtoPgSQL,
+		600,
+		31,
+		4_000,
+		pgSemanticMessage('C', []byte("SELECT 1")),
+	)
+	malformedMD := enricher.enrich(malformed, pod)
+	if malformedMD.SemanticProtocol != "" || malformedMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("malformed response metadata = %+v, want empty", malformedMD)
+	}
+	key := semanticSQLKey{podName: pod, pid: 600, fd: 31, protocol: model.ProtoPgSQL}
+	if pending := len(enricher.sqlCache[key]); pending != 1 {
+		t.Fatalf("pending postgres requests = %d, want 1", pending)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoPgSQL,
+		600,
+		31,
+		8_000,
+		pgSemanticMessage('C', []byte("SELECT 1\x00")),
+	)
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
 func TestSemanticEnricherPostgreSQLErrorResponse(t *testing.T) {
 	enricher := newSemanticEnricher()
 

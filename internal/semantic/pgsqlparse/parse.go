@@ -91,11 +91,14 @@ func parseResponse(payload []byte) *Response {
 		body := payload[off+pgMessageHeaderLen : end]
 		switch typ {
 		case 'C':
+			if !validCommandComplete(body) {
+				return nil
+			}
 			return &Response{Status: "OK", Truncated: truncated}
 		case 'E':
-			status := sqlState(body)
-			if status == "" {
-				status = "ERROR"
+			status, ok := sqlState(body)
+			if !ok {
+				return nil
 			}
 			return &Response{Status: status, StatusCode: 1, Error: true, Truncated: truncated}
 		}
@@ -107,24 +110,30 @@ func parseResponse(payload []byte) *Response {
 	return nil
 }
 
-func sqlState(body []byte) string {
+func validCommandComplete(body []byte) bool {
+	return len(body) > 1 && body[len(body)-1] == 0
+}
+
+func sqlState(body []byte) (string, bool) {
+	state := ""
 	for i := 0; i < len(body); {
 		fieldType := body[i]
 		i++
 		if fieldType == 0 {
-			return ""
+			return state, state != ""
 		}
 		start := i
 		for i < len(body) && body[i] != 0 {
 			i++
 		}
-		value := string(body[start:i])
-		if i < len(body) {
-			i++
+		if i >= len(body) {
+			return "", false
 		}
+		value := string(body[start:i])
+		i++
 		if fieldType == 'C' {
-			return value
+			state = value
 		}
 	}
-	return ""
+	return "", false
 }

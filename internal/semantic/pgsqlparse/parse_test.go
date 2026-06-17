@@ -53,6 +53,23 @@ func TestParseErrorResponseSQLState(t *testing.T) {
 	}
 }
 
+func TestParseRejectsMalformedResponses(t *testing.T) {
+	cases := map[string][]byte{
+		"empty command complete":          pgMessage('C', nil),
+		"unterminated command complete":   pgMessage('C', []byte("SELECT 1")),
+		"empty command complete tag":      pgMessage('C', []byte("\x00")),
+		"unterminated error field":        pgMessage('E', []byte("C23505")),
+		"missing final error terminator":  pgMessage('E', []byte("C23505\x00")),
+		"missing error sqlstate":          pgMessage('E', []byte("SERROR\x00\x00")),
+		"empty error response field list": pgMessage('E', []byte("\x00")),
+	}
+	for name, payload := range cases {
+		if msg := Parse(payload); msg != nil {
+			t.Fatalf("%s: Parse() = %+v, want nil", name, msg)
+		}
+	}
+}
+
 func TestParseSkipsEmptyQueryResponse(t *testing.T) {
 	if msg := Parse(pgMessage('I', nil)); msg != nil {
 		t.Fatalf("Parse() = %+v, want nil", msg)
