@@ -94,6 +94,18 @@ func TestParseResultResponse(t *testing.T) {
 	}
 }
 
+func TestParseRejectsShortResultResponse(t *testing.T) {
+	for name, body := range map[string][]byte{
+		"empty": nil,
+		"short": {0, 0, 0},
+	} {
+		msg := Parse(cqlFrame(true, 7, opResult, body))
+		if msg != nil {
+			t.Fatalf("%s: Parse() = %+v, want nil", name, msg)
+		}
+	}
+}
+
 func TestParseErrorResponse(t *testing.T) {
 	msg := Parse(cqlFrame(true, 7, opError, []byte{0, 0, 0x10, 0x00}))
 	if msg == nil || msg.Response == nil {
