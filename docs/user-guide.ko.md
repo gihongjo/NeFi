@@ -189,8 +189,8 @@ make demo-sql-down
 정상 기준:
 
 - 선택한 protocol label이 `/api/v1/topology` edge의 `protocols[]`에 나타난다.
-- `/api/v1/topology/edge/latency`에 operation/resource/status/latency summary가 나타난다.
-- SQL 원문, message body, Redis value, Kafka payload/key/value, AMQP/NATS body, MongoDB document, Cassandra CQL 원문은 `/api/v1/events`, `/ws`, UI detail에 노출되지 않는다.
+- `/api/v1/topology/edge/latency`에 operation/resource/status/latency summary와 protocol별 allowlist metadata(`methods[].attributes`)가 나타난다.
+- SQL 원문, message body, Redis value, Kafka payload/key/value, AMQP/NATS body, MongoDB document/filter, Cassandra CQL 원문은 `/api/v1/events`, `/ws`, UI detail에 노출되지 않는다.
 - protocol별 `*-overhead`와 짧은 `NEFI_SOAK_DURATION_SECONDS=60 make <protocol>-soak`에서 drop/reserve failure delta가 0이다.
 
 AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlation을
@@ -424,7 +424,7 @@ make demo-overhead
 
 - 기본 관측 범위는 모든 application namespace다.
 - system/CNI namespace와 핵심 프로세스 제외 정책은 유지한다.
-- HTTP, gRPC, DNS, Redis는 기본 semantic path이고, SQL/Kafka/AMQP/NATS/MongoDB/Cassandra CQL은 canary opt-in으로 검증한 뒤 확장한다.
+- HTTP, gRPC, DNS, Redis는 기본 semantic path이고, SQL/Kafka/AMQP/NATS/MongoDB/Cassandra CQL은 metadata-only canary opt-in으로 검증한 뒤 확장한다.
 - gRPC method/status/latency는 opt-in workload에서만 기대한다.
 - `nefi-server:8080`은 사람이 보는 읽기 경로다.
 - `nefi-collector:9090`은 agent write 경로이며 외부 노출하지 않는다.

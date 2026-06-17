@@ -96,9 +96,9 @@ agent ConfigMap:
 원칙:
 
 - raw payload, message body, query 원문, document 원문, bind value, key/value는 agent 밖으로 보내지 않는다.
-- SQL/CQL은 query fingerprint와 operation만 보낸다.
-- Kafka/AMQP/NATS/Redis는 topic, queue, subject, command 같은 metadata만 cap을 적용해 보낸다.
-- MongoDB는 command와 namespace metadata만 보낸다.
+- SQL/CQL은 query fingerprint와 operation을 보내며, Cassandra CQL은 추정 가능한 keyspace/table metadata만 cap을 적용해 추가한다.
+- Kafka/AMQP/NATS/Redis는 topic, routing key, queue, subject, command, producer/consumer direction 같은 metadata만 cap을 적용해 보낸다.
+- MongoDB는 command와 capped database/collection metadata만 보낸다.
 - protocol flag는 ConfigMap에 boolean 문자열 `true` 또는 `false`로 둔다. `make deploy-verify`가 key, args, boolean 형식을 확인한다.
 
 canary 절차:

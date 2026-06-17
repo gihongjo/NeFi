@@ -289,7 +289,7 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 정상 기준:
 
 - 선택한 protocol label이 `/api/v1/topology` edge의 `protocols[]`에 나타난다.
-- `/api/v1/topology/edge/latency`에 protocol별 operation/resource summary가 나타난다.
+- `/api/v1/topology/edge/latency`에 protocol별 operation/resource summary와 allowlist metadata(`methods[].attributes`)가 나타난다.
 - `/api/v1/events`와 `/ws`에 raw `payload` 필드, SQL 원문, message body, MongoDB document, Cassandra CQL 원문이 노출되지 않는다.
 - protocol별 `*-overhead`와 짧은 `*-soak`에서 drop/reserve failure delta가 0이다.
 
@@ -302,6 +302,7 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 - SQL/CQL에서 query 원문이 보이면 즉시 사용을 중단하고 redaction/fingerprint 경로를 수정한다.
 - Kafka, AMQP, NATS에서 payload, key/value, header, body가 보이면 사용을 중단한다.
 - MongoDB에서 document/filter/update body가 보이면 사용을 중단한다.
+- latency detail이나 UI의 `methods[].attributes`에 `document`, `query`, `payload`, `body`, `key_value` 같은 금지 필드가 보이면 사용을 중단하고 server allowlist와 parser metadata 생성을 함께 수정한다.
 - AMQP Basic.Return, Channel.Close, Connection.Close는 error status만 노출한다. reply-text 원문이 보이면 사용을 중단하고 parser redaction 경로를 수정한다.
 - AMQP publish latency는 Confirm.Select가 관측된 channel에서 Basic.Publish와 Basic.Ack/Basic.Nack을 매칭해 계산한다. edge는 있는데 latency가 0이면 publisher confirm mode가 켜졌는지와 Ack/Nack frame이 AMQP로 분류되는지 확인한다.
 - NATS request latency는 `PUB subject reply-to`와 같은 연결의 reply subject `MSG`를 매칭해 계산한다. edge는 있는데 latency가 0이면 trafficgen/responder가 reply `MSG`를 만들고 있는지와 `enable_nats_semantic` 설정을 함께 확인한다.

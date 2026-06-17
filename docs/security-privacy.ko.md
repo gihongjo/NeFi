@@ -34,9 +34,9 @@ REST API와 WebSocket에서 허용되는 정보:
 - DNS qtype, capped/redacted query name, rcode
 - Redis command, redacted key shape, OK/ERR status
 - SQL operation, non-reversible query fingerprint, SQLSTATE/error code
-- Kafka api key, capped topic, error code
-- AMQP exchange/routing key, NATS subject/queue, protocol command/status
-- MongoDB command/collection, Cassandra operation/query fingerprint/status
+- Kafka api key, capped topic, producer/consumer direction, error code
+- AMQP exchange/routing key, NATS subject/queue, producer/consumer direction, protocol command/status
+- MongoDB command/database/collection, Cassandra operation/query fingerprint/keyspace/table/status
 - latency, success/error aggregate
 - agent/server drop, BPF reserve failure, gRPC attach 상태
 
@@ -69,9 +69,9 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 - DNS query name도 tenant, internal service, account fragment를 포함할 수 있으므로 cap/redaction 정책을 유지한다.
 - Redis command는 허용하지만 key/resource는 shape만 표시하고 value는 전송하지 않는다.
 - SQL semantic은 기본 off이며, 켜더라도 query 원문이 아닌 hash fingerprint만 전송한다.
-- Kafka semantic은 기본 off이며, 켜더라도 topic은 길이 제한/문자 제한 후 표시하고 record payload/key/value는 전송하지 않는다.
-- AMQP/NATS semantic은 기본 off이며, 켜더라도 routing key/subject는 길이 제한/문자 제한 후 표시하고 message body는 전송하지 않는다.
-- MongoDB/Cassandra semantic은 기본 off이며, MongoDB는 command/collection만, Cassandra는 CQL hash fingerprint만 전송한다.
+- Kafka semantic은 기본 off이며, 켜더라도 topic과 producer/consumer direction은 길이 제한/문자 제한 후 표시하고 record payload/key/value는 전송하지 않는다.
+- AMQP/NATS semantic은 기본 off이며, 켜더라도 routing key/subject/queue와 producer/consumer direction은 길이 제한/문자 제한 후 표시하고 message body는 전송하지 않는다.
+- MongoDB/Cassandra semantic은 기본 off이며, MongoDB는 command/database/collection만, Cassandra는 CQL hash fingerprint/keyspace/table/status만 전송한다.
 - topology metadata는 organization 내부 구조를 드러낸다.
 - 로그에 payload를 출력하는 `--log-payload=true`는 운영에서 사용하지 않는다.
 - parser 회귀 확인을 위한 `--send-payload=true`는 canary/debug에서만 짧게 사용하고, 결과 공유 전에 payload 포함 여부를 확인한다.

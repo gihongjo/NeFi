@@ -193,6 +193,7 @@ const latencyByEdge = {
         protocol: 'dns',
         method: 'A',
         path: 'svc.cluster.local',
+        attributes: { qtype: 'A', rcode: 'NOERROR' },
         total: 5,
         success: 5,
         error: 0,
@@ -204,6 +205,7 @@ const latencyByEdge = {
         protocol: 'dns',
         method: 'AAAA',
         path: 'api.internal.example...',
+        attributes: { qtype: 'AAAA', rcode: 'NXDOMAIN', truncated: 'true' },
         total: 2,
         success: 1,
         error: 1,
@@ -235,6 +237,7 @@ const latencyByEdge = {
         protocol: 'postgresql',
         method: 'SELECT',
         path: 'query:pg-3f2a91',
+        attributes: { operation: 'SELECT', status: 'OK' },
         total: 3,
         success: 3,
         error: 0,
@@ -246,6 +249,7 @@ const latencyByEdge = {
         protocol: 'postgresql',
         method: 'INSERT',
         path: 'query:pg-91c2a4',
+        attributes: { operation: 'INSERT', status: 'OK' },
         total: 2,
         success: 2,
         error: 0,
@@ -400,6 +404,9 @@ async function main() {
     assert.match(dnsDetailText, /Query \/ Name/);
     assert.match(dnsDetailText, /svc\.cluster\.local/);
     assert.match(dnsDetailText, /api\.internal\.example\.\.\./);
+    assert.match(dnsDetailText, /qtype=A/);
+    assert.match(dnsDetailText, /rcode=NOERROR/);
+    assert.match(dnsDetailText, /truncated=true/);
 
     const sqlText = await selectEdgePanelText(page, 'nefi-demo/db-client->nefi-demo/postgres');
     assert.match(sqlText, /SQL/);
@@ -410,6 +417,8 @@ async function main() {
     const sqlDetailText = await page.locator('[data-testid="topology-edge-panel"]').innerText();
     assert.match(sqlDetailText, /Operation \/ Fingerprint/);
     assert.match(sqlDetailText, /query:pg-3f2a91/);
+    assert.match(sqlDetailText, /operation=SELECT/);
+    assert.match(sqlDetailText, /status=OK/);
     assert.doesNotMatch(sqlDetailText, /SELECT \* FROM/);
 
     const tcpOnlyText = await selectEdgePanelText(page, 'nefi-demo/client->10.0.0.15');
