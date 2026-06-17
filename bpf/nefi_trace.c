@@ -27,7 +27,6 @@ typedef short          s16;
 
 #define MAX_MSG_SIZE 4096
 #define PROBE_BUF_SIZE 64
-#define MAX_IOVEC_COPY 4
 #define AF_INET 2
 
 #define EVENT_STAT_MAIN_SUBMITTED       0
@@ -130,14 +129,7 @@ _Static_assert(__builtin_offsetof(struct data_event_t, msg) == 47, "data_event_t
 
 struct args_t {
 	u64 buf; // userspace buffer pointer
-	u64 iov; // userspace struct iovec pointer for scatter-gather I/O
 	u32 fd;
-	u32 iovcnt;
-};
-
-struct user_iovec_t {
-	u64 iov_base;
-	u64 iov_len;
 };
 
 // Per-connection remote endpoint info (populated on accept/connect).
@@ -842,107 +834,9 @@ static __always_inline struct infer_result_t infer_protocol(
 	return r;
 }
 
-static __always_inline u32 copy_iovecs_probe(char *dst, u64 iov_ptr,
-					     u32 iovcnt, u32 target)
-{
-	if (!dst || !iov_ptr)
-		return 0;
-
-	if (target > PROBE_BUF_SIZE - 1)
-		target = PROBE_BUF_SIZE - 1;
-	target &= (PROBE_BUF_SIZE - 1);
-
-	struct user_iovec_t iov0 = {};
-	struct user_iovec_t iov1 = {};
-	struct user_iovec_t iov2 = {};
-	struct user_iovec_t iov3 = {};
-
-	if (iovcnt > 0)
-		bpf_probe_read_user(&iov0, sizeof(iov0), (void *)iov_ptr);
-	if (target == 0)
-		return 0;
-	if (iov0.iov_base && iov0.iov_len >= (u64)target) {
-		bpf_probe_read_user(dst, target, (void *)iov0.iov_base);
-		dst[target] = 0;
-		return target;
-	}
-	if (iovcnt > 1)
-		bpf_probe_read_user(&iov1, sizeof(iov1),
-				    (void *)(iov_ptr + sizeof(iov0)));
-	if (iovcnt > 2)
-		bpf_probe_read_user(&iov2, sizeof(iov2),
-				    (void *)(iov_ptr + 2 * sizeof(iov0)));
-	if (iovcnt > 3)
-		bpf_probe_read_user(&iov3, sizeof(iov3),
-				    (void *)(iov_ptr + 3 * sizeof(iov0)));
-
-	u32 remaining = target;
-	u32 len0 = 0;
-	u32 len1 = 0;
-	u32 len2 = 0;
-	u32 len3 = 0;
-
-	if (iov0.iov_base && remaining > 0) {
-		len0 = remaining;
-		if (iov0.iov_len < (u64)remaining)
-			len0 = (u32)iov0.iov_len;
-		len0 &= (PROBE_BUF_SIZE - 1);
-		remaining -= len0;
-	}
-	if (iov1.iov_base && remaining > 0) {
-		len1 = remaining;
-		if (iov1.iov_len < (u64)remaining)
-			len1 = (u32)iov1.iov_len;
-		len1 &= (PROBE_BUF_SIZE - 1);
-		remaining -= len1;
-	}
-	if (iov2.iov_base && remaining > 0) {
-		len2 = remaining;
-		if (iov2.iov_len < (u64)remaining)
-			len2 = (u32)iov2.iov_len;
-		len2 &= (PROBE_BUF_SIZE - 1);
-		remaining -= len2;
-	}
-	if (iov3.iov_base && remaining > 0) {
-		len3 = remaining;
-		if (iov3.iov_len < (u64)remaining)
-			len3 = (u32)iov3.iov_len;
-		len3 &= (PROBE_BUF_SIZE - 1);
-		remaining -= len3;
-	}
-
-	u32 total = target - remaining;
-	total &= (PROBE_BUF_SIZE - 1);
-	u32 len01 = len0 + len1;
-	u32 len012 = len01 + len2;
-
-#pragma unroll
-	for (int i = 0; i < PROBE_BUF_SIZE - 1; i++) {
-		if ((u32)i >= total)
-			continue;
-
-		u64 src = 0;
-		if ((u32)i < len0) {
-			src = iov0.iov_base + (u32)i;
-		} else if ((u32)i < len01) {
-			src = iov1.iov_base + ((u32)i - len0);
-		} else if ((u32)i < len012) {
-			src = iov2.iov_base + ((u32)i - len01);
-		} else {
-			src = iov3.iov_base + ((u32)i - len012);
-		}
-		if (src)
-			bpf_probe_read_user(&dst[i], 1, (void *)src);
-	}
-
-	if (total < PROBE_BUF_SIZE)
-		dst[total] = 0;
-	return total;
-}
-
 // ─── Emit helper ────────────────────────────────────────────────
 
-static __always_inline int emit_event_linear(struct args_t *a, long bytes, u8 direction)
+static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction)
 {
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
@@ -1039,103 +933,6 @@ static __always_inline int emit_event_linear(struct args_t *a, long bytes, u8 di
 		copy = MAX_MSG_SIZE - 1;
 	copy &= (MAX_MSG_SIZE - 1);
 	bpf_probe_read_user(&event->msg, copy + 1, (void *)a->buf);
-
-	inc_event_stat(EVENT_STAT_MAIN_SUBMITTED);
-	bpf_ringbuf_submit(event, 0);
-	return 0;
-}
-
-static __always_inline int emit_event_iov(struct args_t *a, long bytes, u8 direction)
-{
-	u64 id  = bpf_get_current_pid_tgid();
-	u32 pid = id >> 32;
-	if (!is_allowed_target(pid))
-		return 0;
-
-	u64 conn_key = ((u64)pid << 32) | (u32)a->fd;
-	u64 proto_mask = enabled_protocol_mask();
-	if (proto_mask == 0)
-		return 0;
-
-	char probe[PROBE_BUF_SIZE];
-	__builtin_memset(probe, 0, PROBE_BUF_SIZE);
-	u32 probe_len = (u32)bytes;
-	if (probe_len >= PROBE_BUF_SIZE)
-		probe_len = PROBE_BUF_SIZE - 1;
-	probe_len &= (PROBE_BUF_SIZE - 1);
-	probe_len = copy_iovecs_probe(probe, a->iov, a->iovcnt, probe_len);
-
-	struct conn_state_t *cs = bpf_map_lookup_elem(&conn_state, &conn_key);
-
-	u8 proto;
-	u8 mtype;
-
-	if (cs && cs->protocol != PROTO_UNKNOWN) {
-		proto = cs->protocol;
-		mtype = MSG_UNKNOWN;
-	} else {
-		struct infer_result_t r = infer_protocol(probe, probe_len, cs, proto_mask);
-		proto = r.protocol;
-		mtype = r.msg_type;
-
-		if (r.protocol != PROTO_UNKNOWN) {
-			struct conn_state_t new_cs = {};
-			new_cs.protocol = r.protocol;
-			bpf_map_update_elem(&conn_state, &conn_key, &new_cs, BPF_ANY);
-		}
-	}
-
-	if (probe_len == 4 && cs == 0 &&
-	    (protocol_enabled(proto_mask, PROTO_MYSQL) ||
-	     protocol_enabled(proto_mask, PROTO_KAFKA))) {
-		struct conn_state_t new_cs = {};
-		new_cs.prev_count = 4;
-		new_cs.prev_buf[0] = probe[0];
-		new_cs.prev_buf[1] = probe[1];
-		new_cs.prev_buf[2] = probe[2];
-		new_cs.prev_buf[3] = probe[3];
-		bpf_map_update_elem(&conn_state, &conn_key, &new_cs, BPF_ANY);
-	} else if (cs) {
-		struct conn_state_t new_cs = {};
-		new_cs.protocol = proto;
-		new_cs.prev_count = 0;
-		bpf_map_update_elem(&conn_state, &conn_key, &new_cs, BPF_ANY);
-	}
-
-	if (proto == PROTO_UNKNOWN)
-		return 0;
-	if (!protocol_enabled(proto_mask, proto))
-		return 0;
-
-	struct data_event_t *event = bpf_ringbuf_reserve(&events, sizeof(*event), 0);
-	if (!event) {
-		inc_event_stat(EVENT_STAT_MAIN_RESERVE_FAILED);
-		return 0;
-	}
-
-	event->timestamp_ns = bpf_ktime_get_ns();
-	event->pid       = pid;
-	event->fd        = a->fd;
-	event->direction = direction;
-	event->msg_size  = (u32)bytes;
-	event->protocol  = proto;
-	event->msg_type  = mtype;
-	bpf_get_current_comm(&event->comm, sizeof(event->comm));
-
-	struct conn_info_t *ci = bpf_map_lookup_elem(&conn_info, &conn_key);
-	if (ci) {
-		event->remote_ip   = ci->remote_ip;
-		event->remote_port = ci->remote_port;
-	} else {
-		event->remote_ip   = 0;
-		event->remote_port = 0;
-	}
-	event->_pad = 0;
-
-	event->msg_size = probe_len;
-#pragma unroll
-	for (int i = 0; i < PROBE_BUF_SIZE; i++)
-		event->msg[i] = probe[i];
 
 	inc_event_stat(EVENT_STAT_MAIN_SUBMITTED);
 	bpf_ringbuf_submit(event, 0);
@@ -1341,7 +1138,7 @@ int tp_sys_exit_write(struct trace_event_raw_sys_exit *ctx)
 	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
-			emit_event_linear(a, ret, 0);
+			emit_event(a, ret, 0);
 	}
 
 	bpf_map_delete_elem(&active_send_args, &id);
@@ -1386,7 +1183,7 @@ int tp_sys_exit_read(struct trace_event_raw_sys_exit *ctx)
 	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
-			emit_event_linear(a, ret, 1);
+			emit_event(a, ret, 1);
 	}
 
 	bpf_map_delete_elem(&active_recv_args, &id);
@@ -1428,7 +1225,7 @@ int tp_sys_exit_sendto(struct trace_event_raw_sys_exit *ctx)
 	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
-			emit_event_linear(a, ret, 0);
+			emit_event(a, ret, 0);
 	}
 
 	bpf_map_delete_elem(&active_send_args, &id);
@@ -1437,8 +1234,7 @@ int tp_sys_exit_sendto(struct trace_event_raw_sys_exit *ctx)
 
 // ─── sendmsg ────────────────────────────────────────────────────
 // libcurl and some runtimes use sendmsg() instead of write()/sendto().
-// We capture a short prefix across msg_iov entries to support framed protocols
-// whose header/payload/end marker are split across scatter-gather buffers.
+// We capture msg_iov[0].iov_base from struct msghdr.
 
 SEC("tracepoint/syscalls/sys_enter_sendmsg")
 int tp_sys_enter_sendmsg(struct trace_event_raw_sys_enter *ctx)
@@ -1460,16 +1256,17 @@ int tp_sys_enter_sendmsg(struct trace_event_raw_sys_enter *ctx)
 	u64 msghdr_ptr = ctx->args[1];
 	u64 iov_ptr    = 0;
 	bpf_probe_read_user(&iov_ptr, sizeof(iov_ptr),
-		                    (void *)(msghdr_ptr + 16));
+	                    (void *)(msghdr_ptr + 16));
 	if (!iov_ptr)
 		return 0;
-	u64 iovcnt = 0;
-	bpf_probe_read_user(&iovcnt, sizeof(iovcnt),
-			    (void *)(msghdr_ptr + 24));
+
+	u64 buf = 0;
+	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
+	if (!buf)
+		return 0;
 
 	struct args_t a = {};
-	a.iov = iov_ptr;
-	a.iovcnt = (u32)iovcnt;
+	a.buf = buf;
 	a.fd  = (u32)fd;
 	bpf_map_update_elem(&active_send_args, &id, &a, BPF_ANY);
 	return 0;
@@ -1487,7 +1284,7 @@ int tp_sys_exit_sendmsg(struct trace_event_raw_sys_exit *ctx)
 	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
-			emit_event_iov(a, ret, 0);
+			emit_event(a, ret, 0);
 	}
 
 	bpf_map_delete_elem(&active_send_args, &id);
@@ -1529,7 +1326,7 @@ int tp_sys_exit_recvfrom(struct trace_event_raw_sys_exit *ctx)
 	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
-			emit_event_linear(a, ret, 1);
+			emit_event(a, ret, 1);
 	}
 
 	bpf_map_delete_elem(&active_recv_args, &id);
@@ -1564,19 +1361,22 @@ int tp_sys_enter_recvmsg(struct trace_event_raw_sys_enter *ctx)
 	if (!bpf_map_lookup_elem(&socket_fds, &sock_key))
 		return 0;
 
+	// Read msg_iov pointer from msghdr at offset 16.
 	u64 msghdr_ptr = ctx->args[1];
 	u64 iov_ptr    = 0;
 	bpf_probe_read_user(&iov_ptr, sizeof(iov_ptr),
-		                    (void *)(msghdr_ptr + 16));
+	                    (void *)(msghdr_ptr + 16));
 	if (!iov_ptr)
 		return 0;
-	u64 iovcnt = 0;
-	bpf_probe_read_user(&iovcnt, sizeof(iovcnt),
-			    (void *)(msghdr_ptr + 24));
+
+	// Read iov_base (first iovec, offset 0).
+	u64 buf = 0;
+	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
+	if (!buf)
+		return 0;
 
 	struct args_t a = {};
-	a.iov = iov_ptr;
-	a.iovcnt = (u32)iovcnt;
+	a.buf = buf;
 	a.fd  = (u32)fd;
 	bpf_map_update_elem(&active_recv_args, &id, &a, BPF_ANY);
 	return 0;
@@ -1594,7 +1394,7 @@ int tp_sys_exit_recvmsg(struct trace_event_raw_sys_exit *ctx)
 	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
-			emit_event_iov(a, ret, 1);
+			emit_event(a, ret, 1);
 	}
 
 	bpf_map_delete_elem(&active_recv_args, &id);
@@ -1602,8 +1402,8 @@ int tp_sys_exit_recvmsg(struct trace_event_raw_sys_exit *ctx)
 }
 
 // ─── writev ─────────────────────────────────────────────────────
-// Some runtimes use writev() for socket writes. Capture a short prefix across
-// iovec entries so binary frame parsers see a contiguous header and body.
+// Some HTTP clients use writev() for request headers/body.
+// We capture iovec[0].iov_base as the buffer pointer.
 
 SEC("tracepoint/syscalls/sys_enter_writev")
 int tp_sys_enter_writev(struct trace_event_raw_sys_enter *ctx)
@@ -1623,12 +1423,13 @@ int tp_sys_enter_writev(struct trace_event_raw_sys_enter *ctx)
 		return 0;
 
 	u64 iov_ptr = ctx->args[1];
-	if (!iov_ptr)
+	u64 buf     = 0;
+	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
+	if (!buf)
 		return 0;
 
 	struct args_t a = {};
-	a.iov = iov_ptr;
-	a.iovcnt = (u32)ctx->args[2];
+	a.buf = buf;
 	a.fd  = (u32)fd;
 	bpf_map_update_elem(&active_send_args, &id, &a, BPF_ANY);
 	return 0;
@@ -1646,7 +1447,7 @@ int tp_sys_exit_writev(struct trace_event_raw_sys_exit *ctx)
 	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
-			emit_event_iov(a, ret, 0);
+			emit_event(a, ret, 0);
 	}
 
 	bpf_map_delete_elem(&active_send_args, &id);
@@ -1655,7 +1456,7 @@ int tp_sys_exit_writev(struct trace_event_raw_sys_exit *ctx)
 
 // ─── readv ───────────────────────────────────────────────────────
 // Java NIO may use readv() (scatter-gather read) for socket I/O.
-// Capture a short prefix across iovec entries.
+// We capture iovec[0].iov_base as the buffer pointer.
 
 SEC("tracepoint/syscalls/sys_enter_readv")
 int tp_sys_enter_readv(struct trace_event_raw_sys_enter *ctx)
@@ -1674,13 +1475,15 @@ int tp_sys_enter_readv(struct trace_event_raw_sys_enter *ctx)
 	if (!bpf_map_lookup_elem(&socket_fds, &sock_key))
 		return 0;
 
+	// iovec[0].iov_base is at offset 0 of the first iovec.
 	u64 iov_ptr = ctx->args[1];
-	if (!iov_ptr)
+	u64 buf     = 0;
+	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
+	if (!buf)
 		return 0;
 
 	struct args_t a = {};
-	a.iov = iov_ptr;
-	a.iovcnt = (u32)ctx->args[2];
+	a.buf = buf;
 	a.fd  = (u32)fd;
 	bpf_map_update_elem(&active_recv_args, &id, &a, BPF_ANY);
 	return 0;
@@ -1698,7 +1501,7 @@ int tp_sys_exit_readv(struct trace_event_raw_sys_exit *ctx)
 	if (is_allowed_target(pid)) {
 		long ret = ctx->ret;
 		if (ret > 0)
-			emit_event_iov(a, ret, 1);
+			emit_event(a, ret, 1);
 	}
 
 	bpf_map_delete_elem(&active_recv_args, &id);
