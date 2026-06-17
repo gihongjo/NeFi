@@ -8,6 +8,7 @@ import (
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
 	"github.com/gihongjo/nefi/internal/model"
+	"github.com/gihongjo/nefi/internal/server/aggregator"
 	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 )
 
@@ -65,6 +66,47 @@ func TestBroadcastDropWithoutMetricsDoesNotPanic(t *testing.T) {
 	}
 
 	h.broadcast([]byte("drop me"))
+}
+
+func TestMarshalStatsIncludesEndpointProtocol(t *testing.T) {
+	data, err := marshalStats([]aggregator.EndpointStat{
+		{
+			Namespace:    "ns",
+			WorkloadName: "client",
+			PodName:      "client-abcdef123-abcde",
+			Protocol:     model.SemanticProtocolRedis,
+			Method:       "GET",
+			Path:         "/shared",
+			Total:        1,
+			Success:      1,
+			SuccessRate:  100,
+			AvgLatencyMs: 20,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal stats: %v", err)
+	}
+
+	var stats WsStats
+	if err := json.Unmarshal(data, &stats); err != nil {
+		t.Fatalf("unmarshal stats: %v", err)
+	}
+	if stats.Type != "stats" || stats.WindowSec != aggregator.DefaultWindowSec {
+		t.Fatalf("stats envelope = %+v", stats)
+	}
+	if len(stats.Endpoints) != 1 {
+		t.Fatalf("endpoints = %+v, want 1", stats.Endpoints)
+	}
+	endpoint := stats.Endpoints[0]
+	if endpoint.Protocol != model.SemanticProtocolRedis ||
+		endpoint.Method != "GET" ||
+		endpoint.Path != "/shared" ||
+		endpoint.AvgLatencyMs != 20 {
+		t.Fatalf("endpoint stats = %+v", endpoint)
+	}
+	if !strings.Contains(string(data), `"protocol":"redis"`) {
+		t.Fatalf("stats JSON did not include endpoint protocol: %s", string(data))
+	}
 }
 
 func TestMarshalEventDoesNotExposePayload(t *testing.T) {
