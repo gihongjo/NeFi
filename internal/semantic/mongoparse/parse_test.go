@@ -193,6 +193,16 @@ func TestParseOPMsgResponseStatusError(t *testing.T) {
 	}
 }
 
+func TestParseOPReplyResponseStatusOK(t *testing.T) {
+	msg := Parse(mongoHeader(opReply, 10, 7, make([]byte, opReplyMinBodyLen)))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if !msg.IsResponse || msg.ResponseTo != 7 || msg.Status != statusOK || msg.Error {
+		t.Fatalf("response = %+v", msg)
+	}
+}
+
 func TestParseCompressedFramesAreUnsupported(t *testing.T) {
 	if msg := Parse(mongoHeader(opCompressed, 3, 0, []byte{1, 2, 3, 4})); msg != nil {
 		t.Fatalf("compressed request Parse() = %+v, want nil", msg)
@@ -248,5 +258,11 @@ func TestParseRejectsMalformedOPMsgResponse(t *testing.T) {
 	body = append(body, 0x7f) // unknown OP_MSG section kind
 	if msg := Parse(mongoHeader(opMsg, 9, 7, body)); msg != nil {
 		t.Fatalf("unknown response section kind Parse() = %+v, want nil", msg)
+	}
+}
+
+func TestParseRejectsShortOPReplyResponse(t *testing.T) {
+	if msg := Parse(mongoHeader(opReply, 10, 7, make([]byte, opReplyMinBodyLen-1))); msg != nil {
+		t.Fatalf("short OP_REPLY Parse() = %+v, want nil", msg)
 	}
 }

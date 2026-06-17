@@ -7,6 +7,7 @@ import (
 
 const (
 	mongoHeaderLen     = 16
+	opReplyMinBodyLen  = 20
 	opReply            = 1
 	opQuery            = 2004
 	opMsg              = 2013
@@ -218,6 +219,9 @@ func responseStatus(opcode int32, body []byte) (status string, statusCode int32,
 	case opMsg:
 		return opMsgResponseStatus(body)
 	case opReply:
+		if len(body) < opReplyMinBodyLen {
+			return "", 0, false, false, true
+		}
 		return statusOK, 0, false, true, false
 	case opCompressed:
 		return "", 0, false, false, true

@@ -1881,6 +1881,53 @@ func TestSemanticEnricherMongoOPMsgResponseLatency(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherMongoShortOPReplyDoesNotPopRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "mongo-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoMongo,
+		650,
+		81,
+		12_000,
+		mongoSemanticOPMsgWithIDs(104, 0, "find", "orders", "secret-token"),
+	)
+	reqMD := enricher.enrich(req, podName)
+	if reqMD.SemanticProtocol != model.SemanticProtocolMongoDB {
+		t.Fatalf("request metadata = %+v, want mongo request", reqMD)
+	}
+
+	shortResp := dataEventWithPayload(
+		model.ProtoMongo,
+		650,
+		81,
+		13_000,
+		mongoSemanticHeader(1, 204, 104, make([]byte, 19)),
+	)
+	shortMD := enricher.enrich(shortResp, podName)
+	if shortMD.SemanticProtocol != "" || shortMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("short OP_REPLY metadata = %+v, want empty", shortMD)
+	}
+	key := semanticMongoKey{podName: podName, pid: 650, fd: 81, requestID: 104}
+	if _, ok := enricher.mongoCache[key]; !ok {
+		t.Fatal("short OP_REPLY response popped pending mongo request")
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMongo,
+		650,
+		81,
+		18_500,
+		mongoSemanticOPMsgResponse(205, 104, 1, 0, "secret-response"),
+	)
+	respMD := enricher.enrich(resp, podName)
+	if respMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
 func TestSemanticEnricherMongoErrorResponse(t *testing.T) {
 	enricher := newSemanticEnricher()
 
