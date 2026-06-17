@@ -132,7 +132,7 @@ const PROTOCOL_ATTRIBUTE_KEYS = {
   mysql: ['operation', 'command', 'table', 'status', 'truncated'],
   kafka: ['api', 'direction', 'topic', 'status', 'truncated'],
   amqp: ['method', 'direction', 'exchange', 'routing_key', 'status', 'status_code', 'truncated'],
-  nats: ['command', 'direction', 'subject', 'reply_to', 'queue', 'truncated'],
+  nats: ['command', 'direction', 'subject', 'reply_to', 'queue', 'status', 'truncated'],
   mongodb: ['command', 'database', 'collection', 'status', 'truncated'],
   cassandra: ['operation', 'keyspace', 'table', 'status', 'truncated'],
 };

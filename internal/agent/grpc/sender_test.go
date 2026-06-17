@@ -216,9 +216,9 @@ func TestSenderSendsExpandedSemanticMetadataWithoutPayload(t *testing.T) {
 				SemanticResource:   "subject:svc.lookup",
 				SemanticStatus:     "OK",
 				SemanticResult:     model.SemanticResultSuccess,
-				SemanticAttributes: map[string]string{"command": "REQUEST", "direction": "producer", "subject": "svc.lookup", "reply_to": "_INBOX.reply.1"},
+				SemanticAttributes: map[string]string{"command": "REQUEST", "direction": "producer", "subject": "svc.lookup", "reply_to": "_INBOX.reply.1", "status": "OK", "body": "secret"},
 			},
-			wantAttrs:  map[string]string{"command": "REQUEST", "direction": "producer", "subject": "svc.lookup", "reply_to": "_INBOX.reply.1"},
+			wantAttrs:  map[string]string{"command": "REQUEST", "direction": "producer", "subject": "svc.lookup", "reply_to": "_INBOX.reply.1", "status": "OK"},
 			wantResult: model.SemanticResultSuccess,
 		},
 		{

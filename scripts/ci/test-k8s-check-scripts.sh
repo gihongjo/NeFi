@@ -107,6 +107,7 @@ require_text scripts/k8s-smoke-test.sh "NATS semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "nats-trafficgen"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("subject") == "svc.lookup"'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("reply_to")'
+require_text scripts/k8s-smoke-test.sh 'attrs.get("status") == "OK"'
 
 echo "[ci] k8s smoke script supports optional MongoDB semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_MONGO"

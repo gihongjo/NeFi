@@ -566,6 +566,7 @@ def is_nats_detail(detail):
             and attrs.get("direction") == "producer"
             and attrs.get("subject") == "svc.lookup"
             and attrs.get("reply_to")
+            and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
             and (method.get("avg_latency_ms") or 0) > 0
         ):

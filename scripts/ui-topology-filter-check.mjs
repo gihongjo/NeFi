@@ -314,7 +314,7 @@ const attributeCases = [
   ['mysql', { command: 'COM_QUERY', table: 'orders', status: 'OK', query: 'SELECT secret' }, 'command=COM_QUERY · table=orders · status=OK'],
   ['kafka', { api: 'PRODUCE', direction: 'producer', topic: 'orders', payload: 'secret', key: 'tenant' }, 'api=PRODUCE · direction=producer · topic=orders'],
   ['amqp', { method: 'PUBLISH', direction: 'producer', exchange: 'events', routing_key: 'orders.created', body: 'secret', headers: 'token' }, 'method=PUBLISH · direction=producer · exchange=events · routing_key=orders.created'],
-  ['nats', { command: 'REQUEST', direction: 'producer', subject: 'svc.lookup', reply_to: '_INBOX.1', body: 'secret' }, 'command=REQUEST · direction=producer · subject=svc.lookup · reply_to=_INBOX.1'],
+  ['nats', { command: 'REQUEST', direction: 'producer', subject: 'svc.lookup', reply_to: '_INBOX.1', status: 'OK', body: 'secret' }, 'command=REQUEST · direction=producer · subject=svc.lookup · reply_to=_INBOX.1 · status=OK'],
   ['mongodb', { command: 'FIND', database: 'shop', collection: 'orders', document: 'secret', filter: 'token' }, 'command=FIND · database=shop · collection=orders'],
   ['cassandra', { operation: 'SELECT', keyspace: 'shop', table: 'orders', query: 'SELECT secret' }, 'operation=SELECT · keyspace=shop · table=orders'],
 ];

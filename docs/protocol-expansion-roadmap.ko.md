@@ -28,7 +28,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `mysql` | MySQL COM_QUERY metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, capped table metadata, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off | api key, capped topic, producer/consumer direction, error code, latency |
 | `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only 1차 pipeline, confirm-mode publish latency correlation, 기본 off | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
-| `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, error/latency |
+| `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off | command, capped database/collection, status, latency |
 | `cassandra` | Cassandra CQL QUERY/PREPARE metadata-only 1차 pipeline, 기본 off | operation, query fingerprint, capped keyspace/table, status, latency |
 | `tcp` | established socket connection hint | 없음 |
@@ -157,7 +157,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 | MySQL | command, normalized query fingerprint, optional table, error code, latency | SQL 원문, bind value | PostgreSQL과 같은 SQL summary UI 사용 | packet split, prepared statement |
 | Kafka | api key, topic, producer/consumer 방향, error code, latency | record payload, key/value | workload -> broker edge 우선. topic virtual node는 후순위 | correlation id, batching, topic cardinality |
 | AMQP | publish/deliver/return/close/ack/nack, exchange, queue/routing key redacted, error status, confirm-mode publish latency | message body, headers 원문, reply-text 원문 | workload -> broker edge와 queue/exchange/error/latency summary | frame 분할, routing metadata 민감도, confirm correlation |
-| NATS | publish/subscribe/message/request, subject/reply-to redacted, status, latency | message body | workload -> broker edge와 subject summary | subject cardinality, request-reply correlation |
+| NATS | publish/subscribe/message/request, subject/reply-to redacted, OK/error status, latency | message body | workload -> broker edge와 subject/status summary | subject cardinality, request-reply correlation |
 | MongoDB | command, database, collection, status/error, latency | document body, filter/update document | workload -> mongodb edge detail에 command/status/latency summary | OP_MSG section parsing, responseTo correlation, compression |
 | Cassandra | operation, keyspace/table 추정, status/error, latency | CQL 원문, bind value | workload -> cassandra edge detail에 operation summary | binary frame, prepared statement |
 

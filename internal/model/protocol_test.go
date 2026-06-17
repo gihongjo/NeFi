@@ -175,7 +175,7 @@ func TestSemanticProtocolAttributeKeys(t *testing.T) {
 		{SemanticProtocolMySQL, []string{"operation", "command", "table", "status", "truncated"}},
 		{SemanticProtocolKafka, []string{"api", "direction", "topic", "status", "truncated"}},
 		{SemanticProtocolAMQP, []string{"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"}},
-		{SemanticProtocolNATS, []string{"command", "direction", "subject", "reply_to", "queue", "truncated"}},
+		{SemanticProtocolNATS, []string{"command", "direction", "subject", "reply_to", "queue", "status", "truncated"}},
 		{SemanticProtocolMongoDB, []string{"command", "database", "collection", "status", "truncated"}},
 		{SemanticProtocolCassandra, []string{"operation", "keyspace", "table", "status", "truncated"}},
 		{SemanticProtocolTCP, nil},
@@ -273,6 +273,20 @@ func TestFilterSemanticProtocolAttributes(t *testing.T) {
 	}
 	if _, ok := redis["value"]; ok {
 		t.Fatalf("redis value should be filtered: %+v", redis)
+	}
+
+	nats := FilterSemanticProtocolAttributes(SemanticProtocolNATS, map[string]string{
+		"command":  "REQUEST",
+		"subject":  "svc.lookup",
+		"reply_to": "_INBOX.reply.1",
+		"status":   "OK",
+		"body":     "secret-value",
+	})
+	if nats["status"] != "OK" || nats["reply_to"] != "_INBOX.reply.1" {
+		t.Fatalf("nats allowed attributes were not preserved: %+v", nats)
+	}
+	if _, ok := nats["body"]; ok {
+		t.Fatalf("nats body should be filtered: %+v", nats)
 	}
 }
 
