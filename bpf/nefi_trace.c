@@ -464,11 +464,10 @@ static __noinline u8 infer_mongo(const char *buf, u32 count)
 	if (response_to < 0)
 		return MSG_UNKNOWN;
 
-	// Valid request opcodes: OP_UPDATE(2001)..OP_KILL_CURSORS(2007), OP_MSG(2013)
-	// OP_COMPRESSED requires decompression, so leave it to TCP-only fallback.
-	if (opcode == 2001 || opcode == 2002 || opcode == 2003 || opcode == 2004 ||
-	    opcode == 2005 || opcode == 2006 || opcode == 2007 ||
-	    opcode == 2013) {
+	// Supported request opcodes: OP_QUERY(2004), OP_MSG(2013).
+	// Legacy write/get-more/kill-cursor opcodes and OP_COMPRESSED are not
+	// parsed by the metadata-only Mongo parser, so leave them to TCP fallback.
+	if (opcode == 2004 || opcode == 2013) {
 		if (response_to == 0)
 			return MSG_REQUEST;
 	}
