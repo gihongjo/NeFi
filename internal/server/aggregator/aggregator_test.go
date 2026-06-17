@@ -396,6 +396,85 @@ func TestAggregator_ExpandedGenericSemanticProtocols(t *testing.T) {
 	}
 }
 
+func TestAggregator_EdgeTimeseriesForProtocols(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:   uint32(model.ProtoHTTP),
+			Namespace:  "ns",
+			PodName:    "client-abcdef123-abcde",
+			RemoteNs:   "ns",
+			RemotePod:  "server-abcdef123-abcde",
+			RemoteKind: model.EndpointKindWorkload,
+			Direction:  1,
+			HttpMethod: "GET",
+			HttpPath:   "/ready",
+			HttpStatus: 200,
+			LatencyNs:  10_000_000,
+		},
+		{
+			Protocol:           uint32(model.ProtoKafka),
+			Namespace:          "ns",
+			PodName:            "client-abcdef123-abcde",
+			RemoteNs:           "ns",
+			RemotePod:          "server-abcdef123-abcde",
+			RemoteKind:         model.EndpointKindWorkload,
+			Direction:          1,
+			SemanticProtocol:   model.SemanticProtocolKafka,
+			SemanticOperation:  "PRODUCE",
+			SemanticResource:   "topic:orders",
+			SemanticStatusCode: 0,
+			SemanticStatus:     "OK",
+			SemanticResult:     uint32(model.SemanticResultSuccess),
+			LatencyNs:          30_000_000,
+		},
+	})
+
+	assertTimeseriesSummary(t, "all", a.SnapshotEdgeTimeseries("ns/client", "ns/server", DefaultWindowSec), 2, 2, 20)
+
+	httpOnly := a.SnapshotEdgeTimeseriesForProtocols("ns/client", "ns/server", DefaultWindowSec, map[string]struct{}{
+		model.SemanticProtocolHTTP: {},
+	})
+	assertTimeseriesSummary(t, "http", httpOnly, 1, 1, 10)
+
+	kafkaOnly := a.SnapshotEdgeTimeseriesForProtocols("ns/client", "ns/server", DefaultWindowSec, map[string]struct{}{
+		model.SemanticProtocolKafka: {},
+	})
+	assertTimeseriesSummary(t, "kafka", kafkaOnly, 1, 1, 30)
+
+	multi := a.SnapshotEdgeTimeseriesForProtocols("ns/client", "ns/server", DefaultWindowSec, map[string]struct{}{
+		model.SemanticProtocolHTTP:  {},
+		model.SemanticProtocolKafka: {},
+	})
+	assertTimeseriesSummary(t, "multi", multi, 2, 2, 20)
+
+	tcpOnly := a.SnapshotEdgeTimeseriesForProtocols("ns/client", "ns/server", DefaultWindowSec, nil)
+	if len(tcpOnly) != 0 {
+		t.Fatalf("tcp/empty protocol timeseries = %+v, want empty", tcpOnly)
+	}
+}
+
+func assertTimeseriesSummary(t *testing.T, name string, points []TimeseriesPoint, wantTotal, wantSuccess int64, wantAvg float64) {
+	t.Helper()
+	var total, success int64
+	latencySum := 0.0
+	for _, point := range points {
+		total += point.Total
+		success += point.Success
+		latencySum += point.AvgLatencyMs * float64(point.Total)
+	}
+	avg := 0.0
+	if total > 0 {
+		avg = latencySum / float64(total)
+	}
+	if total != wantTotal || success != wantSuccess || avg != wantAvg {
+		t.Fatalf("%s timeseries = %+v, summary total:%d success:%d avg:%.1f, want %d/%d/%.1f", name, points, total, success, avg, wantTotal, wantSuccess, wantAvg)
+	}
+}
+
 func TestAggregator_GRPCAndHTTPIsolated(t *testing.T) {
 	// gRPC 이벤트와 HTTP 이벤트가 별도 엔드포인트로 집계되어야 함
 	s := newFakeStore()

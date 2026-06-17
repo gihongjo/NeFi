@@ -278,8 +278,18 @@ type EdgeCounts struct {
 	HTTPCount           int64
 	GRPCCount           int64
 	ProtocolCounts      map[string]int64
+	ProtocolStats       map[string]EdgeProtocolCounts
 	MethodKeys          map[string]struct{}
 	MethodKeysTruncated bool
+}
+
+// EdgeProtocolCounts는 edge bucket 안에서 protocol별 시계열을 만들기 위한 카운터다.
+type EdgeProtocolCounts struct {
+	Total        int64
+	Success      int64
+	Error        int64
+	LatencySum   int64
+	LatencyCount int64
 }
 
 // EndpointStat는 윈도우 집계 결과 하나다.
@@ -582,12 +592,12 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, protocol, meth
 	case model.SemanticProtocolGRPC:
 		ec.GRPCCount++
 	}
-	ec.addProtocol(protocol)
+	ec.addProtocol(protocol, isSuccess, isError, ev.LatencyNs)
 	ec.addMethodKey(method, path)
 	eb.edges[ek] = ec
 }
 
-func (ec *EdgeCounts) addProtocol(protocol string) {
+func (ec *EdgeCounts) addProtocol(protocol string, isSuccess, isError bool, latencyNs uint64) {
 	if protocol == "" {
 		return
 	}
@@ -595,6 +605,21 @@ func (ec *EdgeCounts) addProtocol(protocol string) {
 		ec.ProtocolCounts = make(map[string]int64, 1)
 	}
 	ec.ProtocolCounts[protocol]++
+	if ec.ProtocolStats == nil {
+		ec.ProtocolStats = make(map[string]EdgeProtocolCounts, 1)
+	}
+	pc := ec.ProtocolStats[protocol]
+	pc.Total++
+	if isSuccess {
+		pc.Success++
+	} else if isError {
+		pc.Error++
+	}
+	if latencyNs > 0 {
+		pc.LatencySum += int64(latencyNs)
+		pc.LatencyCount++
+	}
+	ec.ProtocolStats[protocol] = pc
 }
 
 func (ec *EdgeCounts) addMethodKey(method, path string) {
@@ -645,6 +670,25 @@ func mergeProtocolCounts(dst map[string]int64, src map[string]int64) map[string]
 	}
 	for protocol, count := range src {
 		dst[protocol] += count
+	}
+	return dst
+}
+
+func mergeProtocolStats(dst map[string]EdgeProtocolCounts, src map[string]EdgeProtocolCounts) map[string]EdgeProtocolCounts {
+	if len(src) == 0 {
+		return dst
+	}
+	if dst == nil {
+		dst = make(map[string]EdgeProtocolCounts, len(src))
+	}
+	for protocol, counts := range src {
+		merged := dst[protocol]
+		merged.Total += counts.Total
+		merged.Success += counts.Success
+		merged.Error += counts.Error
+		merged.LatencySum += counts.LatencySum
+		merged.LatencyCount += counts.LatencyCount
+		dst[protocol] = merged
 	}
 	return dst
 }
@@ -751,6 +795,59 @@ func (a *Aggregator) SnapshotEdgeTimeseries(src, dst string, windowSec int) []Ti
 	return result
 }
 
+// SnapshotEdgeTimeseriesForProtocols는 src→dst 엣지의 protocol-filtered 시계열을 반환한다.
+// TCP-only처럼 semantic protocol이 없는 필터는 빈 결과를 반환한다.
+func (a *Aggregator) SnapshotEdgeTimeseriesForProtocols(src, dst string, windowSec int, protocols map[string]struct{}) []TimeseriesPoint {
+	if len(protocols) == 0 {
+		return []TimeseriesPoint{}
+	}
+	if windowSec < 1 {
+		windowSec = 1
+	}
+	if windowSec > maxWindowSec {
+		windowSec = maxWindowSec
+	}
+	cutoff := time.Now().Unix() - int64(windowSec)
+	ek := EdgeKey{Src: src, Dst: dst}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	result := make([]TimeseriesPoint, 0)
+	for _, eb := range a.edgeBuckets {
+		if eb.sec <= cutoff {
+			continue
+		}
+		ec, ok := eb.edges[ek]
+		if !ok {
+			continue
+		}
+		var counts EdgeProtocolCounts
+		for protocol := range protocols {
+			pc := ec.ProtocolStats[protocol]
+			counts.Total += pc.Total
+			counts.Success += pc.Success
+			counts.Error += pc.Error
+			counts.LatencySum += pc.LatencySum
+			counts.LatencyCount += pc.LatencyCount
+		}
+		if counts.Total == 0 {
+			continue
+		}
+		avgMs := 0.0
+		if counts.LatencyCount > 0 {
+			avgMs = float64(counts.LatencySum) / float64(counts.LatencyCount) / 1e6
+		}
+		result = append(result, TimeseriesPoint{
+			TimeSec:      eb.sec,
+			AvgLatencyMs: avgMs,
+			Total:        counts.Total,
+			Success:      counts.Success,
+		})
+	}
+	return result
+}
+
 // SnapshotEdges는 windowSec 범위의 workload 간 엣지 집계 결과를 반환한다.
 // 반환 map의 키는 EdgeKey{Src, Dst}, 값은 누적 EdgeCounts다.
 func (a *Aggregator) SnapshotEdges(windowSec int) map[EdgeKey]EdgeCounts {
@@ -786,6 +883,7 @@ func (a *Aggregator) SnapshotEdges(windowSec int) map[EdgeKey]EdgeCounts {
 			m.HTTPCount += ec.HTTPCount
 			m.GRPCCount += ec.GRPCCount
 			m.ProtocolCounts = mergeProtocolCounts(m.ProtocolCounts, ec.ProtocolCounts)
+			m.ProtocolStats = mergeProtocolStats(m.ProtocolStats, ec.ProtocolStats)
 			var mergeTruncated bool
 			m.MethodKeys, mergeTruncated = mergeEdgeMethodKeys(m.MethodKeys, ec.MethodKeys)
 			m.MethodKeysTruncated = m.MethodKeysTruncated || ec.MethodKeysTruncated || mergeTruncated

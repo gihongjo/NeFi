@@ -1044,7 +1044,9 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	}
 
 	ts := make([]aggregator.TimeseriesPoint, 0)
-	if !protocolFilterActive {
+	if protocolFilterActive {
+		ts = h.agg.SnapshotEdgeTimeseriesForProtocols(q.Src, q.Dst, q.Window, protocolFilter)
+	} else {
 		ts = h.agg.SnapshotEdgeTimeseries(q.Src, q.Dst, q.Window)
 	}
 	methodSummaryCount := len(methods)

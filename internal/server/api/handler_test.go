@@ -1994,6 +1994,7 @@ func TestGetEdgeLatencyFiltersByProtocol(t *testing.T) {
 		},
 	}}
 	r := newRouter(s)
+	time.Sleep(50 * time.Millisecond)
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest("GET", "/api/v1/topology/edge/latency?src=ns/client&dst=ns/server&protocol=kafka", nil)
@@ -2012,9 +2013,7 @@ func TestGetEdgeLatencyFiltersByProtocol(t *testing.T) {
 	if len(resp.Methods) != 1 || resp.Methods[0].Protocol != model.SemanticProtocolKafka {
 		t.Fatalf("filtered methods = %+v, want only kafka", resp.Methods)
 	}
-	if len(resp.Timeseries) != 0 {
-		t.Fatalf("filtered timeseries = %+v, want empty because edge buckets are not protocol-scoped", resp.Timeseries)
-	}
+	assertEdgeLatencyTimeseries(t, "kafka", resp.Timeseries, 1, 1, 20)
 
 	w = httptest.NewRecorder()
 	req, _ = http.NewRequest("GET", "/api/v1/topology/edge/latency?src=ns/client&dst=ns/server&protocol=HTTP,kafka", nil)
@@ -2029,6 +2028,7 @@ func TestGetEdgeLatencyFiltersByProtocol(t *testing.T) {
 	if resp.MatchedEvents != 2 || resp.SampleCount != 2 || resp.AvgLatencyMs != 15 {
 		t.Fatalf("multi protocol summary = matched:%d samples:%d avg:%.1f, want 2/2/15", resp.MatchedEvents, resp.SampleCount, resp.AvgLatencyMs)
 	}
+	assertEdgeLatencyTimeseries(t, "multi protocol", resp.Timeseries, 2, 2, 15)
 	gotProtocols := make(map[string]bool, len(resp.Methods))
 	for _, method := range resp.Methods {
 		gotProtocols[method.Protocol] = true
@@ -2043,12 +2043,33 @@ func TestGetEdgeLatencyFiltersByProtocol(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("tcp filter status: got %d, want 200", w.Code)
 	}
+	if !strings.Contains(w.Body.String(), `"timeseries":[]`) {
+		t.Fatalf("tcp filtered response should keep timeseries as empty array: %s", w.Body.String())
+	}
 	resp = edgeLatencyResponse{}
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("tcp unmarshal: %v", err)
 	}
 	if resp.MatchedEvents != 0 || resp.SampleCount != 0 || len(resp.Methods) != 0 {
 		t.Fatalf("tcp filtered summary = matched:%d samples:%d methods:%+v, want empty semantic latency", resp.MatchedEvents, resp.SampleCount, resp.Methods)
+	}
+}
+
+func assertEdgeLatencyTimeseries(t *testing.T, name string, points []aggregator.TimeseriesPoint, wantTotal, wantSuccess int64, wantAvg float64) {
+	t.Helper()
+	var total, success int64
+	latencySum := 0.0
+	for _, point := range points {
+		total += point.Total
+		success += point.Success
+		latencySum += point.AvgLatencyMs * float64(point.Total)
+	}
+	avg := 0.0
+	if total > 0 {
+		avg = latencySum / float64(total)
+	}
+	if total != wantTotal || success != wantSuccess || avg != wantAvg {
+		t.Fatalf("%s timeseries = %+v, summary total:%d success:%d avg:%.1f, want %d/%d/%.1f", name, points, total, success, avg, wantTotal, wantSuccess, wantAvg)
 	}
 }
 
