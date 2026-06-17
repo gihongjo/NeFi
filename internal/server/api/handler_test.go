@@ -522,6 +522,66 @@ func TestGetEvents_PendingGRPCStatusOmitted(t *testing.T) {
 	}
 }
 
+func TestGetStats_EndpointStatsIncludeProtocol(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   uint32(model.ProtoHTTP),
+			Namespace:  "ns",
+			PodName:    "client-abcdef123-abcde",
+			HttpMethod: "GET",
+			HttpPath:   "/shared",
+			HttpStatus: 200,
+			LatencyNs:  10_000_000,
+		},
+		{
+			Protocol:          uint32(model.ProtoRedis),
+			Namespace:         "ns",
+			PodName:           "client-abcdef123-abcde",
+			SemanticProtocol:  model.SemanticProtocolRedis,
+			SemanticOperation: "GET",
+			SemanticResource:  "/shared",
+			SemanticStatus:    "OK",
+			SemanticResult:    uint32(model.SemanticResultSuccess),
+			LatencyNs:         20_000_000,
+		},
+	}}
+
+	r := newRouter(s)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/stats?window=60", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+	var resp statsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Endpoints) != 2 {
+		t.Fatalf("endpoints = %+v, want separate HTTP and Redis endpoint stats", resp.Endpoints)
+	}
+	byProtocol := map[string]aggregator.EndpointStat{}
+	for _, endpoint := range resp.Endpoints {
+		byProtocol[endpoint.Protocol] = endpoint
+	}
+	httpStat, ok := byProtocol[model.SemanticProtocolHTTP]
+	if !ok {
+		t.Fatalf("missing HTTP endpoint stat in %+v", resp.Endpoints)
+	}
+	redisStat, ok := byProtocol[model.SemanticProtocolRedis]
+	if !ok {
+		t.Fatalf("missing Redis endpoint stat in %+v", resp.Endpoints)
+	}
+	if httpStat.Method != "GET" || httpStat.Path != "/shared" || httpStat.AvgLatencyMs != 10 {
+		t.Fatalf("HTTP endpoint stat = %+v, want GET /shared avg 10ms", httpStat)
+	}
+	if redisStat.Method != "GET" || redisStat.Path != "/shared" || redisStat.AvgLatencyMs != 20 {
+		t.Fatalf("Redis endpoint stat = %+v, want GET /shared avg 20ms", redisStat)
+	}
+}
+
 // TestGetTopology_GRPCEdge는 gRPC 이벤트가 topology 엣지에 포함되는지 검증한다.
 func TestGetTopology_GRPCEdge(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
@@ -679,6 +739,66 @@ func TestGetTopology_EdgeMethodKeyCapMetadata(t *testing.T) {
 	}
 	if !edge.MethodKeysTruncated {
 		t.Fatalf("method_keys_truncated should be true")
+	}
+}
+
+func TestGetTopology_MethodCountIncludesProtocol(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:   uint32(model.ProtoHTTP),
+			Namespace:  "ns",
+			PodName:    "client-abcdef123-abcde",
+			RemoteNs:   "ns",
+			RemotePod:  "server-abcdef123-abcde",
+			RemoteKind: model.EndpointKindWorkload,
+			Direction:  1,
+			HttpMethod: "GET",
+			HttpPath:   "/shared",
+			HttpStatus: 200,
+			LatencyNs:  10_000_000,
+		},
+		{
+			Protocol:          uint32(model.ProtoRedis),
+			Namespace:         "ns",
+			PodName:           "client-abcdef123-abcde",
+			RemoteNs:          "ns",
+			RemotePod:         "server-abcdef123-abcde",
+			RemoteKind:        model.EndpointKindWorkload,
+			Direction:         1,
+			SemanticProtocol:  model.SemanticProtocolRedis,
+			SemanticOperation: "GET",
+			SemanticResource:  "/shared",
+			SemanticStatus:    "OK",
+			SemanticResult:    uint32(model.SemanticResultSuccess),
+			LatencyNs:         20_000_000,
+		},
+	}}
+
+	r := newRouter(s)
+	time.Sleep(50 * time.Millisecond)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+	var resp topoResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Edges) != 1 {
+		t.Fatalf("edges = %+v, want one merged semantic edge", resp.Edges)
+	}
+	edge := resp.Edges[0]
+	if edge.Source != "ns/client" || edge.Target != "ns/server" {
+		t.Fatalf("edge = %s -> %s, want ns/client -> ns/server", edge.Source, edge.Target)
+	}
+	if edge.Total != 2 || edge.SemanticCount != 2 || edge.MethodCount != 2 {
+		t.Fatalf("edge summary = total:%d semantic_count:%d method_count:%d, want 2/2/2", edge.Total, edge.SemanticCount, edge.MethodCount)
+	}
+	if !reflect.DeepEqual(edge.Protocols, []string{model.SemanticProtocolHTTP, model.SemanticProtocolRedis}) {
+		t.Fatalf("protocols = %+v, want [http redis]", edge.Protocols)
 	}
 }
 
