@@ -39,6 +39,26 @@ func TestParseCOMQueryRequest(t *testing.T) {
 	}
 }
 
+func TestParseCOMStmtPrepareRequest(t *testing.T) {
+	body := append([]byte{mysqlCommandStmtPrep}, []byte("INSERT INTO accounts VALUES (1, 'secret-token')")...)
+	msg := Parse(mysqlPacket(body))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Command != "COM_STMT_PREPARE" || req.Operation != "INSERT" || !strings.HasPrefix(req.Resource, "query:") {
+		t.Fatalf("request = %+v", req)
+	}
+	if req.Table != "accounts" {
+		t.Fatalf("table = %q, want accounts", req.Table)
+	}
+	for _, forbidden := range []string{"secret", "token", "1"} {
+		if strings.Contains(req.Resource, forbidden) || strings.Contains(req.Fingerprint, forbidden) {
+			t.Fatalf("request leaked %q: %+v", forbidden, req)
+		}
+	}
+}
+
 func TestParseOKResponse(t *testing.T) {
 	msg := Parse(mysqlPacketWithSeq(1, []byte{mysqlOKPacket, 0, 0}))
 	if msg == nil || msg.Response == nil {
