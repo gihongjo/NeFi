@@ -404,6 +404,19 @@ demo-amqp-up:
 	$(KUBECTL) apply -f deploy/demo-amqp-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/rabbitmq --timeout=240s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/amqp-trafficgen --timeout=180s
+	@echo "waiting for AMQP trafficgen publish confirmation"
+	@ok=0; \
+	for _ in $$(seq 1 60); do \
+		if $(KUBECTL) -n $(DEMO_NAMESPACE) logs deployment/amqp-trafficgen --tail=80 2>/dev/null | grep -q "amqp trafficgen published count="; then \
+			ok=1; \
+			break; \
+		fi; \
+		sleep 2; \
+	done; \
+	if [ "$$ok" != "1" ]; then \
+		$(KUBECTL) -n $(DEMO_NAMESPACE) logs deployment/amqp-trafficgen --tail=120 || true; \
+		exit 1; \
+	fi
 
 demo-amqp-test:
 	$(MAKE) demo-protocol-require-enabled PROTOCOL=amqp KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)

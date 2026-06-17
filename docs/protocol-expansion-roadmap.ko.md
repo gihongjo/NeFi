@@ -307,7 +307,7 @@ Kafka 검증도 기본 demo에 포함하지 않고 선택형 Kafka demo로 분�
 AMQP 검증도 기본 demo에 포함하지 않고 선택형 AMQP demo로 분리한다.
 
 - agent canary 설정에서 `enable_amqp_semantic=true`를 명시적으로 켠다.
-- `make demo-amqp-up`으로 RabbitMQ endpoint와 `amqp-trafficgen` confirm-mode publish loop를 추가한다.
+- `make demo-amqp-up`으로 RabbitMQ endpoint와 `amqp-trafficgen` confirm-mode publish loop를 추가하고, trafficgen의 `amqp trafficgen published count=` 로그가 관측될 때까지 기다려 demo traffic 자체가 살아 있음을 먼저 확인한다.
 - `make demo-amqp-test`는 기존 smoke 조건에 더해 `NEFI_SMOKE_EXPECT_AMQP=1`로 AMQP publish semantic edge와 latency detail을 요구한다.
 - 이 smoke는 Confirm.Select, Basic.Publish, Basic.Ack 기반 metadata-only correlation을 실제 broker 경로에서 검증한다.
 - 현재 `make demo-protocol-validate PROTOCOL=amqp RUN_SOAK=0`는 RabbitMQ demo와 synthetic frame-aware sink/client 실험 모두에서 AMQP semantic edge가 0으로 실패했다. `enable_amqp_semantic=true`일 때 agent 로그의 BPF protocol filter에는 `AMQP`가 포함되므로, 다음 작업은 demo 교체가 아니라 main BPF AMQP event emission과 payload parsing 경로를 직접 계측/수정하는 것이다. smoke 실패 summary의 `event_protocol_counts`, `event_semantic_protocol_counts`, `topology_protocol_counts`, `agent_telemetry`를 먼저 확인해 server까지 온 AMQP event가 있는지, agent `events_filtered`와 `bpf_main_events_submitted`가 어떻게 움직였는지 확인한다.

@@ -172,9 +172,13 @@ spec:
                       sock.sendall(frame(FRAME_BODY, 1, body))
                       wait_method(sock, 60, 80)
 
+              successes = 0
               while True:
                   try:
                       publish_once()
+                      successes += 1
+                      if successes == 1 or successes % 10 == 0:
+                          print(f"amqp trafficgen published count={successes}", flush=True)
                   except Exception as exc:
                       print(f"amqp trafficgen error: {exc}", flush=True)
                   time.sleep(2)
