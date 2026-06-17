@@ -76,7 +76,7 @@ reason 해석:
 - TCP connection hint TTL: 기본 90초, `conn_hint_ttl` / `--conn-hint-ttl`로 조정
 - topology/stats 최대 window: 300초
 - default stats window: 60초
-- edge별 method/path key cap: 64개
+- edge별 method/resource key cap: 64개
 - edge latency detail sample cap: 최근 1000개
 - edge latency detail method summary cap: 8개
 - agent sender queue: 기본 512개 이벤트, `sender_queue_size` / `--sender-queue-size`로 조정
@@ -84,7 +84,7 @@ reason 해석:
 
 운영 기준:
 
-- edge별 path cardinality가 높은 서비스는 `method_count`가 64에 도달할 수 있다. 이 경우 상세 path 분해는 cap 이후 일부만 보이고, edge total/success/latency 집계는 계속 유지된다.
+- edge별 method/resource cardinality가 높은 서비스는 `method_count`가 64에 도달할 수 있다. 이 경우 상세 분해는 cap 이후 일부만 보이고, edge total/success/latency 집계는 계속 유지된다.
 - TCP connection hint edge는 90초 안에 재관측되지 않으면 topology에서 사라진다.
 - 운영 튜닝 값은 [configuration.ko.md](configuration.ko.md)의 `운영 튜닝 설정` 표를 기준으로 canary에서 먼저 변경한다.
 - `events_dropped`, `conn_hints_dropped`, `telemetry_dropped`, `store_subscriber_drops`, `hub_client_drops` delta는 demo 기준 0이어야 한다.
@@ -113,7 +113,7 @@ server subscriber/client drop counter는 운영 metrics가 연결된 경로에�
 나지 않아야 한다. 이 조건은 `go test ./internal/server/hub
 ./internal/server/store/memory`에서 고정한다.
 
-`make demo-soak`는 기본 30분 동안 같은 overhead delta 기준을 적용하고, 시작/종료 시점의 container restart count를 비교한다. 또한 soak 전후에 `make demo-test`와 같은 topology smoke 기준을 실행해 HTTP/gRPC/Redis/node/external/service edge가 유지되는지 확인한다. 짧은 검증은 다음처럼 실행한다.
+`make demo-soak`는 기본 30분 동안 같은 overhead delta 기준을 적용하고, 시작/종료 시점의 container restart count를 비교한다. 또한 soak 전후에 `make demo-test`와 같은 topology smoke 기준을 실행해 HTTP/gRPC/DNS/Redis/node/external/service edge가 유지되는지 확인한다. 짧은 검증은 다음처럼 실행한다.
 
 ```bash
 NEFI_SOAK_DURATION_SECONDS=60 make demo-soak
