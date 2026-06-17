@@ -25,6 +25,7 @@ const topology = {
     { id: 'kube-system/coredns', namespace: 'kube-system', display_name: 'coredns', type: 'workload', workload_kind: 'Deployment' },
     { id: 'nefi-demo/db-client', namespace: 'nefi-demo', display_name: 'db-client', type: 'workload', workload_kind: 'Deployment' },
     { id: 'nefi-demo/postgres', namespace: 'nefi-demo', display_name: 'postgres', type: 'workload', workload_kind: 'StatefulSet' },
+    { id: 'nefi-demo/protocol-suite', namespace: 'nefi-demo', display_name: 'protocol-suite', type: 'workload', workload_kind: 'Deployment' },
     { id: '10.0.0.15', namespace: '', display_name: '10.0.0.15', type: 'external_ip' },
   ],
   edges: [
@@ -95,6 +96,29 @@ const topology = {
       error: 0,
       success_rate: 100,
       avg_latency_ms: 8.6,
+      last_seen: now,
+    },
+    {
+      id: 'nefi-demo/db-client->nefi-demo/protocol-suite',
+      source: 'nefi-demo/db-client',
+      target: 'nefi-demo/protocol-suite',
+      source_type: 'workload',
+      target_type: 'workload',
+      kind: 'traffic_metric',
+      observed_by: 'metrics',
+      observation_sources: ['metrics'],
+      protocols: ['redis', 'kafka', 'amqp', 'nats', 'mongodb', 'cassandra'],
+      has_semantic_metrics: true,
+      semantic_count: 18,
+      tcp_hint_count: 0,
+      method_count: 6,
+      method_key_limit: 64,
+      method_keys_truncated: false,
+      total: 18,
+      success: 17,
+      error: 1,
+      success_rate: 94.4,
+      avg_latency_ms: 6.4,
       last_seen: now,
     },
     {
@@ -259,6 +283,98 @@ const latencyByEdge = {
       },
     ],
   },
+  'nefi-demo/db-client->nefi-demo/protocol-suite': {
+    avg_latency_ms: 6.4,
+    p95_ms: 18.2,
+    p99_ms: 24.8,
+    sample_count: 18,
+    sample_limit: 1000,
+    total_latency_samples: 18,
+    samples_truncated: false,
+    matched_events: 18,
+    method_summary_limit: 8,
+    method_summary_count: 6,
+    method_summaries_truncated: false,
+    timeseries: [
+      { t: now - 2, avg_ms: 5.9 },
+      { t: now - 1, avg_ms: 6.4 },
+      { t: now, avg_ms: 7.2 },
+    ],
+    methods: [
+      {
+        protocol: 'redis',
+        method: 'GET',
+        path: 'key:tenant:*',
+        attributes: { command: 'GET', key_shape: 'tenant:*', key_count: '1', status: 'OK' },
+        total: 4,
+        success: 4,
+        error: 0,
+        success_rate: 100,
+        avg_latency_ms: 1.9,
+        status_counts: [{ status: 0, count: 4 }],
+      },
+      {
+        protocol: 'kafka',
+        method: 'PRODUCE',
+        path: 'topic:orders',
+        attributes: { api: 'PRODUCE', direction: 'producer', topic: 'orders', status: 'OK' },
+        total: 3,
+        success: 3,
+        error: 0,
+        success_rate: 100,
+        avg_latency_ms: 5.1,
+        status_counts: [{ status: 0, count: 3 }],
+      },
+      {
+        protocol: 'amqp',
+        method: 'PUBLISH',
+        path: 'route:orders.*',
+        attributes: { method: 'Basic.Publish', direction: 'producer', exchange: 'orders', routing_key: 'orders.*', status: 'OK' },
+        total: 3,
+        success: 3,
+        error: 0,
+        success_rate: 100,
+        avg_latency_ms: 4.6,
+        status_counts: [{ status: 0, count: 3 }],
+      },
+      {
+        protocol: 'nats',
+        method: 'REQUEST',
+        path: 'subject:orders.lookup',
+        attributes: { command: 'REQUEST', direction: 'producer', subject: 'orders.lookup', reply_to: '_INBOX.nefi', status: 'OK' },
+        total: 3,
+        success: 2,
+        error: 1,
+        success_rate: 66.7,
+        avg_latency_ms: 10.2,
+        status_counts: [{ status: 1, count: 1 }],
+      },
+      {
+        protocol: 'mongodb',
+        method: 'FIND',
+        path: 'collection:shop.demo_items',
+        attributes: { command: 'find', database: 'shop', collection: 'demo_items', status: 'OK' },
+        total: 3,
+        success: 3,
+        error: 0,
+        success_rate: 100,
+        avg_latency_ms: 6.8,
+        status_counts: [{ status: 0, count: 3 }],
+      },
+      {
+        protocol: 'cassandra',
+        method: 'SELECT',
+        path: 'query:cql-77af',
+        attributes: { operation: 'SELECT', keyspace: 'shop', table: 'orders', status: 'OK' },
+        total: 2,
+        success: 2,
+        error: 0,
+        success_rate: 100,
+        avg_latency_ms: 9.5,
+        status_counts: [{ status: 0, count: 2 }],
+      },
+    ],
+  },
 };
 
 const emptySemanticLatency = {
@@ -417,10 +533,10 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     await page.goto(`${baseURL}/topology?__nefi_test=1`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(1500);
-    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 5, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 6, null, { timeout: 5000 });
 
     const bodyText = await page.locator('body').innerText();
-    assert.match(bodyText, /3\s+metrics/);
+    assert.match(bodyText, /4\s+metrics/);
     assert.match(bodyText, /1\s+TCP-only/);
     assert.match(bodyText, /1\s+service backend/);
     assert.match(bodyText, /service backend/);
@@ -445,7 +561,7 @@ async function main() {
       'topology edge panel should refetch latency detail with the active TCP protocol filter',
     );
     await page.locator('.protocol-filters .filter-clear').click();
-    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 5, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 6, null, { timeout: 5000 });
 
     const dnsText = await selectEdgePanelText(page, 'nefi-demo/client->kube-system/coredns');
     assert.match(dnsText, /DNS/);
@@ -473,6 +589,31 @@ async function main() {
     assert.match(sqlDetailText, /status=OK/);
     assert.match(sqlDetailText, /table=orders/);
     assert.doesNotMatch(sqlDetailText, /SELECT \* FROM/);
+
+    const expandedText = await selectEdgePanelText(page, 'nefi-demo/db-client->nefi-demo/protocol-suite');
+    assert.match(expandedText, /REDIS/);
+    assert.match(expandedText, /KAFKA/);
+    assert.match(expandedText, /AMQP/);
+    assert.match(expandedText, /NATS/);
+    assert.match(expandedText, /MONGO/);
+    assert.match(expandedText, /CQL/);
+    assert.match(expandedText, /Commands/);
+    await page.waitForFunction(() => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('Command / Key'), null, { timeout: 5000 });
+    const expandedDetailText = await page.locator('[data-testid="topology-edge-panel"]').innerText();
+    assert.match(expandedDetailText, /Command \/ Key/);
+    assert.match(expandedDetailText, /command=GET/);
+    assert.match(expandedDetailText, /key_shape=tenant:\*/);
+    assert.match(expandedDetailText, /api=PRODUCE/);
+    assert.match(expandedDetailText, /topic=orders/);
+    assert.match(expandedDetailText, /method=Basic\.Publish/);
+    assert.match(expandedDetailText, /routing_key=orders\.\*/);
+    assert.match(expandedDetailText, /command=REQUEST/);
+    assert.match(expandedDetailText, /reply_to=_INBOX\.nefi/);
+    assert.match(expandedDetailText, /command=find/);
+    assert.match(expandedDetailText, /collection=demo_items/);
+    assert.match(expandedDetailText, /operation=SELECT/);
+    assert.match(expandedDetailText, /keyspace=shop/);
+    assert.doesNotMatch(expandedDetailText, /record-payload|raw-value|SELECT \* FROM/);
 
     const tcpOnlyText = await selectEdgePanelText(page, 'nefi-demo/client->10.0.0.15');
     assert.match(tcpOnlyText, /TCP only/);
