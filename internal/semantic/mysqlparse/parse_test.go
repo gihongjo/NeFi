@@ -69,6 +69,43 @@ func TestParseResultsetHeaderAsSuccess(t *testing.T) {
 	}
 }
 
+func TestParseLengthEncodedResultsetHeaderAsSuccess(t *testing.T) {
+	cases := map[string][]byte{
+		"2-byte": {0xfc, 0x01, 0x00},
+		"8-byte": {0xfe, 0x01, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00},
+	}
+	for name, body := range cases {
+		msg := Parse(mysqlPacketWithSeq(1, body))
+		if msg == nil || msg.Response == nil {
+			t.Fatalf("%s: Parse() = %+v, want response", name, msg)
+		}
+		if msg.Response.Status != "OK" || msg.Response.Error {
+			t.Fatalf("%s: response = %+v", name, msg.Response)
+		}
+	}
+}
+
+func TestParseRejectsMalformedResponses(t *testing.T) {
+	cases := map[string][]byte{
+		"short ok":               {mysqlOKPacket, 0},
+		"short err":              {mysqlERRPacket, 0x62},
+		"short sqlstate err":     {mysqlERRPacket, 0x62, 0x04, '#', '2'},
+		"short eof":              {mysqlEOFPacket, 0, 0, 0},
+		"null resultset header":  {0xfb},
+		"short 2-byte resultset": {0xfc, 1},
+		"short 3-byte resultset": {0xfd, 1, 0},
+		"short 8-byte resultset": {0xfe, 1, 0, 0, 0, 0, 0, 0},
+		"zero resultset header":  {0x00},
+		"empty response payload": {},
+	}
+	for name, body := range cases {
+		if msg := Parse(mysqlPacketWithSeq(1, body)); msg != nil {
+			t.Fatalf("%s: Parse() = %+v, want nil", name, msg)
+		}
+	}
+}
+
 func TestParseUnsupportedSequenceZeroCommandIsIgnored(t *testing.T) {
 	msg := Parse(mysqlPacket([]byte{0x17, 0, 0, 0, 1}))
 	if msg != nil {

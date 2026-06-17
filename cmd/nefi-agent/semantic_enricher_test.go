@@ -1223,6 +1223,55 @@ func TestSemanticEnricherMySQLUnsupportedCommandDoesNotPopPending(t *testing.T) 
 	}
 }
 
+func TestSemanticEnricherMySQLMalformedResponseDoesNotPopPending(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mysql-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoMySQL,
+		613,
+		44,
+		5_000,
+		mysqlSemanticPacket(append([]byte{0x03}, []byte("SELECT * FROM accounts WHERE id = 1")...)),
+	)
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		reqMD.SemanticOperation != "SELECT" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	malformed := dataEventWithPayload(
+		model.ProtoMySQL,
+		613,
+		44,
+		6_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0xff, 0x62}),
+	)
+	malformedMD := enricher.enrich(malformed, pod)
+	if malformedMD.SemanticProtocol != "" || malformedMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("malformed response metadata = %+v, want empty", malformedMD)
+	}
+	key := semanticSQLKey{podName: pod, pid: 613, fd: 44, protocol: model.ProtoMySQL}
+	if pending := len(enricher.sqlCache[key]); pending != 1 {
+		t.Fatalf("pending mysql requests = %d, want 1", pending)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMySQL,
+		613,
+		44,
+		9_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
+	)
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
 func TestSemanticEnricherKafkaResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 
