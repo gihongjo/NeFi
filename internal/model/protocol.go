@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 const (
 	SemanticProtocolHTTP       = "http"
 	SemanticProtocolGRPC       = "grpc"
@@ -14,6 +16,8 @@ const (
 	SemanticProtocolCassandra  = "cassandra"
 	SemanticProtocolTCP        = "tcp"
 )
+
+const SemanticAttributeValueLimit = 96
 
 type ProtocolCategory string
 
@@ -177,6 +181,30 @@ func RangeSemanticProtocolAttributeKeys(label string, fn func(string) bool) bool
 		}
 	}
 	return true
+}
+
+// FilterSemanticProtocolAttributes returns a capped defensive copy containing
+// only the protocol-specific metadata keys allowed to leave the agent/server.
+func FilterSemanticProtocolAttributes(label string, attrs map[string]string) map[string]string {
+	if len(attrs) == 0 {
+		return nil
+	}
+	var out map[string]string
+	RangeSemanticProtocolAttributeKeys(label, func(key string) bool {
+		value := strings.TrimSpace(attrs[key])
+		if value == "" {
+			return true
+		}
+		if len(value) > SemanticAttributeValueLimit {
+			value = value[:SemanticAttributeValueLimit] + "..."
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		out[key] = value
+		return true
+	})
+	return out
 }
 
 // ProtocolAllowed reports whether a protocol should be accepted by the agent

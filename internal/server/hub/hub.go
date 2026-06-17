@@ -22,6 +22,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/server/aggregator"
 	servermetrics "github.com/gihongjo/nefi/internal/server/metrics"
 	"github.com/gihongjo/nefi/internal/server/store"
@@ -306,7 +307,7 @@ func marshalEvent(ev *nefiv1.TraceEvent) ([]byte, error) {
 		SemanticStatusCode: ev.SemanticStatusCode,
 		SemanticStatus:     ev.SemanticStatus,
 		SemanticResult:     ev.SemanticResult,
-		SemanticAttributes: ev.SemanticAttributes,
+		SemanticAttributes: model.FilterSemanticProtocolAttributes(ev.SemanticProtocol, ev.SemanticAttributes),
 		SemanticTruncated:  ev.SemanticTruncated,
 	}
 	return json.Marshal(ws)

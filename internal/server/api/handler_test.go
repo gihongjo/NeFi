@@ -403,7 +403,7 @@ func TestGetEvents_GenericSemanticFields(t *testing.T) {
 			SemanticStatusCode: 0,
 			SemanticStatus:     "NOERROR",
 			SemanticResult:     uint32(model.SemanticResultSuccess),
-			SemanticAttributes: map[string]string{"qtype": "A", "rcode": "NOERROR"},
+			SemanticAttributes: map[string]string{"qtype": "A", "rcode": "NOERROR", "payload": "secret-payload"},
 			SemanticTruncated:  true,
 			LatencyNs:          1_000_000,
 		},
@@ -433,6 +433,9 @@ func TestGetEvents_GenericSemanticFields(t *testing.T) {
 	}
 	if ev.SemanticAttributes["qtype"] != "A" || ev.SemanticAttributes["rcode"] != "NOERROR" {
 		t.Fatalf("semantic attributes = %+v", ev.SemanticAttributes)
+	}
+	if ev.SemanticAttributes["payload"] != "" {
+		t.Fatalf("unsafe semantic attribute should be filtered: %+v", ev.SemanticAttributes)
 	}
 }
 

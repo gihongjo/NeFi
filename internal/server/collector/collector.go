@@ -19,6 +19,7 @@ import (
 	"log"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/semantic/grpcparse"
 	"github.com/gihongjo/nefi/internal/semantic/http2parse"
 	"github.com/gihongjo/nefi/internal/semantic/httpparse"
@@ -103,6 +104,7 @@ func (s *Service) processTraceEvent(event *nefiv1.TraceEvent) {
 	s.enrichGRPC(event)
 	s.enrichGRPCHeader(event)
 	s.enrichGRPCPeer(event)
+	event.SemanticAttributes = model.FilterSemanticProtocolAttributes(event.SemanticProtocol, event.SemanticAttributes)
 	event.Payload = nil
 	s.store.Add(event)
 }

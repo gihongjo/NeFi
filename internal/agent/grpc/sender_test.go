@@ -95,7 +95,7 @@ func TestSenderSendsGenericSemanticMetadata(t *testing.T) {
 		SemanticStatusCode: 0,
 		SemanticStatus:     "NOERROR",
 		SemanticResult:     model.SemanticResultSuccess,
-		SemanticAttributes: map[string]string{"qtype": "A", "rcode": "NOERROR"},
+		SemanticAttributes: map[string]string{"qtype": "A", "rcode": "NOERROR", "payload": "secret-payload"},
 		SemanticTruncated:  true,
 		LatencyNs:          1_000,
 	})
@@ -115,6 +115,9 @@ func TestSenderSendsGenericSemanticMetadata(t *testing.T) {
 	}
 	if got.SemanticAttributes["qtype"] != "A" || got.SemanticAttributes["rcode"] != "NOERROR" {
 		t.Fatalf("semantic attributes = %+v", got.SemanticAttributes)
+	}
+	if got.SemanticAttributes["payload"] != "" {
+		t.Fatalf("unsafe semantic attribute should be filtered: %+v", got.SemanticAttributes)
 	}
 }
 
@@ -294,6 +297,7 @@ func TestSenderCopiesSemanticAttributesBeforeQueue(t *testing.T) {
 		"api":       "PRODUCE",
 		"direction": "producer",
 		"topic":     "orders",
+		"payload":   "secret",
 	}
 
 	s.SendWithMetadata(ev, "default", "client", "default", "kafka", model.EndpointKindWorkload, EventMetadata{
@@ -311,7 +315,7 @@ func TestSenderCopiesSemanticAttributesBeforeQueue(t *testing.T) {
 		t.Fatalf("queued topic attribute = %q, want original value", got.SemanticAttributes["topic"])
 	}
 	if got.SemanticAttributes["payload"] != "" {
-		t.Fatalf("queued attributes picked up post-send mutation: %+v", got.SemanticAttributes)
+		t.Fatalf("queued attributes leaked unsafe payload key: %+v", got.SemanticAttributes)
 	}
 }
 

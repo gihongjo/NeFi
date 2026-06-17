@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	nefiv1 "github.com/gihongjo/nefi/gen/go/nefi/v1"
+	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/server/store"
 	"golang.org/x/net/http2/hpack"
 )
@@ -419,13 +420,15 @@ func TestProcessTraceEventStripsPayloadBeforeStore(t *testing.T) {
 	svc := New(st, nil)
 
 	svc.processTraceEvent(&nefiv1.TraceEvent{
-		Protocol:   1,
-		Namespace:  "default",
-		PodName:    "client-abc12-def34",
-		HttpMethod: "GET",
-		HttpPath:   "/api",
-		HttpStatus: 200,
-		Payload:    []byte("HTTP/1.1 200 OK\r\nAuthorization: bearer-token\r\n\r\n"),
+		Protocol:           1,
+		Namespace:          "default",
+		PodName:            "client-abc12-def34",
+		HttpMethod:         "GET",
+		HttpPath:           "/api",
+		HttpStatus:         200,
+		SemanticProtocol:   model.SemanticProtocolDNS,
+		SemanticAttributes: map[string]string{"qtype": "A", "payload": "secret-payload"},
+		Payload:            []byte("HTTP/1.1 200 OK\r\nAuthorization: bearer-token\r\n\r\n"),
 	})
 
 	recent := st.Recent(1)
@@ -437,6 +440,9 @@ func TestProcessTraceEventStripsPayloadBeforeStore(t *testing.T) {
 	}
 	if recent[0].HttpMethod != "GET" || recent[0].HttpPath != "/api" || recent[0].HttpStatus != 200 {
 		t.Fatalf("metadata not preserved after payload strip: %+v", recent[0])
+	}
+	if recent[0].SemanticAttributes["qtype"] != "A" || recent[0].SemanticAttributes["payload"] != "" {
+		t.Fatalf("semantic attributes were not filtered before store: %+v", recent[0].SemanticAttributes)
 	}
 }
 

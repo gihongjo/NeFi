@@ -121,6 +121,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 - method/path summary는 `operation/resource/status` summary로 확장한다.
 - `/api/v1/topology/edge/latency`의 `methods[]`에는 protocol별 allowlist를 통과한 `attributes`를 optional로 포함해 UI detail이 topic, direction, database, keyspace/table 같은 metadata를 표시할 수 있게 한다.
 - UI detail도 `methods[].attributes`를 그대로 모두 표시하지 않고 protocol별 allowlist helper를 통해 표시한다.
+- `/api/v1/events`와 `/ws` event serialization도 같은 registry allowlist를 적용해 unsafe semantic attribute key가 그대로 노출되지 않게 한다.
 - 기존 HTTP/gRPC 클라이언트를 깨지 않도록 새 필드는 optional로 추가한다.
 - high-cardinality resource는 cap에 도달해도 edge aggregate는 전체 이벤트 기준으로 유지한다.
 

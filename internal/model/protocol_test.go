@@ -2,6 +2,7 @@ package model
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -221,6 +222,40 @@ func TestRangeSemanticProtocolAttributeKeys(t *testing.T) {
 	}
 	if RangeSemanticProtocolAttributeKeys(SemanticProtocolKafka, nil) {
 		t.Fatalf("nil callback should not be accepted")
+	}
+}
+
+func TestFilterSemanticProtocolAttributes(t *testing.T) {
+	longTopic := strings.Repeat("orders-", 30)
+	got := FilterSemanticProtocolAttributes(SemanticProtocolKafka, map[string]string{
+		"api":       " PRODUCE ",
+		"topic":     longTopic,
+		"payload":   "secret-record",
+		"key":       "secret-key",
+		"direction": "",
+	})
+	if got["api"] != "PRODUCE" {
+		t.Fatalf("api = %q, want trimmed PRODUCE in %+v", got["api"], got)
+	}
+	if _, ok := got["payload"]; ok {
+		t.Fatalf("payload key should be filtered: %+v", got)
+	}
+	if _, ok := got["key"]; ok {
+		t.Fatalf("key should be filtered for kafka: %+v", got)
+	}
+	if _, ok := got["direction"]; ok {
+		t.Fatalf("empty direction should be filtered: %+v", got)
+	}
+	if len(got["topic"]) <= SemanticAttributeValueLimit || !strings.HasSuffix(got["topic"], "...") {
+		t.Fatalf("topic was not capped: len=%d value=%q", len(got["topic"]), got["topic"])
+	}
+
+	got["api"] = "changed"
+	if again := FilterSemanticProtocolAttributes(SemanticProtocolKafka, map[string]string{"api": "PRODUCE"}); again["api"] != "PRODUCE" {
+		t.Fatalf("FilterSemanticProtocolAttributes returned mutable state: %+v", again)
+	}
+	if got := FilterSemanticProtocolAttributes(SemanticProtocolHTTP, map[string]string{"body": "secret"}); got != nil {
+		t.Fatalf("HTTP semantic attributes should be filtered by default: %+v", got)
 	}
 }
 

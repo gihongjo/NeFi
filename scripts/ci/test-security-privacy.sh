@@ -30,6 +30,11 @@ require_text internal/server/collector/collector_test.go "TestProcessTraceEventS
 require_text internal/server/collector/collector_test.go "TestEnrichHTTP_PreservesAgentSideMetadataOverPayload"
 require_text internal/server/collector/collector_test.go "TestEnrichGRPC_PreservesAgentSideMetadataOverPayload"
 require_text internal/server/collector/collector_test.go "TestEnrichGRPCHeader_PreservesAgentSideMetadataOverPayload"
+require_text internal/model/protocol_test.go "TestFilterSemanticProtocolAttributes"
+require_text internal/agent/grpc/sender.go "FilterSemanticProtocolAttributes"
+require_text internal/server/collector/collector.go "FilterSemanticProtocolAttributes"
+require_text internal/server/api/handler.go "FilterSemanticProtocolAttributes"
+require_text internal/server/hub/hub.go "FilterSemanticProtocolAttributes"
 
 echo "[ci] security/privacy tests cover /api/v1/agents diagnostic redaction"
 require_text internal/server/api/handler.go "redactDiagnosticString"

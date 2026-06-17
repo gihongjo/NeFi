@@ -421,7 +421,7 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 			SemanticStatusCode: ev.SemanticStatusCode,
 			SemanticStatus:     ev.SemanticStatus,
 			SemanticResult:     ev.SemanticResult,
-			SemanticAttributes: ev.SemanticAttributes,
+			SemanticAttributes: model.FilterSemanticProtocolAttributes(ev.SemanticProtocol, ev.SemanticAttributes),
 			SemanticTruncated:  ev.SemanticTruncated,
 			RemotePod:          ev.RemotePod,
 			RemoteNs:           ev.RemoteNs,
@@ -877,7 +877,7 @@ const (
 	edgeLatencyScanLimit          = 10000
 	edgeLatencyMethodSummaryLimit = 8
 	edgeMethodAttributeKeyLimit   = 8
-	edgeMethodAttributeValueLimit = 96
+	edgeMethodAttributeValueLimit = model.SemanticAttributeValueLimit
 )
 
 type edgeLatencyQuery struct {
