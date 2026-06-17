@@ -576,6 +576,10 @@ static __noinline u8 infer_kafka(const char *buf, u32 count,
 	if (corr_id < 0)
 		return MSG_UNKNOWN;
 
+	// Metadata parser currently supports semantic Produce/Fetch traffic only.
+	if (api_key != 0 && api_key != 1)
+		return MSG_UNKNOWN;
+
 	return MSG_REQUEST;
 }
 
