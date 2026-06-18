@@ -25,6 +25,10 @@ required = [
     "protocol_pins_connection(r.protocol)",
     "cs && protocol_pins_connection(proto)",
     "bpf_map_delete_elem(&conn_state, &conn_key);",
+    "static __always_inline void capture_iov_args",
+    "a->prefix_len = 4;",
+    "probe[0] = a->prefix[0];",
+    "event->msg[0] = a->prefix[0];",
 ]
 missing = [text for text in required if text not in src]
 if missing:

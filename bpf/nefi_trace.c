@@ -130,6 +130,8 @@ _Static_assert(__builtin_offsetof(struct data_event_t, msg) == 47, "data_event_t
 struct args_t {
 	u64 buf; // userspace buffer pointer
 	u32 fd;
+	u32 prefix_len;
+	char prefix[4];
 };
 
 // Per-connection remote endpoint info (populated on accept/connect).
@@ -284,6 +286,33 @@ static __always_inline int protocol_pins_connection(u8 protocol)
 	// protocol for the fd. If pinned, a MySQL 8.x auth handshake can lock the
 	// connection as TLS and hide later plaintext COM_QUERY packets.
 	return protocol != PROTO_UNKNOWN && protocol != PROTO_TLS;
+}
+
+static __always_inline void capture_iov_args(struct args_t *a, u64 iov_ptr,
+					     u64 iov_count, u32 fd)
+{
+	u64 buf = 0;
+	u64 len = 0;
+	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
+	bpf_probe_read_user(&len, sizeof(len), (void *)(iov_ptr + 8));
+
+	a->buf = buf;
+	a->fd = fd;
+
+	if (iov_count <= 1 || len != 4)
+		return;
+
+	u64 next_iov = iov_ptr + 16;
+	u64 body = 0;
+	u64 body_len = 0;
+	bpf_probe_read_user(&body, sizeof(body), (void *)next_iov);
+	bpf_probe_read_user(&body_len, sizeof(body_len), (void *)(next_iov + 8));
+	if (!body || body_len == 0)
+		return;
+
+	bpf_probe_read_user(a->prefix, sizeof(a->prefix), (void *)buf);
+	a->prefix_len = 4;
+	a->buf = body;
 }
 
 // ─── Helpers (ported from Pixie bpf_tools/utils.h) ──────────────
@@ -865,7 +894,17 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	if (probe_len >= PROBE_BUF_SIZE)
 		probe_len = PROBE_BUF_SIZE - 1;
 	probe_len &= (PROBE_BUF_SIZE - 1); // verifier: prove max 63
-	bpf_probe_read_user(probe, probe_len + 1, (void *)a->buf);
+	if (a->prefix_len == 4 && probe_len > 4) {
+		probe[0] = a->prefix[0];
+		probe[1] = a->prefix[1];
+		probe[2] = a->prefix[2];
+		probe[3] = a->prefix[3];
+		u32 body_probe_len = probe_len - 4;
+		body_probe_len &= (PROBE_BUF_SIZE - 1);
+		bpf_probe_read_user(&probe[4], body_probe_len + 1, (void *)a->buf);
+	} else {
+		bpf_probe_read_user(probe, probe_len + 1, (void *)a->buf);
+	}
 
 	struct conn_state_t *cs = bpf_map_lookup_elem(&conn_state, &conn_key);
 
@@ -942,7 +981,17 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	if (copy >= MAX_MSG_SIZE)
 		copy = MAX_MSG_SIZE - 1;
 	copy &= (MAX_MSG_SIZE - 1);
-	bpf_probe_read_user(&event->msg, copy + 1, (void *)a->buf);
+	if (a->prefix_len == 4 && copy > 4) {
+		event->msg[0] = a->prefix[0];
+		event->msg[1] = a->prefix[1];
+		event->msg[2] = a->prefix[2];
+		event->msg[3] = a->prefix[3];
+		u32 body_copy = copy - 4;
+		body_copy &= (MAX_MSG_SIZE - 1);
+		bpf_probe_read_user(&event->msg[4], body_copy + 1, (void *)a->buf);
+	} else {
+		bpf_probe_read_user(&event->msg, copy + 1, (void *)a->buf);
+	}
 
 	inc_event_stat(EVENT_STAT_MAIN_SUBMITTED);
 	bpf_ringbuf_submit(event, 0);
@@ -1270,14 +1319,14 @@ int tp_sys_enter_sendmsg(struct trace_event_raw_sys_enter *ctx)
 	if (!iov_ptr)
 		return 0;
 
-	u64 buf = 0;
-	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
-	if (!buf)
-		return 0;
+	u64 iov_count = 0;
+	bpf_probe_read_user(&iov_count, sizeof(iov_count),
+	                    (void *)(msghdr_ptr + 24));
 
 	struct args_t a = {};
-	a.buf = buf;
-	a.fd  = (u32)fd;
+	capture_iov_args(&a, iov_ptr, iov_count, (u32)fd);
+	if (!a.buf)
+		return 0;
 	bpf_map_update_elem(&active_send_args, &id, &a, BPF_ANY);
 	return 0;
 }
@@ -1379,15 +1428,14 @@ int tp_sys_enter_recvmsg(struct trace_event_raw_sys_enter *ctx)
 	if (!iov_ptr)
 		return 0;
 
-	// Read iov_base (first iovec, offset 0).
-	u64 buf = 0;
-	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
-	if (!buf)
-		return 0;
+	u64 iov_count = 0;
+	bpf_probe_read_user(&iov_count, sizeof(iov_count),
+	                    (void *)(msghdr_ptr + 24));
 
 	struct args_t a = {};
-	a.buf = buf;
-	a.fd  = (u32)fd;
+	capture_iov_args(&a, iov_ptr, iov_count, (u32)fd);
+	if (!a.buf)
+		return 0;
 	bpf_map_update_elem(&active_recv_args, &id, &a, BPF_ANY);
 	return 0;
 }
@@ -1412,8 +1460,8 @@ int tp_sys_exit_recvmsg(struct trace_event_raw_sys_exit *ctx)
 }
 
 // ─── writev ─────────────────────────────────────────────────────
-// Some HTTP clients use writev() for request headers/body.
-// We capture iovec[0].iov_base as the buffer pointer.
+// Some clients use writev() for protocol header/body splits. If iovec[0] is
+// a 4-byte protocol header, emit_event reconstructs header+iovec[1] payload.
 
 SEC("tracepoint/syscalls/sys_enter_writev")
 int tp_sys_enter_writev(struct trace_event_raw_sys_enter *ctx)
@@ -1432,15 +1480,10 @@ int tp_sys_enter_writev(struct trace_event_raw_sys_enter *ctx)
 	if (!bpf_map_lookup_elem(&socket_fds, &sock_key))
 		return 0;
 
-	u64 iov_ptr = ctx->args[1];
-	u64 buf     = 0;
-	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
-	if (!buf)
-		return 0;
-
 	struct args_t a = {};
-	a.buf = buf;
-	a.fd  = (u32)fd;
+	capture_iov_args(&a, ctx->args[1], ctx->args[2], (u32)fd);
+	if (!a.buf)
+		return 0;
 	bpf_map_update_elem(&active_send_args, &id, &a, BPF_ANY);
 	return 0;
 }
@@ -1466,7 +1509,7 @@ int tp_sys_exit_writev(struct trace_event_raw_sys_exit *ctx)
 
 // ─── readv ───────────────────────────────────────────────────────
 // Java NIO may use readv() (scatter-gather read) for socket I/O.
-// We capture iovec[0].iov_base as the buffer pointer.
+// Apply the same 4-byte header split handling as writev().
 
 SEC("tracepoint/syscalls/sys_enter_readv")
 int tp_sys_enter_readv(struct trace_event_raw_sys_enter *ctx)
@@ -1485,16 +1528,10 @@ int tp_sys_enter_readv(struct trace_event_raw_sys_enter *ctx)
 	if (!bpf_map_lookup_elem(&socket_fds, &sock_key))
 		return 0;
 
-	// iovec[0].iov_base is at offset 0 of the first iovec.
-	u64 iov_ptr = ctx->args[1];
-	u64 buf     = 0;
-	bpf_probe_read_user(&buf, sizeof(buf), (void *)iov_ptr);
-	if (!buf)
-		return 0;
-
 	struct args_t a = {};
-	a.buf = buf;
-	a.fd  = (u32)fd;
+	capture_iov_args(&a, ctx->args[1], ctx->args[2], (u32)fd);
+	if (!a.buf)
+		return 0;
 	bpf_map_update_elem(&active_recv_args, &id, &a, BPF_ANY);
 	return 0;
 }
