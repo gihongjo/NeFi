@@ -38,6 +38,8 @@ required = [
     "a->prefix_len = 4;",
     "probe[0] = a->prefix[0];",
     "event->msg[0] = a->prefix[0];",
+    "saved_split_header = 1;",
+    "Header-only MySQL/Kafka split events only prime conn_state.",
 ]
 missing = [text for text in required if text not in src]
 if missing:

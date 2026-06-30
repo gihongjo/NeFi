@@ -1008,6 +1008,7 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	// Save prev_buf for MySQL/Kafka split-read detection. Keep doing this
 	// after a connection is pinned, because long-lived clients can split every
 	// packet as 4-byte header syscall followed by body syscall.
+	u8 saved_split_header = 0;
 	if (probe_len == 4 &&
 	    ((proto == PROTO_MYSQL || proto == PROTO_KAFKA) ||
 	     (cs == 0 && (protocol_enabled(proto_mask, PROTO_MYSQL) ||
@@ -1021,6 +1022,7 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		new_cs.prev_buf[2] = probe[2];
 		new_cs.prev_buf[3] = probe[3];
 		bpf_map_update_elem(&conn_state, &conn_key, &new_cs, BPF_ANY);
+		saved_split_header = 1;
 	} else if (cs && protocol_pins_connection(proto)) {
 		struct conn_state_t new_cs = {};
 		new_cs.protocol = proto;
@@ -1029,6 +1031,12 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	} else if (cs) {
 		bpf_map_delete_elem(&conn_state, &conn_key);
 	}
+
+	// Header-only MySQL/Kafka split events only prime conn_state. They cannot
+	// produce semantic metadata by themselves, so avoid ringbuf pressure and
+	// userspace filtered-event noise.
+	if (saved_split_header)
+		return 0;
 
 	if (should_fallback_to_mysql_port(proto_mask, ci, proto)) {
 		proto = PROTO_MYSQL;
