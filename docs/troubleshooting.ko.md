@@ -316,6 +316,10 @@ make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.l
 성공한 로그에는 `protocol_cleanup` summary가 포함되어야 하며,
 `config_disabled=true`와 `agent_bpf_protocol_filter_default=true`가 아닌 경우
 optional protocol flag나 agent BPF protocol filter 원복 실패로 본다.
+cleanup 직후 `BPF protocol filter log not found`만 보이면 rollout 이후 startup
+log가 아직 조회되지 않은 race일 수 있다. 최신 cleanup script는 기본적으로 재시도하며,
+필요하면 `NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS`와
+`NEFI_PROTOCOL_CLEANUP_LOG_DELAY_SECONDS`를 늘려 확인한다.
 
 실패 summary에서 `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`이어도
 `event_protocol_counts`에 `mysql(3)`이 없거나 `sample_protocol_events.mysql`이

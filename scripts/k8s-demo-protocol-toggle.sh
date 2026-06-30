@@ -11,6 +11,8 @@ NEFI_AGENT_ROLLOUT_TIMEOUT="${NEFI_AGENT_ROLLOUT_TIMEOUT:-180s}"
 NEFI_PROTOCOL_CLEANUP_VERIFY_BPF_FILTER="${NEFI_PROTOCOL_CLEANUP_VERIFY_BPF_FILTER:-1}"
 NEFI_PROTOCOL_CLEANUP_LOG_SINCE="${NEFI_PROTOCOL_CLEANUP_LOG_SINCE:-5m}"
 NEFI_PROTOCOL_CLEANUP_LOG_TAIL="${NEFI_PROTOCOL_CLEANUP_LOG_TAIL:-200}"
+NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS="${NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS:-12}"
+NEFI_PROTOCOL_CLEANUP_LOG_DELAY_SECONDS="${NEFI_PROTOCOL_CLEANUP_LOG_DELAY_SECONDS:-2}"
 NEFI_PROTOCOL_CLEANUP_EXPECTED_BPF_FILTER="${NEFI_PROTOCOL_CLEANUP_EXPECTED_BPF_FILTER:-HTTP,HTTP2,DNS,Redis}"
 
 usage() {
@@ -251,13 +253,22 @@ PY
   while IFS= read -r pod; do
     [[ "$pod" == "" ]] && continue
     safe_pod="${pod//[^A-Za-z0-9_.-]/_}"
-    if ! "$KUBECTL" -n "$NEFI_NAMESPACE" logs "pod/${pod}" -c "$NEFI_AGENT_CONTAINER" --since="$NEFI_PROTOCOL_CLEANUP_LOG_SINCE" --tail="$NEFI_PROTOCOL_CLEANUP_LOG_TAIL" >"$tmp_dir/log-${safe_pod}.txt" 2>"$tmp_dir/log-${safe_pod}.err"; then
-      echo "${pod}: $(tr '\n' ' ' <"$tmp_dir/log-${safe_pod}.err")" >>"$tmp_dir/agent-bpf-filter-errors.txt"
-      continue
-    fi
-    filter="$(sed -n 's/.*BPF protocol filter: //p' "$tmp_dir/log-${safe_pod}.txt" | tail -n 1)"
+    filter=""
+    last_error=""
+    for _ in $(seq 1 "$NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS"); do
+      if "$KUBECTL" -n "$NEFI_NAMESPACE" logs "pod/${pod}" -c "$NEFI_AGENT_CONTAINER" --since="$NEFI_PROTOCOL_CLEANUP_LOG_SINCE" --tail="$NEFI_PROTOCOL_CLEANUP_LOG_TAIL" >"$tmp_dir/log-${safe_pod}.txt" 2>"$tmp_dir/log-${safe_pod}.err"; then
+        filter="$(sed -n 's/.*BPF protocol filter: //p' "$tmp_dir/log-${safe_pod}.txt" | tail -n 1)"
+        if [[ "$filter" != "" ]]; then
+          break
+        fi
+        last_error="BPF protocol filter log not found"
+      else
+        last_error="$(tr '\n' ' ' <"$tmp_dir/log-${safe_pod}.err")"
+      fi
+      sleep "$NEFI_PROTOCOL_CLEANUP_LOG_DELAY_SECONDS"
+    done
     if [[ "$filter" == "" ]]; then
-      echo "${pod}: BPF protocol filter log not found" >>"$tmp_dir/agent-bpf-filter-errors.txt"
+      echo "${pod}: ${last_error:-BPF protocol filter log not found}" >>"$tmp_dir/agent-bpf-filter-errors.txt"
       continue
     fi
     printf '%s\t%s\n' "$pod" "$filter" >>"$tmp_dir/agent-bpf-filters.tsv"

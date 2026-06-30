@@ -316,6 +316,8 @@ require_text scripts/k8s-demo-protocol-toggle.sh "Run make demo-protocol-enable 
 require_text scripts/k8s-demo-protocol-toggle.sh "rollout restart"
 require_text scripts/k8s-demo-protocol-toggle.sh "protocol cleanup summary"
 require_text scripts/k8s-demo-protocol-toggle.sh "agent_bpf_protocol_filter_default"
+require_text scripts/k8s-demo-protocol-toggle.sh "NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS"
+require_text scripts/k8s-demo-protocol-toggle.sh "NEFI_PROTOCOL_CLEANUP_LOG_DELAY_SECONDS"
 require_text scripts/k8s-demo-protocol-validate.sh "demo-protocol-enable"
 require_text scripts/k8s-demo-protocol-validate.sh "demo-protocol-disable"
 require_text scripts/k8s-demo-protocol-validate.sh "MAKE_BIN"
