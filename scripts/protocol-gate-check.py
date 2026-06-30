@@ -185,7 +185,7 @@ SERVER_DROP_KEYS = ("hub_client_drops", "store_subscriber_drops")
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Validate protocol canary smoke/overhead/soak JSON summaries.",
+        description="Validate protocol canary smoke/overhead/soak/cleanup JSON summaries.",
     )
     parser.add_argument(
         "--protocol",
