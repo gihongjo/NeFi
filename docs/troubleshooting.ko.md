@@ -222,8 +222,11 @@ canary node에서 하나씩 켜고 선택형 demo smoke를 실행한다.
 `make demo-protocol-validate-gated PROTOCOL=<name>` 결과를 기준으로 남긴다. 지원
 label은 `sql`, `mysql-live`, `kafka`, `kafka-live`, `amqp`, `nats`, `mongo`,
 `cassandra`, `cassandra-live`다. gated 검증은 smoke, overhead, 60초 short soak, cleanup summary,
-CPU/memory budget, agent BPF protocol filter 원복을 함께 확인한다. 개별 target은
-실패 원인을 나눠 볼 때 사용한다.
+CPU/memory budget, agent BPF protocol filter 원복을 함께 확인한다. smoke summary의
+`semantic_status_codes_consistent=false` 또는 `semantic_status_code_violations`는
+protocol parser가 노출한 `ERROR_<code>` 문자열과 numeric status code가 충돌한다는 뜻이다.
+Kafka에서는 `kafka_status_codes_sane=false` 또는 `kafka_status_code_violations`도
+확인한다. 개별 target은 실패 원인을 나눠 볼 때 사용한다.
 
 ```bash
 # PostgreSQL/MySQL
@@ -332,6 +335,8 @@ make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.l
 성공한 로그에는 `protocol_cleanup` summary가 포함되어야 하며,
 `config_disabled=true`와 `agent_bpf_protocol_filter_default=true`가 아닌 경우
 optional protocol flag나 agent BPF protocol filter 원복 실패로 본다.
+smoke summary의 `semantic_status_code_violations=[]`가 아니면 semantic status 문자열과
+numeric status code가 일관되지 않은 것이므로 parser/enricher 경로를 먼저 확인한다.
 `mysql-live` server pod와 trafficgen pod의 CPU/memory는 live 검증 workload 비용이므로
 nefi agent/server 오버헤드는 overhead summary의 agent/server resource budget으로
 따로 판단한다.

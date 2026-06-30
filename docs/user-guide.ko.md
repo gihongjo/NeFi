@@ -214,7 +214,10 @@ down -> disable` 순서를 실행하고, 출력 전체를 `LOG`에 저장한 뒤
 summary와 cleanup summary를 gate checker로 판정한다. 실패해도 demo workload 제거와
 semantic flag disable을 시도한다. 승격 evidence용 경로라서 soak summary, cleanup
 summary, CPU/memory threshold가 모두 필수다. smoke summary의 `unexpected_edges`와
-`unexpected_nodes`도 0이어야 한다. `RUN_SOAK=0`이나 resource budget env 누락은
+`unexpected_nodes`도 0이어야 한다. 모든 semantic event는
+`semantic_status_codes_consistent=true`와 `semantic_status_code_violations=[]`를
+통과해야 하며, Kafka 검증은 추가로 `kafka_status_codes_sane=true`와
+`kafka_status_code_violations=[]`를 요구한다. `RUN_SOAK=0`이나 resource budget env 누락은
 초기에 거부한다. cleanup 직후 agent startup log 조회가 늦는 클러스터에서는
 `NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS`와
 `NEFI_PROTOCOL_CLEANUP_LOG_DELAY_SECONDS`로 BPF protocol filter 확인 retry를
