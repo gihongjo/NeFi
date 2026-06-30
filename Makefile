@@ -8,7 +8,7 @@
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-semantics \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
-        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-wait-log demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate protocol-gate-check \
+        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-wait-log demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate demo-protocol-validate-gated protocol-gate-check \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
         demo-mysql-live-up demo-mysql-live-test demo-mysql-live-overhead demo-mysql-live-soak demo-mysql-live-down \
         demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
@@ -377,6 +377,9 @@ demo-protocol-disable:
 demo-protocol-validate:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) PROTOCOL=$(PROTOCOL) RUN_SOAK=$(RUN_SOAK) scripts/k8s-demo-protocol-validate.sh
 
+demo-protocol-validate-gated:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) PROTOCOL=$(PROTOCOL) RUN_SOAK=$(RUN_SOAK) LOG="$(LOG)" scripts/k8s-demo-protocol-gated-validate.sh
+
 protocol-gate-check:
 	@test -n "$(PROTOCOL)" || { echo "PROTOCOL is required"; exit 1; }
 	@test -n "$(LOG)" || { echo "LOG is required; capture demo-protocol-validate output with tee and pass LOG=<file>"; exit 1; }
@@ -675,6 +678,7 @@ help:
 	@echo "  make demo-protocol-enable PROTOCOL=kafka    Enable optional protocol semantic flag and restart agent"
 	@echo "  make demo-protocol-disable PROTOCOL=kafka   Disable optional protocol semantic flag and restart agent"
 	@echo "  make demo-protocol-validate PROTOCOL=kafka RUN_SOAK=0  Run enable/up/test/overhead/optional soak/down/disable"
+	@echo "  make demo-protocol-validate-gated PROTOCOL=kafka LOG=/tmp/nefi-kafka.log  Run validate, capture evidence, and gate-check"
 	@echo "  make protocol-gate-check PROTOCOL=kafka LOG=/tmp/nefi-kafka.log  Validate captured canary smoke/overhead/soak evidence"
 	@echo "  make demo-sql-up                 Apply optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL/MySQL; requires demo-up and enable_sql_semantic=true"

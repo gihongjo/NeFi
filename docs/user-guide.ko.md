@@ -179,29 +179,39 @@ make deploy-canary
 그 뒤 필요한 protocol flag를 켜고 demo만 올린다.
 
 ```bash
-make demo-up
-make demo-protocol-enable PROTOCOL=sql
-make demo-sql-up
-make demo-sql-test
-make demo-sql-down
-make demo-protocol-disable PROTOCOL=sql
+NEFI_SMOKE_OUTPUT=summary \
+NEFI_SOAK_SMOKE_OUTPUT=summary \
+NEFI_OVERHEAD_OUTPUT=summary \
+NEFI_SOAK_OVERHEAD_OUTPUT=summary \
+NEFI_SOAK_DURATION_SECONDS=60 \
+RUN_SOAK=1 \
+make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
 ```
+
+`demo-protocol-validate-gated`는 `enable -> up -> test -> overhead -> soak ->
+down -> disable` 순서를 실행하고, 출력 전체를 `LOG`에 저장한 뒤 smoke/overhead/soak
+summary를 gate checker로 판정한다. 실패해도 demo workload 제거와 semantic flag
+disable을 시도한다. 개별 단계를 디버깅해야 할 때만 `demo-protocol-enable`,
+`demo-<protocol>-up`, `demo-<protocol>-test`, `demo-<protocol>-down`,
+`demo-protocol-disable`을 직접 실행한다.
 
 실제 MySQL server/client 조합만 별도로 확인하려면 같은 SQL flag를 켠 뒤
 `demo-mysql-live-*` target을 사용한다. 이 target은 digest-pinned MySQL 8.x
 server와 MySQL CLI client를 사용하고, TLS/auth 변수를 줄이기 위해
 `--ssl-mode=DISABLED`와 `mysql_native_password`를 명시한다. 2026-06-30
-재검증 기준 `demo-protocol-validate PROTOCOL=mysql-live`가 smoke, overhead,
-60초 short soak를 통과했다. MySQL CLI가 COM_QUERY command 뒤에 단일 NUL
-byte를 둔 payload를 보내는 경로도 parser가 framing padding으로 처리하며,
+재검증 기준 `demo-protocol-validate-gated PROTOCOL=mysql-live`가 smoke, overhead,
+60초 short soak와 gate checker를 통과했다. MySQL CLI가 COM_QUERY command 뒤에
+단일 NUL byte를 둔 payload를 보내는 경로도 parser가 framing padding으로 처리하며,
 SQL 원문은 보내지 않고 query fingerprint/table/status metadata만 검증한다.
 
 ```bash
-make demo-protocol-enable PROTOCOL=sql
-make demo-mysql-live-up
-make demo-mysql-live-test
-make demo-mysql-live-down
-make demo-protocol-disable PROTOCOL=sql
+NEFI_SMOKE_OUTPUT=summary \
+NEFI_SOAK_SMOKE_OUTPUT=summary \
+NEFI_OVERHEAD_OUTPUT=summary \
+NEFI_SOAK_OVERHEAD_OUTPUT=summary \
+NEFI_SOAK_DURATION_SECONDS=60 \
+RUN_SOAK=1 \
+make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.log
 ```
 
 선택형 `demo-<protocol>-up` target은 rollout 후 trafficgen의 성공 로그를

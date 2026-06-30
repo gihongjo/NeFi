@@ -22,6 +22,7 @@ require_invalid_output_mode() {
 
 bash -n \
   scripts/k8s-demo-protocol-validate.sh \
+  scripts/k8s-demo-protocol-gated-validate.sh \
   scripts/k8s-demo-protocol-toggle.sh \
   scripts/k8s-smoke-test.sh \
   scripts/k8s-owner-smoke-test.sh \
@@ -36,6 +37,7 @@ from pathlib import Path
 
 scripts = [
     "scripts/k8s-demo-protocol-validate.sh",
+    "scripts/k8s-demo-protocol-gated-validate.sh",
     "scripts/k8s-demo-protocol-toggle.sh",
     "scripts/k8s-smoke-test.sh",
     "scripts/k8s-owner-smoke-test.sh",
@@ -207,8 +209,8 @@ require_text deploy/demo-mysql-live-workloads.yaml "mysql live trafficgen query 
 reject_text deploy/demo-mysql-live-workloads.yaml "--get-server-public-key"
 reject_text deploy/demo-mysql-live-workloads.yaml "-e \"CREATE TABLE"
 require_text docs/user-guide.ko.md "MySQL live server/client canary"
-require_text docs/user-guide.ko.md "demo-protocol-validate PROTOCOL=mysql-live"
-require_text docs/user-guide.ko.md "60초 short soak를 통과"
+require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=mysql-live"
+require_text docs/user-guide.ko.md "60초 short soak와 gate checker를 통과"
 reject_text docs/user-guide.ko.md "MySQL live server/client gap canary"
 reject_text docs/user-guide.ko.md "known gap"
 require_text docs/operational-safety.ko.md "demo-mysql-live-*"
@@ -318,6 +320,9 @@ require_text scripts/k8s-demo-protocol-validate.sh "MAKE_BIN"
 require_text scripts/k8s-demo-protocol-validate.sh "cleanup"
 require_text scripts/k8s-demo-protocol-validate.sh "cassandra-live"
 require_text scripts/k8s-demo-protocol-validate.sh "mysql-live"
+require_text scripts/k8s-demo-protocol-gated-validate.sh "protocol-gate-check"
+require_text scripts/k8s-demo-protocol-gated-validate.sh "tee"
+require_text scripts/k8s-demo-protocol-gated-validate.sh "gated validation failed before gate check"
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=sql" 6
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=kafka" 3
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=amqp" 3
@@ -543,6 +548,40 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
     targets = [line.split()[0] for line in f if line.strip()]
 if targets[-2:] != ["demo-kafka-down", "demo-protocol-disable"]:
     raise SystemExit(f"cleanup-fail targets = {targets!r}")
+PY
+
+echo "[ci] gated protocol validate captures evidence and runs gate check"
+: >"$fake_make_log"
+FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka.log" scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate.out"
+test -f "$tmp_dir/gated-kafka.log"
+grep -Fq "[demo] gated validation PASS protocol=kafka" "$tmp_dir/protocol-gated-validate.out"
+python3 - "$fake_make_log" <<'PY'
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    targets = [line.split()[0] for line in f if line.strip()]
+want = [
+    "demo-protocol-validate",
+    "protocol-gate-check",
+]
+if targets != want:
+    raise SystemExit(f"gated validate targets = {targets!r}, want {want!r}")
+PY
+
+: >"$fake_make_log"
+if FAKE_MAKE_FAIL_TARGET=demo-protocol-validate FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka-fail.log" scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate-fail.out" 2>&1; then
+  echo "[ci] expected gated protocol validate to return the failed validate status" >&2
+  exit 1
+fi
+grep -Fq "gated validation failed before gate check" "$tmp_dir/protocol-gated-validate-fail.out"
+python3 - "$fake_make_log" <<'PY'
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    targets = [line.split()[0] for line in f if line.strip()]
+want = ["demo-protocol-validate"]
+if targets != want:
+    raise SystemExit(f"failed gated validate targets = {targets!r}, want {want!r}")
 PY
 
 require_invalid_output_mode \
@@ -779,8 +818,11 @@ fi
 grep -Fq "missing soak summary" "$tmp_dir/protocol-gate-no-soak.out"
 
 require_text Makefile "protocol-gate-check:"
+require_text Makefile "demo-protocol-validate-gated:"
 require_text Makefile "scripts/protocol-gate-check.py --protocol"
 require_text Makefile "LOG is required"
+require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"
+require_text docs/troubleshooting.ko.md "demo-protocol-validate-gated PROTOCOL=mysql-live"
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-gate-check.py"
 
 echo "[ci] k8s check scripts PASS"
