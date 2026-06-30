@@ -288,8 +288,9 @@ trafficgen의 protocol별 성공 로그를 기다린다. 이 gate는 smoke 실�
 선택형 protocol을 연속으로 검증하면 server store의 API window 안에 직전 protocol
 topology edge가 잠시 남을 수 있다. 이 경우 해당 edge는 새 수집 증거가 아니므로
 현재 protocol의 `event_protocol_counts`, `event_semantic_protocol_counts`,
-`sample_protocol_events`, cleanup 후 ConfigMap flag, agent BPF protocol filter를 함께
-보고 evidence를 판정한다.
+`sample_protocol_events`, smoke summary의 `optional_protocol_window`와
+`stale_optional_topology_edges`, `unexpected_optional_api_events`, cleanup 후
+ConfigMap flag, agent BPF protocol filter를 함께 보고 evidence를 판정한다.
 
 | 단계 | Demo workload | Smoke 기준 |
 | --- | --- | --- |

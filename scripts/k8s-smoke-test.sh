@@ -353,6 +353,18 @@ OPTIONAL_PROTOCOL_SAMPLES = (
 )
 
 
+def optional_protocol_expectations():
+    return {
+        "postgresql": expect_postgres,
+        "mysql": expect_mysql,
+        "kafka": expect_kafka,
+        "amqp": expect_amqp,
+        "nats": expect_nats,
+        "mongodb": expect_mongo,
+        "cassandra": expect_cassandra,
+    }
+
+
 def sorted_counts(counts):
     return {key: counts[key] for key in sorted(counts)}
 
@@ -415,6 +427,39 @@ def topology_protocol_counts(edges):
         for protocol in edge.get("protocols") or []:
             counts[protocol] = counts.get(protocol, 0) + 1
     return sorted_counts(counts)
+
+
+def optional_protocol_window_state(edges, events):
+    topology_counts = topology_protocol_counts(edges)
+    semantic_counts = event_semantic_protocol_counts(events)
+    expectations = optional_protocol_expectations()
+    out = {}
+    for protocol, expected in sorted(expectations.items()):
+        topology_edge_count = topology_counts.get(protocol, 0)
+        semantic_event_count = semantic_counts.get(protocol, 0)
+        if semantic_event_count > 0:
+            state = "expected_semantic_events" if expected else "unexpected_semantic_events_in_api_window"
+        elif topology_edge_count > 0:
+            state = "topology_only_expected_missing_events" if expected else "stale_topology_window"
+        elif expected:
+            state = "expected_missing"
+        else:
+            state = "inactive_clean"
+        out[protocol] = {
+            "expected": expected,
+            "semantic_event_count": semantic_event_count,
+            "topology_edge_count": topology_edge_count,
+            "state": state,
+        }
+    return out
+
+
+def filter_optional_protocol_window(window, *states):
+    return {
+        protocol: detail
+        for protocol, detail in window.items()
+        if detail.get("state") in states
+    }
 
 
 def summarize_event(event):
@@ -533,6 +578,11 @@ def summarize_smoke(last):
         "event_semantic_protocol_counts": last.get("event_semantic_protocol_counts", {}),
         "event_semantic_operation_counts": last.get("event_semantic_operation_counts", {}),
         "topology_protocol_counts": last.get("topology_protocol_counts", {}),
+        "optional_protocol_expectations": last.get("optional_protocol_expectations", {}),
+        "optional_protocol_window": last.get("optional_protocol_window", {}),
+        "stale_optional_topology_edges": last.get("stale_optional_topology_edges", {}),
+        "unexpected_optional_api_events": last.get("unexpected_optional_api_events", {}),
+        "missing_expected_optional_protocols": last.get("missing_expected_optional_protocols", {}),
         "agent_telemetry": last.get("agent_telemetry"),
         "agent_telemetry_error": last.get("agent_telemetry_error"),
         "checks": {
@@ -1236,6 +1286,7 @@ while time.time() < deadline:
     service_backend_edges = [edge for edge in edges if is_service_backend_edge(edge)]
     unexpected_edges = [edge for edge in edges if is_unexpected_edge(edge)]
     unexpected_nodes = [node for node in nodes if is_unexpected_node(node)]
+    optional_window = optional_protocol_window_state(edges, events)
     grpc_latency = None
     grpc_latency_ok = False
     grpc_latency_error = ""
@@ -1326,6 +1377,18 @@ while time.time() < deadline:
         "event_semantic_protocol_counts": event_semantic_protocol_counts(events),
         "event_semantic_operation_counts": event_semantic_operation_counts(events),
         "topology_protocol_counts": topology_protocol_counts(edges),
+        "optional_protocol_expectations": optional_protocol_expectations(),
+        "optional_protocol_window": optional_window,
+        "stale_optional_topology_edges": filter_optional_protocol_window(optional_window, "stale_topology_window"),
+        "unexpected_optional_api_events": filter_optional_protocol_window(
+            optional_window,
+            "unexpected_semantic_events_in_api_window",
+        ),
+        "missing_expected_optional_protocols": filter_optional_protocol_window(
+            optional_window,
+            "expected_missing",
+            "topology_only_expected_missing_events",
+        ),
         "agent_telemetry": summarize_agent_telemetry(agents_resp),
         "agent_telemetry_error": agents_error,
         "http_edges": http_edges[:5],
