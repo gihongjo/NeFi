@@ -293,9 +293,12 @@ make demo-protocol-disable PROTOCOL=cassandra
 ```
 
 현재 MySQL live canary는 trafficgen query 성공 뒤 semantic smoke가 실패하는 known
-gap을 재현한다. 실패 summary에서 MySQL live 관련 event가 `tls(13)`로 집계되고
-`sample_protocol_events.mysql`이 비어 있으면, BPF protocol inference가 MySQL 8.x
-auth/handshake 이후 COM_QUERY frame을 MySQL semantic 경로로 승격하지 못한 것이다.
+gap을 재현한다. 2026-06-30 기준 실패 summary에서 `events_dropped=0`,
+`bpf_main_ringbuf_reserve_failed=0`이어도 `event_protocol_counts`에 `mysql(3)`이
+없고 `sample_protocol_events.mysql`이 비어 있으면, BPF protocol inference가 실제
+MySQL 8.x CLI/server 경로의 COM_QUERY frame을 MySQL semantic 경로로 승격하지 못한
+것이다. 이 경우 queue/drop 문제가 아니라 live workload의 client/server I/O 경로
+또는 post-auth framing을 별도 계측해야 한다.
 
 사전 조건:
 

@@ -190,7 +190,9 @@ make demo-protocol-disable PROTOCOL=sql
 실제 MySQL server/client 조합만 별도로 확인하려면 같은 SQL flag를 켠 뒤
 `demo-mysql-live-*` target을 사용한다. 현재 이 target은 MySQL 8.x auth/handshake
 경로의 known gap을 재현하는 canary다. trafficgen query는 성공하지만 semantic
-smoke는 MySQL event가 `tls(13)`로 분류되는 문제를 잡아내도록 실패해야 한다.
+smoke는 아직 `mysql(3)` event를 만들지 못해 실패한다. 2026-06-30 재검증 기준
+BPF load와 drop/reserve gate는 정상이며, 문제는 실제 MySQL 8.x CLI/server 경로의
+COM_QUERY payload가 현재 tracepoint inference에 안정적으로 들어오지 않는 점이다.
 
 ```bash
 make demo-protocol-enable PROTOCOL=sql
@@ -219,7 +221,9 @@ AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlati
 `recv(4096)` 기반 buffered read를 사용한다. MySQL 기본 demo는 frame-aware
 sink/client로 parser/topology 경로를 빠르게 검증하고,
 `make demo-mysql-live-test`는 실제 MySQL 8.x server/client 경로에서 command와
-latency correlation이 아직 되지 않는 known gap을 검증한다. Cassandra 기본 demo는 경량 CQL sink로
+latency correlation이 아직 되지 않는 known gap을 검증한다. MySQL live canary를
+운영 승격 근거로 쓰려면 long-lived plaintext client 또는 syscall 계측 보강으로
+`mysql(3)` event가 실제 생성되는지 먼저 확인해야 한다. Cassandra 기본 demo는 경량 CQL sink로
 parser/topology 경로를 빠르게 검증하고, `make demo-cassandra-live-test`는 실제
 Cassandra server/client 경로에서 query accept와 latency correlation을 검증한다.
 live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서만 실행하고
