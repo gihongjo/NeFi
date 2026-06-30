@@ -228,7 +228,7 @@ NEFI_SOAK_DURATION_SECONDS=60 make demo-sql-soak
 make demo-sql-down
 make demo-protocol-disable PROTOCOL=sql
 
-# MySQL live server/client known gap canary
+# MySQL live server/client canary
 make demo-protocol-enable PROTOCOL=sql
 make demo-mysql-live-up
 make demo-mysql-live-test
@@ -292,13 +292,20 @@ make demo-cassandra-live-down
 make demo-protocol-disable PROTOCOL=cassandra
 ```
 
-현재 MySQL live canary는 trafficgen query 성공 뒤 semantic smoke가 실패하는 known
-gap을 재현한다. 2026-06-30 기준 실패 summary에서 `events_dropped=0`,
-`bpf_main_ringbuf_reserve_failed=0`이어도 `event_protocol_counts`에 `mysql(3)`이
-없고 `sample_protocol_events.mysql`이 비어 있으면, BPF protocol inference가 실제
-MySQL 8.x CLI/server 경로의 COM_QUERY frame을 MySQL semantic 경로로 승격하지 못한
-것이다. 이 경우 queue/drop 문제가 아니라 live workload의 client/server I/O 경로
-또는 post-auth framing을 별도 계측해야 한다.
+MySQL live canary는 실제 MySQL 8.x server/client 경로에서 `mysql` semantic edge와
+latency detail이 생성되는지 검증한다. 2026-06-30 기준
+`NEFI_SMOKE_OUTPUT=summary NEFI_SOAK_DURATION_SECONDS=60 RUN_SOAK=1 make demo-protocol-validate PROTOCOL=mysql-live`는
+smoke, overhead, 60초 short soak를 통과했다. 이 경로는 MySQL CLI가 COM_QUERY
+command 뒤에 단일 NUL byte를 둔 payload를 보내는 경우를 parser가 framing padding으로
+건너뛰는 fallback까지 포함한다.
+
+실패 summary에서 `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`이어도
+`event_protocol_counts`에 `mysql(3)`이 없거나 `sample_protocol_events.mysql`이
+비어 있으면 queue/drop 문제가 아니라 live client/server I/O 경로 또는 post-auth
+framing 문제로 본다. 이 경우 agent 로그의 rate-limited `filtered semantic
+candidate: protocol=MySQL` 항목에서 `mysql_declared`, `mysql_seq`,
+`mysql_command`, `mysql_sql_first`, `mysql_after_header_nonzero` 숫자 필드를 먼저
+확인한다. raw SQL이나 payload 문자열을 로그로 남기지 않는다.
 
 사전 조건:
 
