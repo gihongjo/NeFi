@@ -253,6 +253,22 @@ def fetch_edge_latency(edge):
     )
 
 
+def fetch_matching_edge_latency(edges, is_expected_detail):
+    first_detail = None
+    errors = []
+    for edge in edges:
+        try:
+            detail = fetch_edge_latency(edge)
+        except Exception as exc:
+            errors.append(str(exc))
+            continue
+        if first_detail is None:
+            first_detail = detail
+        if is_expected_detail(detail):
+            return detail, True, ""
+    return first_detail, False, "; ".join(errors)
+
+
 def is_grpc_latency_detail(detail):
     if not detail or (detail.get("sample_count") or 0) <= 0:
         return False
@@ -1117,31 +1133,40 @@ def events_path_fields_clean(events_resp):
     return all(path_fields_clean(event) for event in events if isinstance(event, dict))
 
 
-def recv_exact(sock, size):
+def recv_exact(sock, size, buffered=b""):
     data = b""
+    if buffered:
+        data = buffered[:size]
+        buffered = buffered[size:]
     while len(data) < size:
         chunk = sock.recv(size - len(data))
         if not chunk:
             raise RuntimeError("websocket closed before full frame")
         data += chunk
-    return data
+    return data, buffered
 
 
-def read_ws_frame(sock):
-    header = recv_exact(sock, 2)
+def read_ws_frame(sock, buffered=b""):
+    header, buffered = recv_exact(sock, 2, buffered)
     first, second = header[0], header[1]
     opcode = first & 0x0F
     length = second & 0x7F
     masked = bool(second & 0x80)
     if length == 126:
-        length = struct.unpack("!H", recv_exact(sock, 2))[0]
+        raw, buffered = recv_exact(sock, 2, buffered)
+        length = struct.unpack("!H", raw)[0]
     elif length == 127:
-        length = struct.unpack("!Q", recv_exact(sock, 8))[0]
-    mask = recv_exact(sock, 4) if masked else b""
-    payload = recv_exact(sock, length) if length else b""
+        raw, buffered = recv_exact(sock, 8, buffered)
+        length = struct.unpack("!Q", raw)[0]
+    mask = b""
+    if masked:
+        mask, buffered = recv_exact(sock, 4, buffered)
+    payload = b""
+    if length:
+        payload, buffered = recv_exact(sock, length, buffered)
     if masked:
         payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-    return opcode, payload
+    return opcode, payload, buffered
 
 
 def websocket_payload_clean():
@@ -1173,8 +1198,14 @@ def websocket_payload_clean():
             if f"sec-websocket-accept: {expected_accept}".lower() not in header_text.lower():
                 return False, "websocket handshake accept header mismatch"
 
-            for _ in range(10):
-                opcode, payload = read_ws_frame(sock)
+            _, buffered = response.split(b"\r\n\r\n", 1)
+            ws_deadline = time.time() + 10
+            while time.time() < ws_deadline:
+                sock.settimeout(max(0.5, min(3, ws_deadline - time.time())))
+                try:
+                    opcode, payload, buffered = read_ws_frame(sock, buffered)
+                except TimeoutError:
+                    continue
                 if opcode == 8:
                     return False, "websocket closed before event message"
                 if opcode != 1:
@@ -1340,8 +1371,10 @@ while time.time() < deadline:
             mysql_latency_error = str(exc)
     if kafka_edges:
         try:
-            kafka_latency = fetch_edge_latency(kafka_edges[0])
-            kafka_latency_ok = is_kafka_latency_detail(kafka_latency)
+            kafka_latency, kafka_latency_ok, kafka_latency_error = fetch_matching_edge_latency(
+                kafka_edges,
+                is_kafka_latency_detail,
+            )
         except Exception as exc:
             kafka_latency_error = str(exc)
     if amqp_edges:
