@@ -1973,6 +1973,7 @@ func TestSemanticEnricherKafkaResponseLatency(t *testing.T) {
 		15_000,
 		kafkaSemanticProduceResponse(77, "orders.secret-tenant", 0),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "kafka-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
 		respMD.SemanticOperation != "PRODUCE" ||
@@ -2019,6 +2020,7 @@ func TestSemanticEnricherKafkaFlexibleResponseLatency(t *testing.T) {
 		16_000,
 		kafkaSemanticFlexibleProduceResponse(88, "orders.secret-tenant", 0),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "kafka-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
 		respMD.SemanticOperation != "PRODUCE" ||
@@ -2052,6 +2054,7 @@ func TestSemanticEnricherKafkaErrorResponse(t *testing.T) {
 		8_000,
 		kafkaSemanticProduceResponse(78, "orders", 3),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "kafka-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
 		respMD.SemanticOperation != "PRODUCE" ||
@@ -2095,6 +2098,7 @@ func TestSemanticEnricherKafkaFetchResponseLatency(t *testing.T) {
 		15_000,
 		kafkaSemanticFetchResponse(90, "orders.secret-tenant", 0),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "kafka-consumer-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
 		respMD.SemanticOperation != "FETCH" ||
@@ -2125,13 +2129,14 @@ func TestSemanticEnricherKafkaSkipsUnmatchedResponse(t *testing.T) {
 		8_000,
 		kafkaSemanticProduceResponse(79, "orders", 0),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "kafka-client-abc12-def34")
 	if respMD.SemanticProtocol != "" || respMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("unmatched response metadata = %+v, want empty", respMD)
 	}
 }
 
-func TestSemanticEnricherKafkaRequiresTopicForResponseMatch(t *testing.T) {
+func TestSemanticEnricherKafkaMatchesTopiclessResponseByDirection(t *testing.T) {
 	enricher := newSemanticEnricher()
 	pod := "kafka-client-abc12-def34"
 	key := semanticKafkaKey{podName: pod, pid: 622, fd: 53, correlationID: 79}
@@ -2140,6 +2145,7 @@ func TestSemanticEnricherKafkaRequiresTopicForResponseMatch(t *testing.T) {
 		apiVersion: 2,
 		operation:  "PRODUCE",
 		resource:   "api:PRODUCE",
+		direction:  0,
 		timestamp:  1_000,
 		expiresAt:  time.Now().Add(semanticCacheTTL),
 	})
@@ -2151,12 +2157,47 @@ func TestSemanticEnricherKafkaRequiresTopicForResponseMatch(t *testing.T) {
 		8_000,
 		kafkaSemanticProduceResponse(79, "orders", 0),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, pod)
-	if respMD.SemanticProtocol != "" || respMD.SemanticResult != model.SemanticResultUnknown {
-		t.Fatalf("topicless response match metadata = %+v, want empty", respMD)
+	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		respMD.SemanticResource != "api:PRODUCE" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 7_000 {
+		t.Fatalf("topicless response match metadata = %+v", respMD)
 	}
-	if _, ok := enricher.kafkaCache[key]; !ok {
-		t.Fatal("topicless kafka cache entry was popped by unmatched response")
+	if _, ok := enricher.kafkaCache[key]; ok {
+		t.Fatal("topicless kafka cache entry was not popped by matched response")
+	}
+}
+
+func TestSemanticEnricherKafkaSameDirectionAvoidsTopiclessResponseMatch(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "kafka-client-abc12-def34"
+	key := semanticKafkaKey{podName: pod, pid: 622, fd: 53, correlationID: 79}
+	enricher.setKafka(key, semanticKafkaEntry{
+		apiKey:     kafkaparse.APIProduce,
+		apiVersion: 2,
+		operation:  "PRODUCE",
+		resource:   "api:PRODUCE",
+		direction:  0,
+		timestamp:  1_000,
+		expiresAt:  time.Now().Add(semanticCacheTTL),
+	})
+
+	req := dataEventWithPayload(
+		model.ProtoKafka,
+		622,
+		53,
+		8_000,
+		kafkaSemanticProduceRequest(79, "orders"),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		reqMD.SemanticResource != "topic:orders" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("same-direction request metadata = %+v", reqMD)
 	}
 }
 
@@ -2223,6 +2264,7 @@ func TestSemanticEnricherKafkaUnknownMsgTypeKeepsRequestCorrelation(t *testing.T
 		3_000,
 		kafkaSemanticProduceResponse(2, "old-topic", 0),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, pod)
 	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
 		respMD.SemanticResource != "topic:old-topic" ||

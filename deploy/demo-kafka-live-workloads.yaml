@@ -25,15 +25,18 @@ spec:
       containers:
         - name: redpanda
           image: docker.io/redpandadata/redpanda@sha256:218469e5d088757bb2c3ff4c5e272f7eebdc4e94c933e6e15aff10b845cbcd07
+          command: ["/bin/sh", "-c"]
           args:
-            - redpanda
-            - start
-            - --mode=dev-container
-            - --check=false
-            - --kafka-addr=PLAINTEXT://0.0.0.0:9092
-            - --advertise-kafka-addr=PLAINTEXT://kafka-live:9092
-            - --rpc-addr=0.0.0.0:33145
-            - --advertise-rpc-addr=kafka-live:33145
+            - |
+              set -eu
+              service_host="${KAFKA_LIVE_SERVICE_HOST:-kafka-live}"
+              exec redpanda start \
+                --mode=dev-container \
+                --check=false \
+                --kafka-addr=PLAINTEXT://0.0.0.0:9092 \
+                --advertise-kafka-addr=PLAINTEXT://${service_host}:9092 \
+                --rpc-addr=0.0.0.0:33145 \
+                --advertise-rpc-addr=${service_host}:33145
           ports:
             - containerPort: 9092
               name: kafka
@@ -90,7 +93,7 @@ spec:
           args:
             - |
               set -eu
-              brokers="${KAFKA_LIVE_BROKERS:-kafka-live:9092}"
+              brokers="${KAFKA_LIVE_BROKERS:-${KAFKA_LIVE_SERVICE_HOST:-kafka-live}:9092}"
               topic="${KAFKA_LIVE_TOPIC:-nefi-demo}"
               until rpk cluster info -X brokers="${brokers}" >/dev/null 2>&1; do
                 sleep 2

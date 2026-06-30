@@ -158,6 +158,7 @@ type semanticKafkaEntry struct {
 	resource   string
 	topic      string
 	truncated  bool
+	direction  uint8
 	timestamp  uint64
 	expiresAt  time.Time
 }
@@ -976,7 +977,7 @@ func (e *semanticEnricher) enrichKafka(ev *model.DataEvent, podName string) agen
 		key := semanticKafkaKey{podName: podName, pid: ev.PID, fd: ev.FD, correlationID: correlationID}
 		if entry, found := e.kafkaCache[key]; found {
 			resp := kafkaparse.ParseResponseWithVersion(ev.Payload(), entry.apiKey, entry.apiVersion)
-			if resp != nil && kafkaResponseMatchesEntry(entry, resp) {
+			if resp != nil && kafkaResponseMatchesEntry(entry, resp, ev.Direction) {
 				delete(e.kafkaCache, key)
 				return kafkaResponseMetadata(entry, resp, ev.TimestampNs)
 			}
@@ -997,6 +998,7 @@ func (e *semanticEnricher) enrichKafkaRequest(ev *model.DataEvent, podName strin
 		resource:   req.Resource,
 		topic:      req.Topic,
 		truncated:  req.Truncated,
+		direction:  ev.Direction,
 		timestamp:  ev.TimestampNs,
 		expiresAt:  time.Now().Add(semanticCacheTTL),
 	}
@@ -1032,14 +1034,17 @@ func kafkaResponseMetadata(entry semanticKafkaEntry, resp *kafkaparse.Response, 
 	return md
 }
 
-func kafkaResponseMatchesEntry(entry semanticKafkaEntry, resp *kafkaparse.Response) bool {
+func kafkaResponseMatchesEntry(entry semanticKafkaEntry, resp *kafkaparse.Response, responseDirection uint8) bool {
 	if resp == nil {
 		return false
 	}
-	if entry.topic == "" || resp.Topic == "" {
+	if entry.direction == responseDirection {
 		return false
 	}
-	return entry.topic == resp.Topic
+	if entry.topic != "" && resp.Topic != "" {
+		return entry.topic == resp.Topic
+	}
+	return true
 }
 
 func kafkaAttributes(entry semanticKafkaEntry, status string, truncated bool) map[string]string {
