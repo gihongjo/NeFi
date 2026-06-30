@@ -1005,11 +1005,16 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		state_prefix[3] = cs->prev_buf[3];
 	}
 
-	// Save prev_buf for MySQL/Kafka split-read detection
-	if (probe_len == 4 && cs == 0 &&
-	    (protocol_enabled(proto_mask, PROTO_MYSQL) ||
-	     protocol_enabled(proto_mask, PROTO_KAFKA))) {
+	// Save prev_buf for MySQL/Kafka split-read detection. Keep doing this
+	// after a connection is pinned, because long-lived clients can split every
+	// packet as 4-byte header syscall followed by body syscall.
+	if (probe_len == 4 &&
+	    ((proto == PROTO_MYSQL || proto == PROTO_KAFKA) ||
+	     (cs == 0 && (protocol_enabled(proto_mask, PROTO_MYSQL) ||
+			  protocol_enabled(proto_mask, PROTO_KAFKA))))) {
 		struct conn_state_t new_cs = {};
+		if (protocol_pins_connection(proto))
+			new_cs.protocol = proto;
 		new_cs.prev_count = 4;
 		new_cs.prev_buf[0] = probe[0];
 		new_cs.prev_buf[1] = probe[1];

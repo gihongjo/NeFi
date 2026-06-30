@@ -32,6 +32,8 @@ required = [
     "static __always_inline u32 conn_state_split_body_capture_len",
     "state_split_body_len = conn_state_split_body_capture_len(cs, proto, (u32)bytes)",
     "event->msg[0] = state_prefix[0];",
+    "after a connection is pinned",
+    "proto == PROTO_MYSQL || proto == PROTO_KAFKA",
     "static __always_inline void capture_iov_args",
     "a->prefix_len = 4;",
     "probe[0] = a->prefix[0];",
