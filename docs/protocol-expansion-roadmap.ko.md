@@ -98,6 +98,13 @@ default-off protocol은 agent가 읽은 뒤 버리는 데 그치지 않고 main 
 - 활성화된 opt-in protocol이라도 AMQP Confirm.Select처럼 latency correlation state에만 필요한 frame은 agent 내부에서 소비하고, 구조화 semantic metadata가 만들어진 이벤트만 server 전송 대상으로 삼는다.
 - protocol별 enable 전후 overhead 검증은 `events_read/sent`, `events_filtered`, `bpf_main_events_submitted`, `bpf_main_ringbuf_reserve_failed`, CPU/memory delta를 함께 본다.
 
+2026-06-30 `ghcr.io/gihongjo/nefi-agent:protocol-20260630-3fc2344` live 검증에서
+기본 agent 로그의 `BPF protocol filter`는 `HTTP,HTTP2,DNS,Redis`로 확인됐다.
+같은 run에서 SSL/TLS uprobe는 disabled 상태였고, 기본 smoke는 HTTP/gRPC/DNS/Redis
+edge를 통과했으며 30초 overhead summary는 `bpf_ssl_events_submitted=0`,
+`bpf_ssl_ringbuf_reserve_failed=0`, `bpf_main_ringbuf_reserve_failed=0`,
+`events_dropped=0`, server drop 0을 보고했다.
+
 ### Generic semantic metadata
 
 HTTP/gRPC 전용 필드와 별개로 non-HTTP protocol을 담을 공통 metadata를 사용한다.
