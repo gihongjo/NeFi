@@ -40,7 +40,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | `postgresql` | PostgreSQL simple query/Parse/Bind/Execute metadata-only 1차 pipeline, statement/portal hash key 기반 execute fingerprint correlation, 기본 off. 2026-06-18 PostgreSQL live DB optional smoke, SQL overhead gate, 60초 short soak 통과 | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, SQLSTATE, latency |
 | `mysql` | MySQL COM_QUERY/COM_STMT_PREPARE/COM_STMT_EXECUTE metadata-only 1차 pipeline, prepare OK statement id 기반 execute fingerprint correlation, 기본 off. 2026-06-18 MySQL frame-aware sink optional smoke, SQL overhead gate, 60초 short soak 통과. 2026-06-30 실제 MySQL 8.x server/client live canary smoke, overhead gate, 60초 short soak 통과 | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, error code/SQLSTATE, latency |
 | `kafka` | Kafka Produce/FETCH metadata-only 1차 pipeline, legacy/flexible frame 일부 지원, 기본 off. 2026-06-18 Kafka live optional smoke, overhead gate, 60초 short soak 통과. 2026-06-30 `protocol-20260630-3fc2344` image 기준 optional smoke, overhead gate, 60초 short soak 재통과 | api key, capped topic, producer/consumer direction, error code, latency |
-| `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only parser/enricher와 confirm-mode publish latency correlation 구현, 기본 off. 2026-06-18 RabbitMQ live optional smoke, overhead gate, 60초 short soak 통과 | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
+| `amqp` | AMQP Basic.Publish/Deliver/Return/Close metadata-only parser/enricher와 confirm-mode publish latency correlation 구현, 기본 off. 2026-06-18 RabbitMQ live optional smoke, overhead gate, 60초 short soak 통과. 2026-06-30 `protocol-20260630-3fc2344` image 기준 optional smoke, overhead gate, 60초 short soak 재통과 | publish/deliver, producer/consumer direction, capped exchange/routing key, return/close error status, Ack/Nack latency |
 | `nats` | NATS PUB/SUB/MSG metadata-only 1차 pipeline, request-reply latency correlation, 기본 off. 2026-06-18 NATS live optional smoke, overhead gate, 60초 short soak 통과 | publish/subscribe/message/request, producer/consumer direction, capped subject/reply-to, OK/error status, latency |
 | `mongodb` | MongoDB OP_MSG/OP_QUERY command metadata-only 1차 pipeline, 기본 off. 2026-06-18 MongoDB live optional smoke, overhead gate, 60초 short soak 통과 | command, capped database/collection, status, latency |
 | `cassandra` | Cassandra CQL QUERY/PREPARE/EXECUTE metadata-only 1차 pipeline, prepared id hash 기반 execute fingerprint correlation, 기본 off. 2026-06-18 synthetic CQL optional smoke/overhead gate/60초 short soak와 live Cassandra optional smoke/overhead gate/60초 short soak 통과 | operation, query fingerprint 또는 prepared execution marker fallback, capped keyspace/table, status, latency |
@@ -285,6 +285,11 @@ short soak를 의도한 경우에는 `RUN_SOAK=1`만 사용하지 않고
 trafficgen의 protocol별 성공 로그를 기다린다. 이 gate는 smoke 실패가 demo traffic
 미발생인지, BPF event emission/parser/server aggregation 문제인지 먼저 분리하기
 위한 preflight다.
+선택형 protocol을 연속으로 검증하면 server store의 API window 안에 직전 protocol
+topology edge가 잠시 남을 수 있다. 이 경우 해당 edge는 새 수집 증거가 아니므로
+현재 protocol의 `event_protocol_counts`, `event_semantic_protocol_counts`,
+`sample_protocol_events`, cleanup 후 ConfigMap flag, agent BPF protocol filter를 함께
+보고 evidence를 판정한다.
 
 | 단계 | Demo workload | Smoke 기준 |
 | --- | --- | --- |
@@ -335,6 +340,7 @@ AMQP 검증도 기본 demo에 포함하지 않고 선택형 AMQP demo로 분리�
 - 이 smoke는 Confirm.Select, Basic.Publish, Basic.Ack 기반 metadata-only correlation을 실제 broker 경로에서 검증한다.
 - 2026-06-18 재검증에서 split-read 기반 `recv_exact` trafficgen은 AMQP event가 `PUBLISH` request-only에 머물러 semantic edge 0으로 실패했다. `recv(4096)` buffered read로 Basic.Ack frame을 한 syscall payload에서 관측하게 바꾼 뒤 `make demo-protocol-validate PROTOCOL=amqp RUN_SOAK=0`가 통과했다. smoke summary에서 `topology_protocol_counts.amqp=1`, AMQP latency detail `status=ACK`, AMQP overhead `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`을 확인했다.
 - 2026-06-18 short soak 재검증에서 `NEFI_SOAK_DURATION_SECONDS=60 RUN_SOAK=1 make demo-protocol-validate PROTOCOL=amqp`가 통과했다. soak summary는 `status=pass`, restart failure 0, AMQP `PUBLISH` semantic events와 `status=ACK` latency detail, `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`, server `hub_client_drops=0`, `store_subscriber_drops=0`을 보고했다.
+- 2026-06-30 `ghcr.io/gihongjo/nefi-agent:protocol-20260630-3fc2344` live canary에서 `NEFI_SMOKE_OUTPUT=summary NEFI_SOAK_DURATION_SECONDS=60 RUN_SOAK=1 make demo-protocol-validate PROTOCOL=amqp`가 통과했다. smoke/soak summary는 `amqp_edges=1`, `event_protocol_counts.amqp(12)=152`, AMQP `PUBLISH` semantic events, `exchange=amq.topic`, `routing_key=nefi.demo`, `direction=producer`, `status=ACK`, `events_payload_clean=true`, `events_semantic_attributes_clean=true`를 보고했다. 60초 overhead/soak는 `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`, `bpf_ssl_events_submitted=0`, server `hub_client_drops=0`, `store_subscriber_drops=0`, restart failure 0으로 통과했다. cleanup 후 `enable_amqp_semantic=false`, agent BPF protocol filter `HTTP,HTTP2,DNS,Redis`, AMQP demo pod 삭제를 확인했다.
 - 2026-06-18 live 재검증에서 BPF 내부 iovec scatter-gather 재조립 시도는 폐기했다. 4개 iovec prefix를 이어 붙이는 방식은 `bpf_probe_read_user` size bound 검증 실패 또는 `TpSysExitReadv` program size 초과로 agent가 CrashLoopBackOff가 됐다. 다음 접근은 BPF에서 payload를 크게 재조립하지 말고, 작은 고정 header capture와 user-space correlation/parser 보강 또는 별도 lightweight event format을 설계한 뒤 verifier/load 검증부터 통과시켜야 한다.
 - parser와 agent 단위 테스트는 Basic.Publish/Basic.Deliver의 `direction=producer|consumer` metadata와 Basic.Deliver consumer summary를 검증한다.
 - `make demo-amqp-overhead`와 `NEFI_SOAK_DURATION_SECONDS=60 make demo-amqp-soak`로 drop/reserve failure와 short soak를 확인한다.
