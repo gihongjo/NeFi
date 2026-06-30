@@ -593,7 +593,6 @@ func TestEnabledMainBPFProtocolsMatchesOptInGates(t *testing.T) {
 		model.ProtoHTTP2,
 		model.ProtoDNS,
 		model.ProtoRedis,
-		model.ProtoTLS,
 	} {
 		if !protocolSliceContains(defaults, protocol) {
 			t.Fatalf("default BPF protocols missing %s: %v", protocol, defaults)
@@ -607,6 +606,7 @@ func TestEnabledMainBPFProtocolsMatchesOptInGates(t *testing.T) {
 		model.ProtoNATS,
 		model.ProtoMongo,
 		model.ProtoCQL,
+		model.ProtoTLS,
 		model.ProtoGRPCHeader,
 	} {
 		if protocolSliceContains(defaults, protocol) {

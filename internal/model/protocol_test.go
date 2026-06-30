@@ -143,12 +143,12 @@ func TestProtocolAllowedUsesDefaultAndOptInGroups(t *testing.T) {
 
 func TestMainTracepointProtocolsExcludesUprobeOnlyProtocols(t *testing.T) {
 	defaults := MainTracepointProtocols(nil)
-	for _, protocol := range []Protocol{ProtoHTTP, ProtoHTTP2, ProtoDNS, ProtoRedis, ProtoTLS} {
+	for _, protocol := range []Protocol{ProtoHTTP, ProtoHTTP2, ProtoDNS, ProtoRedis} {
 		if !protocolSliceContains(defaults, protocol) {
 			t.Fatalf("MainTracepointProtocols defaults missing %s: %v", protocol, defaults)
 		}
 	}
-	for _, protocol := range []Protocol{ProtoPgSQL, ProtoMySQL, ProtoKafka, ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL, ProtoGRPCHeader} {
+	for _, protocol := range []Protocol{ProtoPgSQL, ProtoMySQL, ProtoKafka, ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL, ProtoTLS, ProtoGRPCHeader} {
 		if protocolSliceContains(defaults, protocol) {
 			t.Fatalf("MainTracepointProtocols defaults should not include %s: %v", protocol, defaults)
 		}
@@ -190,12 +190,12 @@ func TestMainTracepointProtocolMaskHonorsOptInGroups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("default ProtocolEnableMask returned error: %v", err)
 	}
-	for _, protocol := range []Protocol{ProtoHTTP, ProtoHTTP2, ProtoDNS, ProtoRedis, ProtoTLS} {
+	for _, protocol := range []Protocol{ProtoHTTP, ProtoHTTP2, ProtoDNS, ProtoRedis} {
 		if !maskHasProtocol(defaultMask, protocol) {
 			t.Fatalf("default main tracepoint mask missing %s: %#x", protocol, defaultMask)
 		}
 	}
-	for _, protocol := range []Protocol{ProtoPgSQL, ProtoMySQL, ProtoKafka, ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL, ProtoGRPCHeader} {
+	for _, protocol := range []Protocol{ProtoPgSQL, ProtoMySQL, ProtoKafka, ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL, ProtoTLS, ProtoGRPCHeader} {
 		if maskHasProtocol(defaultMask, protocol) {
 			t.Fatalf("default main tracepoint mask should not include %s: %#x", protocol, defaultMask)
 		}
@@ -213,7 +213,7 @@ func TestMainTracepointProtocolMaskHonorsOptInGroups(t *testing.T) {
 			t.Fatalf("enabled main tracepoint mask missing %s: %#x", protocol, enabledMask)
 		}
 	}
-	for _, protocol := range []Protocol{ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL, ProtoGRPCHeader} {
+	for _, protocol := range []Protocol{ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL, ProtoTLS, ProtoGRPCHeader} {
 		if maskHasProtocol(enabledMask, protocol) {
 			t.Fatalf("enabled main tracepoint mask unexpectedly includes %s: %#x", protocol, enabledMask)
 		}
