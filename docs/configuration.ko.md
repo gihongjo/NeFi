@@ -32,7 +32,7 @@ agent/server resource:
 | `nefi-server` | `8080` | HTTP/API/UI/WebSocket 읽기 경로 |
 | `nefi-collector` | `9090` | agent event와 telemetry write 경로 |
 
-agent `--server-addr`는 `nefi-collector.nefi.svc.cluster.local:9090`를 사용한다. `nefi-server` Service에 collector port를 다시 추가하지 않는다. 선택 적용용 [network-policy-collector-agent-only.example.yaml](../deploy/network-policy-collector-agent-only.example.yaml)은 collector source를 `nefi-agent`로 줄이는 예제지만, agent가 `hostNetwork`를 사용하므로 CNI별 동작을 canary에서 먼저 확인한다.
+agent `--server-addr`는 `nefi-collector.nefi.svc.cluster.local:9090`를 사용한다. `nefi-server` Service에 collector port를 다시 추가하지 않는다. 선택 적용용 [network-policy-collector-agent-only.example.yaml](../deploy/network-policy-collector-agent-only.example.yaml)은 collector source를 `nefi-agent`로 줄이는 예제지만, agent가 `hostNetwork`를 사용하므로 CNI별 동작을 canary에서 먼저 확인한다. collector write path의 agent identity 설계 기준은 [collector-write-path-security.ko.md](collector-write-path-security.ko.md)를 따른다.
 
 ## Namespace 제외
 

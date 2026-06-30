@@ -40,7 +40,7 @@ REST API와 WebSocket에서 허용되는 정보:
 - latency, success/error aggregate
 - agent/server drop, BPF reserve failure, gRPC attach 상태
 
-gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는 임의 client가 접근하면 fake event/telemetry로 topology를 오염시키거나 store/server pressure를 만들 수 있으므로 노출 범위를 API/UI보다 더 좁게 본다.
+gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는 임의 client가 접근하면 fake event/telemetry로 topology를 오염시키거나 store/server pressure를 만들 수 있으므로 노출 범위를 API/UI보다 더 좁게 본다. collector write path의 agent identity 선택지는 [collector-write-path-security.ko.md](collector-write-path-security.ko.md)를 기준으로 판단한다.
 
 노출하지 않아야 하는 정보:
 

@@ -68,6 +68,8 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall에 eBPF 프
 
 운영 노출 전 API/UI/WebSocket 접근 경로와 민감정보 노출 범위는 [docs/security-privacy.ko.md](docs/security-privacy.ko.md)를 기준으로 검토하세요.
 
+collector `9090` write 경로와 agent identity 선택 기준은 [docs/collector-write-path-security.ko.md](docs/collector-write-path-security.ko.md)를 기준으로 검토하세요.
+
 ---
 
 ## 현재 상태
@@ -119,6 +121,8 @@ MVP 이후 지속 개선 후보와 우선순위는 [docs/improvement-roadmap.ko.
 Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [docs/protocol-expansion-roadmap.ko.md](docs/protocol-expansion-roadmap.ko.md)에 정리합니다.
 
 Topology edge 조합과 기대 의미는 [docs/topology-edge-matrix.ko.md](docs/topology-edge-matrix.ko.md)에 고정합니다.
+
+collector `9090` write 경로의 신뢰 경계와 agent identity 선택지는 [docs/collector-write-path-security.ko.md](docs/collector-write-path-security.ko.md)에 정리합니다.
 
 - [ ] 영구 저장소 연동 (현재 서버 재시작 시 데이터 초기화)
 - [ ] 알림 기능 — 성공률·레이턴시 임계값 기반 알림

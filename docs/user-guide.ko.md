@@ -385,7 +385,7 @@ kubectl apply -f deploy/network-policy-collector-agent-only.example.yaml
 
 주의: `nefi-agent`는 `hostNetwork`를 사용한다. CNI에 따라 hostNetwork Pod가 NetworkPolicy source selector에 기대대로 매칭되지 않을 수 있으므로 canary에서 먼저 `make demo-test`와 `make demo-overhead`를 실행한다.
 
-자세한 기준은 [security-privacy.ko.md](security-privacy.ko.md)를 따른다.
+자세한 기준은 [security-privacy.ko.md](security-privacy.ko.md)와 [collector-write-path-security.ko.md](collector-write-path-security.ko.md)를 따른다.
 
 ## 설정 변경
 

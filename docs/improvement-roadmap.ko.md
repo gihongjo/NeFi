@@ -281,14 +281,14 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | 진행중 |
+| 상태 | 완료 |
 | 우선순위 | P1 |
 | 관련 축 | 보안, 운영 안정성, 오버헤드, 기능 정확성 |
 | 문제 | 이전 기본 Service는 HTTP/API/UI/WebSocket `8080`과 agent event/telemetry write 경로인 gRPC collector `9090`을 같은 `nefi-server` Service에 함께 노출했다. 현재 코드 경로는 collector stream의 agent identity를 자체 인증하지 않으므로 같은 클러스터 내부의 비대상 Pod가 접근 가능하면 fake event, fake telemetry, store pressure로 topology와 오버헤드 판단을 오염시킬 수 있다. |
 | 목표 동작 | 운영 배포에서 HTTP/API/UI/WebSocket 읽기 경로와 collector `9090` write 경로가 Service 수준에서 분리된다. collector `9090`은 외부 ingress, `NodePort`, `LoadBalancer`로 노출되지 않고, NetworkPolicy 또는 동등한 통제를 쓰는 환경에서는 `nefi-agent` Pod만 접근할 수 있다. 장기적으로 NetworkPolicy만으로 부족한 환경에서는 agent identity 검증이나 mTLS 도입 여부를 판단할 수 있다. |
-| 작업 방향 | 1차로 `nefi-server` Service는 `8080`만, 새 `nefi-collector` Service는 `9090`만 노출하도록 manifest를 분리했다. agent `--server-addr`는 `nefi-collector.nefi.svc.cluster.local:9090`로 변경했다. deploy verifier는 base/canary/prod render에서 Service split, collector address, `NodePort`/`LoadBalancer` 금지를 검증한다. CNI별 hostNetwork 동작 차이를 고려해 NetworkPolicy는 기본 적용 대신 canary 검증용 예제로 추가했다. |
-| 완료 기준 | base, canary, prod render에서 `nefi-server`는 `ClusterIP`로 유지되고 HTTP/API/UI `8080`만 노출한다. `nefi-collector`는 `ClusterIP`로 유지되고 collector `9090`만 노출한다. NetworkPolicy를 쓰는 환경에서는 `nefi-agent`에서 collector `9090`으로 가는 traffic만 허용하는 예제 또는 검증 기준이 있다. 남은 완료 조건은 fake collector client를 이용한 negative test 또는 agent identity 검증 설계로 topology 오염 경로를 더 강하게 증명하는 것이다. |
-| 검증 방법 | `scripts/ci/test-deploy-verifier.sh`, `scripts/ci/verify-deploy.sh`, `make ci-security-privacy`, `kubectl kustomize deploy`, `kubectl kustomize deploy/overlays/canary`, `kubectl kustomize deploy/overlays/prod` render review, collector fake client negative test 또는 NetworkPolicy e2e smoke, `make demo-overhead`. |
+| 작업 방향 | 1차로 `nefi-server` Service는 `8080`만, 새 `nefi-collector` Service는 `9090`만 노출하도록 manifest를 분리했다. agent `--server-addr`는 `nefi-collector.nefi.svc.cluster.local:9090`로 변경했다. deploy verifier는 base/canary/prod render에서 Service split, collector address, `NodePort`/`LoadBalancer` 금지를 검증한다. CNI별 hostNetwork 동작 차이를 고려해 NetworkPolicy는 기본 적용 대신 canary 검증용 예제로 추가했다. `docs/collector-write-path-security.ko.md`는 현재 MVP 결정, fake event/telemetry/store pressure 위협, NetworkPolicy/TokenReview/mTLS/shared secret 선택지를 분리해 정리한다. |
+| 완료 기준 | base, canary, prod render에서 `nefi-server`는 `ClusterIP`로 유지되고 HTTP/API/UI `8080`만 노출한다. `nefi-collector`는 `ClusterIP`로 유지되고 collector `9090`만 노출한다. NetworkPolicy를 쓰는 환경에서는 `nefi-agent`에서 collector `9090`으로 가는 traffic만 허용하는 예제 또는 검증 기준이 있다. collector를 더 넓은 네트워크 경계에 노출해야 하는 경우 TokenReview 또는 mTLS 중 어떤 agent identity 검증을 도입해야 하는지 판단할 설계 기준이 있다. |
+| 검증 방법 | `scripts/ci/test-deploy-verifier.sh`, `scripts/ci/verify-deploy.sh`, `make ci-security-privacy`, `kubectl kustomize deploy`, `kubectl kustomize deploy/overlays/canary`, `kubectl kustomize deploy/overlays/prod` render review, NetworkPolicy e2e smoke 또는 future TokenReview/mTLS negative test, `make demo-overhead`. |
 
 ## 다음 작업 선택 기준
 
@@ -304,4 +304,5 @@
 
 현재 권장 순서:
 
-1. `IR-012`: collector `9090` write 경로 접근 제한을 먼저 검토한다. API/UI 읽기 경로보다 topology 무결성과 오버헤드 판단을 직접 오염시킬 수 있는 write 경로이기 때문이다.
+1. 초기 개선 항목 `IR-001`부터 `IR-012`까지는 완료 상태다.
+2. 다음 작업은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md)의 protocol별 운영 승격 검증 또는 새로 발견한 P0/P1 항목을 우선한다.

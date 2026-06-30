@@ -101,6 +101,12 @@ require_text scripts/ci/test-deploy-verifier.sh "deploy verifier rejects raw pay
 require_text scripts/ci/test-deploy-verifier.sh "deploy verifier rejects enabled OpenSSL uprobe"
 require_text scripts/ci/test-deploy-verifier.sh "deploy verifier rejects missing collector service split"
 require_text docs/security-privacy.ko.md "nefi-collector"
+require_text docs/security-privacy.ko.md "collector-write-path-security.ko.md"
+require_text docs/collector-write-path-security.ko.md "TokenReview"
+require_text docs/collector-write-path-security.ko.md "mTLS"
+require_text docs/collector-write-path-security.ko.md "fake event"
+require_text README.md "collector-write-path-security.ko.md"
+require_text README.ko.md "collector-write-path-security.ko.md"
 
 echo "[ci] smoke test covers payload exposure checks"
 require_text scripts/k8s-smoke-test.sh "events_payload_clean"

@@ -114,6 +114,8 @@ Protocol expansion toward Pixie-like coverage is tracked in [docs/protocol-expan
 
 Security/privacy exposure criteria for API/UI/WebSocket access are tracked in [docs/security-privacy.ko.md](docs/security-privacy.ko.md) (Korean).
 
+Collector `9090` write-path trust boundaries and agent identity options are tracked in [docs/collector-write-path-security.ko.md](docs/collector-write-path-security.ko.md) (Korean).
+
 Supported topology edge combinations are tracked in [docs/topology-edge-matrix.ko.md](docs/topology-edge-matrix.ko.md) (Korean).
 
 - [ ] Persistent storage (server restart currently loses all data)
