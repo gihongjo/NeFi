@@ -114,6 +114,7 @@ require_text scripts/k8s-smoke-test.sh "websocket event exposed inconsistent sem
 require_text scripts/k8s-smoke-test.sh "websocket semantic event message not observed"
 require_text scripts/k8s-smoke-test.sh "semantic_status_codes_consistent"
 require_text scripts/k8s-smoke-test.sh "semantic_status_code_violations"
+require_text scripts/k8s-smoke-test.sh "negative semantic_status_code"
 require_text scripts/k8s-smoke-test.sh "event_protocol_counts"
 require_text scripts/k8s-smoke-test.sh "event_semantic_protocol_counts"
 require_text scripts/k8s-smoke-test.sh "event_semantic_operation_counts"
@@ -984,7 +985,7 @@ src = Path(sys.argv[1]).read_text(encoding="utf-8")
 Path(sys.argv[2]).write_text(
     src.replace(
         '"semantic_status_code_violations": []',
-        '"semantic_status_code_violations": [{"semantic_status": "ERROR_404", "semantic_status_code": 200}]',
+        '"semantic_status_code_violations": [{"semantic_status": "ERROR_404", "semantic_status_code": 200}, {"semantic_protocol": "amqp", "semantic_status_code": -2}]',
     ),
     encoding="utf-8",
 )

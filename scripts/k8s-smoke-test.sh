@@ -1172,6 +1172,13 @@ def semantic_status_code_violations(events_resp, limit=5):
                     "semantic_status_code": raw_code,
                     "event": summarize_event(event),
                 })
+            else:
+                if code < 0 and not is_kafka_event(event):
+                    violations.append({
+                        "reason": "negative semantic_status_code",
+                        "semantic_status_code": raw_code,
+                        "event": summarize_event(event),
+                    })
 
         status = event.get("semantic_status")
         if isinstance(status, str) and status.startswith("ERROR_"):
