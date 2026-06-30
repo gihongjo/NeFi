@@ -2,7 +2,7 @@
 //
 // 메시지 타입 (type 필드로 구분):
 //
-//	{"type":"event", ...}  — raw 캡처 이벤트 (실시간)
+//	{"type":"event", ...}  — payload를 제외한 필터링된 metadata 이벤트 (실시간)
 //	{"type":"stats", "window_sec":60, "endpoints":[...]}  — 1초마다 슬라이딩 윈도우 집계
 //
 // WebSocket 엔드포인트: GET /ws
@@ -36,7 +36,7 @@ const (
 	maxMessageSize = 512
 )
 
-// WsEvent는 raw 이벤트 WebSocket 메시지다. Type은 항상 "event".
+// WsEvent는 payload를 제외한 필터링된 metadata WebSocket 메시지다. Type은 항상 "event".
 type WsEvent struct {
 	Type            string `json:"type"` // "event"
 	TimestampNs     uint64 `json:"ts"`
