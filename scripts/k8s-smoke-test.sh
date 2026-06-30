@@ -640,6 +640,7 @@ def summarize_smoke(last):
             "events_semantic_attributes_clean": bool(last.get("events_semantic_attributes_clean")),
             "events_semantic_fields_clean": bool(last.get("events_semantic_fields_clean")),
             "events_path_fields_clean": bool(last.get("events_path_fields_clean")),
+            "semantic_status_codes_consistent": bool(last.get("semantic_status_codes_consistent")),
             "websocket_payload_clean": bool(last.get("websocket_payload_clean")),
             "unexpected_edges": len(last.get("unexpected_edges") or []),
             "unexpected_nodes": len(last.get("unexpected_nodes") or []),
@@ -672,6 +673,7 @@ def summarize_smoke(last):
         "sample_semantic_events": last.get("sample_semantic_events"),
         "sample_protocol_events": last.get("sample_protocol_events"),
         "sample_amqp_events": last.get("sample_amqp_events"),
+        "semantic_status_code_violations": last.get("semantic_status_code_violations"),
         "kafka_status_code_violations": last.get("kafka_status_code_violations"),
         "grpc_latency": last.get("grpc_latency"),
         "grpc_latency_error": last.get("grpc_latency_error"),
@@ -1152,6 +1154,50 @@ def events_path_fields_clean(events_resp):
     return all(path_fields_clean(event) for event in events if isinstance(event, dict))
 
 
+def semantic_status_code_violations(events_resp, limit=5):
+    events = events_resp.get("events") or []
+    violations = []
+    for event in events:
+        if not isinstance(event, dict) or not event.get("semantic_protocol"):
+            continue
+
+        raw_code = event.get("semantic_status_code")
+        code = None
+        if raw_code not in (None, ""):
+            try:
+                code = int(raw_code)
+            except (TypeError, ValueError):
+                violations.append({
+                    "reason": "invalid semantic_status_code",
+                    "semantic_status_code": raw_code,
+                    "event": summarize_event(event),
+                })
+
+        status = event.get("semantic_status")
+        if isinstance(status, str) and status.startswith("ERROR_"):
+            raw_status_code = status[len("ERROR_"):]
+            try:
+                status_code = int(raw_status_code)
+            except ValueError:
+                violations.append({
+                    "reason": "invalid ERROR_ status",
+                    "semantic_status": status,
+                    "event": summarize_event(event),
+                })
+            else:
+                if code is not None and status_code != code:
+                    violations.append({
+                        "reason": "semantic status/code mismatch",
+                        "semantic_status": status,
+                        "semantic_status_code": raw_code,
+                        "event": summarize_event(event),
+                    })
+
+        if len(violations) >= limit:
+            break
+    return violations
+
+
 def is_kafka_event(event):
     if not isinstance(event, dict):
         return False
@@ -1378,6 +1424,8 @@ while time.time() < deadline:
     semantic_attrs_clean = events_semantic_attributes_clean(events_resp)
     semantic_fields_clean_result = events_semantic_fields_clean(events_resp)
     path_fields_clean_result = events_path_fields_clean(events_resp)
+    status_code_violations = semantic_status_code_violations(events_resp)
+    status_codes_consistent = not status_code_violations
     kafka_status_violations = kafka_status_code_violations(events_resp)
     kafka_status_codes_sane = not kafka_status_violations
     ws_payload_clean, ws_payload_error = websocket_payload_clean()
@@ -1560,6 +1608,8 @@ while time.time() < deadline:
         "events_semantic_attributes_clean": semantic_attrs_clean,
         "events_semantic_fields_clean": semantic_fields_clean_result,
         "events_path_fields_clean": path_fields_clean_result,
+        "semantic_status_codes_consistent": status_codes_consistent,
+        "semantic_status_code_violations": status_code_violations,
         "kafka_status_codes_sane": kafka_status_codes_sane,
         "kafka_status_code_violations": kafka_status_violations,
         "websocket_payload_clean": ws_payload_clean,
@@ -1600,6 +1650,7 @@ while time.time() < deadline:
         and semantic_attrs_clean
         and semantic_fields_clean_result
         and path_fields_clean_result
+        and status_codes_consistent
         and kafka_status_codes_sane
         and ws_payload_clean
         and not unexpected_edges
@@ -1622,7 +1673,7 @@ amqp_expectation = ", AMQP semantic edge and latency detail" if expect_amqp else
 nats_expectation = ", NATS semantic edge and latency detail" if expect_nats else ""
 mongo_expectation = ", MongoDB semantic edge and latency detail" if expect_mongo else ""
 cassandra_expectation = ", Cassandra semantic edge and latency detail" if expect_cassandra else ""
-print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free, path-only, Kafka status-code sane, and allowlisted events/websocket messages, and no unexpected namespace endpoints")
+print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free, path-only, semantic status-code consistent, Kafka status-code sane, and allowlisted events/websocket messages, and no unexpected namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

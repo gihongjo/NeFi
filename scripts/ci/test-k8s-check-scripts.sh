@@ -107,9 +107,11 @@ require_text scripts/k8s-smoke-test.sh "events_path_fields_clean"
 require_text scripts/k8s-smoke-test.sh "MAX_SEMANTIC_FIELD_VALUE_LEN"
 require_text scripts/k8s-smoke-test.sh "websocket_payload_clean"
 require_text scripts/k8s-smoke-test.sh "path-only"
-require_text scripts/k8s-smoke-test.sh "payload-free, path-only, Kafka status-code sane, and allowlisted events/websocket messages"
+require_text scripts/k8s-smoke-test.sh "payload-free, path-only, semantic status-code consistent, Kafka status-code sane, and allowlisted events/websocket messages"
 require_text scripts/k8s-smoke-test.sh "websocket event exposed unsafe semantic fields"
 require_text scripts/k8s-smoke-test.sh "websocket event exposed unfiltered HTTP/gRPC path"
+require_text scripts/k8s-smoke-test.sh "semantic_status_codes_consistent"
+require_text scripts/k8s-smoke-test.sh "semantic_status_code_violations"
 require_text scripts/k8s-smoke-test.sh "event_protocol_counts"
 require_text scripts/k8s-smoke-test.sh "event_semantic_protocol_counts"
 require_text scripts/k8s-smoke-test.sh "event_semantic_operation_counts"
@@ -804,6 +806,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     "events_semantic_attributes_clean": true,
     "events_semantic_fields_clean": true,
     "events_path_fields_clean": true,
+    "semantic_status_codes_consistent": true,
     "kafka_status_codes_sane": true,
     "websocket_payload_clean": true,
     "kafka_latency_ok": true,
@@ -823,6 +826,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   "missing_expected_optional_protocols": {},
   "unexpected_optional_api_events": {},
   "stale_optional_topology_edges": {},
+  "semantic_status_code_violations": [],
   "kafka_status_code_violations": []
 }
 [overhead] PASS
@@ -953,6 +957,41 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   exit 1
 fi
 grep -Fq "smoke check unexpected_edges=1, want 0" "$tmp_dir/protocol-gate-unexpected-edge.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-semantic-status-bad.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('"semantic_status_codes_consistent": true', '"semantic_status_codes_consistent": false'),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-semantic-status-bad.log" >"$tmp_dir/protocol-gate-semantic-status-bad.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject inconsistent semantic status/code checks" >&2
+  exit 1
+fi
+grep -Fq "smoke check semantic_status_codes_consistent is not true" "$tmp_dir/protocol-gate-semantic-status-bad.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-semantic-status-violation.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace(
+        '"semantic_status_code_violations": []',
+        '"semantic_status_code_violations": [{"semantic_status": "ERROR_404", "semantic_status_code": 200}]',
+    ),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-semantic-status-violation.log" >"$tmp_dir/protocol-gate-semantic-status-violation.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject semantic status/code violations" >&2
+  exit 1
+fi
+grep -Fq "smoke semantic_status_code_violations is not empty" "$tmp_dir/protocol-gate-semantic-status-violation.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-kafka-status-bad.log" <<'PY'
 import sys
@@ -1092,6 +1131,8 @@ require_text Makefile "LOG is required"
 require_text Makefile "capture soak/cleanup evidence"
 require_text Makefile "smoke/overhead/soak/resource/cleanup evidence"
 require_text scripts/protocol-gate-check.py "smoke/overhead/soak/cleanup JSON summaries"
+require_text scripts/protocol-gate-check.py "semantic_status_codes_consistent"
+require_text scripts/protocol-gate-check.py "semantic_status_code_violations"
 require_text scripts/protocol-gate-check.py "kafka_status_codes_sane"
 require_text scripts/protocol-gate-check.py "kafka_status_code_violations"
 require_text scripts/protocol-gate-check.py "unexpected_edges"
@@ -1103,6 +1144,7 @@ require_text docs/troubleshooting.ko.md "demo-protocol-validate-gated PROTOCOL=m
 require_text docs/troubleshooting.ko.md "protocol_cleanup"
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-gate-check.py"
 require_text docs/protocol-expansion-roadmap.ko.md "NEFI_OVERHEAD_MAX_*"
+require_text docs/protocol-expansion-roadmap.ko.md "semantic_status_code_violations=[]"
 require_text docs/protocol-expansion-roadmap.ko.md "kafka_status_code_violations=[]"
 require_text docs/protocol-expansion-roadmap.ko.md "agent_bpf_protocol_filter_default=true"
 

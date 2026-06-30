@@ -178,6 +178,7 @@ CLEAN_CHECKS = (
     "events_semantic_attributes_clean",
     "events_semantic_fields_clean",
     "events_path_fields_clean",
+    "semantic_status_codes_consistent",
     "kafka_status_codes_sane",
     "websocket_payload_clean",
 )
@@ -388,6 +389,8 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
     ):
         if nonempty_mapping(smoke.get(key)):
             failures.append(f"smoke {key} is not empty")
+    if nonempty_collection(smoke.get("semantic_status_code_violations")):
+        failures.append("smoke semantic_status_code_violations is not empty")
     if nonempty_collection(smoke.get("kafka_status_code_violations")):
         failures.append("smoke kafka_status_code_violations is not empty")
 

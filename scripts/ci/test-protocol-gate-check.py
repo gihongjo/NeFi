@@ -67,6 +67,7 @@ def valid_smoke(spec):
         "missing_expected_optional_protocols": {},
         "unexpected_optional_api_events": {},
         "stale_optional_topology_edges": {},
+        "semantic_status_code_violations": [],
         "kafka_status_code_violations": [],
     }
 
@@ -180,6 +181,18 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 ]
                 self.assertIn(
                     "smoke kafka_status_code_violations is not empty",
+                    gate.validate_smoke(smoke, spec),
+                )
+
+    def test_all_protocol_specs_reject_semantic_status_violations(self):
+        for protocol, spec in sorted(gate.PROTOCOLS.items()):
+            with self.subTest(protocol=protocol):
+                smoke = valid_smoke(spec)
+                smoke["semantic_status_code_violations"] = [
+                    {"semantic_status": "ERROR_404", "semantic_status_code": 200},
+                ]
+                self.assertIn(
+                    "smoke semantic_status_code_violations is not empty",
                     gate.validate_smoke(smoke, spec),
                 )
 
