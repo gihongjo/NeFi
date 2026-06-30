@@ -246,19 +246,22 @@ def is_grpc_edge(edge):
     return total > 0 and has_semantic_summary(edge, "grpc") and "grpc-trafficgen" in src and "grpcbin" in dst
 
 
-def fetch_edge_latency(edge):
+def fetch_edge_latency(edge, protocol=""):
+    params = {"src": edge.get("source", ""), "dst": edge.get("target", ""), "window": 300}
+    if protocol:
+        params["protocol"] = protocol
     return fetch(
         "/api/v1/topology/edge/latency",
-        {"src": edge.get("source", ""), "dst": edge.get("target", ""), "window": 300},
+        params,
     )
 
 
-def fetch_matching_edge_latency(edges, is_expected_detail):
+def fetch_matching_edge_latency(edges, is_expected_detail, protocol=""):
     first_detail = None
     errors = []
     for edge in edges:
         try:
-            detail = fetch_edge_latency(edge)
+            detail = fetch_edge_latency(edge, protocol)
         except Exception as exc:
             errors.append(str(exc))
             continue
@@ -1359,13 +1362,13 @@ while time.time() < deadline:
             redis_detail_error = str(exc)
     if postgres_edges:
         try:
-            postgres_latency = fetch_edge_latency(postgres_edges[0])
+            postgres_latency = fetch_edge_latency(postgres_edges[0], "postgresql")
             postgres_latency_ok = is_sql_latency_detail(postgres_latency, "postgresql")
         except Exception as exc:
             postgres_latency_error = str(exc)
     if mysql_edges:
         try:
-            mysql_latency = fetch_edge_latency(mysql_edges[0])
+            mysql_latency = fetch_edge_latency(mysql_edges[0], "mysql")
             mysql_latency_ok = is_sql_latency_detail(mysql_latency, "mysql")
         except Exception as exc:
             mysql_latency_error = str(exc)
@@ -1374,30 +1377,31 @@ while time.time() < deadline:
             kafka_latency, kafka_latency_ok, kafka_latency_error = fetch_matching_edge_latency(
                 kafka_edges,
                 is_kafka_latency_detail,
+                "kafka",
             )
         except Exception as exc:
             kafka_latency_error = str(exc)
     if amqp_edges:
         try:
-            amqp_detail = fetch_edge_latency(amqp_edges[0])
+            amqp_detail = fetch_edge_latency(amqp_edges[0], "amqp")
             amqp_detail_ok = is_amqp_detail(amqp_detail)
         except Exception as exc:
             amqp_detail_error = str(exc)
     if nats_edges:
         try:
-            nats_detail = fetch_edge_latency(nats_edges[0])
+            nats_detail = fetch_edge_latency(nats_edges[0], "nats")
             nats_detail_ok = is_nats_detail(nats_detail)
         except Exception as exc:
             nats_detail_error = str(exc)
     if mongo_edges:
         try:
-            mongo_detail = fetch_edge_latency(mongo_edges[0])
+            mongo_detail = fetch_edge_latency(mongo_edges[0], "mongodb")
             mongo_detail_ok = is_mongo_detail(mongo_detail)
         except Exception as exc:
             mongo_detail_error = str(exc)
     if cassandra_edges:
         try:
-            cassandra_latency = fetch_edge_latency(cassandra_edges[0])
+            cassandra_latency = fetch_edge_latency(cassandra_edges[0], "cassandra")
             cassandra_latency_ok = is_cassandra_latency_detail(cassandra_latency)
         except Exception as exc:
             cassandra_latency_error = str(exc)
