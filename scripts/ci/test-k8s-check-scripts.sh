@@ -323,6 +323,7 @@ require_text scripts/k8s-demo-protocol-validate.sh "mysql-live"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "protocol-gate-check"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "tee"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "gated validation failed before gate check"
+require_text scripts/k8s-demo-protocol-gated-validate.sh "RUN_SOAK must be enabled for gated validation"
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=sql" 6
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=kafka" 3
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=amqp" 3
@@ -584,6 +585,14 @@ if targets != want:
     raise SystemExit(f"failed gated validate targets = {targets!r}, want {want!r}")
 PY
 
+: >"$fake_make_log"
+if FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=0 LOG="$tmp_dir/gated-kafka-no-soak.log" scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate-no-soak.out" 2>&1; then
+  echo "[ci] expected gated protocol validate to reject RUN_SOAK=0 before running make" >&2
+  exit 1
+fi
+grep -Fq "RUN_SOAK must be enabled for gated validation" "$tmp_dir/protocol-gated-validate-no-soak.out"
+test ! -s "$fake_make_log"
+
 require_invalid_output_mode \
   smoke-expect-sql \
   "NEFI_SMOKE_EXPECT_SQL must be 0/1 or true/false" \
@@ -822,7 +831,9 @@ require_text Makefile "demo-protocol-validate-gated:"
 require_text Makefile "scripts/protocol-gate-check.py --protocol"
 require_text Makefile "LOG is required"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"
+require_text docs/user-guide.ko.md '`RUN_SOAK=0`은 초기에 거부한다'
 require_text docs/troubleshooting.ko.md "demo-protocol-validate-gated PROTOCOL=mysql-live"
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-gate-check.py"
+require_text docs/protocol-expansion-roadmap.ko.md '`RUN_SOAK=0`은 초기에'
 
 echo "[ci] k8s check scripts PASS"

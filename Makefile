@@ -678,7 +678,7 @@ help:
 	@echo "  make demo-protocol-enable PROTOCOL=kafka    Enable optional protocol semantic flag and restart agent"
 	@echo "  make demo-protocol-disable PROTOCOL=kafka   Disable optional protocol semantic flag and restart agent"
 	@echo "  make demo-protocol-validate PROTOCOL=kafka RUN_SOAK=0  Run enable/up/test/overhead/optional soak/down/disable"
-	@echo "  make demo-protocol-validate-gated PROTOCOL=kafka LOG=/tmp/nefi-kafka.log  Run validate, capture evidence, and gate-check"
+	@echo "  make demo-protocol-validate-gated PROTOCOL=kafka RUN_SOAK=1 LOG=/tmp/nefi-kafka.log  Run validate, capture soak evidence, and gate-check"
 	@echo "  make protocol-gate-check PROTOCOL=kafka LOG=/tmp/nefi-kafka.log  Validate captured canary smoke/overhead/soak evidence"
 	@echo "  make demo-sql-up                 Apply optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL/MySQL; requires demo-up and enable_sql_semantic=true"

@@ -283,7 +283,9 @@ smoke timeout까지 기다리지 않고 `make demo-protocol-enable PROTOCOL=<nam
 승격 evidence까지 한 번에 확인할 때는
 `make demo-protocol-validate-gated PROTOCOL=<name> LOG=/tmp/nefi-<name>.log`를
 사용한다. 이 target은 validate 출력 전체를 보존하고, 성공 후
-`protocol-gate-check.py`로 final smoke/overhead/soak summary를 판정한다. 이
+`protocol-gate-check.py`로 final smoke/overhead/soak summary를 판정한다. gated
+target은 승격 evidence용이므로 soak summary가 필수이며 `RUN_SOAK=0`은 초기에
+거부한다. 이
 runner는 `enable -> up -> test -> overhead -> optional soak -> down -> disable`
 순서를 사용하고, 중간 단계가 실패해도 protocol demo workload 제거와 semantic flag
 disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassandra-live`로

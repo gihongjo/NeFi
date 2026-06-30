@@ -14,6 +14,23 @@ usage() {
   echo "       $0 sql|mysql-live|kafka|amqp|nats|mongo|cassandra|cassandra-live" >&2
 }
 
+bool_enabled() {
+  local name="$1"
+  local value="$2"
+  case "${value,,}" in
+    1|true|yes|on)
+      return 0
+      ;;
+    0|false|no|off)
+      return 1
+      ;;
+    *)
+      echo "${name} must be 0/1 or true/false" >&2
+      exit 2
+      ;;
+  esac
+}
+
 safe_protocol_label() {
   local value="$1"
   if [[ ! "$value" =~ ^[A-Za-z0-9_.-]+$ ]]; then
@@ -27,6 +44,12 @@ if [ -z "$PROTOCOL" ]; then
   exit 2
 fi
 safe_protocol_label "$PROTOCOL"
+
+if ! bool_enabled RUN_SOAK "$RUN_SOAK"; then
+  echo "RUN_SOAK must be enabled for gated validation because protocol-gate-check requires soak evidence" >&2
+  echo "use demo-protocol-validate for no-soak protocol checks" >&2
+  exit 2
+fi
 
 if [ -z "$LOG" ]; then
   LOG="${TMPDIR:-/tmp}/nefi-${PROTOCOL}-validate-$(date +%Y%m%d%H%M%S).log"
