@@ -8,9 +8,13 @@ DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
 RUN_SOAK="${RUN_SOAK:-1}"
 PROTOCOL="${PROTOCOL:-${1:-}}"
 LOG="${LOG:-${NEFI_PROTOCOL_GATE_LOG:-}}"
+MAX_AGENT_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES:-}"
+MAX_AGENT_MEMORY_MIB="${NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB:-}"
+MAX_SERVER_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES:-}"
+MAX_SERVER_MEMORY_MIB="${NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB:-}"
 
 usage() {
-  echo "usage: PROTOCOL=sql|mysql-live|kafka|amqp|nats|mongo|cassandra|cassandra-live RUN_SOAK=1 LOG=/tmp/nefi-protocol.log $0" >&2
+  echo "usage: PROTOCOL=sql|mysql-live|kafka|amqp|nats|mongo|cassandra|cassandra-live RUN_SOAK=1 LOG=/tmp/nefi-protocol.log NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 $0" >&2
   echo "       $0 sql|mysql-live|kafka|amqp|nats|mongo|cassandra|cassandra-live" >&2
 }
 
@@ -29,6 +33,20 @@ bool_enabled() {
       exit 2
       ;;
   esac
+}
+
+validate_required_nonnegative_number() {
+  local name="$1"
+  local value="$2"
+
+  if [ -z "$value" ]; then
+    echo "${name} is required for gated validation resource budget evidence" >&2
+    exit 2
+  fi
+  if [[ ! "$value" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    echo "${name} must be a non-negative number, got: ${value}" >&2
+    exit 2
+  fi
 }
 
 safe_protocol_label() {
@@ -51,6 +69,11 @@ if ! bool_enabled RUN_SOAK "$RUN_SOAK"; then
   exit 2
 fi
 
+validate_required_nonnegative_number "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_CPU_MILLICORES"
+validate_required_nonnegative_number "NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB" "$MAX_AGENT_MEMORY_MIB"
+validate_required_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_CPU_MILLICORES"
+validate_required_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB" "$MAX_SERVER_MEMORY_MIB"
+
 if [ -z "$LOG" ]; then
   LOG="${TMPDIR:-/tmp}/nefi-${PROTOCOL}-validate-$(date +%Y%m%d%H%M%S).log"
 fi
@@ -58,6 +81,7 @@ fi
 mkdir -p "$(dirname "$LOG")"
 
 echo "[demo] gated validation protocol=${PROTOCOL} run_soak=${RUN_SOAK}"
+echo "[demo] resource budget agent_cpu_m=${MAX_AGENT_CPU_MILLICORES} agent_mem_mib=${MAX_AGENT_MEMORY_MIB} server_cpu_m=${MAX_SERVER_CPU_MILLICORES} server_mem_mib=${MAX_SERVER_MEMORY_MIB}"
 echo "[demo] capturing validation evidence to ${LOG}"
 
 set +e

@@ -324,6 +324,8 @@ require_text scripts/k8s-demo-protocol-gated-validate.sh "protocol-gate-check"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "tee"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "gated validation failed before gate check"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "RUN_SOAK must be enabled for gated validation"
+require_text scripts/k8s-demo-protocol-gated-validate.sh "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES"
+require_text scripts/k8s-demo-protocol-gated-validate.sh "resource budget"
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=sql" 6
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=kafka" 3
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=amqp" 3
@@ -553,7 +555,7 @@ PY
 
 echo "[ci] gated protocol validate captures evidence and runs gate check"
 : >"$fake_make_log"
-FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka.log" scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate.out"
+FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka.log" NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate.out"
 test -f "$tmp_dir/gated-kafka.log"
 grep -Fq "[demo] gated validation PASS protocol=kafka" "$tmp_dir/protocol-gated-validate.out"
 python3 - "$fake_make_log" <<'PY'
@@ -570,7 +572,7 @@ if targets != want:
 PY
 
 : >"$fake_make_log"
-if FAKE_MAKE_FAIL_TARGET=demo-protocol-validate FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka-fail.log" scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate-fail.out" 2>&1; then
+if FAKE_MAKE_FAIL_TARGET=demo-protocol-validate FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka-fail.log" NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate-fail.out" 2>&1; then
   echo "[ci] expected gated protocol validate to return the failed validate status" >&2
   exit 1
 fi
@@ -591,6 +593,14 @@ if FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=
   exit 1
 fi
 grep -Fq "RUN_SOAK must be enabled for gated validation" "$tmp_dir/protocol-gated-validate-no-soak.out"
+test ! -s "$fake_make_log"
+
+: >"$fake_make_log"
+if FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka-no-budget.log" scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate-no-budget.out" 2>&1; then
+  echo "[ci] expected gated protocol validate to reject missing resource budget before running make" >&2
+  exit 1
+fi
+grep -Fq "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES is required for gated validation resource budget evidence" "$tmp_dir/protocol-gated-validate-no-budget.out"
 test ! -s "$fake_make_log"
 
 require_invalid_output_mode \
@@ -768,7 +778,15 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     }
   },
   "server_delta": {"hub_client_drops": 0, "store_subscriber_drops": 0},
-  "resources": {"failures": []}
+  "resources": {
+    "failures": [],
+    "thresholds": {
+      "agent_cpu_millicores": 250,
+      "agent_memory_mib": 256,
+      "server_cpu_millicores": 500,
+      "server_memory_mib": 512
+    }
+  }
 }
 [soak] summary
 {
@@ -776,12 +794,20 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   "protocol": "kafka",
   "failures": [],
   "max_drop_delta": 0,
-  "overhead": {"protocol": "kafka"},
+  "overhead": {
+    "protocol": "kafka",
+    "resource_thresholds": {
+      "agent_cpu_millicores": 250,
+      "agent_memory_mib": 256,
+      "server_cpu_millicores": 500,
+      "server_memory_mib": 512
+    }
+  },
   "restart_check": {"failures": []},
   "smoke": {"expectations": {"kafka": true}}
 }
 LOG
-python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --log "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-valid.out"
+python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-valid.out"
 grep -Fq "[protocol-gate] PASS protocol=kafka" "$tmp_dir/protocol-gate-valid.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-stale.log" <<'PY'
@@ -797,7 +823,7 @@ Path(sys.argv[2]).write_text(
     encoding="utf-8",
 )
 PY
-if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --log "$tmp_dir/protocol-gate-stale.log" >"$tmp_dir/protocol-gate-stale.out" 2>&1; then
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-stale.log" >"$tmp_dir/protocol-gate-stale.out" 2>&1; then
   echo "[ci] expected protocol gate checker to reject stale optional topology edges" >&2
   exit 1
 fi
@@ -813,14 +839,59 @@ Path(sys.argv[2]).write_text(
     encoding="utf-8",
 )
 PY
-if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --log "$tmp_dir/protocol-gate-overhead-mismatch.log" >"$tmp_dir/protocol-gate-overhead-mismatch.out" 2>&1; then
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-overhead-mismatch.log" >"$tmp_dir/protocol-gate-overhead-mismatch.out" 2>&1; then
   echo "[ci] expected protocol gate checker to reject overhead protocol mismatch" >&2
   exit 1
 fi
 grep -Fq "overhead protocol='amqp', want 'kafka'" "$tmp_dir/protocol-gate-overhead-mismatch.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-no-thresholds.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace(
+        '''  "resources": {
+    "failures": [],
+    "thresholds": {
+      "agent_cpu_millicores": 250,
+      "agent_memory_mib": 256,
+      "server_cpu_millicores": 500,
+      "server_memory_mib": 512
+    }
+  }''',
+        '''  "resources": {
+    "failures": [],
+    "thresholds": {}
+  }''',
+    ).replace(
+        '''  "overhead": {
+    "protocol": "kafka",
+    "resource_thresholds": {
+      "agent_cpu_millicores": 250,
+      "agent_memory_mib": 256,
+      "server_cpu_millicores": 500,
+      "server_memory_mib": 512
+    }
+  }''',
+        '''  "overhead": {
+    "protocol": "kafka",
+    "resource_thresholds": {}
+  }''',
+    ),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-no-thresholds.log" >"$tmp_dir/protocol-gate-no-thresholds.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to require resource thresholds" >&2
+  exit 1
+fi
+grep -Fq "overhead resources.thresholds missing required CPU/memory budget" "$tmp_dir/protocol-gate-no-thresholds.out"
+grep -Fq "soak overhead.resource_thresholds missing required CPU/memory budget" "$tmp_dir/protocol-gate-no-thresholds.out"
+
 sed '/\[soak\] summary/,$d' "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-no-soak.log"
-if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --log "$tmp_dir/protocol-gate-no-soak.log" >"$tmp_dir/protocol-gate-no-soak.out" 2>&1; then
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-no-soak.log" >"$tmp_dir/protocol-gate-no-soak.out" 2>&1; then
   echo "[ci] expected protocol gate checker to require soak summary" >&2
   exit 1
 fi
@@ -829,11 +900,12 @@ grep -Fq "missing soak summary" "$tmp_dir/protocol-gate-no-soak.out"
 require_text Makefile "protocol-gate-check:"
 require_text Makefile "demo-protocol-validate-gated:"
 require_text Makefile "scripts/protocol-gate-check.py --protocol"
+require_text Makefile "--require-resource-thresholds"
 require_text Makefile "LOG is required"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"
-require_text docs/user-guide.ko.md '`RUN_SOAK=0`은 초기에 거부한다'
+require_text docs/user-guide.ko.md "CPU/memory threshold도 필수"
 require_text docs/troubleshooting.ko.md "demo-protocol-validate-gated PROTOCOL=mysql-live"
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-gate-check.py"
-require_text docs/protocol-expansion-roadmap.ko.md '`RUN_SOAK=0`은 초기에'
+require_text docs/protocol-expansion-roadmap.ko.md "NEFI_OVERHEAD_MAX_*"
 
 echo "[ci] k8s check scripts PASS"

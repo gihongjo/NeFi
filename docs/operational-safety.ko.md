@@ -181,6 +181,11 @@ evidence를 나중에 비교할 때 어떤 검증을 수행했는지 확인할 �
 - system/CNI namespace restart delta
 
 `make demo-overhead`와 `make demo-soak`는 선택적 resource threshold를 받을 수 있다. threshold를 주지 않으면 기존처럼 drop/reserve/restart 중심으로만 판단한다.
+반면 `make demo-protocol-validate-gated`와 `make protocol-gate-check`는 protocol
+승격 evidence용이므로 agent/server CPU와 memory threshold 네 가지를 모두 요구한다.
+threshold 없이 빠른 동작 확인만 할 때는 gated target이 아니라
+`make demo-protocol-validate` 또는 protocol별 `demo-<protocol>-overhead`/`soak`
+target을 사용한다.
 
 ```bash
 NEFI_OVERHEAD_OUTPUT=summary \

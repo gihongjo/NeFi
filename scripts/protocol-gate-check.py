@@ -173,6 +173,11 @@ def parse_args() -> argparse.Namespace:
         help="Fail when no soak summary is present.",
     )
     parser.add_argument(
+        "--require-resource-thresholds",
+        action="store_true",
+        help="Fail when overhead and soak summaries do not include CPU/memory resource thresholds.",
+    )
+    parser.add_argument(
         "--max-drop-delta",
         type=int,
         default=0,
@@ -245,6 +250,30 @@ def nonempty_mapping(value: Any) -> bool:
     return isinstance(value, dict) and len(value) > 0
 
 
+def has_resource_thresholds(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    required = {
+        "agent_cpu_millicores",
+        "agent_memory_mib",
+        "server_cpu_millicores",
+        "server_memory_mib",
+    }
+    if not required.issubset(set(value)):
+        return False
+    for key in required:
+        raw = value.get(key)
+        if isinstance(raw, bool):
+            return False
+        try:
+            parsed = float(raw)
+        except (TypeError, ValueError):
+            return False
+        if parsed < 0:
+            return False
+    return True
+
+
 def count_for(mapping: Any, key: str) -> int:
     if not isinstance(mapping, dict):
         return 0
@@ -308,6 +337,7 @@ def validate_overhead(
     spec: ProtocolSpec,
     max_drop_delta: int,
     allow_ssl_events: bool,
+    require_resource_thresholds: bool,
 ) -> list[str]:
     failures: list[str] = []
     if overhead is None:
@@ -350,6 +380,9 @@ def validate_overhead(
             failures.append(f"overhead server_delta.{key}={server_delta.get(key)}, want <= {max_drop_delta}")
 
     resources = overhead.get("resources") or {}
+    thresholds = resources.get("thresholds") or {}
+    if require_resource_thresholds and not has_resource_thresholds(thresholds):
+        failures.append("overhead resources.thresholds missing required CPU/memory budget")
     if resources.get("failures"):
         failures.append(f"overhead resource failures={resources.get('failures')!r}")
 
@@ -361,6 +394,7 @@ def validate_soak(
     spec: ProtocolSpec,
     max_drop_delta: int,
     require_soak: bool,
+    require_resource_thresholds: bool,
 ) -> list[str]:
     failures: list[str] = []
     if soak is None:
@@ -380,6 +414,8 @@ def validate_soak(
     overhead = soak.get("overhead") or {}
     if overhead.get("protocol") != spec.overhead_protocol:
         failures.append(f"soak overhead.protocol={overhead.get('protocol')!r}, want {spec.overhead_protocol!r}")
+    if require_resource_thresholds and not has_resource_thresholds(overhead.get("resource_thresholds")):
+        failures.append("soak overhead.resource_thresholds missing required CPU/memory budget")
 
     restart = soak.get("restart_check") or {}
     restart_failures = restart.get("failures")
@@ -411,8 +447,24 @@ def main() -> int:
 
     failures: list[str] = []
     failures.extend(validate_smoke(smoke, spec))
-    failures.extend(validate_overhead(overhead, spec, args.max_drop_delta, args.allow_ssl_events))
-    failures.extend(validate_soak(soak, spec, args.max_drop_delta, args.require_soak))
+    failures.extend(
+        validate_overhead(
+            overhead,
+            spec,
+            args.max_drop_delta,
+            args.allow_ssl_events,
+            args.require_resource_thresholds,
+        ),
+    )
+    failures.extend(
+        validate_soak(
+            soak,
+            spec,
+            args.max_drop_delta,
+            args.require_soak,
+            args.require_resource_thresholds,
+        ),
+    )
 
     if failures:
         print(f"[protocol-gate] FAIL protocol={spec.name}", file=sys.stderr)

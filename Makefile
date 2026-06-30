@@ -383,7 +383,7 @@ demo-protocol-validate-gated:
 protocol-gate-check:
 	@test -n "$(PROTOCOL)" || { echo "PROTOCOL is required"; exit 1; }
 	@test -n "$(LOG)" || { echo "LOG is required; capture demo-protocol-validate output with tee and pass LOG=<file>"; exit 1; }
-	python3 scripts/protocol-gate-check.py --protocol "$(PROTOCOL)" --log "$(LOG)" --require-soak
+	python3 scripts/protocol-gate-check.py --protocol "$(PROTOCOL)" --log "$(LOG)" --require-soak --require-resource-thresholds
 
 demo-sql-up:
 	$(KUBECTL) apply -f deploy/demo-sql-workloads.yaml
@@ -679,7 +679,7 @@ help:
 	@echo "  make demo-protocol-disable PROTOCOL=kafka   Disable optional protocol semantic flag and restart agent"
 	@echo "  make demo-protocol-validate PROTOCOL=kafka RUN_SOAK=0  Run enable/up/test/overhead/optional soak/down/disable"
 	@echo "  make demo-protocol-validate-gated PROTOCOL=kafka RUN_SOAK=1 LOG=/tmp/nefi-kafka.log  Run validate, capture soak evidence, and gate-check"
-	@echo "  make protocol-gate-check PROTOCOL=kafka LOG=/tmp/nefi-kafka.log  Validate captured canary smoke/overhead/soak evidence"
+	@echo "  make protocol-gate-check PROTOCOL=kafka LOG=/tmp/nefi-kafka.log  Validate captured canary smoke/overhead/soak/resource evidence"
 	@echo "  make demo-sql-up                 Apply optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL/MySQL; requires demo-up and enable_sql_semantic=true"
 	@echo "  make demo-sql-overhead           Check overhead after PostgreSQL/MySQL protocol demo traffic"

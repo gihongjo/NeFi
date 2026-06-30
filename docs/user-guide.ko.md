@@ -184,6 +184,10 @@ NEFI_SOAK_SMOKE_OUTPUT=summary \
 NEFI_OVERHEAD_OUTPUT=summary \
 NEFI_SOAK_OVERHEAD_OUTPUT=summary \
 NEFI_SOAK_DURATION_SECONDS=60 \
+NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 \
+NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 \
+NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 \
+NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 \
 RUN_SOAK=1 \
 make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
 ```
@@ -192,7 +196,8 @@ make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
 down -> disable` 순서를 실행하고, 출력 전체를 `LOG`에 저장한 뒤 smoke/overhead/soak
 summary를 gate checker로 판정한다. 실패해도 demo workload 제거와 semantic flag
 disable을 시도한다. 승격 evidence용 경로라서 soak summary가 필수이며
-`RUN_SOAK=0`은 초기에 거부한다. 개별 단계를 디버깅해야 할 때만 `demo-protocol-enable`,
+CPU/memory threshold도 필수다. `RUN_SOAK=0`이나 resource budget env 누락은
+초기에 거부한다. 개별 단계를 디버깅해야 할 때만 `demo-protocol-enable`,
 `demo-<protocol>-up`, `demo-<protocol>-test`, `demo-<protocol>-down`,
 `demo-protocol-disable`을 직접 실행한다.
 
@@ -211,6 +216,10 @@ NEFI_SOAK_SMOKE_OUTPUT=summary \
 NEFI_OVERHEAD_OUTPUT=summary \
 NEFI_SOAK_OVERHEAD_OUTPUT=summary \
 NEFI_SOAK_DURATION_SECONDS=60 \
+NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 \
+NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 \
+NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 \
+NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 \
 RUN_SOAK=1 \
 make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.log
 ```

@@ -285,7 +285,8 @@ smoke timeout까지 기다리지 않고 `make demo-protocol-enable PROTOCOL=<nam
 사용한다. 이 target은 validate 출력 전체를 보존하고, 성공 후
 `protocol-gate-check.py`로 final smoke/overhead/soak summary를 판정한다. gated
 target은 승격 evidence용이므로 soak summary가 필수이며 `RUN_SOAK=0`은 초기에
-거부한다. 이
+거부한다. 또한 agent/server CPU와 memory budget을 판정할 수 있도록 네 가지
+`NEFI_OVERHEAD_MAX_*` threshold env를 모두 요구한다. 이
 runner는 `enable -> up -> test -> overhead -> optional soak -> down -> disable`
 순서를 사용하고, 중간 단계가 실패해도 protocol demo workload 제거와 semantic flag
 disable을 시도한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassandra-live`로
@@ -426,7 +427,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 - server test: generic semantic aggregation, latency summary, protocol/operation/resource cap.
 - UI test: protocol badge/filter/detail panel, truncation 표시.
 - Kubernetes smoke: 기본 protocol은 `make demo-test`, 선택형 protocol은 `make demo-<protocol>-test`; payload-free/API-WebSocket semantic attribute allowlist 확인 후 `make demo-overhead` 또는 protocol별 `*-overhead`, short soak를 실행.
-- 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory를 비교하고, overhead summary의 `protocol` field가 검증 대상과 일치하는지 확인한다. `RUN_SOAK=1 make demo-protocol-validate-gated PROTOCOL=<protocol> LOG=/tmp/nefi-<protocol>.log`로 evidence 저장과 gate 판정을 한 번에 수행하거나, 기존 로그에는 `python3 scripts/protocol-gate-check.py --protocol <protocol> --log /tmp/nefi-<protocol>.log --require-soak` 또는 `make protocol-gate-check PROTOCOL=<protocol> LOG=/tmp/nefi-<protocol>.log`를 사용한다. soak summary의 `overhead.resource_thresholds`가 비어 있지 않으면 해당 run을 resource budget gate evidence로 사용할 수 있다.
+- 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory를 비교하고, overhead summary의 `protocol` field가 검증 대상과 일치하는지 확인한다. `NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 RUN_SOAK=1 make demo-protocol-validate-gated PROTOCOL=<protocol> LOG=/tmp/nefi-<protocol>.log`로 evidence 저장과 gate 판정을 한 번에 수행한다. 기존 로그에는 `python3 scripts/protocol-gate-check.py --protocol <protocol> --log /tmp/nefi-<protocol>.log --require-soak --require-resource-thresholds` 또는 `make protocol-gate-check PROTOCOL=<protocol> LOG=/tmp/nefi-<protocol>.log`를 사용한다. gated evidence는 overhead summary의 `resources.thresholds`와 soak summary의 `overhead.resource_thresholds`를 모두 포함해야 한다.
 - system/CNI namespace exclusion 유지 확인.
 
 ## 완료 기준
