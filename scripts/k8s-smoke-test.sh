@@ -1332,6 +1332,7 @@ def websocket_payload_clean():
 
             _, buffered = response.split(b"\r\n\r\n", 1)
             ws_deadline = time.time() + 10
+            saw_event = False
             while time.time() < ws_deadline:
                 sock.settimeout(max(0.5, min(3, ws_deadline - time.time())))
                 try:
@@ -1351,6 +1352,7 @@ def websocket_payload_clean():
                     continue
                 if msg.get("type") != "event":
                     continue
+                saw_event = True
                 if "payload" in msg:
                     return False, "websocket event exposed payload field"
                 if not semantic_attributes_clean(msg):
@@ -1361,7 +1363,10 @@ def websocket_payload_clean():
                     return False, "websocket event exposed unfiltered HTTP/gRPC path"
                 if semantic_status_code_violations({"events": [msg]}):
                     return False, "websocket event exposed inconsistent semantic status/code"
-                return True, ""
+                if msg.get("semantic_protocol"):
+                    return True, ""
+            if saw_event:
+                return False, "websocket semantic event message not observed"
         return False, "websocket event message not observed"
     except TimeoutError as exc:
         return False, f"websocket check timed out: {exc}"

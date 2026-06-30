@@ -111,6 +111,7 @@ require_text scripts/k8s-smoke-test.sh "payload-free, path-only, semantic status
 require_text scripts/k8s-smoke-test.sh "websocket event exposed unsafe semantic fields"
 require_text scripts/k8s-smoke-test.sh "websocket event exposed unfiltered HTTP/gRPC path"
 require_text scripts/k8s-smoke-test.sh "websocket event exposed inconsistent semantic status/code"
+require_text scripts/k8s-smoke-test.sh "websocket semantic event message not observed"
 require_text scripts/k8s-smoke-test.sh "semantic_status_codes_consistent"
 require_text scripts/k8s-smoke-test.sh "semantic_status_code_violations"
 require_text scripts/k8s-smoke-test.sh "event_protocol_counts"
