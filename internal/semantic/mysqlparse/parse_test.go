@@ -54,6 +54,18 @@ func TestParseBodyOnlyCOMQueryRequest(t *testing.T) {
 	}
 }
 
+func TestParseCOMQueryRequestWithNonZeroSequence(t *testing.T) {
+	body := append([]byte{mysqlCommandQuery}, []byte("INSERT INTO demo_items (id, note) VALUES (1, 'nefi')")...)
+	msg := Parse(mysqlPacketWithSeq(1, body))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Command != "COM_QUERY" || req.Operation != "INSERT" || req.Table != "demo_items" {
+		t.Fatalf("request = %+v", req)
+	}
+}
+
 func TestParseCOMStmtPrepareRequest(t *testing.T) {
 	body := append([]byte{mysqlCommandStmtPrep}, []byte("INSERT INTO accounts VALUES (1, 'secret-token')")...)
 	msg := Parse(mysqlPacket(body))

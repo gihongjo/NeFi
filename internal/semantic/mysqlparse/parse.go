@@ -55,6 +55,11 @@ func Parse(payload []byte) *Message {
 			}
 			return nil
 		}
+		if looksLikeBodyOnlyRequest(body) {
+			if req := parseRequest(body, truncated); req != nil {
+				return &Message{Request: req}
+			}
+		}
 		if !(truncated && looksLikeBodyOnlyRequest(payload)) {
 			if resp := parseResponse(body, truncated); resp != nil {
 				return &Message{Response: resp}
