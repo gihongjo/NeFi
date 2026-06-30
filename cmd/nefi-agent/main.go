@@ -626,15 +626,37 @@ func recordFilteredSemanticCandidate(counts map[model.Protocol]uint64, event *mo
 	if count > 5 && count%100 != 0 {
 		return
 	}
+	if event.Protocol == model.ProtoMySQL {
+		payload := event.Payload()
+		var declared uint32
+		var seq, command, bodyFirst byte
+		if len(payload) >= 4 {
+			declared = uint32(payload[0]) | uint32(payload[1])<<8 | uint32(payload[2])<<16
+			seq = payload[3]
+		}
+		if len(payload) >= 5 {
+			command = payload[4]
+		}
+		if len(payload) >= 1 {
+			bodyFirst = payload[0]
+		}
+		log.Printf("[DEBUG] filtered semantic candidate: protocol=%s count=%d pid=%d fd=%d size=%d direction=%d remote_port=%d mysql_declared=%d mysql_seq=%d mysql_command=%d mysql_body_first=%d",
+			event.Protocol.String(),
+			count,
+			event.PID,
+			event.FD,
+			event.MsgSize,
+			event.Direction,
+			event.RemotePort,
+			declared,
+			seq,
+			command,
+			bodyFirst,
+		)
+		return
+	}
 	log.Printf("[DEBUG] filtered semantic candidate: protocol=%s count=%d pid=%d fd=%d size=%d direction=%d remote_port=%d",
-		event.Protocol.String(),
-		count,
-		event.PID,
-		event.FD,
-		event.MsgSize,
-		event.Direction,
-		event.RemotePort,
-	)
+		event.Protocol.String(), count, event.PID, event.FD, event.MsgSize, event.Direction, event.RemotePort)
 }
 
 type allowedPIDReplacer interface {
