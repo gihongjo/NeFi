@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""Validate optional protocol canary evidence from nefi demo logs.
+
+The demo validation scripts print human-readable lines with embedded JSON
+summaries. This checker extracts those summaries and verifies the promotion
+gates documented in docs/protocol-expansion-roadmap.ko.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class ProtocolSpec:
+    name: str
+    semantic_labels: tuple[str, ...]
+    latency_checks: tuple[str, ...]
+    smoke_expectations: tuple[str, ...]
+    soak_expectations: tuple[str, ...]
+    overhead_protocol: str
+
+
+PROTOCOLS: dict[str, ProtocolSpec] = {
+    "sql": ProtocolSpec(
+        name="sql",
+        semantic_labels=("postgresql", "mysql"),
+        latency_checks=("postgres_latency_ok", "mysql_latency_ok"),
+        smoke_expectations=("postgresql", "mysql"),
+        soak_expectations=("sql",),
+        overhead_protocol="sql",
+    ),
+    "postgresql": ProtocolSpec(
+        name="sql",
+        semantic_labels=("postgresql", "mysql"),
+        latency_checks=("postgres_latency_ok", "mysql_latency_ok"),
+        smoke_expectations=("postgresql", "mysql"),
+        soak_expectations=("sql",),
+        overhead_protocol="sql",
+    ),
+    "mysql": ProtocolSpec(
+        name="sql",
+        semantic_labels=("postgresql", "mysql"),
+        latency_checks=("postgres_latency_ok", "mysql_latency_ok"),
+        smoke_expectations=("postgresql", "mysql"),
+        soak_expectations=("sql",),
+        overhead_protocol="sql",
+    ),
+    "mysql-live": ProtocolSpec(
+        name="mysql-live",
+        semantic_labels=("mysql",),
+        latency_checks=("mysql_latency_ok",),
+        smoke_expectations=("mysql",),
+        soak_expectations=("mysql",),
+        overhead_protocol="mysql-live",
+    ),
+    "kafka": ProtocolSpec(
+        name="kafka",
+        semantic_labels=("kafka",),
+        latency_checks=("kafka_latency_ok",),
+        smoke_expectations=("kafka",),
+        soak_expectations=("kafka",),
+        overhead_protocol="kafka",
+    ),
+    "amqp": ProtocolSpec(
+        name="amqp",
+        semantic_labels=("amqp",),
+        latency_checks=("amqp_detail_ok",),
+        smoke_expectations=("amqp",),
+        soak_expectations=("amqp",),
+        overhead_protocol="amqp",
+    ),
+    "nats": ProtocolSpec(
+        name="nats",
+        semantic_labels=("nats",),
+        latency_checks=("nats_detail_ok",),
+        smoke_expectations=("nats",),
+        soak_expectations=("nats",),
+        overhead_protocol="nats",
+    ),
+    "mongo": ProtocolSpec(
+        name="mongo",
+        semantic_labels=("mongodb",),
+        latency_checks=("mongo_detail_ok",),
+        smoke_expectations=("mongodb",),
+        soak_expectations=("mongo",),
+        overhead_protocol="mongo",
+    ),
+    "mongodb": ProtocolSpec(
+        name="mongo",
+        semantic_labels=("mongodb",),
+        latency_checks=("mongo_detail_ok",),
+        smoke_expectations=("mongodb",),
+        soak_expectations=("mongo",),
+        overhead_protocol="mongo",
+    ),
+    "cassandra": ProtocolSpec(
+        name="cassandra",
+        semantic_labels=("cassandra",),
+        latency_checks=("cassandra_latency_ok",),
+        smoke_expectations=("cassandra",),
+        soak_expectations=("cassandra",),
+        overhead_protocol="cassandra",
+    ),
+    "cql": ProtocolSpec(
+        name="cassandra",
+        semantic_labels=("cassandra",),
+        latency_checks=("cassandra_latency_ok",),
+        smoke_expectations=("cassandra",),
+        soak_expectations=("cassandra",),
+        overhead_protocol="cassandra",
+    ),
+    "cassandra-live": ProtocolSpec(
+        name="cassandra-live",
+        semantic_labels=("cassandra",),
+        latency_checks=("cassandra_latency_ok",),
+        smoke_expectations=("cassandra",),
+        soak_expectations=("cassandra",),
+        overhead_protocol="cassandra-live",
+    ),
+    "cql-live": ProtocolSpec(
+        name="cassandra-live",
+        semantic_labels=("cassandra",),
+        latency_checks=("cassandra_latency_ok",),
+        smoke_expectations=("cassandra",),
+        soak_expectations=("cassandra",),
+        overhead_protocol="cassandra-live",
+    ),
+}
+
+CLEAN_CHECKS = (
+    "events_payload_clean",
+    "events_semantic_attributes_clean",
+    "events_semantic_fields_clean",
+    "events_path_fields_clean",
+    "websocket_payload_clean",
+)
+
+DROP_DELTA_KEYS = (
+    "events_dropped",
+    "conn_hints_dropped",
+    "telemetry_dropped",
+    "bpf_main_ringbuf_reserve_failed",
+    "bpf_grpc_ringbuf_reserve_failed",
+    "bpf_ssl_ringbuf_reserve_failed",
+)
+
+SERVER_DROP_KEYS = ("hub_client_drops", "store_subscriber_drops")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Validate protocol canary smoke/overhead/soak JSON summaries.",
+    )
+    parser.add_argument(
+        "--protocol",
+        required=True,
+        choices=sorted(PROTOCOLS),
+        help="Protocol canary to validate. Matches demo-protocol-validate PROTOCOL values.",
+    )
+    parser.add_argument(
+        "--log",
+        help="Combined demo log. If omitted, stdin is read.",
+    )
+    parser.add_argument(
+        "--require-soak",
+        action="store_true",
+        help="Fail when no soak summary is present.",
+    )
+    parser.add_argument(
+        "--max-drop-delta",
+        type=int,
+        default=0,
+        help="Maximum accepted drop/reserve-failure delta. Default: 0.",
+    )
+    parser.add_argument(
+        "--allow-ssl-events",
+        action="store_true",
+        help="Allow bpf_ssl_events_submitted deltas for explicit TLS canaries.",
+    )
+    return parser.parse_args()
+
+
+def read_log(path: str | None) -> str:
+    if path:
+        return Path(path).read_text(encoding="utf-8")
+    return sys.stdin.read()
+
+
+def extract_json_objects(text: str) -> list[dict[str, Any]]:
+    decoder = json.JSONDecoder()
+    objects: list[dict[str, Any]] = []
+    pos = 0
+    while True:
+        start = text.find("{", pos)
+        if start < 0:
+            return objects
+        try:
+            obj, end = decoder.raw_decode(text[start:])
+        except json.JSONDecodeError:
+            pos = start + 1
+            continue
+        if isinstance(obj, dict):
+            objects.append(obj)
+        pos = start + end
+
+
+def is_smoke_summary(obj: dict[str, Any]) -> bool:
+    return (
+        isinstance(obj.get("checks"), dict)
+        and isinstance(obj.get("event_semantic_protocol_counts"), dict)
+        and isinstance(obj.get("topology_protocol_counts"), dict)
+    )
+
+
+def is_overhead_summary(obj: dict[str, Any]) -> bool:
+    return (
+        isinstance(obj.get("agents"), dict)
+        and isinstance(obj.get("server_delta"), dict)
+        and isinstance(obj.get("protocol"), str)
+    )
+
+
+def is_soak_summary(obj: dict[str, Any]) -> bool:
+    return (
+        isinstance(obj.get("status"), str)
+        and isinstance(obj.get("restart_check"), dict)
+        and isinstance(obj.get("overhead"), dict)
+    )
+
+
+def last_matching(objects: list[dict[str, Any]], predicate) -> dict[str, Any] | None:
+    for obj in reversed(objects):
+        if predicate(obj):
+            return obj
+    return None
+
+
+def nonempty_mapping(value: Any) -> bool:
+    return isinstance(value, dict) and len(value) > 0
+
+
+def count_for(mapping: Any, key: str) -> int:
+    if not isinstance(mapping, dict):
+        return 0
+    value = mapping.get(key) or 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str]:
+    failures: list[str] = []
+    if smoke is None:
+        return ["missing smoke summary"]
+
+    checks = smoke.get("checks") or {}
+    for key in CLEAN_CHECKS:
+        if checks.get(key) is not True:
+            failures.append(f"smoke check {key} is not true")
+    for key in spec.latency_checks:
+        if checks.get(key) is not True:
+            failures.append(f"smoke check {key} is not true")
+
+    topology_counts = smoke.get("topology_protocol_counts") or {}
+    semantic_counts = smoke.get("event_semantic_protocol_counts") or {}
+    optional_window = smoke.get("optional_protocol_window") or {}
+    optional_expectations = smoke.get("optional_protocol_expectations") or {}
+
+    for label in spec.semantic_labels:
+        if count_for(topology_counts, label) <= 0:
+            failures.append(f"smoke topology_protocol_counts.{label} is not positive")
+        if count_for(semantic_counts, label) <= 0:
+            failures.append(f"smoke event_semantic_protocol_counts.{label} is not positive")
+        window = optional_window.get(label) if isinstance(optional_window, dict) else None
+        if isinstance(window, dict):
+            if window.get("state") != "expected_semantic_events":
+                failures.append(f"smoke optional_protocol_window.{label}.state={window.get('state')!r}")
+            if count_for(window, "semantic_event_count") <= 0:
+                failures.append(f"smoke optional_protocol_window.{label}.semantic_event_count is not positive")
+            if count_for(window, "topology_edge_count") <= 0:
+                failures.append(f"smoke optional_protocol_window.{label}.topology_edge_count is not positive")
+
+    for label in spec.smoke_expectations:
+        if isinstance(optional_expectations, dict) and label in optional_expectations:
+            if optional_expectations.get(label) is not True:
+                failures.append(f"smoke optional_protocol_expectations.{label} is not true")
+
+    for key in (
+        "missing_expected_optional_protocols",
+        "unexpected_optional_api_events",
+        "stale_optional_topology_edges",
+    ):
+        if nonempty_mapping(smoke.get(key)):
+            failures.append(f"smoke {key} is not empty")
+
+    return failures
+
+
+def validate_overhead(
+    overhead: dict[str, Any] | None,
+    spec: ProtocolSpec,
+    max_drop_delta: int,
+    allow_ssl_events: bool,
+) -> list[str]:
+    failures: list[str] = []
+    if overhead is None:
+        return ["missing overhead summary"]
+
+    if overhead.get("protocol") != spec.overhead_protocol:
+        failures.append(
+            f"overhead protocol={overhead.get('protocol')!r}, want {spec.overhead_protocol!r}",
+        )
+    if overhead.get("failures"):
+        failures.append(f"overhead failures={overhead.get('failures')!r}")
+    if count_for(overhead, "max_drop_delta") > max_drop_delta:
+        failures.append(f"overhead max_drop_delta={overhead.get('max_drop_delta')}, want <= {max_drop_delta}")
+
+    agents = overhead.get("agents") or {}
+    if agents.get("before_connected") != agents.get("before_total"):
+        failures.append("overhead before_connected does not match before_total")
+    if agents.get("after_connected") != agents.get("after_total"):
+        failures.append("overhead after_connected does not match after_total")
+
+    by_node = agents.get("by_node") or {}
+    if not isinstance(by_node, dict) or not by_node:
+        failures.append("overhead agents.by_node is empty")
+    for node, detail in by_node.items():
+        if not isinstance(detail, dict):
+            failures.append(f"overhead agent {node} detail is not an object")
+            continue
+        if detail.get("connected") is not True:
+            failures.append(f"overhead agent {node} is not connected")
+        delta = detail.get("delta") or {}
+        for key in DROP_DELTA_KEYS:
+            if count_for(delta, key) > max_drop_delta:
+                failures.append(f"overhead agent {node} delta.{key}={delta.get(key)}, want <= {max_drop_delta}")
+        if not allow_ssl_events and count_for(delta, "bpf_ssl_events_submitted") != 0:
+            failures.append(f"overhead agent {node} delta.bpf_ssl_events_submitted={delta.get('bpf_ssl_events_submitted')}, want 0")
+
+    server_delta = overhead.get("server_delta") or {}
+    for key in SERVER_DROP_KEYS:
+        if count_for(server_delta, key) > max_drop_delta:
+            failures.append(f"overhead server_delta.{key}={server_delta.get(key)}, want <= {max_drop_delta}")
+
+    resources = overhead.get("resources") or {}
+    if resources.get("failures"):
+        failures.append(f"overhead resource failures={resources.get('failures')!r}")
+
+    return failures
+
+
+def validate_soak(
+    soak: dict[str, Any] | None,
+    spec: ProtocolSpec,
+    max_drop_delta: int,
+    require_soak: bool,
+) -> list[str]:
+    failures: list[str] = []
+    if soak is None:
+        if require_soak:
+            return ["missing soak summary"]
+        return []
+
+    if soak.get("status") != "pass":
+        failures.append(f"soak status={soak.get('status')!r}, want 'pass'")
+    if soak.get("protocol") != spec.overhead_protocol:
+        failures.append(f"soak protocol={soak.get('protocol')!r}, want {spec.overhead_protocol!r}")
+    if soak.get("failures"):
+        failures.append(f"soak failures={soak.get('failures')!r}")
+    if count_for(soak, "max_drop_delta") > max_drop_delta:
+        failures.append(f"soak max_drop_delta={soak.get('max_drop_delta')}, want <= {max_drop_delta}")
+
+    overhead = soak.get("overhead") or {}
+    if overhead.get("protocol") != spec.overhead_protocol:
+        failures.append(f"soak overhead.protocol={overhead.get('protocol')!r}, want {spec.overhead_protocol!r}")
+
+    restart = soak.get("restart_check") or {}
+    restart_failures = restart.get("failures")
+    if restart_failures is None:
+        restart_failures = restart.get("restart_failures")
+    if restart_failures:
+        failures.append(f"soak restart failures={restart_failures!r}")
+
+    smoke = soak.get("smoke") or {}
+    expectations = smoke.get("expectations") or {}
+    for key in spec.soak_expectations:
+        if isinstance(expectations, dict) and key in expectations and expectations.get(key) is not True:
+            failures.append(f"soak smoke.expectations.{key} is not true")
+
+    return failures
+
+
+def main() -> int:
+    args = parse_args()
+    spec = PROTOCOLS[args.protocol]
+    objects = extract_json_objects(read_log(args.log))
+    if not objects:
+        print("[protocol-gate] FAIL: no JSON summaries found", file=sys.stderr)
+        return 1
+
+    smoke = last_matching(objects, is_smoke_summary)
+    overhead = last_matching(objects, is_overhead_summary)
+    soak = last_matching(objects, is_soak_summary)
+
+    failures: list[str] = []
+    failures.extend(validate_smoke(smoke, spec))
+    failures.extend(validate_overhead(overhead, spec, args.max_drop_delta, args.allow_ssl_events))
+    failures.extend(validate_soak(soak, spec, args.max_drop_delta, args.require_soak))
+
+    if failures:
+        print(f"[protocol-gate] FAIL protocol={spec.name}", file=sys.stderr)
+        for failure in failures:
+            print(f"  - {failure}", file=sys.stderr)
+        return 1
+
+    semantic_counts = smoke.get("event_semantic_protocol_counts") if smoke else {}
+    topology_counts = smoke.get("topology_protocol_counts") if smoke else {}
+    print(
+        "[protocol-gate] PASS "
+        f"protocol={spec.name} "
+        f"semantic={{{', '.join(f'{label}:{count_for(semantic_counts, label)}' for label in spec.semantic_labels)}}} "
+        f"topology={{{', '.join(f'{label}:{count_for(topology_counts, label)}' for label in spec.semantic_labels)}}} "
+        f"overhead_protocol={spec.overhead_protocol} "
+        f"soak={'present' if soak is not None else 'absent'}",
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

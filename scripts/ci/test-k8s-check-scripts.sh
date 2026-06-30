@@ -28,6 +28,8 @@ bash -n \
   scripts/k8s-overhead-check.sh \
   scripts/k8s-soak-test.sh
 
+python3 -m py_compile scripts/protocol-gate-check.py
+
 echo "[ci] k8s scripts embedded Python compiles"
 python3 - <<'PY'
 from pathlib import Path
@@ -664,5 +666,121 @@ require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=nats"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=mongo"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=cassandra"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=cassandra-live"
+
+echo "[ci] protocol gate checker validates canary evidence"
+cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
+[smoke] PASS
+{
+  "checks": {
+    "events_payload_clean": true,
+    "events_semantic_attributes_clean": true,
+    "events_semantic_fields_clean": true,
+    "events_path_fields_clean": true,
+    "websocket_payload_clean": true,
+    "kafka_latency_ok": true
+  },
+  "event_semantic_protocol_counts": {"kafka": 216},
+  "topology_protocol_counts": {"kafka": 3},
+  "optional_protocol_expectations": {"kafka": true},
+  "optional_protocol_window": {
+    "kafka": {
+      "state": "expected_semantic_events",
+      "semantic_event_count": 216,
+      "topology_edge_count": 3
+    }
+  },
+  "missing_expected_optional_protocols": {},
+  "unexpected_optional_api_events": {},
+  "stale_optional_topology_edges": {}
+}
+[overhead] PASS
+{
+  "protocol": "kafka",
+  "duration_seconds": 60,
+  "failures": [],
+  "max_drop_delta": 0,
+  "agents": {
+    "before_connected": 2,
+    "before_total": 2,
+    "after_connected": 2,
+    "after_total": 2,
+    "by_node": {
+      "node-a": {
+        "connected": true,
+        "delta": {
+          "events_dropped": 0,
+          "conn_hints_dropped": 0,
+          "telemetry_dropped": 0,
+          "bpf_main_ringbuf_reserve_failed": 0,
+          "bpf_grpc_ringbuf_reserve_failed": 0,
+          "bpf_ssl_ringbuf_reserve_failed": 0,
+          "bpf_ssl_events_submitted": 0
+        }
+      }
+    }
+  },
+  "server_delta": {"hub_client_drops": 0, "store_subscriber_drops": 0},
+  "resources": {"failures": []}
+}
+[soak] summary
+{
+  "status": "pass",
+  "protocol": "kafka",
+  "failures": [],
+  "max_drop_delta": 0,
+  "overhead": {"protocol": "kafka"},
+  "restart_check": {"failures": []},
+  "smoke": {"expectations": {"kafka": true}}
+}
+LOG
+python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --log "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-valid.out"
+grep -Fq "[protocol-gate] PASS protocol=kafka" "$tmp_dir/protocol-gate-valid.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-stale.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace(
+        '"stale_optional_topology_edges": {}',
+        '"stale_optional_topology_edges": {"nats": {"state": "stale_topology_window"}}',
+    ),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --log "$tmp_dir/protocol-gate-stale.log" >"$tmp_dir/protocol-gate-stale.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject stale optional topology edges" >&2
+  exit 1
+fi
+grep -Fq "smoke stale_optional_topology_edges is not empty" "$tmp_dir/protocol-gate-stale.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-overhead-mismatch.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('"protocol": "kafka",\n  "duration_seconds": 60', '"protocol": "amqp",\n  "duration_seconds": 60', 1),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --log "$tmp_dir/protocol-gate-overhead-mismatch.log" >"$tmp_dir/protocol-gate-overhead-mismatch.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject overhead protocol mismatch" >&2
+  exit 1
+fi
+grep -Fq "overhead protocol='amqp', want 'kafka'" "$tmp_dir/protocol-gate-overhead-mismatch.out"
+
+sed '/\[soak\] summary/,$d' "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-no-soak.log"
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --log "$tmp_dir/protocol-gate-no-soak.log" >"$tmp_dir/protocol-gate-no-soak.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to require soak summary" >&2
+  exit 1
+fi
+grep -Fq "missing soak summary" "$tmp_dir/protocol-gate-no-soak.out"
+
+require_text Makefile "protocol-gate-check:"
+require_text Makefile "scripts/protocol-gate-check.py --protocol"
+require_text Makefile "LOG is required"
+require_text docs/protocol-expansion-roadmap.ko.md "protocol-gate-check.py"
 
 echo "[ci] k8s check scripts PASS"
