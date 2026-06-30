@@ -93,16 +93,24 @@ production build를 고정한다. 실제 screenshot review를 대체하지는 �
 검증한다. 기본 off protocol은 canary node에서 해당 semantic flag를 명시적으로
 켠 뒤 선택형 demo smoke로 검증한다.
 
+선택형 protocol의 승격 evidence는 개별 smoke만 보지 않고
+`make demo-protocol-validate-gated PROTOCOL=<name>` 경로로 고정한다. 이
+경로는 smoke, overhead, 60초 short soak, cleanup summary, CPU/memory budget,
+agent BPF protocol filter 원복을 한 번에 확인한다. 아래 `Smoke target`은 문제
+분리를 위한 개별 검증 target이며, 현재 클러스터 기준 gated evidence는
+2026-07-01 기준 SQL, MySQL live, Kafka, AMQP, NATS, MongoDB, Cassandra CQL,
+Cassandra live에서 통과했다.
+
 | Protocol | Enable flag | Demo target | Smoke target | Matrix 기대값 |
 | --- | --- | --- | --- | --- |
-| PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `TM-SQL-WORKLOAD`, `protocols[]`에 `postgresql`/`mysql`, query fingerprint/table summary, SQL 원문 미노출. PostgreSQL live DB와 MySQL frame-aware sink 선택형 smoke/overhead/60초 short soak는 통과한다. |
-| MySQL live server/client canary | `enable_sql_semantic=true` | `make demo-mysql-live-up` | `make demo-mysql-live-test` | 실제 MySQL 8.x server/client 경로에서 `TM-SQL-WORKLOAD`, `protocols[]`에 `mysql`, command/query fingerprint/table summary, SQL 원문 미노출을 검증한다. 2026-06-30 live smoke/overhead/60초 short soak는 MySQL CLI COM_QUERY NUL-prefix parser fallback 기준으로 통과한다. |
-| Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce/FETCH topic summary와 producer/consumer direction, payload/key/value 미노출. Kafka live optional smoke와 60초 short soak는 frame-aware broker sink/producer-consumer trafficgen 기준으로 통과한다. |
-| AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary와 producer direction, Basic.Deliver consumer metadata 단위 검증, Basic.Return/Close error status, confirm-mode Ack/Nack latency, body/header/reply-text 미노출. RabbitMQ live optional smoke와 60초 short soak는 buffered-read trafficgen 기준으로 통과한다. |
-| NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `nats`, request subject/reply-to/status summary와 latency, PUB/REQUEST producer direction, SUB/MSG consumer direction, body 미노출. NATS live optional smoke와 60초 short soak는 buffered-read request-reply trafficgen 기준으로 통과한다. |
-| MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `mongodb`, command/database/collection/status/latency summary, document/filter 미노출. MongoDB live optional smoke와 60초 short soak는 buffered-read raw OP_MSG trafficgen 기준으로 통과한다. |
-| Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/keyspace/table/status/latency, CQL 원문 미노출. Synthetic CQL optional smoke/overhead/60초 short soak는 sink/trafficgen 기준으로 통과한다. |
-| Cassandra CQL live | `enable_cassandra_semantic=true` | `make demo-cassandra-live-up` | `make demo-cassandra-live-test` | 실제 Cassandra server/client 경로에서 `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/keyspace/table/status/latency, CQL 원문 미노출. Live Cassandra optional smoke/overhead/60초 short soak는 server/client trafficgen 기준으로 통과한다. |
+| PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `TM-SQL-WORKLOAD`, `protocols[]`에 `postgresql`/`mysql`, query fingerprint/table summary, SQL 원문 미노출. `PROTOCOL=sql` gated 검증에서 PostgreSQL live DB와 MySQL frame-aware sink의 smoke/overhead/60초 short soak/cleanup이 통과해야 한다. |
+| MySQL live server/client canary | `enable_sql_semantic=true` | `make demo-mysql-live-up` | `make demo-mysql-live-test` | 실제 MySQL 8.x server/client 경로에서 `TM-SQL-WORKLOAD`, `protocols[]`에 `mysql`, command/query fingerprint/table summary, SQL 원문 미노출을 검증한다. `PROTOCOL=mysql-live` gated 검증은 MySQL CLI COM_QUERY NUL-prefix parser fallback과 live workload cleanup까지 포함한다. |
+| Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce/FETCH topic summary와 producer/consumer direction, payload/key/value 미노출. `PROTOCOL=kafka` gated 검증에서 frame-aware broker sink/producer-consumer trafficgen smoke/overhead/60초 short soak/cleanup이 통과해야 한다. |
+| AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary와 producer direction, Basic.Deliver consumer metadata 단위 검증, Basic.Return/Close error status, confirm-mode Ack/Nack latency, body/header/reply-text 미노출. `PROTOCOL=amqp` gated 검증에서 RabbitMQ live buffered-read trafficgen 경로가 통과해야 한다. |
+| NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `nats`, request subject/reply-to/status summary와 latency, PUB/REQUEST producer direction, SUB/MSG consumer direction, body 미노출. `PROTOCOL=nats` gated 검증에서 buffered-read request-reply trafficgen 경로가 통과해야 한다. |
+| MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `mongodb`, command/database/collection/status/latency summary, document/filter 미노출. `PROTOCOL=mongo` gated 검증에서 buffered-read raw OP_MSG trafficgen smoke/overhead/60초 short soak/cleanup이 통과해야 한다. |
+| Cassandra CQL | `enable_cassandra_semantic=true` | `make demo-cassandra-up` | `make demo-cassandra-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/keyspace/table/status/latency, CQL 원문 미노출. `PROTOCOL=cassandra` gated 검증에서 synthetic CQL sink/trafficgen smoke/overhead/60초 short soak/cleanup이 통과해야 한다. |
+| Cassandra CQL live | `enable_cassandra_semantic=true` | `make demo-cassandra-live-up` | `make demo-cassandra-live-test` | 실제 Cassandra server/client 경로에서 `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `cassandra`, query fingerprint/keyspace/table/status/latency, CQL 원문 미노출. `PROTOCOL=cassandra-live` gated 검증에서 live server/client trafficgen smoke/overhead/60초 short soak/cleanup이 통과해야 한다. |
 
 AMQP 선택형 smoke는 RabbitMQ endpoint로 confirm-mode publish를 수행해
 Confirm.Select, Basic.Publish, Basic.Ack 기반 latency correlation을 검증한다.

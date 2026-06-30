@@ -176,7 +176,8 @@ make deploy-diff-canary
 make deploy-canary
 ```
 
-그 뒤 필요한 protocol flag를 켜고 demo만 올린다.
+그 뒤 필요한 protocol flag를 켜고 demo만 올린다. 운영 승격 evidence를 남길 때는
+개별 target을 손으로 이어 붙이지 말고 gated 검증 target을 사용한다.
 
 ```bash
 NEFI_SMOKE_OUTPUT=summary \
@@ -190,6 +191,20 @@ NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 \
 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 \
 RUN_SOAK=1 \
 make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
+```
+
+같은 gated 경로는 선택형 protocol 전체에 적용한다. 아래 예시도 위의
+`NEFI_*` resource budget과 `RUN_SOAK=1` 환경변수를 유지한 상태에서 실행한다.
+
+```bash
+make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
+make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.log
+make demo-protocol-validate-gated PROTOCOL=kafka LOG=/tmp/nefi-kafka.log
+make demo-protocol-validate-gated PROTOCOL=amqp LOG=/tmp/nefi-amqp.log
+make demo-protocol-validate-gated PROTOCOL=nats LOG=/tmp/nefi-nats.log
+make demo-protocol-validate-gated PROTOCOL=mongo LOG=/tmp/nefi-mongo.log
+make demo-protocol-validate-gated PROTOCOL=cassandra LOG=/tmp/nefi-cassandra.log
+make demo-protocol-validate-gated PROTOCOL=cassandra-live LOG=/tmp/nefi-cassandra-live.log
 ```
 
 `demo-protocol-validate-gated`는 `enable -> up -> test -> overhead -> soak ->
@@ -208,11 +223,13 @@ summary, CPU/memory threshold가 모두 필수다. smoke summary의 `unexpected_
 실제 MySQL server/client 조합만 별도로 확인하려면 같은 SQL flag를 켠 뒤
 `demo-mysql-live-*` target을 사용한다. 이 target은 digest-pinned MySQL 8.x
 server와 MySQL CLI client를 사용하고, TLS/auth 변수를 줄이기 위해
-`--ssl-mode=DISABLED`와 `mysql_native_password`를 명시한다. 2026-06-30
+`--ssl-mode=DISABLED`와 `mysql_native_password`를 명시한다. 2026-07-01
 재검증 기준 `demo-protocol-validate-gated PROTOCOL=mysql-live`가 smoke, overhead,
 60초 short soak와 gate checker를 통과했다. MySQL CLI가 COM_QUERY command 뒤에
 단일 NUL byte를 둔 payload를 보내는 경로도 parser가 framing padding으로 처리하며,
-SQL 원문은 보내지 않고 query fingerprint/table/status metadata만 검증한다.
+SQL 원문은 보내지 않고 query fingerprint/table/status metadata만 검증한다. 이때
+`mysql-live` server pod와 trafficgen pod의 CPU/memory는 live 검증 workload 비용이며,
+nefi agent/server 오버헤드는 overhead summary의 agent/server budget으로 따로 판단한다.
 
 ```bash
 NEFI_SMOKE_OUTPUT=summary \
@@ -257,13 +274,15 @@ AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlati
 sink/client로 parser/topology 경로를 빠르게 검증하고,
 `make demo-mysql-live-test`는 실제 MySQL 8.x server/client 경로에서 command,
 query fingerprint/table/status, latency correlation을 검증한다. MySQL live
-canary를 운영 승격 근거로 쓰려면 같은 image/tag에서
-`make demo-mysql-live-overhead`와 짧은 soak까지 함께 통과해야 한다.
+canary를 운영 승격 근거로 쓸 때는 같은 image/tag에서
+`make demo-protocol-validate-gated PROTOCOL=mysql-live`가 smoke, overhead,
+짧은 soak, cleanup gate까지 통과해야 한다.
 Cassandra 기본 demo는 경량 CQL sink로 parser/topology 경로를 빠르게 검증하고,
 `make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서 query
 accept와 latency correlation을 검증한다.
 live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서만 실행하고
-검증 후 제거한다.
+검증 후 제거한다. Cassandra live의 server/client pod CPU/memory도 검증 workload
+비용이며, nefi 오버헤드는 agent/server resource budget으로 분리해서 판단한다.
 
 세부 확장 계획은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md),
 edge 기대값은 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)를 기준으로

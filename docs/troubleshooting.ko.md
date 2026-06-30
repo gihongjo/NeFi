@@ -218,6 +218,13 @@ make demo-overhead
 SQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL semantic은 기본 off다.
 canary node에서 하나씩 켜고 선택형 demo smoke를 실행한다.
 
+운영 승격 evidence는 아래 개별 target을 수동으로 이어 붙인 결과가 아니라
+`make demo-protocol-validate-gated PROTOCOL=<name>` 결과를 기준으로 남긴다. 지원
+label은 `sql`, `mysql-live`, `kafka`, `amqp`, `nats`, `mongo`, `cassandra`,
+`cassandra-live`다. gated 검증은 smoke, overhead, 60초 short soak, cleanup summary,
+CPU/memory budget, agent BPF protocol filter 원복을 함께 확인한다. 개별 target은
+실패 원인을 나눠 볼 때 사용한다.
+
 ```bash
 # PostgreSQL/MySQL
 make demo-protocol-enable PROTOCOL=sql
@@ -293,7 +300,7 @@ make demo-protocol-disable PROTOCOL=cassandra
 ```
 
 MySQL live canary는 실제 MySQL 8.x server/client 경로에서 `mysql` semantic edge와
-latency detail이 생성되는지 검증한다. 2026-06-30 기준
+latency detail이 생성되는지 검증한다. 2026-07-01 기준
 아래 gated 검증은 smoke, overhead, 60초 short soak, cleanup summary,
 CPU/memory resource budget과 gate checker를 통과해야 한다.
 
@@ -316,6 +323,9 @@ make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.l
 성공한 로그에는 `protocol_cleanup` summary가 포함되어야 하며,
 `config_disabled=true`와 `agent_bpf_protocol_filter_default=true`가 아닌 경우
 optional protocol flag나 agent BPF protocol filter 원복 실패로 본다.
+`mysql-live` server pod와 trafficgen pod의 CPU/memory는 live 검증 workload 비용이므로
+nefi agent/server 오버헤드는 overhead summary의 agent/server resource budget으로
+따로 판단한다.
 cleanup 직후 `BPF protocol filter log not found`만 보이면 rollout 이후 startup
 log가 아직 조회되지 않은 race일 수 있다. 최신 cleanup script는 기본적으로 재시도하며,
 필요하면 `NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS`와
@@ -379,7 +389,8 @@ AMQP와 Cassandra CQL demo 주의:
 - `make demo-amqp-test`는 RabbitMQ endpoint로 confirm-mode publish를 수행해 Basic.Publish/Basic.Ack latency correlation을 검증한다.
 - `make demo-cassandra-test`는 Alpine 기반 CQL sink로 `SELECT`와 prepared `INSERT EXECUTE` request/response correlation, latency, query fingerprint를 검증한다. 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
 - `make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서 CQL query accept와 latency correlation을 검증한다.
-- live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서만 실행하고 검증 후 `make demo-cassandra-live-down`으로 제거한다.
+- Cassandra live를 승격 evidence로 쓸 때는 `make demo-protocol-validate-gated PROTOCOL=cassandra-live LOG=/tmp/nefi-cassandra-live.log`로 smoke, overhead, 60초 short soak, cleanup을 함께 통과해야 한다.
+- live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서만 실행하고 검증 후 `make demo-cassandra-live-down`으로 제거한다. Cassandra server/client pod 리소스는 검증 workload 비용이며, nefi agent/server 오버헤드와 분리해서 본다.
 
 ## 9. 로컬/CI 디스크 부족
 
