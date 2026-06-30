@@ -109,6 +109,65 @@ func TestMarshalStatsIncludesEndpointProtocol(t *testing.T) {
 	}
 }
 
+func TestMarshalStatsPreservesProtocolSeparatedEndpointStats(t *testing.T) {
+	data, err := marshalStats([]aggregator.EndpointStat{
+		{
+			Namespace:    "ns",
+			WorkloadName: "client",
+			PodName:      "client-abcdef123-abcde",
+			Protocol:     model.SemanticProtocolHTTP,
+			Method:       "GET",
+			Path:         "/shared",
+			Total:        1,
+			Success:      1,
+			SuccessRate:  100,
+			AvgLatencyMs: 10,
+		},
+		{
+			Namespace:    "ns",
+			WorkloadName: "client",
+			PodName:      "client-abcdef123-abcde",
+			Protocol:     model.SemanticProtocolRedis,
+			Method:       "GET",
+			Path:         "/shared",
+			Total:        1,
+			Success:      1,
+			SuccessRate:  100,
+			AvgLatencyMs: 20,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal stats: %v", err)
+	}
+
+	var stats WsStats
+	if err := json.Unmarshal(data, &stats); err != nil {
+		t.Fatalf("unmarshal stats: %v", err)
+	}
+	if len(stats.Endpoints) != 2 {
+		t.Fatalf("endpoints = %+v, want separate HTTP and Redis endpoint stats", stats.Endpoints)
+	}
+
+	byProtocol := map[string]aggregator.EndpointStat{}
+	for _, endpoint := range stats.Endpoints {
+		byProtocol[endpoint.Protocol] = endpoint
+	}
+	httpStat, ok := byProtocol[model.SemanticProtocolHTTP]
+	if !ok {
+		t.Fatalf("missing HTTP stat in %+v", stats.Endpoints)
+	}
+	redisStat, ok := byProtocol[model.SemanticProtocolRedis]
+	if !ok {
+		t.Fatalf("missing Redis stat in %+v", stats.Endpoints)
+	}
+	if httpStat.Method != "GET" || httpStat.Path != "/shared" || httpStat.AvgLatencyMs != 10 {
+		t.Fatalf("HTTP stat = %+v, want GET /shared avg 10ms", httpStat)
+	}
+	if redisStat.Method != "GET" || redisStat.Path != "/shared" || redisStat.AvgLatencyMs != 20 {
+		t.Fatalf("Redis stat = %+v, want GET /shared avg 20ms", redisStat)
+	}
+}
+
 func TestMarshalEventDoesNotExposePayload(t *testing.T) {
 	data, err := marshalEvent(&nefiv1.TraceEvent{
 		Protocol:   1,
