@@ -167,7 +167,14 @@ func parseRequest(body []byte, truncated bool) *Request {
 	if len(body) < 2 {
 		return nil
 	}
-	summary := sqlparse.Summarize(body[1:], truncated)
+	query := body[1:]
+	// Some live MySQL client paths include a single NUL byte between the
+	// COM_QUERY/COM_STMT_PREPARE command and SQL text. Treat it as framing
+	// padding, not as part of the query, so trimSQLInput does not stop early.
+	if len(query) > 0 && query[0] == 0 {
+		query = query[1:]
+	}
+	summary := sqlparse.Summarize(query, truncated)
 	if summary == nil {
 		return nil
 	}
