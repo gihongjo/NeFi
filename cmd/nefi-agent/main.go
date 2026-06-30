@@ -629,7 +629,8 @@ func recordFilteredSemanticCandidate(counts map[model.Protocol]uint64, event *mo
 	if event.Protocol == model.ProtoMySQL {
 		payload := event.Payload()
 		var declared uint32
-		var seq, command, bodyFirst byte
+		var seq, command, bodyFirst, sqlFirst byte
+		afterHeaderNonZero := 0
 		if len(payload) >= 4 {
 			declared = uint32(payload[0]) | uint32(payload[1])<<8 | uint32(payload[2])<<16
 			seq = payload[3]
@@ -637,10 +638,22 @@ func recordFilteredSemanticCandidate(counts map[model.Protocol]uint64, event *mo
 		if len(payload) >= 5 {
 			command = payload[4]
 		}
+		if len(payload) >= 6 {
+			sqlFirst = payload[5]
+		}
 		if len(payload) >= 1 {
 			bodyFirst = payload[0]
 		}
-		log.Printf("[DEBUG] filtered semantic candidate: protocol=%s count=%d pid=%d fd=%d size=%d direction=%d remote_port=%d mysql_declared=%d mysql_seq=%d mysql_command=%d mysql_body_first=%d",
+		limit := len(payload)
+		if limit > 20 {
+			limit = 20
+		}
+		for i := 4; i < limit; i++ {
+			if payload[i] != 0 {
+				afterHeaderNonZero++
+			}
+		}
+		log.Printf("[DEBUG] filtered semantic candidate: protocol=%s count=%d pid=%d fd=%d size=%d direction=%d remote_port=%d mysql_declared=%d mysql_seq=%d mysql_command=%d mysql_body_first=%d mysql_sql_first=%d mysql_after_header_nonzero=%d",
 			event.Protocol.String(),
 			count,
 			event.PID,
@@ -652,6 +665,8 @@ func recordFilteredSemanticCandidate(counts map[model.Protocol]uint64, event *mo
 			seq,
 			command,
 			bodyFirst,
+			sqlFirst,
+			afterHeaderNonZero,
 		)
 		return
 	}
