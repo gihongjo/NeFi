@@ -61,6 +61,7 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 - 기본 manifest는 `--send-payload=true`를 사용하지 않는다.
 - agent sender는 `SendPayload=false`일 때 `TraceEvent.Payload`를 전송하지 않는다.
 - agent sender, collector 저장 경로, REST API, WebSocket event serialization은 protocol registry의 semantic attribute allowlist를 적용해 `payload`, `body`, `query`, `document`, `headers` 같은 원문성 key를 노출하지 않는다.
+- protocol registry의 redaction policy는 HTTP/gRPC path-only와 non-HTTP metadata-only 노출 기준을 구분하며, 새 protocol은 redaction policy 없이 semantic protocol로 추가하지 않는다.
 - agent sender, collector 저장 경로, topology aggregation, REST API, WebSocket event serialization은 `semantic_operation`, `semantic_resource`, `semantic_status` 값을 trim하고 최대 256바이트 + `...` suffix로 제한한다.
 - topology edge의 protocol/operation/resource key set은 edge별 64개 (`model.SemanticOperationResourceKeyLimit`)로 제한하고, cap에 도달하면 aggregate는 유지하되 상세 key 일부가 생략됐음을 표시한다.
 - HTTP/gRPC path는 agent 단계에서 query string을 제거하고 최대 256바이트 + `...` suffix로 제한한다.

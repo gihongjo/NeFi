@@ -84,6 +84,13 @@ require_text scripts/ci/test-protocol-registry-drift.sh "operation_resource_key_
 require_text ui/src/lib/protocols.js "SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT"
 require_text docs/security-privacy.ko.md "edge별 64개 (\`model.SemanticOperationResourceKeyLimit\`)"
 
+echo "[ci] security/privacy tests cover protocol redaction policies"
+require_text internal/model/protocol.go "ProtocolRedactionPathOnly"
+require_text internal/model/protocol.go "ProtocolRedactionMetadataOnly"
+require_text internal/model/protocol_test.go "TestSemanticProtocolParserAndRedactionPolicy"
+require_text docs/security-privacy.ko.md "redaction policy"
+require_text docs/protocol-expansion-roadmap.ko.md "Parser package와 redaction policy"
+
 echo "[ci] security/privacy tests cover /api/v1/agents diagnostic redaction"
 require_text internal/server/api/handler.go "redactDiagnosticString"
 require_text internal/server/api/handler.go "[redacted-proc-path]"
