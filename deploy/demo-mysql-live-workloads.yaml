@@ -117,7 +117,7 @@ spec:
               host="${MYSQL_LIVE_SERVICE_HOST:-mysql-live}"
               port="${MYSQL_LIVE_SERVICE_PORT_MYSQL:-3306}"
               auth_flags="--ssl-mode=DISABLED"
-              until mysqladmin ping --protocol=TCP -h "${host}" -P "${port}" -u nefi ${auth_flags} --silent >/dev/null 2>&1; do
+              until mysqladmin ping --protocol=TCP -h "${host}" -P "${port}" -u nefi ${auth_flags} --connect-timeout=3 --silent >/dev/null 2>&1; do
                 sleep 1
               done
               while true; do
@@ -134,7 +134,7 @@ spec:
                     fi
                     sleep 2
                   done
-                ) | mysql --protocol=TCP -h "${host}" -P "${port}" -u nefi ${auth_flags} --database=nefi --batch --skip-column-names --unbuffered >/dev/null
+                ) | mysql --protocol=TCP -h "${host}" -P "${port}" -u nefi ${auth_flags} --connect-timeout=5 --database=nefi --batch --skip-column-names --unbuffered >/dev/null
                 rc=$?
                 set -e
                 if [ "$rc" -ne 0 ]; then
