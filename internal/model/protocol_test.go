@@ -1,7 +1,10 @@
 package model
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -322,6 +325,47 @@ func TestSemanticProtocolParserAndRedactionPolicy(t *testing.T) {
 		}
 		if got := SemanticProtocolRedactionPolicy(tc.label); got != tc.redactionPolicy {
 			t.Fatalf("SemanticProtocolRedactionPolicy(%q) = %q, want %q", tc.label, got, tc.redactionPolicy)
+		}
+	}
+}
+
+func TestSemanticProtocolParserPackagesExist(t *testing.T) {
+	_, filename, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(filename), "..", ".."))
+
+	for _, spec := range ProtocolSpecs() {
+		if spec.ParserPackage == "" {
+			continue
+		}
+		parserDir := filepath.Join(repoRoot, filepath.FromSlash(spec.ParserPackage))
+		info, err := os.Stat(parserDir)
+		if err != nil {
+			t.Fatalf("%s parser package %q does not exist at %s: %v", spec.Protocol, spec.ParserPackage, parserDir, err)
+		}
+		if !info.IsDir() {
+			t.Fatalf("%s parser package %q is not a directory: %s", spec.Protocol, spec.ParserPackage, parserDir)
+		}
+
+		entries, err := os.ReadDir(parserDir)
+		if err != nil {
+			t.Fatalf("read parser package %q: %v", spec.ParserPackage, err)
+		}
+		hasProductGo := false
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+				hasProductGo = true
+				break
+			}
+		}
+		if !hasProductGo {
+			t.Fatalf("%s parser package %q has no non-test Go files", spec.Protocol, spec.ParserPackage)
 		}
 	}
 }
