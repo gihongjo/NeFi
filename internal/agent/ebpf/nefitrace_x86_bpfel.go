@@ -18,8 +18,8 @@ type nefiTraceArgsT struct {
 	Buf       uint64
 	Fd        uint32
 	PrefixLen uint32
+	BodyLen   uint32
 	Prefix    [4]int8
-	_         [4]byte
 }
 
 type nefiTraceConnInfoT struct {

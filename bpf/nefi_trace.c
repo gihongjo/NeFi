@@ -27,6 +27,7 @@ typedef short          s16;
 
 #define MAX_MSG_SIZE 4096
 #define PROBE_BUF_SIZE 64
+#define SPLIT_BODY_CAPTURE_SIZE (PROBE_BUF_SIZE - 4)
 #define AF_INET 2
 
 #define EVENT_STAT_MAIN_SUBMITTED       0
@@ -131,6 +132,7 @@ struct args_t {
 	u64 buf; // userspace buffer pointer
 	u32 fd;
 	u32 prefix_len;
+	u32 body_len;
 	char prefix[4];
 };
 
@@ -309,10 +311,27 @@ static __always_inline void capture_iov_args(struct args_t *a, u64 iov_ptr,
 	bpf_probe_read_user(&body_len, sizeof(body_len), (void *)(next_iov + 8));
 	if (!body || body_len == 0)
 		return;
+	if (body_len > SPLIT_BODY_CAPTURE_SIZE)
+		body_len = SPLIT_BODY_CAPTURE_SIZE;
 
 	bpf_probe_read_user(a->prefix, sizeof(a->prefix), (void *)buf);
 	a->prefix_len = 4;
+	a->body_len = (u32)body_len;
 	a->buf = body;
+}
+
+static __always_inline u32 split_body_capture_len(struct args_t *a, u32 total)
+{
+	if (total <= 4 || a->prefix_len != 4)
+		return 0;
+
+	u32 body = total - 4;
+	if (body > a->body_len)
+		body = a->body_len;
+	if (body > SPLIT_BODY_CAPTURE_SIZE)
+		body = SPLIT_BODY_CAPTURE_SIZE;
+	body &= (PROBE_BUF_SIZE - 1);
+	return body;
 }
 
 // ─── Helpers (ported from Pixie bpf_tools/utils.h) ──────────────
@@ -894,15 +913,19 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	if (probe_len >= PROBE_BUF_SIZE)
 		probe_len = PROBE_BUF_SIZE - 1;
 	probe_len &= (PROBE_BUF_SIZE - 1); // verifier: prove max 63
-	if (a->prefix_len == 4 && probe_len > 4) {
+	u32 split_body_len = split_body_capture_len(a, (u32)bytes);
+	if (a->prefix_len == 4) {
 		probe[0] = a->prefix[0];
 		probe[1] = a->prefix[1];
 		probe[2] = a->prefix[2];
 		probe[3] = a->prefix[3];
-		u32 body_probe_len = probe_len - 4;
-		if (body_probe_len > PROBE_BUF_SIZE - 4)
-			body_probe_len = PROBE_BUF_SIZE - 4;
-		bpf_probe_read_user(&probe[4], body_probe_len, (void *)a->buf);
+		probe_len = 4 + split_body_len;
+#pragma unroll
+		for (int i = 0; i < SPLIT_BODY_CAPTURE_SIZE; i++) {
+			if (i < split_body_len)
+				bpf_probe_read_user(&probe[4 + i], 1,
+						    (void *)(a->buf + i));
+		}
 	} else {
 		bpf_probe_read_user(probe, probe_len + 1, (void *)a->buf);
 	}
@@ -963,7 +986,10 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	event->pid       = pid;
 	event->fd        = a->fd;
 	event->direction = direction;
-	event->msg_size  = (u32)bytes;
+	u32 msg_size = (u32)bytes;
+	if (a->prefix_len == 4)
+		msg_size = 4 + split_body_len;
+	event->msg_size  = msg_size;
 	event->protocol  = proto;
 	event->msg_type  = mtype;
 	bpf_get_current_comm(&event->comm, sizeof(event->comm));
@@ -982,15 +1008,17 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	if (copy >= MAX_MSG_SIZE)
 		copy = MAX_MSG_SIZE - 1;
 	copy &= (MAX_MSG_SIZE - 1);
-	if (a->prefix_len == 4 && copy > 4) {
+	if (a->prefix_len == 4) {
 		event->msg[0] = a->prefix[0];
 		event->msg[1] = a->prefix[1];
 		event->msg[2] = a->prefix[2];
 		event->msg[3] = a->prefix[3];
-		u32 body_copy = copy - 4;
-		if (body_copy > MAX_MSG_SIZE - 4)
-			body_copy = MAX_MSG_SIZE - 4;
-		bpf_probe_read_user(&event->msg[4], body_copy, (void *)a->buf);
+#pragma unroll
+		for (int i = 0; i < SPLIT_BODY_CAPTURE_SIZE; i++) {
+			if (i < split_body_len)
+				bpf_probe_read_user(&event->msg[4 + i], 1,
+						    (void *)(a->buf + i));
+		}
 	} else {
 		bpf_probe_read_user(&event->msg, copy + 1, (void *)a->buf);
 	}
