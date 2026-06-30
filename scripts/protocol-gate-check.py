@@ -171,6 +171,11 @@ CLEAN_CHECKS = (
     "websocket_payload_clean",
 )
 
+ZERO_CHECKS = (
+    "unexpected_edges",
+    "unexpected_nodes",
+)
+
 DROP_DELTA_KEYS = (
     "events_dropped",
     "conn_hints_dropped",
@@ -327,6 +332,12 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
     for key in CLEAN_CHECKS:
         if checks.get(key) is not True:
             failures.append(f"smoke check {key} is not true")
+    for key in ZERO_CHECKS:
+        if key not in checks:
+            failures.append(f"smoke check {key} is missing")
+            continue
+        if count_for(checks, key) != 0:
+            failures.append(f"smoke check {key}={checks.get(key)!r}, want 0")
     for key in spec.latency_checks:
         if checks.get(key) is not True:
             failures.append(f"smoke check {key} is not true")

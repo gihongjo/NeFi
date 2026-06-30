@@ -291,7 +291,10 @@ runner는 `enable -> up -> test -> overhead -> optional soak -> down -> disable`
 순서를 사용하고, 중간 단계가 실패해도 protocol demo workload 제거와 semantic flag
 disable을 시도한다. 성공한 gated run은 cleanup summary에서 ConfigMap flag가
 `false`로 돌아갔고 agent 로그의 `BPF protocol filter`가 `HTTP,HTTP2,DNS,Redis`
-기본값인지도 요구한다. `cassandra-live`는 같은 runner에서 `PROTOCOL=cassandra-live`로
+기본값인지도 요구한다. final smoke summary의 `checks.unexpected_edges`와
+`checks.unexpected_nodes`는 0이어야 하며, system/CNI namespace endpoint가 demo
+topology window에 섞이면 승격 evidence로 보지 않는다. `cassandra-live`는 같은
+runner에서 `PROTOCOL=cassandra-live`로
 선택하며 toggle flag는 Cassandra CQL과 같은 `enable_cassandra_semantic`을 사용한다.
 short soak를 의도한 경우에는 `RUN_SOAK=1`만 사용하지 않고
 `NEFI_SOAK_DURATION_SECONDS=60 RUN_SOAK=1`처럼 duration을 명시한다. duration을
@@ -429,7 +432,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 - server test: generic semantic aggregation, latency summary, protocol/operation/resource cap.
 - UI test: protocol badge/filter/detail panel, truncation 표시.
 - Kubernetes smoke: 기본 protocol은 `make demo-test`, 선택형 protocol은 `make demo-<protocol>-test`; payload-free/API-WebSocket semantic attribute allowlist 확인 후 `make demo-overhead` 또는 protocol별 `*-overhead`, short soak를 실행.
-- 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory를 비교하고, overhead summary의 `protocol` field가 검증 대상과 일치하는지 확인한다. `NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 RUN_SOAK=1 make demo-protocol-validate-gated PROTOCOL=<protocol> LOG=/tmp/nefi-<protocol>.log`로 evidence 저장과 gate 판정을 한 번에 수행한다. 기존 로그에는 `python3 scripts/protocol-gate-check.py --protocol <protocol> --log /tmp/nefi-<protocol>.log --require-soak --require-resource-thresholds` 또는 `make protocol-gate-check PROTOCOL=<protocol> LOG=/tmp/nefi-<protocol>.log`를 사용한다. gated evidence는 overhead summary의 `resources.thresholds`, soak summary의 `overhead.resource_thresholds`, cleanup summary의 `config_disabled=true`와 `agent_bpf_protocol_filter_default=true`를 모두 포함해야 한다.
+- 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory를 비교하고, overhead summary의 `protocol` field가 검증 대상과 일치하는지 확인한다. `NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 RUN_SOAK=1 make demo-protocol-validate-gated PROTOCOL=<protocol> LOG=/tmp/nefi-<protocol>.log`로 evidence 저장과 gate 판정을 한 번에 수행한다. 기존 로그에는 `python3 scripts/protocol-gate-check.py --protocol <protocol> --log /tmp/nefi-<protocol>.log --require-soak --require-resource-thresholds` 또는 `make protocol-gate-check PROTOCOL=<protocol> LOG=/tmp/nefi-<protocol>.log`를 사용한다. gated evidence는 smoke summary의 `checks.unexpected_edges=0`과 `checks.unexpected_nodes=0`, overhead summary의 `resources.thresholds`, soak summary의 `overhead.resource_thresholds`, cleanup summary의 `config_disabled=true`와 `agent_bpf_protocol_filter_default=true`를 모두 포함해야 한다.
 - system/CNI namespace exclusion 유지 확인.
 
 ## 완료 기준

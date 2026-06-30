@@ -185,6 +185,9 @@ evidence를 나중에 비교할 때 어떤 검증을 수행했는지 확인할 �
 승격 evidence용이므로 agent/server CPU와 memory threshold 네 가지를 모두 요구한다.
 또한 gated log의 cleanup summary에서 선택형 protocol ConfigMap flag가 `false`로
 돌아갔고 agent BPF protocol filter가 `HTTP,HTTP2,DNS,Redis` 기본값인지 확인한다.
+smoke summary의 `unexpected_edges`와 `unexpected_nodes`가 0이 아니면 system/CNI
+namespace 또는 다른 namespace endpoint가 demo topology window에 섞인 것이므로
+승격 evidence로 쓰지 않는다.
 threshold 없이 빠른 동작 확인만 할 때는 gated target이 아니라
 `make demo-protocol-validate` 또는 protocol별 `demo-<protocol>-overhead`/`soak`
 target을 사용한다.

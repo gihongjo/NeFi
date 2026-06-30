@@ -765,7 +765,9 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     "events_semantic_fields_clean": true,
     "events_path_fields_clean": true,
     "websocket_payload_clean": true,
-    "kafka_latency_ok": true
+    "kafka_latency_ok": true,
+    "unexpected_edges": 0,
+    "unexpected_nodes": 0
   },
   "event_semantic_protocol_counts": {"kafka": 216},
   "topology_protocol_counts": {"kafka": 3},
@@ -894,6 +896,41 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "overhead protocol='amqp', want 'kafka'" "$tmp_dir/protocol-gate-overhead-mismatch.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-unexpected-edge.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('"unexpected_edges": 0', '"unexpected_edges": 1'),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-unexpected-edge.log" >"$tmp_dir/protocol-gate-unexpected-edge.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject unexpected topology edges" >&2
+  exit 1
+fi
+grep -Fq "smoke check unexpected_edges=1, want 0" "$tmp_dir/protocol-gate-unexpected-edge.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-unexpected-check.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace(
+        '    "kafka_latency_ok": true,\n    "unexpected_edges": 0,\n    "unexpected_nodes": 0\n',
+        '    "kafka_latency_ok": true\n',
+    ),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-missing-unexpected-check.log" >"$tmp_dir/protocol-gate-missing-unexpected-check.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to require unexpected topology checks" >&2
+  exit 1
+fi
+grep -Fq "smoke check unexpected_edges is missing" "$tmp_dir/protocol-gate-missing-unexpected-check.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-no-thresholds.log" <<'PY'
 import sys
 from pathlib import Path
@@ -978,6 +1015,8 @@ require_text Makefile "LOG is required"
 require_text Makefile "capture soak/cleanup evidence"
 require_text Makefile "smoke/overhead/soak/resource/cleanup evidence"
 require_text scripts/protocol-gate-check.py "smoke/overhead/soak/cleanup JSON summaries"
+require_text scripts/protocol-gate-check.py "unexpected_edges"
+require_text scripts/protocol-gate-check.py "unexpected_nodes"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"
 require_text docs/user-guide.ko.md "cleanup summary"
 require_text docs/user-guide.ko.md "CPU/memory threshold가 모두 필수"

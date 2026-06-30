@@ -196,8 +196,9 @@ make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
 down -> disable` 순서를 실행하고, 출력 전체를 `LOG`에 저장한 뒤 smoke/overhead/soak
 summary와 cleanup summary를 gate checker로 판정한다. 실패해도 demo workload 제거와
 semantic flag disable을 시도한다. 승격 evidence용 경로라서 soak summary, cleanup
-summary, CPU/memory threshold가 모두 필수다. `RUN_SOAK=0`이나 resource budget env
-누락은 초기에 거부한다. 개별 단계를 디버깅해야 할 때만 `demo-protocol-enable`,
+summary, CPU/memory threshold가 모두 필수다. smoke summary의 `unexpected_edges`와
+`unexpected_nodes`도 0이어야 한다. `RUN_SOAK=0`이나 resource budget env 누락은
+초기에 거부한다. 개별 단계를 디버깅해야 할 때만 `demo-protocol-enable`,
 `demo-<protocol>-up`, `demo-<protocol>-test`, `demo-<protocol>-down`,
 `demo-protocol-disable`을 직접 실행한다.
 
