@@ -51,6 +51,13 @@ const (
 	ProtocolEnableGroupCassandra ProtocolEnableGroup = "cassandra"
 )
 
+type ProtocolRedactionPolicy string
+
+const (
+	ProtocolRedactionPathOnly     ProtocolRedactionPolicy = "path_only"
+	ProtocolRedactionMetadataOnly ProtocolRedactionPolicy = "metadata_only"
+)
+
 type ProtocolSpec struct {
 	Protocol                  Protocol
 	SemanticLabel             string
@@ -60,6 +67,8 @@ type ProtocolSpec struct {
 	MainTracepoint            bool
 	DefaultEnabled            bool
 	EnableGroup               ProtocolEnableGroup
+	ParserPackage             string
+	RedactionPolicy           ProtocolRedactionPolicy
 	AttributeKeys             []string
 	OperationResourceKeyLimit int
 }
@@ -73,19 +82,19 @@ const (
 )
 
 var protocolRegistry = []ProtocolSpec{
-	{Protocol: ProtoHTTP, SemanticLabel: SemanticProtocolHTTP, DisplayLabel: "HTTP", Category: ProtocolCategoryHTTP, MainTracepoint: true, DefaultEnabled: true, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
-	{Protocol: ProtoHTTP2, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC", Category: ProtocolCategoryGRPC, MainTracepoint: true, DefaultEnabled: true, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
-	{Protocol: ProtoDNS, SemanticLabel: SemanticProtocolDNS, DisplayLabel: "DNS", Category: ProtocolCategoryDNS, MainTracepoint: true, DefaultEnabled: true, AttributeKeys: []string{"qtype", "rcode", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
-	{Protocol: ProtoRedis, SemanticLabel: SemanticProtocolRedis, DisplayLabel: "REDIS", Category: ProtocolCategoryCache, MainTracepoint: true, DefaultEnabled: true, AttributeKeys: []string{"command", "key_shape", "key_count", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
-	{Protocol: ProtoPgSQL, SemanticLabel: SemanticProtocolPostgreSQL, DisplayLabel: "SQL", FilterLabel: "PostgreSQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
-	{Protocol: ProtoMySQL, SemanticLabel: SemanticProtocolMySQL, DisplayLabel: "SQL", FilterLabel: "MySQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
-	{Protocol: ProtoKafka, SemanticLabel: SemanticProtocolKafka, DisplayLabel: "KAFKA", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupKafka, AttributeKeys: []string{"api", "direction", "topic", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
-	{Protocol: ProtoAMQP, SemanticLabel: SemanticProtocolAMQP, DisplayLabel: "AMQP", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupAMQP, AttributeKeys: []string{"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
-	{Protocol: ProtoNATS, SemanticLabel: SemanticProtocolNATS, DisplayLabel: "NATS", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupNATS, AttributeKeys: []string{"command", "direction", "subject", "reply_to", "queue", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
-	{Protocol: ProtoMongo, SemanticLabel: SemanticProtocolMongoDB, DisplayLabel: "MONGO", Category: ProtocolCategoryDocument, MainTracepoint: true, EnableGroup: ProtocolEnableGroupMongo, AttributeKeys: []string{"command", "database", "collection", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
-	{Protocol: ProtoCQL, SemanticLabel: SemanticProtocolCassandra, DisplayLabel: "CQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupCassandra, AttributeKeys: []string{"operation", "keyspace", "table", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoHTTP, SemanticLabel: SemanticProtocolHTTP, DisplayLabel: "HTTP", Category: ProtocolCategoryHTTP, MainTracepoint: true, DefaultEnabled: true, ParserPackage: "internal/semantic/httpparse", RedactionPolicy: ProtocolRedactionPathOnly, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoHTTP2, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC", Category: ProtocolCategoryGRPC, MainTracepoint: true, DefaultEnabled: true, ParserPackage: "internal/semantic/http2parse", RedactionPolicy: ProtocolRedactionPathOnly, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoDNS, SemanticLabel: SemanticProtocolDNS, DisplayLabel: "DNS", Category: ProtocolCategoryDNS, MainTracepoint: true, DefaultEnabled: true, ParserPackage: "internal/semantic/dnsparse", RedactionPolicy: ProtocolRedactionMetadataOnly, AttributeKeys: []string{"qtype", "rcode", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoRedis, SemanticLabel: SemanticProtocolRedis, DisplayLabel: "REDIS", Category: ProtocolCategoryCache, MainTracepoint: true, DefaultEnabled: true, ParserPackage: "internal/semantic/redisparse", RedactionPolicy: ProtocolRedactionMetadataOnly, AttributeKeys: []string{"command", "key_shape", "key_count", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoPgSQL, SemanticLabel: SemanticProtocolPostgreSQL, DisplayLabel: "SQL", FilterLabel: "PostgreSQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, ParserPackage: "internal/semantic/pgsqlparse", RedactionPolicy: ProtocolRedactionMetadataOnly, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoMySQL, SemanticLabel: SemanticProtocolMySQL, DisplayLabel: "SQL", FilterLabel: "MySQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, ParserPackage: "internal/semantic/mysqlparse", RedactionPolicy: ProtocolRedactionMetadataOnly, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoKafka, SemanticLabel: SemanticProtocolKafka, DisplayLabel: "KAFKA", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupKafka, ParserPackage: "internal/semantic/kafkaparse", RedactionPolicy: ProtocolRedactionMetadataOnly, AttributeKeys: []string{"api", "direction", "topic", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoAMQP, SemanticLabel: SemanticProtocolAMQP, DisplayLabel: "AMQP", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupAMQP, ParserPackage: "internal/semantic/amqpparse", RedactionPolicy: ProtocolRedactionMetadataOnly, AttributeKeys: []string{"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoNATS, SemanticLabel: SemanticProtocolNATS, DisplayLabel: "NATS", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupNATS, ParserPackage: "internal/semantic/natsparse", RedactionPolicy: ProtocolRedactionMetadataOnly, AttributeKeys: []string{"command", "direction", "subject", "reply_to", "queue", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoMongo, SemanticLabel: SemanticProtocolMongoDB, DisplayLabel: "MONGO", Category: ProtocolCategoryDocument, MainTracepoint: true, EnableGroup: ProtocolEnableGroupMongo, ParserPackage: "internal/semantic/mongoparse", RedactionPolicy: ProtocolRedactionMetadataOnly, AttributeKeys: []string{"command", "database", "collection", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoCQL, SemanticLabel: SemanticProtocolCassandra, DisplayLabel: "CQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupCassandra, ParserPackage: "internal/semantic/cqlparse", RedactionPolicy: ProtocolRedactionMetadataOnly, AttributeKeys: []string{"operation", "keyspace", "table", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
 	{Protocol: ProtoTLS, DisplayLabel: "TLS", Category: ProtocolCategoryTLS},
-	{Protocol: ProtoGRPCHeader, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC_HDR", Category: ProtocolCategoryGRPC, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoGRPCHeader, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC_HDR", Category: ProtocolCategoryGRPC, ParserPackage: "internal/semantic/grpcparse", RedactionPolicy: ProtocolRedactionPathOnly, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
 }
 
 var protocolSpecByBPF = func() map[Protocol]ProtocolSpec {
@@ -176,6 +185,26 @@ func SemanticProtocolAttributeKeys(label string) []string {
 		return nil
 	}
 	return cloneStringSlice(spec.AttributeKeys)
+}
+
+// SemanticProtocolParserPackage returns the parser package associated with a
+// product semantic protocol label.
+func SemanticProtocolParserPackage(label string) string {
+	spec, ok := protocolSpecBySemanticLabel[label]
+	if !ok {
+		return ""
+	}
+	return spec.ParserPackage
+}
+
+// SemanticProtocolRedactionPolicy returns the metadata exposure policy for a
+// product semantic protocol label.
+func SemanticProtocolRedactionPolicy(label string) ProtocolRedactionPolicy {
+	spec, ok := protocolSpecBySemanticLabel[label]
+	if !ok {
+		return ""
+	}
+	return spec.RedactionPolicy
 }
 
 // SemanticProtocolOperationResourceKeyLimit returns the edge-level cap for

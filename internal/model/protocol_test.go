@@ -266,6 +266,66 @@ func TestSemanticProtocolAttributeKeys(t *testing.T) {
 	}
 }
 
+func TestSemanticProtocolParserAndRedactionPolicy(t *testing.T) {
+	tests := []struct {
+		protocol        Protocol
+		parserPackage   string
+		redactionPolicy ProtocolRedactionPolicy
+	}{
+		{ProtoHTTP, "internal/semantic/httpparse", ProtocolRedactionPathOnly},
+		{ProtoHTTP2, "internal/semantic/http2parse", ProtocolRedactionPathOnly},
+		{ProtoGRPCHeader, "internal/semantic/grpcparse", ProtocolRedactionPathOnly},
+		{ProtoDNS, "internal/semantic/dnsparse", ProtocolRedactionMetadataOnly},
+		{ProtoRedis, "internal/semantic/redisparse", ProtocolRedactionMetadataOnly},
+		{ProtoPgSQL, "internal/semantic/pgsqlparse", ProtocolRedactionMetadataOnly},
+		{ProtoMySQL, "internal/semantic/mysqlparse", ProtocolRedactionMetadataOnly},
+		{ProtoKafka, "internal/semantic/kafkaparse", ProtocolRedactionMetadataOnly},
+		{ProtoAMQP, "internal/semantic/amqpparse", ProtocolRedactionMetadataOnly},
+		{ProtoNATS, "internal/semantic/natsparse", ProtocolRedactionMetadataOnly},
+		{ProtoMongo, "internal/semantic/mongoparse", ProtocolRedactionMetadataOnly},
+		{ProtoCQL, "internal/semantic/cqlparse", ProtocolRedactionMetadataOnly},
+		{ProtoTLS, "", ""},
+	}
+	for _, tc := range tests {
+		spec := mustProtocolSpec(t, tc.protocol)
+		if spec.ParserPackage != tc.parserPackage {
+			t.Fatalf("ProtocolSpecByBPF(%s).ParserPackage = %q, want %q", tc.protocol, spec.ParserPackage, tc.parserPackage)
+		}
+		if spec.RedactionPolicy != tc.redactionPolicy {
+			t.Fatalf("ProtocolSpecByBPF(%s).RedactionPolicy = %q, want %q", tc.protocol, spec.RedactionPolicy, tc.redactionPolicy)
+		}
+	}
+
+	helperTests := []struct {
+		label           string
+		parserPackage   string
+		redactionPolicy ProtocolRedactionPolicy
+	}{
+		{SemanticProtocolHTTP, "internal/semantic/httpparse", ProtocolRedactionPathOnly},
+		{SemanticProtocolGRPC, "internal/semantic/http2parse", ProtocolRedactionPathOnly},
+		{SemanticProtocolDNS, "internal/semantic/dnsparse", ProtocolRedactionMetadataOnly},
+		{SemanticProtocolRedis, "internal/semantic/redisparse", ProtocolRedactionMetadataOnly},
+		{SemanticProtocolPostgreSQL, "internal/semantic/pgsqlparse", ProtocolRedactionMetadataOnly},
+		{SemanticProtocolMySQL, "internal/semantic/mysqlparse", ProtocolRedactionMetadataOnly},
+		{SemanticProtocolKafka, "internal/semantic/kafkaparse", ProtocolRedactionMetadataOnly},
+		{SemanticProtocolAMQP, "internal/semantic/amqpparse", ProtocolRedactionMetadataOnly},
+		{SemanticProtocolNATS, "internal/semantic/natsparse", ProtocolRedactionMetadataOnly},
+		{SemanticProtocolMongoDB, "internal/semantic/mongoparse", ProtocolRedactionMetadataOnly},
+		{SemanticProtocolCassandra, "internal/semantic/cqlparse", ProtocolRedactionMetadataOnly},
+		{SemanticProtocolTCP, "", ""},
+		{"tls", "", ""},
+		{"unknown", "", ""},
+	}
+	for _, tc := range helperTests {
+		if got := SemanticProtocolParserPackage(tc.label); got != tc.parserPackage {
+			t.Fatalf("SemanticProtocolParserPackage(%q) = %q, want %q", tc.label, got, tc.parserPackage)
+		}
+		if got := SemanticProtocolRedactionPolicy(tc.label); got != tc.redactionPolicy {
+			t.Fatalf("SemanticProtocolRedactionPolicy(%q) = %q, want %q", tc.label, got, tc.redactionPolicy)
+		}
+	}
+}
+
 func TestSemanticProtocolOperationResourceKeyLimit(t *testing.T) {
 	for _, label := range SemanticProtocolLabels() {
 		if got := SemanticProtocolOperationResourceKeyLimit(label); got != SemanticOperationResourceKeyLimit {
