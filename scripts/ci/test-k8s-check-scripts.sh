@@ -326,6 +326,8 @@ require_text scripts/k8s-demo-protocol-gated-validate.sh "gated validation faile
 require_text scripts/k8s-demo-protocol-gated-validate.sh "RUN_SOAK must be enabled for gated validation"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "resource budget"
+require_text scripts/k8s-demo-protocol-gated-validate.sh 'NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$MAX_AGENT_CPU_MILLICORES"'
+require_text Makefile 'NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$(NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES)"'
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=sql" 6
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=kafka" 3
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=amqp" 3
@@ -460,6 +462,12 @@ cat >"$fake_make" <<'SH'
 set -euo pipefail
 
 echo "$*" >>"${FAKE_MAKE_LOG:?}"
+if [[ "${FAKE_MAKE_REQUIRE_RESOURCE_ENV:-}" == "1" ]]; then
+  : "${NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES:?missing agent cpu budget}"
+  : "${NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB:?missing agent memory budget}"
+  : "${NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES:?missing server cpu budget}"
+  : "${NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB:?missing server memory budget}"
+fi
 if [[ "${FAKE_MAKE_FAIL_TARGET:-}" != "" && " $* " == *" ${FAKE_MAKE_FAIL_TARGET} "* ]]; then
   exit 44
 fi
@@ -555,7 +563,7 @@ PY
 
 echo "[ci] gated protocol validate captures evidence and runs gate check"
 : >"$fake_make_log"
-FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka.log" NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate.out"
+FAKE_MAKE_REQUIRE_RESOURCE_ENV=1 FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka.log" NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate.out"
 test -f "$tmp_dir/gated-kafka.log"
 grep -Fq "[demo] gated validation PASS protocol=kafka" "$tmp_dir/protocol-gated-validate.out"
 python3 - "$fake_make_log" <<'PY'
@@ -572,7 +580,7 @@ if targets != want:
 PY
 
 : >"$fake_make_log"
-if FAKE_MAKE_FAIL_TARGET=demo-protocol-validate FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka-fail.log" NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate-fail.out" 2>&1; then
+if FAKE_MAKE_REQUIRE_RESOURCE_ENV=1 FAKE_MAKE_FAIL_TARGET=demo-protocol-validate FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka-fail.log" NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate-fail.out" 2>&1; then
   echo "[ci] expected gated protocol validate to return the failed validate status" >&2
   exit 1
 fi
