@@ -160,7 +160,7 @@ flag를 켠 뒤 선택형 demo로 검증한다.
 | Protocol | Enable flag | Demo | Smoke | Overhead/soak |
 | --- | --- | --- | --- | --- |
 | PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `make demo-sql-overhead`, `make demo-sql-soak` |
-| MySQL live server/client gap canary | `enable_sql_semantic=true` | `make demo-mysql-live-up` | `make demo-mysql-live-test` | `make demo-mysql-live-overhead`, `make demo-mysql-live-soak` |
+| MySQL live server/client canary | `enable_sql_semantic=true` | `make demo-mysql-live-up` | `make demo-mysql-live-test` | `make demo-mysql-live-overhead`, `make demo-mysql-live-soak` |
 | Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `make demo-kafka-overhead`, `make demo-kafka-soak` |
 | AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `make demo-amqp-overhead`, `make demo-amqp-soak` |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `make demo-nats-overhead`, `make demo-nats-soak` |
@@ -188,11 +188,13 @@ make demo-protocol-disable PROTOCOL=sql
 ```
 
 실제 MySQL server/client 조합만 별도로 확인하려면 같은 SQL flag를 켠 뒤
-`demo-mysql-live-*` target을 사용한다. 현재 이 target은 MySQL 8.x auth/handshake
-경로의 known gap을 재현하는 canary다. trafficgen query는 성공하지만 semantic
-smoke는 아직 `mysql(3)` event를 만들지 못해 실패한다. 2026-06-30 재검증 기준
-BPF load와 drop/reserve gate는 정상이며, 문제는 실제 MySQL 8.x CLI/server 경로의
-COM_QUERY payload가 현재 tracepoint inference에 안정적으로 들어오지 않는 점이다.
+`demo-mysql-live-*` target을 사용한다. 이 target은 digest-pinned MySQL 8.x
+server와 MySQL CLI client를 사용하고, TLS/auth 변수를 줄이기 위해
+`--ssl-mode=DISABLED`와 `mysql_native_password`를 명시한다. 2026-06-30
+재검증 기준 `demo-protocol-validate PROTOCOL=mysql-live`가 smoke, overhead,
+60초 short soak를 통과했다. MySQL CLI가 COM_QUERY command 뒤에 단일 NUL
+byte를 둔 payload를 보내는 경로도 parser가 framing padding으로 처리하며,
+SQL 원문은 보내지 않고 query fingerprint/table/status metadata만 검증한다.
 
 ```bash
 make demo-protocol-enable PROTOCOL=sql
@@ -220,12 +222,13 @@ AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlati
 검증한다. AMQP trafficgen은 ACK/NACK frame이 BPF에서 분할되지 않도록
 `recv(4096)` 기반 buffered read를 사용한다. MySQL 기본 demo는 frame-aware
 sink/client로 parser/topology 경로를 빠르게 검증하고,
-`make demo-mysql-live-test`는 실제 MySQL 8.x server/client 경로에서 command와
-latency correlation이 아직 되지 않는 known gap을 검증한다. MySQL live canary를
-운영 승격 근거로 쓰려면 long-lived plaintext client 또는 syscall 계측 보강으로
-`mysql(3)` event가 실제 생성되는지 먼저 확인해야 한다. Cassandra 기본 demo는 경량 CQL sink로
-parser/topology 경로를 빠르게 검증하고, `make demo-cassandra-live-test`는 실제
-Cassandra server/client 경로에서 query accept와 latency correlation을 검증한다.
+`make demo-mysql-live-test`는 실제 MySQL 8.x server/client 경로에서 command,
+query fingerprint/table/status, latency correlation을 검증한다. MySQL live
+canary를 운영 승격 근거로 쓰려면 같은 image/tag에서
+`make demo-mysql-live-overhead`와 짧은 soak까지 함께 통과해야 한다.
+Cassandra 기본 demo는 경량 CQL sink로 parser/topology 경로를 빠르게 검증하고,
+`make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서 query
+accept와 latency correlation을 검증한다.
 live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서만 실행하고
 검증 후 제거한다.
 
