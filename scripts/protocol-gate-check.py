@@ -79,6 +79,16 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         cleanup_protocol="kafka",
         cleanup_config_key="enable_kafka_semantic",
     ),
+    "kafka-live": ProtocolSpec(
+        name="kafka-live",
+        semantic_labels=("kafka",),
+        latency_checks=("kafka_latency_ok",),
+        smoke_expectations=("kafka",),
+        soak_expectations=("kafka",),
+        overhead_protocol="kafka-live",
+        cleanup_protocol="kafka",
+        cleanup_config_key="enable_kafka_semantic",
+    ),
     "amqp": ProtocolSpec(
         name="amqp",
         semantic_labels=("amqp",),

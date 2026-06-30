@@ -220,8 +220,8 @@ canary node에서 하나씩 켜고 선택형 demo smoke를 실행한다.
 
 운영 승격 evidence는 아래 개별 target을 수동으로 이어 붙인 결과가 아니라
 `make demo-protocol-validate-gated PROTOCOL=<name>` 결과를 기준으로 남긴다. 지원
-label은 `sql`, `mysql-live`, `kafka`, `amqp`, `nats`, `mongo`, `cassandra`,
-`cassandra-live`다. gated 검증은 smoke, overhead, 60초 short soak, cleanup summary,
+label은 `sql`, `mysql-live`, `kafka`, `kafka-live`, `amqp`, `nats`, `mongo`,
+`cassandra`, `cassandra-live`다. gated 검증은 smoke, overhead, 60초 short soak, cleanup summary,
 CPU/memory budget, agent BPF protocol filter 원복을 함께 확인한다. 개별 target은
 실패 원인을 나눠 볼 때 사용한다.
 
@@ -251,6 +251,15 @@ make demo-kafka-test
 make demo-kafka-overhead
 NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-soak
 make demo-kafka-down
+make demo-protocol-disable PROTOCOL=kafka
+
+# Kafka live broker/client canary
+make demo-protocol-enable PROTOCOL=kafka
+make demo-kafka-live-up
+make demo-kafka-live-test
+make demo-kafka-live-overhead
+NEFI_SOAK_DURATION_SECONDS=60 make demo-kafka-live-soak
+make demo-kafka-live-down
 make demo-protocol-disable PROTOCOL=kafka
 
 # AMQP
@@ -384,8 +393,10 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 - NATS request latency는 `PUB subject reply-to`와 같은 연결의 reply subject `MSG`를 매칭해 계산한다. edge는 있는데 latency가 0이면 trafficgen/responder가 reply `MSG`를 만들고 있는지와 `enable_nats_semantic` 설정을 함께 확인한다.
 - MongoDB semantic edge는 requestID/responseTo correlation으로 latency를 계산하므로, edge는 보이는데 latency가 0이면 response frame이 BPF에서 MongoDB로 분류되는지와 `enable_mongo_semantic` 설정을 함께 확인한다.
 
-AMQP와 Cassandra CQL demo 주의:
+Kafka, AMQP와 Cassandra CQL demo 주의:
 
+- `make demo-kafka-test`는 frame-aware sink/client로 Produce/FETCH parser와 latency correlation을 빠르게 검증한다.
+- `make demo-kafka-live-test`는 Redpanda broker와 `rpk` produce/consume client 경로에서 실제 broker/client negotiation 뒤에도 Kafka semantic edge와 latency detail이 유지되는지 검증한다.
 - `make demo-amqp-test`는 RabbitMQ endpoint로 confirm-mode publish를 수행해 Basic.Publish/Basic.Ack latency correlation을 검증한다.
 - `make demo-cassandra-test`는 Alpine 기반 CQL sink로 `SELECT`와 prepared `INSERT EXECUTE` request/response correlation, latency, query fingerprint를 검증한다. 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
 - `make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서 CQL query accept와 latency correlation을 검증한다.

@@ -162,6 +162,7 @@ flag를 켠 뒤 선택형 demo로 검증한다.
 | PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `make demo-sql-overhead`, `make demo-sql-soak` |
 | MySQL live server/client canary | `enable_sql_semantic=true` | `make demo-mysql-live-up` | `make demo-mysql-live-test` | `make demo-mysql-live-overhead`, `make demo-mysql-live-soak` |
 | Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `make demo-kafka-overhead`, `make demo-kafka-soak` |
+| Kafka live broker/client canary | `enable_kafka_semantic=true` | `make demo-kafka-live-up` | `make demo-kafka-live-test` | `make demo-kafka-live-overhead`, `make demo-kafka-live-soak` |
 | AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `make demo-amqp-overhead`, `make demo-amqp-soak` |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `make demo-nats-overhead`, `make demo-nats-soak` |
 | MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `make demo-mongo-overhead`, `make demo-mongo-soak` |
@@ -200,6 +201,7 @@ make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
 make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
 make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.log
 make demo-protocol-validate-gated PROTOCOL=kafka LOG=/tmp/nefi-kafka.log
+make demo-protocol-validate-gated PROTOCOL=kafka-live LOG=/tmp/nefi-kafka-live.log
 make demo-protocol-validate-gated PROTOCOL=amqp LOG=/tmp/nefi-amqp.log
 make demo-protocol-validate-gated PROTOCOL=nats LOG=/tmp/nefi-nats.log
 make demo-protocol-validate-gated PROTOCOL=mongo LOG=/tmp/nefi-mongo.log
@@ -248,7 +250,8 @@ make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.l
 선택형 `demo-<protocol>-up` target은 rollout 후 trafficgen의 성공 로그를
 기다린다. 예를 들어 SQL은 `postgres trafficgen query count=`와
 `mysql trafficgen query count=`, MySQL live는
-`mysql live trafficgen query count=`, NATS는
+`mysql live trafficgen query count=`, Kafka live는
+`kafka live trafficgen request count=`, NATS는
 `nats trafficgen request count=`를 확인한다. 이 단계에서 실패하면 nefi smoke를
 보기 전에 demo traffic 자체부터 복구해야 한다.
 
@@ -277,6 +280,10 @@ query fingerprint/table/status, latency correlation을 검증한다. MySQL live
 canary를 운영 승격 근거로 쓸 때는 같은 image/tag에서
 `make demo-protocol-validate-gated PROTOCOL=mysql-live`가 smoke, overhead,
 짧은 soak, cleanup gate까지 통과해야 한다.
+Kafka 기본 demo는 frame-aware sink/client로 Produce/FETCH parser/topology 경로를
+빠르게 검증하고, `make demo-kafka-live-test`는 Redpanda broker와 `rpk`
+produce/consume client 경로에서 실제 broker/client negotiation 후 Kafka semantic
+edge와 latency detail이 유지되는지 검증한다.
 Cassandra 기본 demo는 경량 CQL sink로 parser/topology 경로를 빠르게 검증하고,
 `make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서 query
 accept와 latency correlation을 검증한다.

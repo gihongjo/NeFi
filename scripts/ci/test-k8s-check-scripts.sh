@@ -152,10 +152,14 @@ require_text scripts/k8s-smoke-test.sh '"COM_STMT_EXECUTE"'
 
 echo "[ci] k8s smoke script supports optional Kafka semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_KAFKA"
+require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_KAFKA_SRC"
+require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_KAFKA_DST_CONTAINS"
+require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_KAFKA_TOPIC"
 require_text scripts/k8s-smoke-test.sh "Kafka Produce/FETCH semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "kafka-trafficgen"
 require_text scripts/k8s-smoke-test.sh '"PRODUCE", "FETCH"'
-require_text scripts/k8s-smoke-test.sh 'attrs.get("topic") == "nefi-demo"'
+require_text scripts/k8s-smoke-test.sh "kafka_topic_matches"
+require_text scripts/k8s-smoke-test.sh "topic.startswith(\"id:\")"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("direction") == want_direction'
 
 echo "[ci] k8s smoke script supports optional AMQP semantic checks"
@@ -210,6 +214,8 @@ reject_text deploy/demo-mysql-live-workloads.yaml "--get-server-public-key"
 reject_text deploy/demo-mysql-live-workloads.yaml "-e \"CREATE TABLE"
 require_text docs/user-guide.ko.md "MySQL live server/client canary"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=mysql-live"
+require_text docs/user-guide.ko.md "Kafka live broker/client canary"
+require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=kafka-live"
 require_text docs/user-guide.ko.md "60초 short soak와 gate checker를 통과"
 reject_text docs/user-guide.ko.md "MySQL live server/client gap canary"
 reject_text docs/user-guide.ko.md "known gap"
@@ -224,6 +230,16 @@ require_text deploy/demo-kafka-workloads.yaml "self.sock.recv(4096)"
 reject_text deploy/demo-kafka-workloads.yaml "kafka-console-producer.sh"
 reject_text deploy/demo-kafka-workloads.yaml "kafka-console-consumer.sh"
 reject_text deploy/demo-kafka-workloads.yaml "kafka-topics.sh"
+require_text deploy/demo-kafka-live-workloads.yaml "docker.io/redpandadata/redpanda@sha256:"
+require_text deploy/demo-kafka-live-workloads.yaml "redpanda"
+require_text deploy/demo-kafka-live-workloads.yaml "start"
+require_text deploy/demo-kafka-live-workloads.yaml "--mode=dev-container"
+require_text deploy/demo-kafka-live-workloads.yaml "--advertise-kafka-addr=PLAINTEXT://kafka-live:9092"
+require_text deploy/demo-kafka-live-workloads.yaml "rpk cluster info"
+require_text deploy/demo-kafka-live-workloads.yaml "rpk topic create"
+require_text deploy/demo-kafka-live-workloads.yaml "rpk topic produce"
+require_text deploy/demo-kafka-live-workloads.yaml "rpk topic consume"
+require_text deploy/demo-kafka-live-workloads.yaml "kafka live trafficgen request count="
 require_text deploy/demo-amqp-workloads.yaml "docker.io/library/rabbitmq@sha256:"
 require_text deploy/demo-amqp-workloads.yaml "docker.io/library/python@sha256:"
 require_text deploy/demo-amqp-workloads.yaml "amqp trafficgen published count="
@@ -256,6 +272,7 @@ require_text deploy/demo-sql-workloads.yaml "postgres trafficgen query count="
 require_text deploy/demo-sql-workloads.yaml "mysql trafficgen query count="
 require_text deploy/demo-mysql-live-workloads.yaml "mysql live trafficgen query count="
 require_text deploy/demo-kafka-workloads.yaml "kafka trafficgen request count="
+require_text deploy/demo-kafka-live-workloads.yaml "kafka live trafficgen request count="
 require_text Makefile "demo-sql-up:"
 require_text Makefile "demo-wait-log:"
 require_text Makefile "postgres trafficgen query count="
@@ -273,6 +290,14 @@ require_text Makefile "demo-kafka-up:"
 require_text Makefile "kafka trafficgen request count="
 require_text Makefile "demo-kafka-overhead:"
 require_text Makefile "demo-kafka-soak:"
+require_text Makefile "demo-kafka-live-up:"
+require_text Makefile "kafka live trafficgen request count="
+require_text Makefile "demo-kafka-live-overhead:"
+require_text Makefile "demo-kafka-live-soak:"
+require_text Makefile "NEFI_SMOKE_KAFKA_SRC="
+require_text Makefile "NEFI_SMOKE_KAFKA_DST_CONTAINS=kafka-live"
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=kafka-live"
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=kafka-live"
 require_text Makefile "demo-amqp-up:"
 require_text Makefile "amqp trafficgen published count="
 require_text Makefile "demo-amqp-overhead:"
@@ -301,6 +326,7 @@ require_text Makefile "demo-protocol-validate:"
 reject_text Makefile "delete -f deploy/demo-sql-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-mysql-live-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-kafka-workloads.yaml"
+reject_text Makefile "delete -f deploy/demo-kafka-live-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-amqp-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-nats-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-mongo-workloads.yaml"
@@ -324,6 +350,7 @@ require_text scripts/k8s-demo-protocol-validate.sh "MAKE_BIN"
 require_text scripts/k8s-demo-protocol-validate.sh "cleanup"
 require_text scripts/k8s-demo-protocol-validate.sh "cassandra-live"
 require_text scripts/k8s-demo-protocol-validate.sh "mysql-live"
+require_text scripts/k8s-demo-protocol-validate.sh "kafka-live"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "protocol-gate-check"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "tee"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "gated validation failed before gate check"
@@ -333,7 +360,7 @@ require_text scripts/k8s-demo-protocol-gated-validate.sh "resource budget"
 require_text scripts/k8s-demo-protocol-gated-validate.sh 'NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$MAX_AGENT_CPU_MILLICORES"'
 require_text Makefile 'NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$(NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES)"'
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=sql" 6
-require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=kafka" 3
+require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=kafka" 6
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=amqp" 3
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=nats" 3
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=mongo" 3
@@ -352,6 +379,7 @@ require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_MYSQL"
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_MYSQL_SRC"
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_MYSQL_DST_CONTAINS"
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_KAFKA"
+require_text scripts/protocol-gate-check.py '"kafka-live"'
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_AMQP"
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_NATS"
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_MONGO"
@@ -515,6 +543,26 @@ want = [
 ]
 if targets != want:
     raise SystemExit(f"validate targets = {targets!r}, want {want!r}")
+PY
+
+: >"$fake_make_log"
+FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka-live RUN_SOAK=1 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate-kafka-live.out"
+python3 - "$fake_make_log" <<'PY'
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    targets = [line.split()[0] for line in f if line.strip()]
+want = [
+    "demo-protocol-enable",
+    "demo-kafka-live-up",
+    "demo-kafka-live-test",
+    "demo-kafka-live-overhead",
+    "demo-kafka-live-soak",
+    "demo-kafka-live-down",
+    "demo-protocol-disable",
+]
+if targets != want:
+    raise SystemExit(f"validate kafka-live targets = {targets!r}, want {want!r}")
 PY
 
 : >"$fake_make_log"
@@ -709,6 +757,7 @@ require_text Makefile "NEFI_OVERHEAD_PROTOCOL=base"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=sql"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=mysql-live"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=kafka"
+require_text Makefile "NEFI_OVERHEAD_PROTOCOL=kafka-live"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=amqp"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=nats"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=mongo"
@@ -751,6 +800,7 @@ require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=base"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=sql"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=mysql-live"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=kafka"
+require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=kafka-live"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=amqp"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=nats"
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=mongo"

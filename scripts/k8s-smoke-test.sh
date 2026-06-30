@@ -188,6 +188,9 @@ expect_postgres = (sys.argv[11] == "1") if sys.argv[11] else expect_sql
 expect_mysql = (sys.argv[12] == "1") if sys.argv[12] else expect_sql
 mysql_src = os.environ.get("NEFI_SMOKE_MYSQL_SRC") or f"{demo_ns}/mysql-trafficgen"
 mysql_dst_contains = os.environ.get("NEFI_SMOKE_MYSQL_DST_CONTAINS") or "mysql"
+kafka_src = os.environ.get("NEFI_SMOKE_KAFKA_SRC") or f"{demo_ns}/kafka-trafficgen"
+kafka_dst_contains = os.environ.get("NEFI_SMOKE_KAFKA_DST_CONTAINS") or "kafka"
+kafka_topic = os.environ.get("NEFI_SMOKE_KAFKA_TOPIC") or "nefi-demo"
 cassandra_src = os.environ.get("NEFI_SMOKE_CASSANDRA_SRC") or f"{demo_ns}/cassandra-trafficgen"
 cassandra_dst_contains = os.environ.get("NEFI_SMOKE_CASSANDRA_DST_CONTAINS") or "cassandra-sink"
 base = f"http://127.0.0.1:{port}"
@@ -792,10 +795,20 @@ def is_kafka_edge(edge):
     dst = edge.get("target", "")
     total = edge.get("total") or 0
     return (
-        src == f"{demo_ns}/kafka-trafficgen"
-        and "kafka" in dst
+        src == kafka_src
+        and kafka_dst_contains in dst
         and total > 0
         and has_semantic_summary(edge, "kafka")
+    )
+
+
+def kafka_topic_matches(path, attrs):
+    topic = attrs.get("topic") or ""
+    return (
+        topic == kafka_topic
+        or topic.startswith("id:")
+        or f"topic:{kafka_topic}" in path
+        or "topic:id:" in path
     )
 
 
@@ -811,8 +824,7 @@ def is_kafka_latency_detail(detail):
         if (
             method.get("protocol") == "kafka"
             and operation in ("PRODUCE", "FETCH")
-            and "nefi-demo" in path
-            and attrs.get("topic") == "nefi-demo"
+            and kafka_topic_matches(path, attrs)
             and attrs.get("direction") == want_direction
             and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0

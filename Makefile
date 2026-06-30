@@ -12,6 +12,7 @@
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
         demo-mysql-live-up demo-mysql-live-test demo-mysql-live-overhead demo-mysql-live-soak demo-mysql-live-down \
         demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
+        demo-kafka-live-up demo-kafka-live-test demo-kafka-live-overhead demo-kafka-live-soak demo-kafka-live-down \
         demo-amqp-up demo-amqp-test demo-amqp-overhead demo-amqp-soak demo-amqp-down \
         demo-nats-up demo-nats-test demo-nats-overhead demo-nats-soak demo-nats-down \
         demo-mongo-up demo-mongo-test demo-mongo-overhead demo-mongo-soak demo-mongo-down \
@@ -454,6 +455,28 @@ demo-kafka-down:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment kafka kafka-trafficgen --ignore-not-found
 	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service kafka --ignore-not-found
 
+demo-kafka-live-up:
+	$(KUBECTL) apply -f deploy/demo-kafka-live-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/kafka-live --timeout=420s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/kafka-live-trafficgen --timeout=240s
+	$(MAKE) demo-wait-log DEPLOYMENT=kafka-live-trafficgen LOG_PATTERN="kafka live trafficgen request count=" LABEL="Kafka live" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE) DEMO_WAIT_LOG_ATTEMPTS=120
+
+demo-kafka-live-test:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=kafka KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SMOKE_WAIT_SECONDS=$${NEFI_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_KAFKA=1 NEFI_SMOKE_KAFKA_SRC=$(DEMO_NAMESPACE)/kafka-live-trafficgen NEFI_SMOKE_KAFKA_DST_CONTAINS=kafka-live scripts/k8s-smoke-test.sh
+
+demo-kafka-live-overhead:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=kafka KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=kafka-live scripts/k8s-overhead-check.sh
+
+demo-kafka-live-soak:
+	$(MAKE) demo-protocol-require-enabled PROTOCOL=kafka KUBECTL=$(KUBECTL) KUBE_NAMESPACE=$(KUBE_NAMESPACE)
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_SOAK_SMOKE_WAIT_SECONDS=$${NEFI_SOAK_SMOKE_WAIT_SECONDS:-180} NEFI_SMOKE_EXPECT_KAFKA=1 NEFI_SMOKE_KAFKA_SRC=$(DEMO_NAMESPACE)/kafka-live-trafficgen NEFI_SMOKE_KAFKA_DST_CONTAINS=kafka-live NEFI_SOAK_OVERHEAD_PROTOCOL=kafka-live scripts/k8s-soak-test.sh
+
+demo-kafka-live-down:
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment kafka-live kafka-live-trafficgen --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service kafka-live --ignore-not-found
+
 demo-amqp-up:
 	$(KUBECTL) apply -f deploy/demo-amqp-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/rabbitmq --timeout=240s
@@ -695,6 +718,11 @@ help:
 	@echo "  make demo-kafka-overhead         Check overhead after Kafka protocol demo traffic"
 	@echo "  make demo-kafka-soak             Run soak with Kafka smoke expectations"
 	@echo "  make demo-kafka-down             Delete optional Kafka protocol demo workloads"
+	@echo "  make demo-kafka-live-up          Apply optional Redpanda Kafka broker/client protocol demo workloads"
+	@echo "  make demo-kafka-live-test        Smoke-test base demo plus live Kafka; requires demo-up and enable_kafka_semantic=true"
+	@echo "  make demo-kafka-live-overhead    Check overhead after live Kafka traffic"
+	@echo "  make demo-kafka-live-soak        Run soak with live Kafka smoke expectations"
+	@echo "  make demo-kafka-live-down        Delete optional live Kafka protocol demo workloads"
 	@echo "  make demo-amqp-up                Apply optional AMQP protocol demo workloads"
 	@echo "  make demo-amqp-test              Smoke-test base demo plus AMQP; requires demo-up and enable_amqp_semantic=true"
 	@echo "  make demo-amqp-overhead          Check overhead after AMQP protocol demo traffic"
