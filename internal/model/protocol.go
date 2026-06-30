@@ -22,8 +22,9 @@ const (
 )
 
 const (
-	SemanticAttributeValueLimit = 96
-	SemanticFieldValueLimit     = 256
+	SemanticAttributeValueLimit       = 96
+	SemanticFieldValueLimit           = 256
+	SemanticOperationResourceKeyLimit = 64
 )
 
 type ProtocolCategory string
@@ -51,15 +52,16 @@ const (
 )
 
 type ProtocolSpec struct {
-	Protocol       Protocol
-	SemanticLabel  string
-	DisplayLabel   string
-	FilterLabel    string
-	Category       ProtocolCategory
-	MainTracepoint bool
-	DefaultEnabled bool
-	EnableGroup    ProtocolEnableGroup
-	AttributeKeys  []string
+	Protocol                  Protocol
+	SemanticLabel             string
+	DisplayLabel              string
+	FilterLabel               string
+	Category                  ProtocolCategory
+	MainTracepoint            bool
+	DefaultEnabled            bool
+	EnableGroup               ProtocolEnableGroup
+	AttributeKeys             []string
+	OperationResourceKeyLimit int
 }
 
 type SemanticResult uint32
@@ -71,19 +73,19 @@ const (
 )
 
 var protocolRegistry = []ProtocolSpec{
-	{Protocol: ProtoHTTP, SemanticLabel: SemanticProtocolHTTP, DisplayLabel: "HTTP", Category: ProtocolCategoryHTTP, MainTracepoint: true, DefaultEnabled: true},
-	{Protocol: ProtoHTTP2, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC", Category: ProtocolCategoryGRPC, MainTracepoint: true, DefaultEnabled: true},
-	{Protocol: ProtoDNS, SemanticLabel: SemanticProtocolDNS, DisplayLabel: "DNS", Category: ProtocolCategoryDNS, MainTracepoint: true, DefaultEnabled: true, AttributeKeys: []string{"qtype", "rcode", "truncated"}},
-	{Protocol: ProtoRedis, SemanticLabel: SemanticProtocolRedis, DisplayLabel: "REDIS", Category: ProtocolCategoryCache, MainTracepoint: true, DefaultEnabled: true, AttributeKeys: []string{"command", "key_shape", "key_count", "status", "truncated"}},
-	{Protocol: ProtoPgSQL, SemanticLabel: SemanticProtocolPostgreSQL, DisplayLabel: "SQL", FilterLabel: "PostgreSQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}},
-	{Protocol: ProtoMySQL, SemanticLabel: SemanticProtocolMySQL, DisplayLabel: "SQL", FilterLabel: "MySQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}},
-	{Protocol: ProtoKafka, SemanticLabel: SemanticProtocolKafka, DisplayLabel: "KAFKA", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupKafka, AttributeKeys: []string{"api", "direction", "topic", "status", "truncated"}},
-	{Protocol: ProtoAMQP, SemanticLabel: SemanticProtocolAMQP, DisplayLabel: "AMQP", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupAMQP, AttributeKeys: []string{"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"}},
-	{Protocol: ProtoNATS, SemanticLabel: SemanticProtocolNATS, DisplayLabel: "NATS", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupNATS, AttributeKeys: []string{"command", "direction", "subject", "reply_to", "queue", "status", "truncated"}},
-	{Protocol: ProtoMongo, SemanticLabel: SemanticProtocolMongoDB, DisplayLabel: "MONGO", Category: ProtocolCategoryDocument, MainTracepoint: true, EnableGroup: ProtocolEnableGroupMongo, AttributeKeys: []string{"command", "database", "collection", "status", "truncated"}},
-	{Protocol: ProtoCQL, SemanticLabel: SemanticProtocolCassandra, DisplayLabel: "CQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupCassandra, AttributeKeys: []string{"operation", "keyspace", "table", "status", "truncated"}},
+	{Protocol: ProtoHTTP, SemanticLabel: SemanticProtocolHTTP, DisplayLabel: "HTTP", Category: ProtocolCategoryHTTP, MainTracepoint: true, DefaultEnabled: true, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoHTTP2, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC", Category: ProtocolCategoryGRPC, MainTracepoint: true, DefaultEnabled: true, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoDNS, SemanticLabel: SemanticProtocolDNS, DisplayLabel: "DNS", Category: ProtocolCategoryDNS, MainTracepoint: true, DefaultEnabled: true, AttributeKeys: []string{"qtype", "rcode", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoRedis, SemanticLabel: SemanticProtocolRedis, DisplayLabel: "REDIS", Category: ProtocolCategoryCache, MainTracepoint: true, DefaultEnabled: true, AttributeKeys: []string{"command", "key_shape", "key_count", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoPgSQL, SemanticLabel: SemanticProtocolPostgreSQL, DisplayLabel: "SQL", FilterLabel: "PostgreSQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoMySQL, SemanticLabel: SemanticProtocolMySQL, DisplayLabel: "SQL", FilterLabel: "MySQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupSQL, AttributeKeys: []string{"operation", "command", "table", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoKafka, SemanticLabel: SemanticProtocolKafka, DisplayLabel: "KAFKA", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupKafka, AttributeKeys: []string{"api", "direction", "topic", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoAMQP, SemanticLabel: SemanticProtocolAMQP, DisplayLabel: "AMQP", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupAMQP, AttributeKeys: []string{"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoNATS, SemanticLabel: SemanticProtocolNATS, DisplayLabel: "NATS", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupNATS, AttributeKeys: []string{"command", "direction", "subject", "reply_to", "queue", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoMongo, SemanticLabel: SemanticProtocolMongoDB, DisplayLabel: "MONGO", Category: ProtocolCategoryDocument, MainTracepoint: true, EnableGroup: ProtocolEnableGroupMongo, AttributeKeys: []string{"command", "database", "collection", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
+	{Protocol: ProtoCQL, SemanticLabel: SemanticProtocolCassandra, DisplayLabel: "CQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupCassandra, AttributeKeys: []string{"operation", "keyspace", "table", "status", "truncated"}, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
 	{Protocol: ProtoTLS, DisplayLabel: "TLS", Category: ProtocolCategoryTLS},
-	{Protocol: ProtoGRPCHeader, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC_HDR", Category: ProtocolCategoryGRPC},
+	{Protocol: ProtoGRPCHeader, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC_HDR", Category: ProtocolCategoryGRPC, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
 }
 
 var protocolSpecByBPF = func() map[Protocol]ProtocolSpec {
@@ -174,6 +176,16 @@ func SemanticProtocolAttributeKeys(label string) []string {
 		return nil
 	}
 	return cloneStringSlice(spec.AttributeKeys)
+}
+
+// SemanticProtocolOperationResourceKeyLimit returns the edge-level cap for
+// protocol/operation/resource summary keys for a semantic protocol label.
+func SemanticProtocolOperationResourceKeyLimit(label string) int {
+	spec, ok := protocolSpecBySemanticLabel[label]
+	if !ok {
+		return 0
+	}
+	return spec.OperationResourceKeyLimit
 }
 
 // RangeSemanticProtocolAttributeKeys calls fn for each allowed latency-detail

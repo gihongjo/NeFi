@@ -76,7 +76,7 @@ reason 해석:
 - TCP connection hint TTL: 기본 90초, `conn_hint_ttl` / `--conn-hint-ttl`로 조정
 - topology/stats 최대 window: 300초
 - default stats window: 60초
-- edge별 protocol/operation/resource key cap: 64개
+- edge별 protocol/operation/resource key cap: 64개 (`model.SemanticOperationResourceKeyLimit`)
 - edge latency detail sample cap: 최근 1000개
 - edge latency detail method summary cap: 8개
 - agent sender queue: 기본 512개 이벤트, `sender_queue_size` / `--sender-queue-size`로 조정

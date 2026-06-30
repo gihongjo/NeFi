@@ -266,6 +266,44 @@ func TestSemanticProtocolAttributeKeys(t *testing.T) {
 	}
 }
 
+func TestSemanticProtocolOperationResourceKeyLimit(t *testing.T) {
+	for _, label := range SemanticProtocolLabels() {
+		if got := SemanticProtocolOperationResourceKeyLimit(label); got != SemanticOperationResourceKeyLimit {
+			t.Fatalf("SemanticProtocolOperationResourceKeyLimit(%q) = %d, want %d", label, got, SemanticOperationResourceKeyLimit)
+		}
+	}
+
+	for _, protocol := range []Protocol{
+		ProtoHTTP,
+		ProtoHTTP2,
+		ProtoDNS,
+		ProtoRedis,
+		ProtoPgSQL,
+		ProtoMySQL,
+		ProtoKafka,
+		ProtoAMQP,
+		ProtoNATS,
+		ProtoMongo,
+		ProtoCQL,
+		ProtoGRPCHeader,
+	} {
+		spec := mustProtocolSpec(t, protocol)
+		if spec.OperationResourceKeyLimit != SemanticOperationResourceKeyLimit {
+			t.Fatalf("ProtocolSpecByBPF(%s).OperationResourceKeyLimit = %d, want %d", protocol, spec.OperationResourceKeyLimit, SemanticOperationResourceKeyLimit)
+		}
+	}
+
+	tls := mustProtocolSpec(t, ProtoTLS)
+	if tls.OperationResourceKeyLimit != 0 {
+		t.Fatalf("TLS operation/resource key limit = %d, want 0", tls.OperationResourceKeyLimit)
+	}
+	for _, label := range []string{SemanticProtocolTCP, "tls", "unknown"} {
+		if got := SemanticProtocolOperationResourceKeyLimit(label); got != 0 {
+			t.Fatalf("SemanticProtocolOperationResourceKeyLimit(%q) = %d, want 0", label, got)
+		}
+	}
+}
+
 func TestRangeSemanticProtocolAttributeKeys(t *testing.T) {
 	var got []string
 	ok := RangeSemanticProtocolAttributeKeys(SemanticProtocolKafka, func(key string) bool {

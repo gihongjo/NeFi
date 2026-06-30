@@ -86,7 +86,7 @@ protocol별 분산 상수를 줄이기 위해 registry를 둔다.
 | attribute allowlist | latency/detail UI에 표시할 protocol-specific metadata key |
 | default enable | 기본 on/off, canary flag, 운영 승격 조건 |
 
-현재 Go 경로는 `internal/model/protocol.go`의 protocol registry가 BPF protocol id, API semantic label, display label, category, main tracepoint 여부, default enable 상태, opt-in group, protocol attribute allowlist를 관리한다. agent의 user-space protocol filter와 BPF `protocol_enable_mask`, server topology protocol order, latency detail attribute allowlist는 이 registry를 기준으로 맞춘다. UI의 `ui/src/lib/protocols.js`도 같은 label/order와 attribute allowlist를 유지해야 하며, `scripts/ci/test-protocol-registry-drift.sh`가 Go/JS protocol filter drift와 registry/UI protocol attribute allowlist drift를 CI에서 비교한다.
+현재 Go 경로는 `internal/model/protocol.go`의 protocol registry가 BPF protocol id, API semantic label, display label, category, main tracepoint 여부, default enable 상태, opt-in group, protocol attribute allowlist, edge별 protocol/operation/resource key cap을 관리한다. edge cap 기본값은 `model.SemanticOperationResourceKeyLimit`이며, aggregator는 이 registry 정책을 참조한다. agent의 user-space protocol filter와 BPF `protocol_enable_mask`, server topology protocol order, latency detail attribute allowlist는 이 registry를 기준으로 맞춘다. UI의 `ui/src/lib/protocols.js`도 같은 label/order와 attribute allowlist를 유지해야 하며, `scripts/ci/test-protocol-registry-drift.sh`가 Go/JS protocol filter drift와 registry/UI protocol attribute allowlist drift를 CI에서 비교한다.
 
 ### BPF protocol gate
 

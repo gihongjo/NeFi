@@ -235,7 +235,7 @@ const (
 	maxWindowSec      = 300 // 최대 윈도우: 5분
 	DefaultWindowSec  = 60  // Subscribe() 기본 윈도우: 60초
 	subChanSize       = 4
-	maxEdgeMethodKeys = 64
+	maxEdgeMethodKeys = model.SemanticOperationResourceKeyLimit
 )
 
 func EdgeMethodKeyLimit() int {
