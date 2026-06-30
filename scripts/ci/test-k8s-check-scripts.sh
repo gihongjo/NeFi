@@ -539,83 +539,58 @@ fi
 SH
 chmod +x "$fake_make"
 
-FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate.out"
-python3 - "$fake_make_log" <<'PY'
+assert_validate_sequence() {
+  local protocol="$1"
+  local target_prefix="$2"
+  local toggle_protocol="$3"
+  local run_soak="$4"
+  local out="$tmp_dir/protocol-validate-${protocol}.out"
+
+  : >"$fake_make_log"
+  FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL="$protocol" RUN_SOAK="$run_soak" scripts/k8s-demo-protocol-validate.sh >"$out"
+  python3 - "$fake_make_log" "$target_prefix" "$toggle_protocol" "$run_soak" "$protocol" <<'PY'
 import sys
 
-with open(sys.argv[1], "r", encoding="utf-8") as f:
-    targets = [line.split()[0] for line in f if line.strip()]
+log_path, target_prefix, toggle_protocol, run_soak, protocol = sys.argv[1:]
+with open(log_path, "r", encoding="utf-8") as f:
+    lines = [line.split() for line in f if line.strip()]
+targets = [tokens[0] for tokens in lines]
 want = [
     "demo-protocol-enable",
-    "demo-kafka-up",
-    "demo-kafka-test",
-    "demo-kafka-overhead",
-    "demo-kafka-soak",
-    "demo-kafka-down",
-    "demo-protocol-disable",
+    f"{target_prefix}-up",
+    f"{target_prefix}-test",
+    f"{target_prefix}-overhead",
 ]
-if targets != want:
-    raise SystemExit(f"validate targets = {targets!r}, want {want!r}")
-PY
-
-: >"$fake_make_log"
-FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka-live RUN_SOAK=1 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate-kafka-live.out"
-python3 - "$fake_make_log" <<'PY'
-import sys
-
-with open(sys.argv[1], "r", encoding="utf-8") as f:
-    targets = [line.split()[0] for line in f if line.strip()]
-want = [
-    "demo-protocol-enable",
-    "demo-kafka-live-up",
-    "demo-kafka-live-test",
-    "demo-kafka-live-overhead",
-    "demo-kafka-live-soak",
-    "demo-kafka-live-down",
+if run_soak in ("1", "true", "TRUE", "yes", "YES", "on", "ON"):
+    want.append(f"{target_prefix}-soak")
+want.extend([
+    f"{target_prefix}-down",
     "demo-protocol-disable",
-]
+])
 if targets != want:
-    raise SystemExit(f"validate kafka-live targets = {targets!r}, want {want!r}")
+    raise SystemExit(f"validate {protocol} targets = {targets!r}, want {want!r}")
+for index in (0, len(lines) - 1):
+    if f"PROTOCOL={toggle_protocol}" not in lines[index]:
+        raise SystemExit(
+            f"validate {protocol} line {index} missing PROTOCOL={toggle_protocol}: {lines[index]!r}"
+        )
 PY
+}
 
-: >"$fake_make_log"
-FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=mysql-live RUN_SOAK=1 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate-mysql-live.out"
-python3 - "$fake_make_log" <<'PY'
-import sys
-
-with open(sys.argv[1], "r", encoding="utf-8") as f:
-    targets = [line.split()[0] for line in f if line.strip()]
-want = [
-    "demo-protocol-enable",
-    "demo-mysql-live-up",
-    "demo-mysql-live-test",
-    "demo-mysql-live-overhead",
-    "demo-mysql-live-soak",
-    "demo-mysql-live-down",
-    "demo-protocol-disable",
-]
-if targets != want:
-    raise SystemExit(f"validate mysql-live targets = {targets!r}, want {want!r}")
-PY
-
-: >"$fake_make_log"
-FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=nats RUN_SOAK=0 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate-no-soak.out"
-python3 - "$fake_make_log" <<'PY'
-import sys
-
-with open(sys.argv[1], "r", encoding="utf-8") as f:
-    targets = [line.split()[0] for line in f if line.strip()]
-want = [
-    "demo-protocol-enable",
-    "demo-nats-up",
-    "demo-nats-test",
-    "demo-nats-overhead",
-    "demo-nats-down",
-    "demo-protocol-disable",
-]
-if targets != want:
-    raise SystemExit(f"validate no-soak targets = {targets!r}, want {want!r}")
-PY
+assert_validate_sequence sql demo-sql sql 1
+assert_validate_sequence postgresql demo-sql sql 1
+assert_validate_sequence mysql demo-sql sql 1
+assert_validate_sequence mysql-live demo-mysql-live sql 1
+assert_validate_sequence kafka demo-kafka kafka 1
+assert_validate_sequence kafka-live demo-kafka-live kafka 1
+assert_validate_sequence amqp demo-amqp amqp 1
+assert_validate_sequence nats demo-nats nats 0
+assert_validate_sequence mongo demo-mongo mongo 1
+assert_validate_sequence mongodb demo-mongo mongo 1
+assert_validate_sequence cassandra demo-cassandra cassandra 1
+assert_validate_sequence cql demo-cassandra cassandra 1
+assert_validate_sequence cassandra-live demo-cassandra-live cassandra 1
+assert_validate_sequence cql-live demo-cassandra-live cassandra 1
 
 : >"$fake_make_log"
 if FAKE_MAKE_FAIL_TARGET=demo-kafka-test FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=0 scripts/k8s-demo-protocol-validate.sh >"$tmp_dir/protocol-validate-fail.out" 2>&1; then
