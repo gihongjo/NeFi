@@ -24,6 +24,8 @@ class ProtocolSpec:
     smoke_expectations: tuple[str, ...]
     soak_expectations: tuple[str, ...]
     overhead_protocol: str
+    cleanup_protocol: str
+    cleanup_config_key: str
 
 
 PROTOCOLS: dict[str, ProtocolSpec] = {
@@ -34,6 +36,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("postgresql", "mysql"),
         soak_expectations=("sql",),
         overhead_protocol="sql",
+        cleanup_protocol="sql",
+        cleanup_config_key="enable_sql_semantic",
     ),
     "postgresql": ProtocolSpec(
         name="sql",
@@ -42,6 +46,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("postgresql", "mysql"),
         soak_expectations=("sql",),
         overhead_protocol="sql",
+        cleanup_protocol="sql",
+        cleanup_config_key="enable_sql_semantic",
     ),
     "mysql": ProtocolSpec(
         name="sql",
@@ -50,6 +56,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("postgresql", "mysql"),
         soak_expectations=("sql",),
         overhead_protocol="sql",
+        cleanup_protocol="sql",
+        cleanup_config_key="enable_sql_semantic",
     ),
     "mysql-live": ProtocolSpec(
         name="mysql-live",
@@ -58,6 +66,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("mysql",),
         soak_expectations=("mysql",),
         overhead_protocol="mysql-live",
+        cleanup_protocol="sql",
+        cleanup_config_key="enable_sql_semantic",
     ),
     "kafka": ProtocolSpec(
         name="kafka",
@@ -66,6 +76,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("kafka",),
         soak_expectations=("kafka",),
         overhead_protocol="kafka",
+        cleanup_protocol="kafka",
+        cleanup_config_key="enable_kafka_semantic",
     ),
     "amqp": ProtocolSpec(
         name="amqp",
@@ -74,6 +86,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("amqp",),
         soak_expectations=("amqp",),
         overhead_protocol="amqp",
+        cleanup_protocol="amqp",
+        cleanup_config_key="enable_amqp_semantic",
     ),
     "nats": ProtocolSpec(
         name="nats",
@@ -82,6 +96,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("nats",),
         soak_expectations=("nats",),
         overhead_protocol="nats",
+        cleanup_protocol="nats",
+        cleanup_config_key="enable_nats_semantic",
     ),
     "mongo": ProtocolSpec(
         name="mongo",
@@ -90,6 +106,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("mongodb",),
         soak_expectations=("mongo",),
         overhead_protocol="mongo",
+        cleanup_protocol="mongo",
+        cleanup_config_key="enable_mongo_semantic",
     ),
     "mongodb": ProtocolSpec(
         name="mongo",
@@ -98,6 +116,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("mongodb",),
         soak_expectations=("mongo",),
         overhead_protocol="mongo",
+        cleanup_protocol="mongo",
+        cleanup_config_key="enable_mongo_semantic",
     ),
     "cassandra": ProtocolSpec(
         name="cassandra",
@@ -106,6 +126,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("cassandra",),
         soak_expectations=("cassandra",),
         overhead_protocol="cassandra",
+        cleanup_protocol="cassandra",
+        cleanup_config_key="enable_cassandra_semantic",
     ),
     "cql": ProtocolSpec(
         name="cassandra",
@@ -114,6 +136,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("cassandra",),
         soak_expectations=("cassandra",),
         overhead_protocol="cassandra",
+        cleanup_protocol="cassandra",
+        cleanup_config_key="enable_cassandra_semantic",
     ),
     "cassandra-live": ProtocolSpec(
         name="cassandra-live",
@@ -122,6 +146,8 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("cassandra",),
         soak_expectations=("cassandra",),
         overhead_protocol="cassandra-live",
+        cleanup_protocol="cassandra",
+        cleanup_config_key="enable_cassandra_semantic",
     ),
     "cql-live": ProtocolSpec(
         name="cassandra-live",
@@ -130,8 +156,12 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         smoke_expectations=("cassandra",),
         soak_expectations=("cassandra",),
         overhead_protocol="cassandra-live",
+        cleanup_protocol="cassandra",
+        cleanup_config_key="enable_cassandra_semantic",
     ),
 }
+
+DEFAULT_BPF_PROTOCOL_FILTER = "HTTP,HTTP2,DNS,Redis"
 
 CLEAN_CHECKS = (
     "events_payload_clean",
@@ -237,6 +267,10 @@ def is_soak_summary(obj: dict[str, Any]) -> bool:
         and isinstance(obj.get("restart_check"), dict)
         and isinstance(obj.get("overhead"), dict)
     )
+
+
+def is_cleanup_summary(obj: dict[str, Any]) -> bool:
+    return obj.get("kind") == "protocol_cleanup"
 
 
 def last_matching(objects: list[dict[str, Any]], predicate) -> dict[str, Any] | None:
@@ -433,6 +467,50 @@ def validate_soak(
     return failures
 
 
+def validate_cleanup(cleanup: dict[str, Any] | None, spec: ProtocolSpec) -> list[str]:
+    failures: list[str] = []
+    if cleanup is None:
+        return ["missing protocol cleanup summary"]
+
+    if cleanup.get("protocol") != spec.cleanup_protocol:
+        failures.append(
+            f"cleanup protocol={cleanup.get('protocol')!r}, want {spec.cleanup_protocol!r}",
+        )
+    if cleanup.get("config_key") != spec.cleanup_config_key:
+        failures.append(
+            f"cleanup config_key={cleanup.get('config_key')!r}, want {spec.cleanup_config_key!r}",
+        )
+    if cleanup.get("config_disabled") is not True:
+        failures.append("cleanup config_disabled is not true")
+    if cleanup.get("config_value") != "false":
+        failures.append(f"cleanup config_value={cleanup.get('config_value')!r}, want 'false'")
+
+    if cleanup.get("agent_bpf_protocol_filter_checked") is not True:
+        failures.append("cleanup agent_bpf_protocol_filter_checked is not true")
+    if cleanup.get("agent_bpf_protocol_filter_expected") != DEFAULT_BPF_PROTOCOL_FILTER:
+        failures.append(
+            "cleanup agent_bpf_protocol_filter_expected="
+            f"{cleanup.get('agent_bpf_protocol_filter_expected')!r}, want {DEFAULT_BPF_PROTOCOL_FILTER!r}",
+        )
+    if cleanup.get("agent_bpf_protocol_filter_default") is not True:
+        failures.append("cleanup agent_bpf_protocol_filter_default is not true")
+    if cleanup.get("failures"):
+        failures.append(f"cleanup failures={cleanup.get('failures')!r}")
+    if cleanup.get("agent_bpf_protocol_filter_errors"):
+        failures.append(
+            "cleanup agent_bpf_protocol_filter_errors="
+            f"{cleanup.get('agent_bpf_protocol_filter_errors')!r}",
+        )
+
+    filters = cleanup.get("agent_bpf_protocol_filters") or {}
+    if not isinstance(filters, dict) or not filters:
+        failures.append("cleanup agent_bpf_protocol_filters is empty")
+    elif any(value != DEFAULT_BPF_PROTOCOL_FILTER for value in filters.values()):
+        failures.append(f"cleanup agent_bpf_protocol_filters={filters!r}")
+
+    return failures
+
+
 def main() -> int:
     args = parse_args()
     spec = PROTOCOLS[args.protocol]
@@ -444,6 +522,7 @@ def main() -> int:
     smoke = last_matching(objects, is_smoke_summary)
     overhead = last_matching(objects, is_overhead_summary)
     soak = last_matching(objects, is_soak_summary)
+    cleanup = last_matching(objects, is_cleanup_summary)
 
     failures: list[str] = []
     failures.extend(validate_smoke(smoke, spec))
@@ -465,6 +544,7 @@ def main() -> int:
             args.require_resource_thresholds,
         ),
     )
+    failures.extend(validate_cleanup(cleanup, spec))
 
     if failures:
         print(f"[protocol-gate] FAIL protocol={spec.name}", file=sys.stderr)
@@ -480,7 +560,8 @@ def main() -> int:
         f"semantic={{{', '.join(f'{label}:{count_for(semantic_counts, label)}' for label in spec.semantic_labels)}}} "
         f"topology={{{', '.join(f'{label}:{count_for(topology_counts, label)}' for label in spec.semantic_labels)}}} "
         f"overhead_protocol={spec.overhead_protocol} "
-        f"soak={'present' if soak is not None else 'absent'}",
+        f"soak={'present' if soak is not None else 'absent'} "
+        f"cleanup={'present' if cleanup is not None else 'absent'}",
     )
     return 0
 

@@ -194,10 +194,10 @@ make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
 
 `demo-protocol-validate-gated`는 `enable -> up -> test -> overhead -> soak ->
 down -> disable` 순서를 실행하고, 출력 전체를 `LOG`에 저장한 뒤 smoke/overhead/soak
-summary를 gate checker로 판정한다. 실패해도 demo workload 제거와 semantic flag
-disable을 시도한다. 승격 evidence용 경로라서 soak summary가 필수이며
-CPU/memory threshold도 필수다. `RUN_SOAK=0`이나 resource budget env 누락은
-초기에 거부한다. 개별 단계를 디버깅해야 할 때만 `demo-protocol-enable`,
+summary와 cleanup summary를 gate checker로 판정한다. 실패해도 demo workload 제거와
+semantic flag disable을 시도한다. 승격 evidence용 경로라서 soak summary, cleanup
+summary, CPU/memory threshold가 모두 필수다. `RUN_SOAK=0`이나 resource budget env
+누락은 초기에 거부한다. 개별 단계를 디버깅해야 할 때만 `demo-protocol-enable`,
 `demo-<protocol>-up`, `demo-<protocol>-test`, `demo-<protocol>-down`,
 `demo-protocol-disable`을 직접 실행한다.
 
@@ -243,8 +243,9 @@ protocol edge가 잠시 남을 수 있다. 현재 검증 대상인지 판단할 
 summary의 `optional_protocol_window`, `stale_optional_topology_edges`,
 `unexpected_optional_api_events`, `event_semantic_protocol_counts`,
 `sample_protocol_events`를 함께 본다. cleanup 후 ConfigMap flag가 `false`이고
-agent BPF protocol filter가 기본값으로 돌아갔다면, `stale_optional_topology_edges`
-는 현재 활성 protocol 증거로 보지 않는다.
+agent BPF protocol filter가 `HTTP,HTTP2,DNS,Redis` 기본값으로 돌아갔다면,
+`stale_optional_topology_edges`는 현재 활성 protocol 증거로 보지 않는다. gated
+검증은 이 cleanup 상태를 `protocol_cleanup` summary로 요구한다.
 
 AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlation을
 검증한다. AMQP trafficgen은 ACK/NACK frame이 BPF에서 분할되지 않도록

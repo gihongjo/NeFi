@@ -314,6 +314,8 @@ require_text scripts/k8s-demo-protocol-toggle.sh "make deploy-canary or make dep
 require_text scripts/k8s-demo-protocol-toggle.sh "protocol enable preflight failed"
 require_text scripts/k8s-demo-protocol-toggle.sh "Run make demo-protocol-enable PROTOCOL="
 require_text scripts/k8s-demo-protocol-toggle.sh "rollout restart"
+require_text scripts/k8s-demo-protocol-toggle.sh "protocol cleanup summary"
+require_text scripts/k8s-demo-protocol-toggle.sh "agent_bpf_protocol_filter_default"
 require_text scripts/k8s-demo-protocol-validate.sh "demo-protocol-enable"
 require_text scripts/k8s-demo-protocol-validate.sh "demo-protocol-disable"
 require_text scripts/k8s-demo-protocol-validate.sh "MAKE_BIN"
@@ -414,6 +416,20 @@ JSON
 JSON
     fi
     ;;
+  "get pods -l")
+    cat <<'JSON'
+{"items":[{"metadata":{"name":"nefi-agent-a"}}]}
+JSON
+    ;;
+  "logs pod/nefi-agent-a -c")
+    cat <<'LOG'
+============================================================
+  Nefi Agent - eBPF Socket Data Capture (libbpf/CO-RE)
+============================================================
+[+] BPF loaded and tracepoints attached!
+[+] BPF protocol filter: HTTP,HTTP2,DNS,Redis
+LOG
+    ;;
   "patch configmap nefi-agent-config")
     echo "configmap/nefi-agent-config patched"
     ;;
@@ -447,6 +463,12 @@ grep -Fq "Run make demo-protocol-enable PROTOCOL=kafka" "$tmp_dir/protocol-disab
 KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh enable >"$tmp_dir/protocol-enable.out"
 grep -Fq "enabling kafka semantic via enable_kafka_semantic" "$tmp_dir/protocol-enable.out"
 grep -Fq "configmap/nefi-agent-config patched" "$tmp_dir/protocol-enable.out"
+
+KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh disable >"$tmp_dir/protocol-disable.out"
+grep -Fq "disabling kafka semantic via enable_kafka_semantic" "$tmp_dir/protocol-disable.out"
+grep -Fq "protocol cleanup summary" "$tmp_dir/protocol-disable.out"
+grep -Fq '"config_disabled": true' "$tmp_dir/protocol-disable.out"
+grep -Fq '"agent_bpf_protocol_filter_default": true' "$tmp_dir/protocol-disable.out"
 
 if FAKE_KUBECTL_MODE=missing_arg KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh check >"$tmp_dir/protocol-missing.out" 2>&1; then
   echo "[ci] expected protocol preflight to fail when live DaemonSet is missing the protocol arg" >&2
@@ -814,6 +836,25 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   "restart_check": {"failures": []},
   "smoke": {"expectations": {"kafka": true}}
 }
+[demo] protocol cleanup summary
+{
+  "kind": "protocol_cleanup",
+  "protocol": "kafka",
+  "config_key": "enable_kafka_semantic",
+  "config_value": "false",
+  "config_disabled": true,
+  "namespace": "nefi",
+  "daemonset": "nefi-agent",
+  "container": "nefi-agent",
+  "configmap": "nefi-agent-config",
+  "agent_label_selector": "app=nefi-agent",
+  "agent_bpf_protocol_filter_checked": true,
+  "agent_bpf_protocol_filter_expected": "HTTP,HTTP2,DNS,Redis",
+  "agent_bpf_protocol_filter_default": true,
+  "agent_bpf_protocol_filters": {"nefi-agent-a": "HTTP,HTTP2,DNS,Redis"},
+  "agent_bpf_protocol_filter_errors": [],
+  "failures": []
+}
 LOG
 python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-valid.out"
 grep -Fq "[protocol-gate] PASS protocol=kafka" "$tmp_dir/protocol-gate-valid.out"
@@ -898,6 +939,30 @@ fi
 grep -Fq "overhead resources.thresholds missing required CPU/memory budget" "$tmp_dir/protocol-gate-no-thresholds.out"
 grep -Fq "soak overhead.resource_thresholds missing required CPU/memory budget" "$tmp_dir/protocol-gate-no-thresholds.out"
 
+sed '/\[demo\] protocol cleanup summary/,$d' "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-no-cleanup.log"
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-no-cleanup.log" >"$tmp_dir/protocol-gate-no-cleanup.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to require cleanup summary" >&2
+  exit 1
+fi
+grep -Fq "missing protocol cleanup summary" "$tmp_dir/protocol-gate-no-cleanup.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-bpf-filter-mismatch.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('"agent_bpf_protocol_filter_default": true', '"agent_bpf_protocol_filter_default": false')
+    .replace('"nefi-agent-a": "HTTP,HTTP2,DNS,Redis"', '"nefi-agent-a": "HTTP,HTTP2,DNS,Redis,Kafka"'),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-bpf-filter-mismatch.log" >"$tmp_dir/protocol-gate-bpf-filter-mismatch.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject cleanup BPF filter mismatch" >&2
+  exit 1
+fi
+grep -Fq "cleanup agent_bpf_protocol_filter_default is not true" "$tmp_dir/protocol-gate-bpf-filter-mismatch.out"
+
 sed '/\[soak\] summary/,$d' "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-no-soak.log"
 if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-no-soak.log" >"$tmp_dir/protocol-gate-no-soak.out" 2>&1; then
   echo "[ci] expected protocol gate checker to require soak summary" >&2
@@ -911,9 +976,12 @@ require_text Makefile "scripts/protocol-gate-check.py --protocol"
 require_text Makefile "--require-resource-thresholds"
 require_text Makefile "LOG is required"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"
-require_text docs/user-guide.ko.md "CPU/memory threshold도 필수"
+require_text docs/user-guide.ko.md "cleanup summary"
+require_text docs/user-guide.ko.md "CPU/memory threshold가 모두 필수"
 require_text docs/troubleshooting.ko.md "demo-protocol-validate-gated PROTOCOL=mysql-live"
+require_text docs/troubleshooting.ko.md "protocol_cleanup"
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-gate-check.py"
 require_text docs/protocol-expansion-roadmap.ko.md "NEFI_OVERHEAD_MAX_*"
+require_text docs/protocol-expansion-roadmap.ko.md "agent_bpf_protocol_filter_default=true"
 
 echo "[ci] k8s check scripts PASS"

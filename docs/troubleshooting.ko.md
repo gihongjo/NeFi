@@ -294,8 +294,8 @@ make demo-protocol-disable PROTOCOL=cassandra
 
 MySQL live canary는 실제 MySQL 8.x server/client 경로에서 `mysql` semantic edge와
 latency detail이 생성되는지 검증한다. 2026-06-30 기준
-아래 gated 검증은 smoke, overhead, 60초 short soak, CPU/memory resource budget과
-gate checker를 통과해야 한다.
+아래 gated 검증은 smoke, overhead, 60초 short soak, cleanup summary,
+CPU/memory resource budget과 gate checker를 통과해야 한다.
 
 ```bash
 NEFI_SMOKE_OUTPUT=summary \
@@ -313,6 +313,9 @@ make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.l
 
 이 경로는 MySQL CLI가 COM_QUERY command 뒤에 단일 NUL byte를 둔 payload를
 보내는 경우를 parser가 framing padding으로 건너뛰는 fallback까지 포함한다.
+성공한 로그에는 `protocol_cleanup` summary가 포함되어야 하며,
+`config_disabled=true`와 `agent_bpf_protocol_filter_default=true`가 아닌 경우
+optional protocol flag나 agent BPF protocol filter 원복 실패로 본다.
 
 실패 summary에서 `events_dropped=0`, `bpf_main_ringbuf_reserve_failed=0`이어도
 `event_protocol_counts`에 `mysql(3)`이 없거나 `sample_protocol_events.mysql`이

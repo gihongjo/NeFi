@@ -6,7 +6,12 @@ NEFI_NAMESPACE="${NEFI_NAMESPACE:-nefi}"
 NEFI_AGENT_DAEMONSET="${NEFI_AGENT_DAEMONSET:-nefi-agent}"
 NEFI_AGENT_CONTAINER="${NEFI_AGENT_CONTAINER:-nefi-agent}"
 NEFI_AGENT_CONFIGMAP="${NEFI_AGENT_CONFIGMAP:-nefi-agent-config}"
+NEFI_AGENT_LABEL_SELECTOR="${NEFI_AGENT_LABEL_SELECTOR:-app=nefi-agent}"
 NEFI_AGENT_ROLLOUT_TIMEOUT="${NEFI_AGENT_ROLLOUT_TIMEOUT:-180s}"
+NEFI_PROTOCOL_CLEANUP_VERIFY_BPF_FILTER="${NEFI_PROTOCOL_CLEANUP_VERIFY_BPF_FILTER:-1}"
+NEFI_PROTOCOL_CLEANUP_LOG_SINCE="${NEFI_PROTOCOL_CLEANUP_LOG_SINCE:-5m}"
+NEFI_PROTOCOL_CLEANUP_LOG_TAIL="${NEFI_PROTOCOL_CLEANUP_LOG_TAIL:-200}"
+NEFI_PROTOCOL_CLEANUP_EXPECTED_BPF_FILTER="${NEFI_PROTOCOL_CLEANUP_EXPECTED_BPF_FILTER:-HTTP,HTTP2,DNS,Redis}"
 
 usage() {
   echo "usage: PROTOCOL=sql|kafka|amqp|nats|mongo|cassandra $0 check|require-enabled|enable|disable" >&2
@@ -15,6 +20,25 @@ usage() {
 
 action="${1:-}"
 protocol="${PROTOCOL:-${2:-}}"
+
+bool_enabled() {
+  local name="$1"
+  local value="$2"
+  local lower_value
+  lower_value="$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')"
+  case "$lower_value" in
+    1|true|yes|on)
+      return 0
+      ;;
+    0|false|no|off)
+      return 1
+      ;;
+    *)
+      echo "${name} must be 0/1 or true/false" >&2
+      exit 2
+      ;;
+  esac
+}
 
 case "$action" in
   check)
@@ -196,3 +220,139 @@ echo "[demo] ${action_label} ${canonical_protocol} semantic via ${config_key} in
 "$KUBECTL" -n "$NEFI_NAMESPACE" patch configmap "$NEFI_AGENT_CONFIGMAP" --type merge -p "{\"data\":{\"${config_key}\":\"${desired}\"}}"
 "$KUBECTL" -n "$NEFI_NAMESPACE" rollout restart "daemonset/${NEFI_AGENT_DAEMONSET}"
 "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "daemonset/${NEFI_AGENT_DAEMONSET}" --timeout="$NEFI_AGENT_ROLLOUT_TIMEOUT"
+
+if [[ "$action" != "disable" ]]; then
+  exit 0
+fi
+
+verify_bpf_filter=0
+if bool_enabled NEFI_PROTOCOL_CLEANUP_VERIFY_BPF_FILTER "$NEFI_PROTOCOL_CLEANUP_VERIFY_BPF_FILTER"; then
+  verify_bpf_filter=1
+fi
+
+"$KUBECTL" -n "$NEFI_NAMESPACE" get configmap "$NEFI_AGENT_CONFIGMAP" -o json >"$tmp_dir/configmap-after.json"
+: >"$tmp_dir/agent-bpf-filters.tsv"
+: >"$tmp_dir/agent-bpf-filter-errors.txt"
+
+if (( verify_bpf_filter )); then
+  "$KUBECTL" -n "$NEFI_NAMESPACE" get pods -l "$NEFI_AGENT_LABEL_SELECTOR" -o json >"$tmp_dir/agent-pods.json"
+  python3 - "$tmp_dir/agent-pods.json" <<'PY' >"$tmp_dir/agent-pods.txt"
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    pods = json.load(f)
+for item in pods.get("items") or []:
+    name = (item.get("metadata") or {}).get("name")
+    if name:
+        print(name)
+PY
+
+  while IFS= read -r pod; do
+    [[ "$pod" == "" ]] && continue
+    safe_pod="${pod//[^A-Za-z0-9_.-]/_}"
+    if ! "$KUBECTL" -n "$NEFI_NAMESPACE" logs "pod/${pod}" -c "$NEFI_AGENT_CONTAINER" --since="$NEFI_PROTOCOL_CLEANUP_LOG_SINCE" --tail="$NEFI_PROTOCOL_CLEANUP_LOG_TAIL" >"$tmp_dir/log-${safe_pod}.txt" 2>"$tmp_dir/log-${safe_pod}.err"; then
+      echo "${pod}: $(tr '\n' ' ' <"$tmp_dir/log-${safe_pod}.err")" >>"$tmp_dir/agent-bpf-filter-errors.txt"
+      continue
+    fi
+    filter="$(sed -n 's/.*BPF protocol filter: //p' "$tmp_dir/log-${safe_pod}.txt" | tail -n 1)"
+    if [[ "$filter" == "" ]]; then
+      echo "${pod}: BPF protocol filter log not found" >>"$tmp_dir/agent-bpf-filter-errors.txt"
+      continue
+    fi
+    printf '%s\t%s\n' "$pod" "$filter" >>"$tmp_dir/agent-bpf-filters.tsv"
+  done <"$tmp_dir/agent-pods.txt"
+fi
+
+python3 - \
+  "$tmp_dir/configmap-after.json" \
+  "$tmp_dir/agent-bpf-filters.tsv" \
+  "$tmp_dir/agent-bpf-filter-errors.txt" \
+  "$canonical_protocol" \
+  "$config_key" \
+  "$NEFI_NAMESPACE" \
+  "$NEFI_AGENT_DAEMONSET" \
+  "$NEFI_AGENT_CONTAINER" \
+  "$NEFI_AGENT_CONFIGMAP" \
+  "$NEFI_AGENT_LABEL_SELECTOR" \
+  "$verify_bpf_filter" \
+  "$NEFI_PROTOCOL_CLEANUP_EXPECTED_BPF_FILTER" <<'PY'
+import json
+import sys
+
+(
+    configmap_path,
+    filters_path,
+    errors_path,
+    canonical_protocol,
+    config_key,
+    namespace,
+    daemonset_name,
+    container_name,
+    configmap_name,
+    label_selector,
+    verify_bpf_filter_raw,
+    expected_bpf_filter,
+) = sys.argv[1:]
+
+with open(configmap_path, "r", encoding="utf-8") as f:
+    configmap = json.load(f)
+
+filters = {}
+with open(filters_path, "r", encoding="utf-8") as f:
+    for line in f:
+        pod, sep, value = line.rstrip("\n").partition("\t")
+        if sep:
+            filters[pod] = value
+
+with open(errors_path, "r", encoding="utf-8") as f:
+    errors = [line.strip() for line in f if line.strip()]
+
+verify_bpf_filter = verify_bpf_filter_raw == "1"
+config_value = str((configmap.get("data") or {}).get(config_key, "")).lower()
+config_disabled = config_value == "false"
+filter_default = (
+    verify_bpf_filter
+    and bool(filters)
+    and not errors
+    and all(value == expected_bpf_filter for value in filters.values())
+)
+
+failures = []
+if not config_disabled:
+    failures.append(f"ConfigMap {configmap_name} data.{config_key} is {config_value!r}, want 'false'")
+if verify_bpf_filter:
+    if not filters:
+        failures.append(f"no agent BPF protocol filter logs found for selector {label_selector!r}")
+    for pod, value in sorted(filters.items()):
+        if value != expected_bpf_filter:
+            failures.append(f"pod {pod} BPF protocol filter is {value!r}, want {expected_bpf_filter!r}")
+    failures.extend(errors)
+
+summary = {
+    "kind": "protocol_cleanup",
+    "protocol": canonical_protocol,
+    "config_key": config_key,
+    "config_value": config_value,
+    "config_disabled": config_disabled,
+    "namespace": namespace,
+    "daemonset": daemonset_name,
+    "container": container_name,
+    "configmap": configmap_name,
+    "agent_label_selector": label_selector,
+    "agent_bpf_protocol_filter_checked": verify_bpf_filter,
+    "agent_bpf_protocol_filter_expected": expected_bpf_filter,
+    "agent_bpf_protocol_filter_default": filter_default,
+    "agent_bpf_protocol_filters": filters,
+    "agent_bpf_protocol_filter_errors": errors,
+    "failures": failures,
+}
+
+print("[demo] protocol cleanup summary")
+print(json.dumps(summary, indent=2, sort_keys=True))
+if failures:
+    print(f"[demo] protocol cleanup failed for {canonical_protocol}", file=sys.stderr)
+    for failure in failures:
+        print(f"[demo]   - {failure}", file=sys.stderr)
+    sys.exit(1)
+PY
