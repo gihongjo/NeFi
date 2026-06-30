@@ -335,6 +335,12 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 
 - smoke 출력의 `sample_<protocol>_edge`, `<protocol>_detail`,
   `<protocol>_latency_error`를 먼저 확인한다.
+- 선택형 protocol을 연속으로 검증한 뒤 직전 protocol edge가 남아 보이면
+  `optional_protocol_window`, `stale_optional_topology_edges`,
+  `unexpected_optional_api_events`, `event_semantic_protocol_counts`,
+  `sample_protocol_events`를 함께 본다. ConfigMap flag와 agent BPF protocol
+  filter가 기본값으로 돌아간 상태의 `stale_optional_topology_edges`는 현재
+  수집 증거가 아니라 API window에 남은 topology edge로 해석한다.
 - edge가 없으면 agent flag, demo trafficgen rollout, namespace filter를 확인한다.
 - edge는 있는데 detail이 없으면 parser/correlation 경로를 확인한다.
 - SQL/CQL에서 query 원문이 보이면 즉시 사용을 중단하고 redaction/fingerprint 경로를 수정한다.

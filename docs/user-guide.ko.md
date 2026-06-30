@@ -218,6 +218,14 @@ make demo-protocol-disable PROTOCOL=sql
 - SQL 원문, message body, Redis value, Kafka payload/key/value, AMQP/NATS body, MongoDB document/filter, Cassandra CQL 원문은 `/api/v1/events`, `/ws`, UI detail에 노출되지 않는다.
 - protocol별 `demo-<protocol>-overhead`와 짧은 `NEFI_SOAK_DURATION_SECONDS=60 make demo-<protocol>-soak`에서 drop/reserve failure delta가 0이다.
 
+선택형 protocol을 연속으로 검증하면 server store의 API window 안에 직전
+protocol edge가 잠시 남을 수 있다. 현재 검증 대상인지 판단할 때는 smoke
+summary의 `optional_protocol_window`, `stale_optional_topology_edges`,
+`unexpected_optional_api_events`, `event_semantic_protocol_counts`,
+`sample_protocol_events`를 함께 본다. cleanup 후 ConfigMap flag가 `false`이고
+agent BPF protocol filter가 기본값으로 돌아갔다면, `stale_optional_topology_edges`
+는 현재 활성 protocol 증거로 보지 않는다.
+
 AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlation을
 검증한다. AMQP trafficgen은 ACK/NACK frame이 BPF에서 분할되지 않도록
 `recv(4096)` 기반 buffered read를 사용한다. MySQL 기본 demo는 frame-aware
