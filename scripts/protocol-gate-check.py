@@ -300,6 +300,10 @@ def nonempty_mapping(value: Any) -> bool:
     return isinstance(value, dict) and len(value) > 0
 
 
+def nonempty_collection(value: Any) -> bool:
+    return isinstance(value, (dict, list, tuple, set)) and len(value) > 0
+
+
 def has_resource_thresholds(value: Any) -> bool:
     if not isinstance(value, dict):
         return False
@@ -384,6 +388,8 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
     ):
         if nonempty_mapping(smoke.get(key)):
             failures.append(f"smoke {key} is not empty")
+    if nonempty_collection(smoke.get("kafka_status_code_violations")):
+        failures.append("smoke kafka_status_code_violations is not empty")
 
     return failures
 

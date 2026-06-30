@@ -843,7 +843,8 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   },
   "missing_expected_optional_protocols": {},
   "unexpected_optional_api_events": {},
-  "stale_optional_topology_edges": {}
+  "stale_optional_topology_edges": {},
+  "kafka_status_code_violations": []
 }
 [overhead] PASS
 {
@@ -990,6 +991,25 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "smoke check kafka_status_codes_sane is not true" "$tmp_dir/protocol-gate-kafka-status-bad.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-kafka-status-violation.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace(
+        '"kafka_status_code_violations": []',
+        '"kafka_status_code_violations": [{"semantic_status": "ERROR_26925"}]',
+    ),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-kafka-status-violation.log" >"$tmp_dir/protocol-gate-kafka-status-violation.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject Kafka semantic status violations" >&2
+  exit 1
+fi
+grep -Fq "smoke kafka_status_code_violations is not empty" "$tmp_dir/protocol-gate-kafka-status-violation.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-unexpected-check.log" <<'PY'
 import sys
 from pathlib import Path
@@ -1094,6 +1114,7 @@ require_text Makefile "capture soak/cleanup evidence"
 require_text Makefile "smoke/overhead/soak/resource/cleanup evidence"
 require_text scripts/protocol-gate-check.py "smoke/overhead/soak/cleanup JSON summaries"
 require_text scripts/protocol-gate-check.py "kafka_status_codes_sane"
+require_text scripts/protocol-gate-check.py "kafka_status_code_violations"
 require_text scripts/protocol-gate-check.py "unexpected_edges"
 require_text scripts/protocol-gate-check.py "unexpected_nodes"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"
@@ -1103,6 +1124,7 @@ require_text docs/troubleshooting.ko.md "demo-protocol-validate-gated PROTOCOL=m
 require_text docs/troubleshooting.ko.md "protocol_cleanup"
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-gate-check.py"
 require_text docs/protocol-expansion-roadmap.ko.md "NEFI_OVERHEAD_MAX_*"
+require_text docs/protocol-expansion-roadmap.ko.md "kafka_status_code_violations=[]"
 require_text docs/protocol-expansion-roadmap.ko.md "agent_bpf_protocol_filter_default=true"
 
 echo "[ci] k8s check scripts PASS"
