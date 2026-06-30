@@ -338,12 +338,19 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 }
 
 func shouldSendTraceEvent(protocol model.Protocol, metadata agentgrpc.EventMetadata) bool {
+	if requiresSemanticTraceMetadata(protocol) {
+		return hasSemanticTraceMetadata(metadata)
+	}
+	return true
+}
+
+func requiresSemanticTraceMetadata(protocol model.Protocol) bool {
 	switch protocol {
 	case model.ProtoPgSQL, model.ProtoMySQL, model.ProtoKafka, model.ProtoAMQP,
 		model.ProtoNATS, model.ProtoMongo, model.ProtoCQL:
-		return hasSemanticTraceMetadata(metadata)
-	default:
 		return true
+	default:
+		return false
 	}
 }
 

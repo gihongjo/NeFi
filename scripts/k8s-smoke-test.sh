@@ -1095,58 +1095,63 @@ def read_ws_frame(sock):
 
 
 def websocket_payload_clean():
-    key = base64.b64encode(os.urandom(16)).decode("ascii")
-    req = (
-        "GET /ws HTTP/1.1\r\n"
-        f"Host: 127.0.0.1:{port}\r\n"
-        "Upgrade: websocket\r\n"
-        "Connection: Upgrade\r\n"
-        f"Sec-WebSocket-Key: {key}\r\n"
-        "Sec-WebSocket-Version: 13\r\n"
-        "\r\n"
-    )
-    expected_accept = base64.b64encode(
-        hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
-    ).decode("ascii")
-    with socket.create_connection(("127.0.0.1", int(port)), timeout=3) as sock:
-        sock.settimeout(3)
-        sock.sendall(req.encode("ascii"))
-        response = b""
-        while b"\r\n\r\n" not in response:
-            response += sock.recv(4096)
-            if len(response) > 16384:
-                return False, "websocket handshake response too large"
-        header_text = response.decode("iso-8859-1")
-        if not header_text.startswith("HTTP/1.1 101"):
-            return False, "websocket handshake did not return 101"
-        if f"sec-websocket-accept: {expected_accept}".lower() not in header_text.lower():
-            return False, "websocket handshake accept header mismatch"
+    try:
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        req = (
+            "GET /ws HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{port}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            "\r\n"
+        )
+        expected_accept = base64.b64encode(
+            hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
+        ).decode("ascii")
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=3) as sock:
+            sock.settimeout(3)
+            sock.sendall(req.encode("ascii"))
+            response = b""
+            while b"\r\n\r\n" not in response:
+                response += sock.recv(4096)
+                if len(response) > 16384:
+                    return False, "websocket handshake response too large"
+            header_text = response.decode("iso-8859-1")
+            if not header_text.startswith("HTTP/1.1 101"):
+                return False, "websocket handshake did not return 101"
+            if f"sec-websocket-accept: {expected_accept}".lower() not in header_text.lower():
+                return False, "websocket handshake accept header mismatch"
 
-        for _ in range(10):
-            opcode, payload = read_ws_frame(sock)
-            if opcode == 8:
-                return False, "websocket closed before event message"
-            if opcode != 1:
-                continue
-            text = payload.decode("utf-8", errors="replace")
-            if "Authorization:" in text or "Cookie:" in text or "Set-Cookie:" in text or "bearer-token" in text:
-                return False, "websocket message leaked forbidden payload fragment"
-            try:
-                msg = json.loads(text)
-            except json.JSONDecodeError:
-                continue
-            if msg.get("type") != "event":
-                continue
-            if "payload" in msg:
-                return False, "websocket event exposed payload field"
-            if not semantic_attributes_clean(msg):
-                return False, "websocket event exposed unsafe semantic attributes"
-            if not semantic_fields_clean(msg):
-                return False, "websocket event exposed unsafe semantic fields"
-            if not path_fields_clean(msg):
-                return False, "websocket event exposed unfiltered HTTP/gRPC path"
-            return True, ""
-    return False, "websocket event message not observed"
+            for _ in range(10):
+                opcode, payload = read_ws_frame(sock)
+                if opcode == 8:
+                    return False, "websocket closed before event message"
+                if opcode != 1:
+                    continue
+                text = payload.decode("utf-8", errors="replace")
+                if "Authorization:" in text or "Cookie:" in text or "Set-Cookie:" in text or "bearer-token" in text:
+                    return False, "websocket message leaked forbidden payload fragment"
+                try:
+                    msg = json.loads(text)
+                except json.JSONDecodeError:
+                    continue
+                if msg.get("type") != "event":
+                    continue
+                if "payload" in msg:
+                    return False, "websocket event exposed payload field"
+                if not semantic_attributes_clean(msg):
+                    return False, "websocket event exposed unsafe semantic attributes"
+                if not semantic_fields_clean(msg):
+                    return False, "websocket event exposed unsafe semantic fields"
+                if not path_fields_clean(msg):
+                    return False, "websocket event exposed unfiltered HTTP/gRPC path"
+                return True, ""
+        return False, "websocket event message not observed"
+    except TimeoutError as exc:
+        return False, f"websocket check timed out: {exc}"
+    except OSError as exc:
+        return False, f"websocket check failed: {exc}"
 
 
 def endpoint_allowed(endpoint, endpoint_type):

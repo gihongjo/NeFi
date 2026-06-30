@@ -448,6 +448,7 @@ func main() {
 	fmt.Println()
 
 	var semanticParser *semanticEnricher
+	filteredSemanticCandidates := make(map[model.Protocol]uint64)
 	if sender != nil {
 		semanticParser = newSemanticEnricher()
 	}
@@ -576,6 +577,7 @@ func main() {
 		if sender != nil {
 			semanticMetadata := semanticParser.enrich(event, podName)
 			if !shouldSendTraceEvent(event.Protocol, semanticMetadata) {
+				recordFilteredSemanticCandidate(filteredSemanticCandidates, event)
 				metrics.IncEventsFiltered()
 				continue
 			}
@@ -613,6 +615,26 @@ func main() {
 	}
 
 	fmt.Println("[*] Done.")
+}
+
+func recordFilteredSemanticCandidate(counts map[model.Protocol]uint64, event *model.DataEvent) {
+	if !requiresSemanticTraceMetadata(event.Protocol) {
+		return
+	}
+	counts[event.Protocol]++
+	count := counts[event.Protocol]
+	if count > 5 && count%100 != 0 {
+		return
+	}
+	log.Printf("[DEBUG] filtered semantic candidate: protocol=%s count=%d pid=%d fd=%d size=%d direction=%d remote_port=%d",
+		event.Protocol.String(),
+		count,
+		event.PID,
+		event.FD,
+		event.MsgSize,
+		event.Direction,
+		event.RemotePort,
+	)
 }
 
 type allowedPIDReplacer interface {
