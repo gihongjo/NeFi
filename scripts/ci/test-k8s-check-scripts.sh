@@ -6,6 +6,8 @@ cd "$ROOT_DIR"
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
+pycache_dir="$tmp_dir/pycache"
+mkdir -p "$pycache_dir"
 
 require_invalid_output_mode() {
   local name="$1"
@@ -29,7 +31,9 @@ bash -n \
   scripts/k8s-overhead-check.sh \
   scripts/k8s-soak-test.sh
 
-python3 -m py_compile scripts/protocol-gate-check.py
+PYTHONPYCACHEPREFIX="$pycache_dir" python3 -m py_compile scripts/protocol-gate-check.py scripts/ci/test-protocol-gate-check.py
+echo "[ci] protocol gate checker unit tests"
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/ci/test-protocol-gate-check.py
 
 echo "[ci] k8s scripts embedded Python compiles"
 python3 - <<'PY'

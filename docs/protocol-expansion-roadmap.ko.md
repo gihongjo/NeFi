@@ -444,6 +444,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 공통 검증:
 
 - 빠른 host-safe protocol semantic 회귀: `make ci-protocol-semantics`. Linux agent semantic enricher 실행 검증은 `make ci-linux-agent`로 확인한다.
+- protocol 승격 evidence gate 회귀: `scripts/ci/test-protocol-gate-check.py`와 `make ci-k8s-check-scripts`로 protocol alias별 smoke/overhead/soak/cleanup mapping, resource threshold, cleanup BPF filter, Kafka status sanity gate를 확인한다.
 - parser unit test: 정상 frame, truncated frame, malformed payload, redaction.
 - HTTP/gRPC parser unit test: query string 미노출, path cap, malformed path 무시.
 - agent test: protocol filter, metadata-only 전송, sender queue drop 없음.

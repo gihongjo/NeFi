@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Regression tests for protocol-gate-check.py.
+
+These tests keep protocol promotion evidence rules independent from the
+larger Kubernetes smoke shell script.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import sys
+import unittest
+from pathlib import Path
+
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+GATE_CHECK_PATH = ROOT_DIR / "scripts" / "protocol-gate-check.py"
+
+
+def load_gate_check_module():
+    spec = importlib.util.spec_from_file_location("protocol_gate_check", GATE_CHECK_PATH)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"failed to load {GATE_CHECK_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gate = load_gate_check_module()
+
+RESOURCE_THRESHOLDS = {
+    "agent_cpu_millicores": 250,
+    "agent_memory_mib": 256,
+    "server_cpu_millicores": 500,
+    "server_memory_mib": 512,
+}
+
+
+def valid_smoke(spec):
+    checks = {key: True for key in gate.CLEAN_CHECKS}
+    checks.update({key: 0 for key in gate.ZERO_CHECKS})
+    for key in spec.latency_checks:
+        checks[key] = True
+
+    return {
+        "checks": checks,
+        "event_semantic_protocol_counts": {
+            label: 10 for label in spec.semantic_labels
+        },
+        "topology_protocol_counts": {
+            label: 1 for label in spec.semantic_labels
+        },
+        "optional_protocol_expectations": {
+            label: True for label in spec.smoke_expectations
+        },
+        "optional_protocol_window": {
+            label: {
+                "state": "expected_semantic_events",
+                "semantic_event_count": 10,
+                "topology_edge_count": 1,
+            }
+            for label in spec.semantic_labels
+        },
+        "missing_expected_optional_protocols": {},
+        "unexpected_optional_api_events": {},
+        "stale_optional_topology_edges": {},
+        "kafka_status_code_violations": [],
+    }
+
+
+def valid_overhead(spec):
+    return {
+        "protocol": spec.overhead_protocol,
+        "failures": [],
+        "max_drop_delta": 0,
+        "agents": {
+            "before_connected": 2,
+            "before_total": 2,
+            "after_connected": 2,
+            "after_total": 2,
+            "by_node": {
+                "node-a": {
+                    "connected": True,
+                    "delta": {
+                        "events_dropped": 0,
+                        "conn_hints_dropped": 0,
+                        "telemetry_dropped": 0,
+                        "bpf_main_ringbuf_reserve_failed": 0,
+                        "bpf_grpc_ringbuf_reserve_failed": 0,
+                        "bpf_ssl_ringbuf_reserve_failed": 0,
+                        "bpf_ssl_events_submitted": 0,
+                    },
+                },
+            },
+        },
+        "server_delta": {
+            "hub_client_drops": 0,
+            "store_subscriber_drops": 0,
+        },
+        "resources": {
+            "failures": [],
+            "thresholds": dict(RESOURCE_THRESHOLDS),
+        },
+    }
+
+
+def valid_soak(spec):
+    return {
+        "status": "pass",
+        "protocol": spec.overhead_protocol,
+        "failures": [],
+        "max_drop_delta": 0,
+        "overhead": {
+            "protocol": spec.overhead_protocol,
+            "resource_thresholds": dict(RESOURCE_THRESHOLDS),
+        },
+        "restart_check": {"failures": []},
+        "smoke": {
+            "expectations": {
+                key: True for key in spec.soak_expectations
+            },
+        },
+    }
+
+
+def valid_cleanup(spec):
+    return {
+        "kind": "protocol_cleanup",
+        "protocol": spec.cleanup_protocol,
+        "config_key": spec.cleanup_config_key,
+        "config_value": "false",
+        "config_disabled": True,
+        "agent_bpf_protocol_filter_checked": True,
+        "agent_bpf_protocol_filter_expected": gate.DEFAULT_BPF_PROTOCOL_FILTER,
+        "agent_bpf_protocol_filter_default": True,
+        "agent_bpf_protocol_filters": {
+            "nefi-agent-a": gate.DEFAULT_BPF_PROTOCOL_FILTER,
+        },
+        "agent_bpf_protocol_filter_errors": [],
+        "failures": [],
+    }
+
+
+class ProtocolGateCheckTest(unittest.TestCase):
+    def test_all_protocol_specs_accept_valid_evidence(self):
+        for protocol, spec in sorted(gate.PROTOCOLS.items()):
+            with self.subTest(protocol=protocol):
+                self.assertEqual(gate.validate_smoke(valid_smoke(spec), spec), [])
+                self.assertEqual(
+                    gate.validate_overhead(
+                        valid_overhead(spec),
+                        spec,
+                        max_drop_delta=0,
+                        allow_ssl_events=False,
+                        require_resource_thresholds=True,
+                    ),
+                    [],
+                )
+                self.assertEqual(
+                    gate.validate_soak(
+                        valid_soak(spec),
+                        spec,
+                        max_drop_delta=0,
+                        require_soak=True,
+                        require_resource_thresholds=True,
+                    ),
+                    [],
+                )
+                self.assertEqual(gate.validate_cleanup(valid_cleanup(spec), spec), [])
+
+    def test_all_protocol_specs_reject_kafka_status_violations(self):
+        for protocol, spec in sorted(gate.PROTOCOLS.items()):
+            with self.subTest(protocol=protocol):
+                smoke = valid_smoke(spec)
+                smoke["kafka_status_code_violations"] = [
+                    {"semantic_status": "ERROR_26925"},
+                ]
+                self.assertIn(
+                    "smoke kafka_status_code_violations is not empty",
+                    gate.validate_smoke(smoke, spec),
+                )
+
+    def test_resource_thresholds_reject_missing_bool_and_negative_values(self):
+        self.assertTrue(gate.has_resource_thresholds(RESOURCE_THRESHOLDS))
+        self.assertTrue(gate.has_resource_thresholds({
+            key: str(value) for key, value in RESOURCE_THRESHOLDS.items()
+        }))
+
+        missing = dict(RESOURCE_THRESHOLDS)
+        missing.pop("server_memory_mib")
+        self.assertFalse(gate.has_resource_thresholds(missing))
+
+        bool_value = dict(RESOURCE_THRESHOLDS)
+        bool_value["agent_cpu_millicores"] = True
+        self.assertFalse(gate.has_resource_thresholds(bool_value))
+
+        negative = dict(RESOURCE_THRESHOLDS)
+        negative["server_cpu_millicores"] = -1
+        self.assertFalse(gate.has_resource_thresholds(negative))
+
+    def test_cleanup_rejects_non_default_bpf_filter_after_disable(self):
+        spec = gate.PROTOCOLS["kafka-live"]
+        cleanup = valid_cleanup(spec)
+        cleanup["agent_bpf_protocol_filter_default"] = False
+        cleanup["agent_bpf_protocol_filters"] = {
+            "nefi-agent-a": f"{gate.DEFAULT_BPF_PROTOCOL_FILTER},Kafka",
+        }
+        failures = gate.validate_cleanup(cleanup, spec)
+        self.assertIn("cleanup agent_bpf_protocol_filter_default is not true", failures)
+        self.assertTrue(any("cleanup agent_bpf_protocol_filters" in failure for failure in failures))
+
+    def test_extract_json_objects_uses_last_matching_summaries(self):
+        spec = gate.PROTOCOLS["amqp"]
+        bad_smoke = valid_smoke(spec)
+        bad_smoke["checks"]["amqp_detail_ok"] = False
+        good_smoke = valid_smoke(spec)
+        overhead = valid_overhead(spec)
+        log = "\n".join([
+            "[smoke] PASS",
+            json.dumps(bad_smoke),
+            "[smoke] PASS",
+            json.dumps(good_smoke),
+            "[overhead] PASS",
+            json.dumps(overhead),
+        ])
+
+        objects = gate.extract_json_objects(log)
+        self.assertGreaterEqual(len(objects), 3)
+        smoke = gate.last_matching(objects, gate.is_smoke_summary)
+        self.assertEqual(gate.validate_smoke(smoke, spec), [])
+        self.assertEqual(gate.last_matching(objects, gate.is_overhead_summary), overhead)
+
+    def test_drop_delta_and_ssl_events_are_gated(self):
+        spec = gate.PROTOCOLS["nats"]
+        overhead = valid_overhead(spec)
+        delta = overhead["agents"]["by_node"]["node-a"]["delta"]
+        delta["events_dropped"] = 1
+        delta["bpf_ssl_events_submitted"] = 1
+
+        failures = gate.validate_overhead(
+            overhead,
+            spec,
+            max_drop_delta=0,
+            allow_ssl_events=False,
+            require_resource_thresholds=True,
+        )
+        self.assertIn("overhead agent node-a delta.events_dropped=1, want <= 0", failures)
+        self.assertIn("overhead agent node-a delta.bpf_ssl_events_submitted=1, want 0", failures)
+
+        allowed_ssl = copy.deepcopy(overhead)
+        allowed_ssl["agents"]["by_node"]["node-a"]["delta"]["events_dropped"] = 0
+        self.assertEqual(
+            gate.validate_overhead(
+                allowed_ssl,
+                spec,
+                max_drop_delta=0,
+                allow_ssl_events=True,
+                require_resource_thresholds=True,
+            ),
+            [],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
