@@ -5,6 +5,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT } from '../ui/src/lib/protocols.js';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const requireFromUI = createRequire(path.join(repoRoot, 'ui', 'package.json'));
@@ -43,7 +45,7 @@ const topology = {
       semantic_count: 12,
       tcp_hint_count: 1,
       method_count: 2,
-      method_key_limit: 64,
+      method_key_limit: SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT,
       method_keys_truncated: true,
       total: 12,
       success: 12,
@@ -66,7 +68,7 @@ const topology = {
       semantic_count: 7,
       tcp_hint_count: 0,
       method_count: 3,
-      method_key_limit: 64,
+      method_key_limit: SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT,
       method_keys_truncated: true,
       total: 7,
       success: 6,
@@ -89,7 +91,7 @@ const topology = {
       semantic_count: 5,
       tcp_hint_count: 1,
       method_count: 2,
-      method_key_limit: 64,
+      method_key_limit: SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT,
       method_keys_truncated: true,
       total: 5,
       success: 5,
@@ -112,7 +114,7 @@ const topology = {
       semantic_count: 18,
       tcp_hint_count: 0,
       method_count: 6,
-      method_key_limit: 64,
+      method_key_limit: SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT,
       method_keys_truncated: false,
       total: 18,
       success: 17,

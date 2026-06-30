@@ -24,8 +24,9 @@ type protocolOption struct {
 }
 
 type driftPayload struct {
-	Protocols     []protocolOption    `json:"protocols"`
-	AttributeKeys map[string][]string `json:"attribute_keys"`
+	Protocols                 []protocolOption    `json:"protocols"`
+	AttributeKeys             map[string][]string `json:"attribute_keys"`
+	OperationResourceKeyLimit int                 `json:"operation_resource_key_limit"`
 }
 
 func main() {
@@ -53,8 +54,9 @@ func main() {
 	options = append(options, protocolOption{ID: model.SemanticProtocolTCP, DisplayLabel: "TCP", FilterLabel: "TCP"})
 
 	payload, err := json.Marshal(driftPayload{
-		Protocols:     options,
-		AttributeKeys: attributeKeys,
+		Protocols:                 options,
+		AttributeKeys:             attributeKeys,
+		OperationResourceKeyLimit: model.SemanticOperationResourceKeyLimit,
 	})
 	if err != nil {
 		panic(err)
@@ -67,7 +69,12 @@ go_protocol_registry="$(go run "${tmp_dir}/main.go")"
 GO_PROTOCOL_REGISTRY="$go_protocol_registry" node --input-type=module <<'NODE'
 import assert from 'node:assert/strict';
 
-import { protocolAttributeKeys, protocolDisplayLabel, protocolFilterOptions } from './ui/src/lib/protocols.js';
+import {
+  SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT,
+  protocolAttributeKeys,
+  protocolDisplayLabel,
+  protocolFilterOptions,
+} from './ui/src/lib/protocols.js';
 
 const goRegistry = JSON.parse(process.env.GO_PROTOCOL_REGISTRY || '{}');
 const goProtocols = goRegistry.protocols || [];
@@ -85,5 +92,6 @@ const uiAttributeKeys = Object.fromEntries(
     .filter(([, keys]) => keys.length > 0),
 );
 assert.deepEqual(uiAttributeKeys, goRegistry.attribute_keys || {});
+assert.equal(SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT, goRegistry.operation_resource_key_limit);
 console.log('[protocol-registry-drift] PASS');
 NODE

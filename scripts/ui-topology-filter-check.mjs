@@ -7,6 +7,7 @@ import {
   edgeTooltipDisplay,
 } from '../ui/src/lib/topologyGraph.js';
 import {
+  SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT,
   protocolAttributesText,
   protocolFilterOptions,
   protocolSelectionMatches,
@@ -37,7 +38,7 @@ const data = {
       semantic_count: 12,
       tcp_hint_count: 1,
       method_count: 2,
-      method_key_limit: 64,
+      method_key_limit: SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT,
       method_keys_truncated: true,
       total: 12,
       success_rate: 100,
@@ -120,9 +121,9 @@ assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').color, '#4ade80');
 assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').label_bg, '#15803d');
 assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').metric_state, 'semantic_metric');
 assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').has_metric_details, true);
-assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').method_key_limit, 64);
+assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').method_key_limit, SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT);
 assert.equal(edge(all, 'nefi-demo/client->nefi-demo/server').method_keys_truncated, true);
-assert.equal(edgeMethodCountText(edge(all, 'nefi-demo/client->nefi-demo/server')), '2/64+');
+assert.equal(edgeMethodCountText(edge(all, 'nefi-demo/client->nefi-demo/server')), `2/${SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT}+`);
 const semanticDisplay = edgePanelDisplay(edge(all, 'nefi-demo/client->nefi-demo/server'));
 assert.equal(semanticDisplay.canFetchLatency, true);
 assert.equal(semanticDisplay.showTrafficCounters, true);

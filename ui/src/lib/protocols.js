@@ -13,6 +13,8 @@ const PROTOCOLS = {
   tcp: { label: 'TCP', color: '#e2e8f0', bg: '#475569' },
 };
 
+export const SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT = 64;
+
 const PROTOCOL_PRIORITY = [
   'grpc',
   'http',
