@@ -1359,6 +1359,8 @@ def websocket_payload_clean():
                     return False, "websocket event exposed unsafe semantic fields"
                 if not path_fields_clean(msg):
                     return False, "websocket event exposed unfiltered HTTP/gRPC path"
+                if semantic_status_code_violations({"events": [msg]}):
+                    return False, "websocket event exposed inconsistent semantic status/code"
                 return True, ""
         return False, "websocket event message not observed"
     except TimeoutError as exc:
