@@ -2,7 +2,7 @@
 
 **Zero-touch network observability for Kubernetes — no sidecars, no code changes, no restarts.**
 
-nefi uses eBPF to capture service-to-service traffic at the kernel level, including TLS-encrypted payloads, and visualizes it as a real-time service topology graph.
+nefi uses eBPF to capture metadata for service-to-service traffic at the kernel level and visualizes it as a real-time Kubernetes topology graph. Raw payload forwarding is disabled by default, and TLS uprobes are explicit canary/debug opt-ins.
 
 > 한국어 문서는 [README.ko.md](README.ko.md)를 참고하세요.
 
@@ -16,9 +16,9 @@ As microservices scale, understanding which services talk to which becomes incre
 |----------|-----------|
 | Service mesh sidecars (Istio, Linkerd) | Envoy injected into every Pod — CPU/memory overhead, requires redeployment |
 | Distributed tracing SDKs (Jaeger, Zipkin) | Instrumentation code must be added to every service |
-| Packet capture (tcpdump, TC, XDP) | Cannot see payloads inside TLS-encrypted traffic |
+| Packet capture (tcpdump, TC, XDP) | Cannot reliably map encrypted streams to Kubernetes workload identity and application semantics |
 
-nefi takes none of these approaches. By attaching eBPF probes to both kernel syscalls and TLS library functions, it **works on any existing workload with zero application changes**.
+nefi takes none of these approaches. By attaching eBPF probes to kernel syscalls, and to selected user-space functions only when explicitly enabled, it **works on existing workloads with zero application changes**.
 
 ---
 
@@ -39,7 +39,7 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
 │  K8s Node  (DaemonSet — one per node)   │
 │                                          │
 │  nefi-agent                              │
-│  ├── eBPF probes (syscall + TLS uprobe) │
+│  ├── eBPF probes (syscall + opt-in uprobes) │
 │  ├── K8s enrichment (PID → Pod/Service) │
 │  └── gRPC streaming sender              │
 └─────────────────┬───────────────────────┘
@@ -72,7 +72,7 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
 
 - [x] **nefi-agent** (DaemonSet)
   - eBPF syscall tracepoints (`write` / `read` / `sendto` / `recvfrom`)
-  - TLS uprobe — OpenSSL (`SSL_write` / `SSL_read`) and Go `crypto/tls`
+  - Optional TLS uprobes — OpenSSL (`SSL_write` / `SSL_read`) and Go `crypto/tls`, disabled in default manifests
   - K8s metadata enrichment: PID → Pod, IP → Pod/Service
   - gRPC client-streaming sender with exponential backoff
   - TCP connection hints from established sockets for topology visibility before request parsing
@@ -81,7 +81,7 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
   - gRPC `CollectorService` receiving events from all agents
   - In-memory ring buffer (default last 10k events, configurable with `--capacity`) — single source of truth
   - Sliding-window aggregator (1s buckets, up to 5-minute window)
-  - WebSocket hub: pushes aggregated stats (1s) and raw events to connected browsers
+  - WebSocket hub: pushes aggregated stats (1s) and payload-free trace events to connected browsers
   - Same-origin WebSocket/API access by default, with optional `--allowed-origins` for cross-origin deployments
   - REST API: `GET /stats`, `GET /events`, `GET /topology`
 
@@ -94,7 +94,7 @@ nefi takes none of these approaches. By attaching eBPF probes to both kernel sys
 Topology edge responses keep the legacy `observed_by` field and also expose
 `observation_sources`, `protocols`, `semantic_count`, `tcp_hint_count`,
 `method_count`, and `has_semantic_metrics`. This lets the UI show whether an
-edge is HTTP/gRPC telemetry, TCP connectivity only, or Kubernetes Service
+edge is semantic telemetry, TCP connectivity only, or Kubernetes Service
 metadata without requiring a detail-panel lookup.
 
 - [x] **Kubernetes manifests** — Kustomize base/overlays plus compatibility flat YAML
@@ -144,7 +144,7 @@ items are tracked in [docs/release-readiness.ko.md](docs/release-readiness.ko.md
 
 The default observation scope is all application namespaces. System/CNI namespaces such as `kube-system`, `nefi`, `calico-system`, and `tigera-operator`, plus core processes such as `calico*`, `kubelet`, and `containerd*`, are excluded by default. gRPC method/status/latency collection is not attached globally; it requires `nefi.io/grpc-uprobe=enabled` on the workload or an explicit target allowlist.
 
-Raw payload forwarding is disabled by default in both the agent binary and the Kubernetes manifests. The agent derives HTTP/HTTP2/gRPC semantic metadata as structured fields before sending events to the server; `--send-payload=true` is reserved for temporary parser regression debugging.
+Raw payload forwarding is disabled by default in both the agent binary and the Kubernetes manifests. The agent derives HTTP/HTTP2/gRPC/DNS/Redis and enabled opt-in protocol semantic metadata as structured fields before sending events to the server; `--send-payload=true` is reserved for temporary parser regression debugging.
 
 The recommended deployment path is the kustomize overlays. The MVP does not ship a Helm chart; Helm should be added post-MVP if `values.yaml`-driven installs become a release requirement.
 

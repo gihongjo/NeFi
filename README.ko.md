@@ -2,7 +2,7 @@
 
 **사이드카 없이, 코드 수정 없이, 재시작 없이 — Kubernetes 서비스 간 트래픽을 실시간으로 관측하는 도구**
 
-nefi는 eBPF를 이용해 TLS 암호화 트래픽을 포함한 서비스 간 통신을 커널 레벨에서 캡처하고, 이를 실시간 서비스 토폴로지 그래프로 시각화합니다.
+nefi는 eBPF를 이용해 서비스 간 통신의 메타데이터를 커널 레벨에서 수집하고, 이를 실시간 Kubernetes 토폴로지 그래프로 시각화합니다. raw payload forwarding은 기본 비활성화이며, TLS uprobe는 명시적인 canary/debug opt-in으로만 다룹니다.
 
 > English documentation: [README.md](README.md)
 
@@ -16,9 +16,9 @@ nefi는 eBPF를 이용해 TLS 암호화 트래픽을 포함한 서비스 간 통
 |------|------|
 | 서비스 메시 사이드카 (Istio, Linkerd) | 모든 Pod에 Envoy 주입 필요 — 오버헤드 발생, 기존 애플리케이션 재배포 필수 |
 | 분산 추적 SDK (Jaeger, Zipkin) | 모든 서비스에 계측 코드를 직접 삽입해야 함 |
-| 패킷 캡처 (tcpdump, TC, XDP) | TLS로 암호화된 트래픽에서 페이로드를 볼 수 없음 |
+| 패킷 캡처 (tcpdump, TC, XDP) | 암호화된 stream만으로는 Kubernetes workload identity와 application semantic을 안정적으로 연결하기 어려움 |
 
-nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라이브러리 함수에 직접 eBPF 프로브를 붙이기 때문에, **기존 워크로드를 건드리지 않고 즉시 관측을 시작**할 수 있습니다.
+nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall에 eBPF 프로브를 붙이고, user-space 함수 uprobe는 명시적으로 켠 경우에만 사용하기 때문에, **기존 워크로드를 건드리지 않고 즉시 관측을 시작**할 수 있습니다.
 
 ---
 
@@ -39,7 +39,7 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
 │  K8s 노드  (DaemonSet — 노드당 1개)     │
 │                                          │
 │  nefi-agent                              │
-│  ├── eBPF 프로브 (syscall + TLS uprobe) │
+│  ├── eBPF 프로브 (syscall + opt-in uprobe) │
 │  ├── K8s enrichment (PID → Pod/Service) │
 │  └── gRPC 스트리밍 전송                  │
 └─────────────────┬───────────────────────┘
@@ -78,7 +78,7 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
 
 - [x] **nefi-agent** (DaemonSet)
   - eBPF syscall tracepoint (`write` / `read` / `sendto` / `recvfrom`)
-  - TLS uprobe — OpenSSL (`SSL_write` / `SSL_read`) 및 Go `crypto/tls`
+  - 선택형 TLS uprobe — OpenSSL (`SSL_write` / `SSL_read`) 및 Go `crypto/tls`, 기본 manifest에서는 비활성화
   - K8s 메타데이터 enrichment: PID → Pod, IP → Pod/Service
   - 지수 백오프 적용된 gRPC client-streaming 전송
   - 요청 파싱 전에도 토폴로지를 표시하기 위한 ESTABLISHED TCP 연결 힌트
@@ -87,7 +87,7 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
   - 모든 에이전트로부터 이벤트를 수신하는 gRPC `CollectorService`
   - 인메모리 링 버퍼 스토어 (기본 최근 1만 이벤트, `--capacity`로 설정 가능) — 모든 소비자의 단일 원본
   - 슬라이딩 윈도우 집계기 (1초 단위 버킷, 최대 5분)
-  - WebSocket 허브: 집계 통계(1초)와 raw 이벤트를 연결된 브라우저에 전송
+  - WebSocket 허브: 집계 통계(1초)와 payload 없는 trace event를 연결된 브라우저에 전송
   - 기본 same-origin WebSocket/API 접근, cross-origin 배포 시 `--allowed-origins`로 허용 목록 설정
   - REST API: `GET /stats`, `GET /events`, `GET /topology`
 
@@ -100,7 +100,7 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall과 TLS 라�
 Topology edge 응답은 기존 `observed_by` 필드를 유지하면서
 `observation_sources`, `protocols`, `semantic_count`, `tcp_hint_count`,
 `method_count`, `has_semantic_metrics`를 함께 제공합니다. UI는 이 필드로
-상세 패널을 열기 전에도 edge가 HTTP/gRPC telemetry인지, TCP 연결만
+상세 패널을 열기 전에도 edge가 semantic telemetry인지, TCP 연결만
 관측된 것인지, Kubernetes Service metadata 기반인지 구분합니다.
 
 - [x] **Kubernetes 배포 파일** — Kustomize base/overlays 및 호환용 flat YAML
@@ -148,7 +148,7 @@ MVP release readiness, 현재 live/manifest image 상태와 다음 hardening 항
 
 기본 관측 범위는 모든 application namespace입니다. `kube-system`, `nefi`, `calico-system`, `tigera-operator` 등 시스템/CNI namespace와 `calico*`, `kubelet`, `containerd*` 같은 핵심 프로세스는 기본 제외됩니다. gRPC method/status/latency 수집은 전역 attach가 아니라 `nefi.io/grpc-uprobe=enabled` annotation/label 또는 명시 target 기반 opt-in입니다.
 
-agent 바이너리와 Kubernetes manifest의 raw payload forwarding 기본값은 비활성화입니다. HTTP/HTTP2/gRPC semantic metadata는 agent에서 구조화 필드로 생성해 server로 보내며, `--send-payload=true`는 parser 회귀 확인 같은 임시 디버깅 용도에만 사용합니다.
+agent 바이너리와 Kubernetes manifest의 raw payload forwarding 기본값은 비활성화입니다. HTTP/HTTP2/gRPC/DNS/Redis와 활성화된 opt-in protocol의 semantic metadata는 agent에서 구조화 필드로 생성해 server로 보내며, `--send-payload=true`는 parser 회귀 확인 같은 임시 디버깅 용도에만 사용합니다.
 
 권장 배포 방식은 kustomize overlay입니다. Helm chart는 MVP 범위에서는 제공하지 않고, `values.yaml` 기반 설치 요구가 생기면 post-MVP에서 도입합니다.
 

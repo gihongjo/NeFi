@@ -21,6 +21,24 @@ require_text() {
   fi
 }
 
+reject_text() {
+  local file="$1"
+  local unexpected="$2"
+
+  if grep -Fq "$unexpected" "$file"; then
+    echo "[ci] expected ${file} not to contain: ${unexpected}" >&2
+    exit 1
+  fi
+}
+
+echo "[ci] README describes metadata-only defaults"
+require_text README.md "Raw payload forwarding is disabled by default"
+require_text README.md "TLS uprobes are explicit canary/debug opt-ins"
+require_text README.ko.md "raw payload forwarding은 기본 비활성화"
+require_text README.ko.md "TLS uprobe는 명시적인 canary/debug opt-in"
+reject_text README.md "including TLS-encrypted payloads"
+reject_text README.ko.md "TLS 암호화 트래픽을 포함"
+
 echo "[ci] security/privacy tests cover payload-free API and WebSocket output"
 require_text internal/server/api/handler_test.go "TestGetEventsDoesNotExposePayload"
 require_text internal/server/hub/hub_test.go "TestMarshalEventDoesNotExposePayload"
