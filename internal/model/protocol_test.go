@@ -329,6 +329,35 @@ func TestSemanticProtocolParserAndRedactionPolicy(t *testing.T) {
 	}
 }
 
+func TestSemanticProtocolSpecsHaveRequiredPolicies(t *testing.T) {
+	for _, spec := range ProtocolSpecs() {
+		if spec.SemanticLabel == "" {
+			continue
+		}
+		if spec.ParserPackage == "" {
+			t.Fatalf("%s semantic protocol %q is missing parser package", spec.Protocol, spec.SemanticLabel)
+		}
+		if spec.RedactionPolicy == "" {
+			t.Fatalf("%s semantic protocol %q is missing redaction policy", spec.Protocol, spec.SemanticLabel)
+		}
+		if spec.OperationResourceKeyLimit != SemanticOperationResourceKeyLimit {
+			t.Fatalf("%s semantic protocol %q key limit = %d, want %d", spec.Protocol, spec.SemanticLabel, spec.OperationResourceKeyLimit, SemanticOperationResourceKeyLimit)
+		}
+		switch spec.RedactionPolicy {
+		case ProtocolRedactionPathOnly:
+			if spec.SemanticLabel != SemanticProtocolHTTP && spec.SemanticLabel != SemanticProtocolGRPC {
+				t.Fatalf("%s semantic protocol %q uses path-only redaction outside HTTP/gRPC", spec.Protocol, spec.SemanticLabel)
+			}
+		case ProtocolRedactionMetadataOnly:
+			if spec.SemanticLabel == SemanticProtocolHTTP || spec.SemanticLabel == SemanticProtocolGRPC {
+				t.Fatalf("%s semantic protocol %q should stay path-only, got metadata-only", spec.Protocol, spec.SemanticLabel)
+			}
+		default:
+			t.Fatalf("%s semantic protocol %q has unknown redaction policy %q", spec.Protocol, spec.SemanticLabel, spec.RedactionPolicy)
+		}
+	}
+}
+
 func TestSemanticProtocolParserPackagesExist(t *testing.T) {
 	_, filename, _, ok := runtime.Caller(0)
 	if !ok {
