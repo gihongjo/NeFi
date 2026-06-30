@@ -273,9 +273,9 @@
 | 관련 축 | 재현성, 오버헤드, 운영 안정성, 코드 품질 |
 | 문제 | Go 전체 테스트, Linux cross compile, Docker image build, Playwright screenshot 검증을 병렬로 실행하면 host tmp, Go build cache, Docker build cache, Playwright browser cache가 빠르게 커져 개발 PC나 CI runner 디스크를 가득 채울 수 있다. |
 | 목표 동작 | 낮은 디스크 여유 환경에서도 검증을 순차 실행하고, 빌드 산출물과 캐시가 어디에 쌓이는지 운영자가 판단할 수 있다. 무거운 검증은 필요할 때만 browser/image cache를 다시 만들고, 기본 CI 스크립트는 package build 병렬도를 조절할 수 있다. |
-| 작업 방향 | `scripts/ci/test-go.sh`, `scripts/ci/test-security-privacy.sh`, `scripts/ci/test-linux-compile.sh`에 `GO_TEST_PARALLELISM` 설정을 추가해 package build 병렬도를 낮출 수 있게 했다. Docker build cache, unused volume, dangling image, Playwright local browser cache를 정리하는 절차를 troubleshooting/release 문서에 남긴다. UI screenshot 검증은 필요할 때만 Playwright browser를 재설치하고, 평소에는 `make ci-ui-topology`로 semantic/build 회귀를 검증한다. |
-| 완료 기준 | 낮은 디스크 환경에서 `GO_TEST_PARALLELISM=1`로 보안 및 프라이버시 Go 회귀 테스트가 통과한다. Docker build cache와 Playwright browser cache를 안전하게 정리한 뒤 디스크 여유를 회복할 수 있다. `make ci-ui-topology`는 browser runtime 없이 통과한다. |
-| 검증 방법 | `GO_TEST_PARALLELISM=1 make ci-security-privacy`, `make ci-ui-topology`, `bash -n scripts/ci/test-go.sh scripts/ci/test-security-privacy.sh scripts/ci/test-linux-compile.sh`, `docker system df`, `df -h`, `git diff --check`. 현 세션에서 Docker build cache 9.216GB, unused volume 231.9MB, dangling image 3.809GB, Playwright browser cache 539MB를 정리해 host 여유 공간을 약 3.7GiB에서 20GiB 이상으로 회복했다. |
+| 작업 방향 | `scripts/ci/test-go.sh`, `scripts/ci/test-security-privacy.sh`, `scripts/ci/test-linux-compile.sh`, `scripts/ci/test-linux-agent.sh`에 `GO_TEST_PARALLELISM` 설정을 추가해 package build 병렬도를 낮출 수 있게 했다. Docker build cache, unused volume, dangling image, Playwright local browser cache를 정리하는 절차를 troubleshooting/release 문서에 남긴다. UI screenshot 검증은 필요할 때만 Playwright browser를 재설치하고, 평소에는 `make ci-ui-topology`로 semantic/build 회귀를 검증한다. |
+| 완료 기준 | 낮은 디스크 환경에서 `GO_TEST_PARALLELISM=1`로 보안 및 프라이버시 Go 회귀 테스트와 Linux agent Docker package test가 통과한다. Docker build cache와 Playwright browser cache를 안전하게 정리한 뒤 디스크 여유를 회복할 수 있다. `make ci-ui-topology`는 browser runtime 없이 통과한다. |
+| 검증 방법 | `GO_TEST_PARALLELISM=1 make ci-security-privacy`, `GO_TEST_PARALLELISM=1 make ci-linux-agent`, `make ci-ui-topology`, `bash -n scripts/ci/test-go.sh scripts/ci/test-security-privacy.sh scripts/ci/test-linux-compile.sh scripts/ci/test-linux-agent.sh`, `docker system df`, `df -h`, `git diff --check`. 현 세션에서 Docker build cache 9.216GB, unused volume 231.9MB, dangling image 3.809GB, Playwright browser cache 539MB를 정리해 host 여유 공간을 약 3.7GiB에서 20GiB 이상으로 회복했고, 이후 Linux agent Docker package test도 병렬도 1로 통과했다. |
 
 ### IR-012: gRPC collector write 경로 접근 제한
 
@@ -304,5 +304,5 @@
 
 현재 권장 순서:
 
-1. 초기 개선 항목 `IR-001`부터 `IR-012`까지는 완료 상태다.
+1. 초기 개선 항목 12개는 완료 상태다.
 2. 다음 작업은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md)의 protocol별 운영 승격 검증 또는 새로 발견한 P0/P1 항목을 우선한다.
