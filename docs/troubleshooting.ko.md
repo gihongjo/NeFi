@@ -337,6 +337,10 @@ make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.l
 optional protocol flag나 agent BPF protocol filter 원복 실패로 본다.
 smoke summary의 `semantic_status_code_violations=[]`가 아니면 semantic status 문자열과
 numeric status code가 일관되지 않은 것이므로 parser/enricher 경로를 먼저 확인한다.
+현재 gate checker는 `semantic_status_code_violations`와
+`kafka_status_code_violations` 필드가 누락된 로그도 거부한다. 오래된 로그를
+재판정하다가 이 실패가 나오면 parser 문제가 아니라 evidence 포맷이 낡은
+것이므로 같은 image/tag에서 gated 검증 로그를 다시 캡처한다.
 `mysql-live` server pod와 trafficgen pod의 CPU/memory는 live 검증 workload 비용이므로
 nefi agent/server 오버헤드는 overhead summary의 agent/server resource budget으로
 따로 판단한다.

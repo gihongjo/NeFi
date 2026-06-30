@@ -225,6 +225,11 @@ summary, CPU/memory threshold가 모두 필수다. smoke summary의 `unexpected_
 `demo-<protocol>-up`, `demo-<protocol>-test`, `demo-<protocol>-down`,
 `demo-protocol-disable`을 직접 실행한다.
 
+승격 evidence 로그를 나중에 재판정할 때도 위 두 violation 필드는 반드시
+빈 list로 존재해야 한다. 필드가 빠진 오래된 로그는 현재 gate 기준을
+충족하지 않는 stale evidence로 보고, 같은 image/tag에서 gated 검증을 다시
+캡처한다.
+
 실제 MySQL server/client 조합만 별도로 확인하려면 같은 SQL flag를 켠 뒤
 `demo-mysql-live-*` target을 사용한다. 이 target은 digest-pinned MySQL 8.x
 server와 MySQL CLI client를 사용하고, TLS/auth 변수를 줄이기 위해
