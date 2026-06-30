@@ -348,6 +348,37 @@ static __always_inline u32 split_body_capture_len(struct args_t *a, u32 total)
 	return body;
 }
 
+static __always_inline u32 conn_state_split_body_capture_len(struct conn_state_t *cs,
+							    u8 protocol,
+							    u32 body_len)
+{
+	if (!cs || cs->prev_count != 4 || body_len == 0)
+		return 0;
+
+	u32 expected = 0;
+	if (protocol == PROTO_MYSQL) {
+		expected = (u32)(u8)cs->prev_buf[0] |
+			   ((u32)(u8)cs->prev_buf[1] << 8) |
+			   ((u32)(u8)cs->prev_buf[2] << 16);
+	} else if (protocol == PROTO_KAFKA) {
+		expected = ((u32)(u8)cs->prev_buf[0] << 24) |
+			   ((u32)(u8)cs->prev_buf[1] << 16) |
+			   ((u32)(u8)cs->prev_buf[2] << 8) |
+			   (u32)(u8)cs->prev_buf[3];
+		if (expected == 0)
+			return 0;
+	} else {
+		return 0;
+	}
+
+	if (expected != body_len)
+		return 0;
+	if (body_len > SPLIT_BODY_CAPTURE_SIZE)
+		body_len = SPLIT_BODY_CAPTURE_SIZE;
+	body_len &= (PROBE_BUF_SIZE - 1);
+	return body_len;
+}
+
 // ─── Helpers (ported from Pixie bpf_tools/utils.h) ──────────────
 
 static __always_inline s32 read_big_endian_s32(const char *buf)
@@ -965,6 +996,15 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		}
 	}
 
+	u32 state_split_body_len = conn_state_split_body_capture_len(cs, proto, (u32)bytes);
+	char state_prefix[4] = {};
+	if (cs && state_split_body_len > 0) {
+		state_prefix[0] = cs->prev_buf[0];
+		state_prefix[1] = cs->prev_buf[1];
+		state_prefix[2] = cs->prev_buf[2];
+		state_prefix[3] = cs->prev_buf[3];
+	}
+
 	// Save prev_buf for MySQL/Kafka split-read detection
 	if (probe_len == 4 && cs == 0 &&
 	    (protocol_enabled(proto_mask, PROTO_MYSQL) ||
@@ -1009,6 +1049,8 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	u32 msg_size = (u32)bytes;
 	if (a->prefix_len == 4)
 		msg_size = 4 + split_body_len;
+	else if (state_split_body_len > 0)
+		msg_size = 4 + state_split_body_len;
 	event->msg_size  = msg_size;
 	event->protocol  = proto;
 	event->msg_type  = mtype;
@@ -1035,6 +1077,17 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 #pragma unroll
 		for (int i = 0; i < SPLIT_BODY_CAPTURE_SIZE; i++) {
 			if (i < split_body_len)
+				bpf_probe_read_user(&event->msg[4 + i], 1,
+						    (void *)(a->buf + i));
+		}
+	} else if (state_split_body_len > 0) {
+		event->msg[0] = state_prefix[0];
+		event->msg[1] = state_prefix[1];
+		event->msg[2] = state_prefix[2];
+		event->msg[3] = state_prefix[3];
+#pragma unroll
+		for (int i = 0; i < SPLIT_BODY_CAPTURE_SIZE; i++) {
+			if (i < state_split_body_len)
 				bpf_probe_read_user(&event->msg[4 + i], 1,
 						    (void *)(a->buf + i));
 		}
