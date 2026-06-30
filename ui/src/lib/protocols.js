@@ -125,6 +125,14 @@ const SUMMARY_LABELS = {
 
 const DEFAULT_SUMMARY_LABELS = SUMMARY_LABELS.http;
 
+const MIXED_SUMMARY_LABELS = {
+  count: 'operations',
+  countTitle: 'Operations',
+  section: 'Operation / Resource',
+  truncated: 'high-cardinality protocol summary 중 상위 operation/resource만 표시합니다.',
+  cap: 'protocol operation/resource 상세 일부가 cap으로 생략됐습니다.',
+};
+
 const PROTOCOL_ATTRIBUTE_KEYS = {
   dns: ['qtype', 'rcode', 'truncated'],
   redis: ['command', 'key_shape', 'key_count', 'status', 'truncated'],
@@ -183,6 +191,15 @@ export function protocolLabelStyle(protocols) {
 }
 
 export function protocolSummaryLabels(protocols) {
+  const summaryProtocols = [
+    ...new Set(
+      normalizeProtocolList(protocols)
+        .filter(protocol => protocol !== 'tcp' && SUMMARY_LABELS[protocol]),
+    ),
+  ];
+  if (summaryProtocols.length > 1) return MIXED_SUMMARY_LABELS;
+  if (summaryProtocols.length === 1) return SUMMARY_LABELS[summaryProtocols[0]];
+
   const protocol = primarySemanticProtocol(protocols);
   return SUMMARY_LABELS[protocol] || DEFAULT_SUMMARY_LABELS;
 }
