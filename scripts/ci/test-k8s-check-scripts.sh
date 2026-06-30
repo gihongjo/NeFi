@@ -103,7 +103,7 @@ require_text scripts/k8s-smoke-test.sh "events_path_fields_clean"
 require_text scripts/k8s-smoke-test.sh "MAX_SEMANTIC_FIELD_VALUE_LEN"
 require_text scripts/k8s-smoke-test.sh "websocket_payload_clean"
 require_text scripts/k8s-smoke-test.sh "path-only"
-require_text scripts/k8s-smoke-test.sh "payload-free, path-only, and allowlisted events/websocket messages"
+require_text scripts/k8s-smoke-test.sh "payload-free, path-only, Kafka status-code sane, and allowlisted events/websocket messages"
 require_text scripts/k8s-smoke-test.sh "websocket event exposed unsafe semantic fields"
 require_text scripts/k8s-smoke-test.sh "websocket event exposed unfiltered HTTP/gRPC path"
 require_text scripts/k8s-smoke-test.sh "event_protocol_counts"
@@ -158,6 +158,9 @@ require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_KAFKA_TOPIC"
 require_text scripts/k8s-smoke-test.sh "Kafka Produce/FETCH semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "kafka-trafficgen"
 require_text scripts/k8s-smoke-test.sh '"PRODUCE", "FETCH"'
+require_text scripts/k8s-smoke-test.sh "MAX_KAFKA_STATUS_CODE"
+require_text scripts/k8s-smoke-test.sh "kafka_status_codes_sane"
+require_text scripts/k8s-smoke-test.sh "kafka_status_code_violations"
 require_text scripts/k8s-smoke-test.sh "kafka_topic_matches"
 require_text scripts/k8s-smoke-test.sh "topic.startswith(\"id:\")"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("direction") == want_direction'
@@ -822,6 +825,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     "events_semantic_attributes_clean": true,
     "events_semantic_fields_clean": true,
     "events_path_fields_clean": true,
+    "kafka_status_codes_sane": true,
     "websocket_payload_clean": true,
     "kafka_latency_ok": true,
     "unexpected_edges": 0,
@@ -970,6 +974,22 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "smoke check unexpected_edges=1, want 0" "$tmp_dir/protocol-gate-unexpected-edge.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-kafka-status-bad.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('"kafka_status_codes_sane": true', '"kafka_status_codes_sane": false'),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-kafka-status-bad.log" >"$tmp_dir/protocol-gate-kafka-status-bad.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject impossible Kafka semantic status codes" >&2
+  exit 1
+fi
+grep -Fq "smoke check kafka_status_codes_sane is not true" "$tmp_dir/protocol-gate-kafka-status-bad.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-unexpected-check.log" <<'PY'
 import sys
 from pathlib import Path
@@ -1073,6 +1093,7 @@ require_text Makefile "LOG is required"
 require_text Makefile "capture soak/cleanup evidence"
 require_text Makefile "smoke/overhead/soak/resource/cleanup evidence"
 require_text scripts/protocol-gate-check.py "smoke/overhead/soak/cleanup JSON summaries"
+require_text scripts/protocol-gate-check.py "kafka_status_codes_sane"
 require_text scripts/protocol-gate-check.py "unexpected_edges"
 require_text scripts/protocol-gate-check.py "unexpected_nodes"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"

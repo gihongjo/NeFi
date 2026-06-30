@@ -374,6 +374,8 @@ OPTIONAL_PROTOCOL_SAMPLES = (
     ("cassandra", 4),
 )
 
+MAX_KAFKA_STATUS_CODE = 200
+
 
 def optional_protocol_expectations():
     return {
@@ -621,6 +623,7 @@ def summarize_smoke(last):
             "mysql_latency_ok": bool(last.get("mysql_latency_ok")),
             "kafka_edges": len(last.get("kafka_edges") or []),
             "kafka_latency_ok": bool(last.get("kafka_latency_ok")),
+            "kafka_status_codes_sane": bool(last.get("kafka_status_codes_sane")),
             "amqp_edges": len(last.get("amqp_edges") or []),
             "amqp_detail_ok": bool(last.get("amqp_detail_ok")),
             "nats_edges": len(last.get("nats_edges") or []),
@@ -669,6 +672,7 @@ def summarize_smoke(last):
         "sample_semantic_events": last.get("sample_semantic_events"),
         "sample_protocol_events": last.get("sample_protocol_events"),
         "sample_amqp_events": last.get("sample_amqp_events"),
+        "kafka_status_code_violations": last.get("kafka_status_code_violations"),
         "grpc_latency": last.get("grpc_latency"),
         "grpc_latency_error": last.get("grpc_latency_error"),
         "postgres_latency": last.get("postgres_latency"),
@@ -1148,6 +1152,73 @@ def events_path_fields_clean(events_resp):
     return all(path_fields_clean(event) for event in events if isinstance(event, dict))
 
 
+def is_kafka_event(event):
+    if not isinstance(event, dict):
+        return False
+    if event.get("semantic_protocol") == "kafka":
+        return True
+    try:
+        return int(event.get("protocol")) == 10
+    except (TypeError, ValueError):
+        return False
+
+
+def kafka_status_code_violations(events_resp, limit=5):
+    events = events_resp.get("events") or []
+    violations = []
+    for event in events:
+        if not is_kafka_event(event):
+            continue
+        raw_code = event.get("semantic_status_code")
+        code = None
+        if raw_code is not None:
+            try:
+                code = int(raw_code)
+            except (TypeError, ValueError):
+                violations.append({
+                    "reason": "invalid semantic_status_code",
+                    "semantic_status_code": raw_code,
+                    "event": summarize_event(event),
+                })
+            else:
+                if code < -1 or code > MAX_KAFKA_STATUS_CODE:
+                    violations.append({
+                        "reason": "semantic_status_code out of range",
+                        "semantic_status_code": raw_code,
+                        "event": summarize_event(event),
+                    })
+
+        status = event.get("semantic_status")
+        if isinstance(status, str) and status.startswith("ERROR_"):
+            raw_status_code = status[len("ERROR_"):]
+            try:
+                status_code = int(raw_status_code)
+            except ValueError:
+                violations.append({
+                    "reason": "invalid ERROR_ status",
+                    "semantic_status": status,
+                    "event": summarize_event(event),
+                })
+            else:
+                if status_code < -1 or status_code > MAX_KAFKA_STATUS_CODE:
+                    violations.append({
+                        "reason": "ERROR_ status out of range",
+                        "semantic_status": status,
+                        "event": summarize_event(event),
+                    })
+                if code is not None and status_code != code:
+                    violations.append({
+                        "reason": "semantic status/code mismatch",
+                        "semantic_status": status,
+                        "semantic_status_code": raw_code,
+                        "event": summarize_event(event),
+                    })
+
+        if len(violations) >= limit:
+            break
+    return violations
+
+
 def recv_exact(sock, size, buffered=b""):
     data = b""
     if buffered:
@@ -1307,6 +1378,8 @@ while time.time() < deadline:
     semantic_attrs_clean = events_semantic_attributes_clean(events_resp)
     semantic_fields_clean_result = events_semantic_fields_clean(events_resp)
     path_fields_clean_result = events_path_fields_clean(events_resp)
+    kafka_status_violations = kafka_status_code_violations(events_resp)
+    kafka_status_codes_sane = not kafka_status_violations
     ws_payload_clean, ws_payload_error = websocket_payload_clean()
 
     http_edges = [edge for edge in edges if is_http_edge(edge)]
@@ -1487,6 +1560,8 @@ while time.time() < deadline:
         "events_semantic_attributes_clean": semantic_attrs_clean,
         "events_semantic_fields_clean": semantic_fields_clean_result,
         "events_path_fields_clean": path_fields_clean_result,
+        "kafka_status_codes_sane": kafka_status_codes_sane,
+        "kafka_status_code_violations": kafka_status_violations,
         "websocket_payload_clean": ws_payload_clean,
         "websocket_payload_error": ws_payload_error,
         "unexpected_edges": unexpected_edges[:10],
@@ -1525,6 +1600,7 @@ while time.time() < deadline:
         and semantic_attrs_clean
         and semantic_fields_clean_result
         and path_fields_clean_result
+        and kafka_status_codes_sane
         and ws_payload_clean
         and not unexpected_edges
         and not unexpected_nodes
@@ -1546,7 +1622,7 @@ amqp_expectation = ", AMQP semantic edge and latency detail" if expect_amqp else
 nats_expectation = ", NATS semantic edge and latency detail" if expect_nats else ""
 mongo_expectation = ", MongoDB semantic edge and latency detail" if expect_mongo else ""
 cassandra_expectation = ", Cassandra semantic edge and latency detail" if expect_cassandra else ""
-print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free, path-only, and allowlisted events/websocket messages, and no unexpected namespace endpoints")
+print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free, path-only, Kafka status-code sane, and allowlisted events/websocket messages, and no unexpected namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

@@ -178,6 +178,7 @@ CLEAN_CHECKS = (
     "events_semantic_attributes_clean",
     "events_semantic_fields_clean",
     "events_path_fields_clean",
+    "kafka_status_codes_sane",
     "websocket_payload_clean",
 )
 
