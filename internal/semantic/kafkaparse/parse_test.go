@@ -150,6 +150,30 @@ func flexibleFetchRequest(correlationID int32, topic string) []byte {
 	return kafkaFrame(body)
 }
 
+func flexibleFetchRequestV13(correlationID int32, topicID []byte) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint16(body, uint16(APIFetch))
+	body = binary.BigEndian.AppendUint16(body, 13)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, kafkaCompactNullableString("client-a")...)
+	body = append(body, 0)                                 // request header tagged fields
+	body = binary.BigEndian.AppendUint32(body, 0xffffffff) // replica_id
+	body = binary.BigEndian.AppendUint32(body, 1000)       // max_wait_ms
+	body = binary.BigEndian.AppendUint32(body, 1)          // min_bytes
+	body = binary.BigEndian.AppendUint32(body, 1048576)    // max_bytes
+	body = append(body, 0)                                 // isolation_level
+	body = binary.BigEndian.AppendUint32(body, 0)          // session_id
+	body = binary.BigEndian.AppendUint32(body, 0)          // session_epoch
+	body = append(body, kafkaCompactArrayLen(1)...)
+	body = append(body, topicID...)
+	body = append(body, kafkaCompactArrayLen(0)...) // partitions
+	body = append(body, 0)                          // fetch topic tagged fields
+	body = append(body, kafkaCompactArrayLen(0)...) // forgotten_topics_data
+	body = append(body, kafkaCompactString("")...)  // rack_id
+	body = append(body, 0)                          // request tagged fields
+	return kafkaFrame(body)
+}
+
 func metadataRequest(correlationID int32, topic string) []byte {
 	body := make([]byte, 0, 64)
 	body = binary.BigEndian.AppendUint16(body, uint16(APIMetadata))
@@ -193,6 +217,22 @@ func flexibleFetchResponse(correlationID int32, topic string, errorCode int16) [
 	body = binary.BigEndian.AppendUint32(body, 0) // session_id
 	body = append(body, kafkaCompactArrayLen(1)...)
 	body = append(body, kafkaCompactString(topic)...)
+	body = append(body, kafkaCompactArrayLen(1)...)
+	body = binary.BigEndian.AppendUint32(body, 0) // partition_index
+	body = binary.BigEndian.AppendUint16(body, uint16(errorCode))
+	body = append(body, []byte("record-payload")...)
+	return kafkaFrame(body)
+}
+
+func flexibleFetchResponseV13(correlationID int32, topicID []byte, errorCode int16) []byte {
+	body := make([]byte, 0, 64)
+	body = binary.BigEndian.AppendUint32(body, uint32(correlationID))
+	body = append(body, 0)                        // response header tagged fields
+	body = binary.BigEndian.AppendUint32(body, 0) // throttle_time_ms
+	body = binary.BigEndian.AppendUint16(body, 0) // top-level error_code
+	body = binary.BigEndian.AppendUint32(body, 0) // session_id
+	body = append(body, kafkaCompactArrayLen(1)...)
+	body = append(body, topicID...)
 	body = append(body, kafkaCompactArrayLen(1)...)
 	body = binary.BigEndian.AppendUint32(body, 0) // partition_index
 	body = binary.BigEndian.AppendUint16(body, uint16(errorCode))
@@ -259,6 +299,31 @@ func TestParseFlexibleFetchRequest(t *testing.T) {
 	if msg.APIKey != APIFetch || msg.APIVersion != 12 || msg.CorrelationID != 43 ||
 		msg.Operation != "FETCH" || msg.Resource != "topic:orders.secret-tenant" ||
 		msg.Topic != "orders.secret-tenant" {
+		t.Fatalf("request = %+v", msg)
+	}
+	for _, forbidden := range []string{"record-payload", "client-a"} {
+		if strings.Contains(msg.Resource, forbidden) {
+			t.Fatalf("request resource leaked %q: %q", forbidden, msg.Resource)
+		}
+	}
+}
+
+func TestParseFlexibleFetchRequestV13TopicID(t *testing.T) {
+	topicID := []byte{
+		0x00, 0x11, 0x22, 0x33,
+		0x44, 0x55,
+		0x66, 0x77,
+		0x88, 0x99,
+		0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
+	}
+	msg := ParseRequest(flexibleFetchRequestV13(44, topicID))
+	if msg == nil {
+		t.Fatal("ParseRequest() = nil")
+	}
+	wantTopic := "id:00112233-4455-6677-8899-aabbccddeeff"
+	if msg.APIKey != APIFetch || msg.APIVersion != 13 || msg.CorrelationID != 44 ||
+		msg.Operation != "FETCH" || msg.Resource != "topic:"+wantTopic ||
+		msg.Topic != wantTopic {
 		t.Fatalf("request = %+v", msg)
 	}
 	for _, forbidden := range []string{"record-payload", "client-a"} {
@@ -353,6 +418,30 @@ func TestParseFlexibleFetchResponseError(t *testing.T) {
 	for _, forbidden := range []string{"record-payload", "orders"} {
 		if strings.Contains(msg.Status, forbidden) {
 			t.Fatalf("response status leaked %q: %q", forbidden, msg.Status)
+		}
+	}
+}
+
+func TestParseFlexibleFetchResponseV13TopicID(t *testing.T) {
+	topicID := []byte{
+		0x10, 0x32, 0x54, 0x76,
+		0x98, 0xba,
+		0xdc, 0xfe,
+		0x01, 0x23,
+		0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+	}
+	msg := ParseResponseWithVersion(flexibleFetchResponseV13(79, topicID, 0), APIFetch, 13)
+	if msg == nil {
+		t.Fatal("ParseResponseWithVersion() = nil")
+	}
+	wantTopic := "id:10325476-98ba-dcfe-0123-456789abcdef"
+	if msg.CorrelationID != 79 || msg.Topic != wantTopic ||
+		msg.Status != "OK" || msg.StatusCode != 0 || msg.Error {
+		t.Fatalf("response = %+v", msg)
+	}
+	for _, forbidden := range []string{"record-payload", "client-a"} {
+		if strings.Contains(msg.Topic, forbidden) || strings.Contains(msg.Status, forbidden) {
+			t.Fatalf("response leaked %q: %+v", forbidden, msg)
 		}
 	}
 }

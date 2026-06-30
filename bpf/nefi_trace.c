@@ -638,6 +638,8 @@ static __noinline u8 infer_mysql(const char *buf, u32 count,
 }
 
 // Kafka (Pixie: infer_kafka_message — with conn_state for split reads)
+#define KAFKA_MAX_API_VERSION 16
+
 static __noinline u8 infer_kafka(const char *buf, u32 count,
 				 struct conn_state_t *cs)
 {
@@ -672,7 +674,7 @@ static __noinline u8 infer_kafka(const char *buf, u32 count,
 
 	if (api_key < 0 || api_key > 62)
 		return MSG_UNKNOWN;
-	if (api_ver < 0 || api_ver > 12)
+	if (api_ver < 0 || api_ver > KAFKA_MAX_API_VERSION)
 		return MSG_UNKNOWN;
 	if (corr_id < 0)
 		return MSG_UNKNOWN;

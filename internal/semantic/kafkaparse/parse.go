@@ -11,6 +11,7 @@ const (
 	kafkaFrameHeaderLen = 4
 	kafkaRequestMinLen  = 8
 	kafkaResponseMinLen = 4
+	kafkaTopicIDLen     = 16
 	maxKafkaTopicLen    = 96
 )
 
@@ -262,7 +263,7 @@ func firstFlexibleProduceTopic(frame []byte, off int) (string, bool) {
 
 func firstFetchTopic(apiVersion int16, frame []byte, off int) (string, bool) {
 	if apiVersion >= 12 {
-		return firstFlexibleFetchTopic(frame, off)
+		return firstFlexibleFetchTopic(apiVersion, frame, off)
 	}
 	if off+12 > len(frame) {
 		return "", true
@@ -284,7 +285,7 @@ func firstFetchTopic(apiVersion int16, frame []byte, off int) (string, bool) {
 	return topic, truncated
 }
 
-func firstFlexibleFetchTopic(frame []byte, off int) (string, bool) {
+func firstFlexibleFetchTopic(apiVersion int16, frame []byte, off int) (string, bool) {
 	if off+25 > len(frame) {
 		return "", true
 	}
@@ -295,6 +296,12 @@ func firstFlexibleFetchTopic(frame []byte, off int) (string, bool) {
 	}
 	if topicCount <= 0 {
 		return "", truncated
+	}
+	if apiVersion >= 13 {
+		if off+kafkaTopicIDLen > len(frame) {
+			return "", true
+		}
+		return kafkaTopicIDLabel(frame[off : off+kafkaTopicIDLen]), truncated
 	}
 	topic, _, ok, truncated := readCompactString(frame, off, truncated)
 	if !ok {
@@ -327,7 +334,7 @@ func responseErrorCode(apiKey int16, apiVersion int16, body []byte) (string, int
 		return firstTopicPartitionError(body)
 	case APIFetch:
 		if apiVersion >= 12 {
-			return firstFlexibleFetchError(body)
+			return firstFlexibleFetchError(apiVersion, body)
 		}
 		if apiVersion >= 1 {
 			if len(body) < 4 {
@@ -398,7 +405,7 @@ func firstFlexibleTopicPartitionError(body []byte) (string, int16, bool, bool) {
 	return topic, int16(binary.BigEndian.Uint16(body[off : off+2])), true, truncated
 }
 
-func firstFlexibleFetchError(body []byte) (string, int16, bool, bool) {
+func firstFlexibleFetchError(apiVersion int16, body []byte) (string, int16, bool, bool) {
 	if len(body) < 10 {
 		return "", 0, false, true
 	}
@@ -417,9 +424,18 @@ func firstFlexibleFetchError(body []byte) (string, int16, bool, bool) {
 	if topicCount <= 0 {
 		return "", 0, true, truncated
 	}
-	topic, off, ok, truncated := readCompactString(body, off, truncated)
-	if !ok {
-		return "", 0, false, truncated
+	var topic string
+	if apiVersion >= 13 {
+		if off+kafkaTopicIDLen > len(body) {
+			return "", 0, false, true
+		}
+		topic = kafkaTopicIDLabel(body[off : off+kafkaTopicIDLen])
+		off += kafkaTopicIDLen
+	} else {
+		topic, off, ok, truncated = readCompactString(body, off, truncated)
+		if !ok {
+			return "", 0, false, truncated
+		}
 	}
 	partitionCount, off, ok, truncated := readCompactArrayLength(body, off, truncated)
 	if !ok {
@@ -566,6 +582,13 @@ func kafkaResource(operation string, topic string) string {
 		return "api:unknown"
 	}
 	return "api:" + operation
+}
+
+func kafkaTopicIDLabel(id []byte) string {
+	if len(id) != kafkaTopicIDLen {
+		return ""
+	}
+	return fmt.Sprintf("id:%x-%x-%x-%x-%x", id[0:4], id[4:6], id[6:8], id[8:10], id[10:16])
 }
 
 func sanitizeKafkaTopic(raw []byte) (string, bool) {
