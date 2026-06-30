@@ -38,6 +38,7 @@ typedef short          s16;
 #define EVENT_STAT_SSL_RESERVE_FAILED   5
 #define EVENT_STAT_MAX                  6
 #define PROTOCOL_ENABLE_MASK_KEY        0
+#define MYSQL_DEFAULT_PORT              3306
 
 // ─── Network address structs ────────────────────────────────────
 
@@ -288,6 +289,19 @@ static __always_inline int protocol_pins_connection(u8 protocol)
 	// protocol for the fd. If pinned, a MySQL 8.x auth handshake can lock the
 	// connection as TLS and hide later plaintext COM_QUERY packets.
 	return protocol != PROTO_UNKNOWN && protocol != PROTO_TLS;
+}
+
+static __always_inline int should_fallback_to_mysql_port(u64 enabled_mask,
+							 struct conn_info_t *ci,
+							 u8 protocol)
+{
+	if (!protocol_enabled(enabled_mask, PROTO_MYSQL))
+		return 0;
+	if (protocol != PROTO_UNKNOWN && protocol != PROTO_TLS)
+		return 0;
+	if (!ci)
+		return 0;
+	return ci->remote_port == MYSQL_DEFAULT_PORT;
 }
 
 static __always_inline void capture_iov_args(struct args_t *a, u64 iov_ptr,
@@ -931,6 +945,7 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	}
 
 	struct conn_state_t *cs = bpf_map_lookup_elem(&conn_state, &conn_key);
+	struct conn_info_t *ci = bpf_map_lookup_elem(&conn_info, &conn_key);
 
 	u8 proto;
 	u8 mtype;
@@ -970,6 +985,11 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		bpf_map_delete_elem(&conn_state, &conn_key);
 	}
 
+	if (should_fallback_to_mysql_port(proto_mask, ci, proto)) {
+		proto = PROTO_MYSQL;
+		mtype = MSG_UNKNOWN;
+	}
+
 	if (proto == PROTO_UNKNOWN)
 		return 0;
 	if (!protocol_enabled(proto_mask, proto))
@@ -994,7 +1014,6 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	event->msg_type  = mtype;
 	bpf_get_current_comm(&event->comm, sizeof(event->comm));
 
-	struct conn_info_t *ci = bpf_map_lookup_elem(&conn_info, &conn_key);
 	if (ci) {
 		event->remote_ip   = ci->remote_ip;
 		event->remote_port = ci->remote_port;
