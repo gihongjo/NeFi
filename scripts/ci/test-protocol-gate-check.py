@@ -196,6 +196,23 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     gate.validate_smoke(smoke, spec),
                 )
 
+    def test_status_violation_lists_are_required(self):
+        for protocol, spec in sorted(gate.PROTOCOLS.items()):
+            with self.subTest(protocol=protocol, field="semantic_status_code_violations"):
+                smoke = valid_smoke(spec)
+                smoke.pop("semantic_status_code_violations")
+                self.assertIn(
+                    "smoke semantic_status_code_violations is missing",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="kafka_status_code_violations"):
+                smoke = valid_smoke(spec)
+                smoke["kafka_status_code_violations"] = {}
+                self.assertIn(
+                    "smoke kafka_status_code_violations is not a list",
+                    gate.validate_smoke(smoke, spec),
+                )
+
     def test_resource_thresholds_reject_missing_bool_and_negative_values(self):
         self.assertTrue(gate.has_resource_thresholds(RESOURCE_THRESHOLDS))
         self.assertTrue(gate.has_resource_thresholds({
