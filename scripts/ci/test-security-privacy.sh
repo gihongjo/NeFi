@@ -122,7 +122,7 @@ require_text scripts/k8s-smoke-test.sh "events_semantic_attributes_clean"
 require_text scripts/k8s-smoke-test.sh "events_path_fields_clean"
 require_text scripts/k8s-smoke-test.sh "path_fields_clean"
 require_text scripts/k8s-smoke-test.sh "websocket_payload_clean"
-require_text scripts/k8s-smoke-test.sh "payload-free, path-only, and allowlisted events/websocket messages"
+require_text scripts/k8s-smoke-test.sh "payload-free, path-only, semantic status-code consistent, Kafka status-code sane, and allowlisted events/websocket messages"
 require_text scripts/k8s-smoke-test.sh "websocket event exposed unfiltered HTTP/gRPC path"
 
 echo "[ci] security/privacy Go regression tests"
