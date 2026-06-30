@@ -48,19 +48,61 @@ type Response struct {
 // packets. It never exposes SQL text, statement ids, or bind values.
 func Parse(payload []byte) *Message {
 	body, sequenceID, truncated, ok := packetBody(payload)
-	if !ok || len(body) == 0 {
-		return nil
-	}
-	if sequenceID == 0 {
-		if req := parseRequest(body, truncated); req != nil {
-			return &Message{Request: req}
+	if ok && len(body) > 0 {
+		if sequenceID == 0 {
+			if req := parseRequest(body, truncated); req != nil {
+				return &Message{Request: req}
+			}
+			return nil
 		}
-		return nil
+		if !(truncated && looksLikeBodyOnlyRequest(payload)) {
+			if resp := parseResponse(body, truncated); resp != nil {
+				return &Message{Response: resp}
+			}
+		}
 	}
-	if resp := parseResponse(body, truncated); resp != nil {
-		return &Message{Response: resp}
+
+	// Some client/server implementations split the 4-byte MySQL packet header
+	// and body into separate syscalls. BPF can still infer MySQL from the saved
+	// header, but user space may receive only the body. Treat such candidates as
+	// truncated and parse only metadata-safe command/status fields.
+	if req := parseRequest(payload, true); req != nil {
+		return &Message{Request: req}
+	}
+	if looksLikeBodyOnlyResponse(payload) {
+		if resp := parseResponse(payload, true); resp != nil {
+			return &Message{Response: resp}
+		}
 	}
 	return nil
+}
+
+func looksLikeBodyOnlyRequest(payload []byte) bool {
+	if len(payload) == 0 {
+		return false
+	}
+	switch payload[0] {
+	case mysqlCommandQuery, mysqlCommandStmtPrep, mysqlCommandStmtExec, mysqlCommandStmtClose:
+		return true
+	default:
+		return false
+	}
+}
+
+func looksLikeBodyOnlyResponse(payload []byte) bool {
+	if len(payload) == 0 {
+		return false
+	}
+	switch payload[0] {
+	case mysqlOKPacket:
+		return len(payload) != mysqlHeaderLen
+	case mysqlERRPacket:
+		return len(payload) >= 3
+	case mysqlEOFPacket:
+		return len(payload) >= 9
+	default:
+		return len(payload) < mysqlHeaderLen && validResultsetHeader(payload)
+	}
 }
 
 func packetBody(payload []byte) ([]byte, byte, bool, bool) {

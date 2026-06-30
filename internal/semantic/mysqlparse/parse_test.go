@@ -39,6 +39,21 @@ func TestParseCOMQueryRequest(t *testing.T) {
 	}
 }
 
+func TestParseBodyOnlyCOMQueryRequest(t *testing.T) {
+	body := append([]byte{mysqlCommandQuery}, []byte("SELECT id FROM demo_items WHERE id = 1")...)
+	msg := Parse(body)
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Command != "COM_QUERY" || req.Operation != "SELECT" || req.Table != "demo_items" {
+		t.Fatalf("request = %+v", req)
+	}
+	if !req.Truncated {
+		t.Fatal("Truncated = false, want true for body-only request")
+	}
+}
+
 func TestParseCOMStmtPrepareRequest(t *testing.T) {
 	body := append([]byte{mysqlCommandStmtPrep}, []byte("INSERT INTO accounts VALUES (1, 'secret-token')")...)
 	msg := Parse(mysqlPacket(body))
@@ -131,6 +146,16 @@ func TestParseOKResponse(t *testing.T) {
 	}
 	if msg.Response.HasStatementID {
 		t.Fatalf("HasStatementID = true for generic OK response: %+v", msg.Response)
+	}
+}
+
+func TestParseBodyOnlyOKResponse(t *testing.T) {
+	msg := Parse([]byte{mysqlOKPacket, 0, 0})
+	if msg == nil || msg.Response == nil {
+		t.Fatalf("Parse() = %+v, want response", msg)
+	}
+	if msg.Response.Status != "OK" || msg.Response.Error || !msg.Response.Truncated {
+		t.Fatalf("response = %+v", msg.Response)
 	}
 }
 
