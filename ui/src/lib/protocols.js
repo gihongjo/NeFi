@@ -197,7 +197,18 @@ export function protocolSummaryLabels(protocols) {
         .filter(protocol => protocol !== 'tcp' && SUMMARY_LABELS[protocol]),
     ),
   ];
-  if (summaryProtocols.length > 1) return MIXED_SUMMARY_LABELS;
+  if (summaryProtocols.length > 1) {
+    const summaries = summaryProtocols.map(protocol => SUMMARY_LABELS[protocol]);
+    const signatures = new Set(summaries.map(summary => [
+      summary.count,
+      summary.countTitle,
+      summary.section,
+      summary.truncated,
+      summary.cap,
+    ].join('\x00')));
+    if (signatures.size > 1) return MIXED_SUMMARY_LABELS;
+    return summaries[0];
+  }
   if (summaryProtocols.length === 1) return SUMMARY_LABELS[summaryProtocols[0]];
 
   const protocol = primarySemanticProtocol(protocols);

@@ -306,6 +306,8 @@ assert.equal(protocolSummaryLabels(['amqp']).section, 'Action / Exchange');
 assert.equal(protocolSummaryLabels(['nats']).section, 'Action / Subject');
 assert.equal(protocolSummaryLabels(['mongodb']).count, 'commands');
 assert.equal(protocolSummaryLabels(['cassandra', 'tcp']).cap, 'CQL operation/resource 상세 일부가 cap으로 생략됐습니다.');
+assert.equal(protocolSummaryLabels(['http', 'grpc']).section, 'Method / Path');
+assert.equal(protocolSummaryLabels(['postgresql', 'mysql']).section, 'Operation / Fingerprint');
 assert.equal(protocolSummaryLabels(['http', 'redis']).section, 'Operation / Resource');
 assert.equal(protocolSummaryLabels(['dns', 'kafka', 'tcp']).cap, 'protocol operation/resource 상세 일부가 cap으로 생략됐습니다.');
 
