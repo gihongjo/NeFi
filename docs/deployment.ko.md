@@ -67,7 +67,7 @@ NEFI_SOAK_DURATION_SECONDS=60 make demo-soak
 
 prod 확장 조건:
 
-- `make demo-test`가 HTTP semantic edge, gRPC semantic edge, TCP-only edge, Service backend edge, node/external endpoint edge를 모두 통과한다.
+- `make demo-test`가 HTTP, gRPC, DNS, Redis semantic edge와 TCP-only edge, Service backend edge, node/external endpoint edge를 모두 통과한다.
 - `make demo-overhead`에서 agent 연결 수가 기대값과 일치하고 drop/reserve-failure delta가 0이다.
 - `make demo-soak`가 soak 전후 topology smoke, overhead delta, restart delta를 모두 통과한다.
 - `grpc_uprobe_failed == 0`, `grpc_uprobe_retry_pending == 0`이다.
