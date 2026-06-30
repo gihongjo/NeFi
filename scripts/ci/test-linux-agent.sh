@@ -25,6 +25,7 @@ docker run --rm \
     ./internal/agent/ebpf \
     ./internal/agent/grpc \
     ./internal/agent/k8s \
+    ./internal/model \
     ./internal/server/aggregator \
     ./internal/server/app \
     ./internal/server/connstore \
