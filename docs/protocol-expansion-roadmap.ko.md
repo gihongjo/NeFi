@@ -4,11 +4,12 @@
 
 기준 protocol 목록은 Pixie의 공식 지원 목록을 참고한다: HTTP, HTTP2/gRPC, DNS, Redis, MySQL, PostgreSQL, Kafka, AMQP, NATS, MongoDB, Cassandra. 참고 문서: [Pixie Data Sources](https://docs.px.dev/about-pixie/data-sources/).
 
-이 문서는 2026-06-18 현재 코드 기준의 로드맵이다. 로드맵 최초 기준에서는
-topology 제품 protocol을 `http`, `grpc`, `tcp` 3개로 보았다. BPF protocol
-enum에는 MySQL, CQL, PgSQL, DNS, Redis, NATS, Mongo, Kafka, AMQP 번호가
-이미 있었지만, agent 이벤트 루프와 semantic pipeline에서 제품 기능으로
-안정적으로 쓰는 경로는 HTTP/gRPC 중심이었다.
+이 문서는 2026-06-18의 최초 protocol expansion gap 분석에서 시작했고,
+2026-06-30 선택형 protocol canary 재검증 결과를 반영한다. 로드맵 최초
+기준에서는 topology 제품 protocol을 `http`, `grpc`, `tcp` 3개로 보았다.
+BPF protocol enum에는 MySQL, CQL, PgSQL, DNS, Redis, NATS, Mongo, Kafka,
+AMQP 번호가 이미 있었지만, agent 이벤트 루프와 semantic pipeline에서 제품
+기능으로 안정적으로 쓰는 경로는 HTTP/gRPC 중심이었다.
 
 현재 구현은 DNS/Redis 기본 semantic path와
 SQL/Kafka/AMQP/NATS/MongoDB/Cassandra의 기본 off canary pipeline까지 진행된
