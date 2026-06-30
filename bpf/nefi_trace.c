@@ -900,8 +900,9 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		probe[2] = a->prefix[2];
 		probe[3] = a->prefix[3];
 		u32 body_probe_len = probe_len - 4;
-		body_probe_len &= (PROBE_BUF_SIZE - 1);
-		bpf_probe_read_user(&probe[4], body_probe_len + 1, (void *)a->buf);
+		if (body_probe_len > PROBE_BUF_SIZE - 4)
+			body_probe_len = PROBE_BUF_SIZE - 4;
+		bpf_probe_read_user(&probe[4], body_probe_len, (void *)a->buf);
 	} else {
 		bpf_probe_read_user(probe, probe_len + 1, (void *)a->buf);
 	}
@@ -987,8 +988,9 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 		event->msg[2] = a->prefix[2];
 		event->msg[3] = a->prefix[3];
 		u32 body_copy = copy - 4;
-		body_copy &= (MAX_MSG_SIZE - 1);
-		bpf_probe_read_user(&event->msg[4], body_copy + 1, (void *)a->buf);
+		if (body_copy > MAX_MSG_SIZE - 4)
+			body_copy = MAX_MSG_SIZE - 4;
+		bpf_probe_read_user(&event->msg[4], body_copy, (void *)a->buf);
 	} else {
 		bpf_probe_read_user(&event->msg, copy + 1, (void *)a->buf);
 	}
