@@ -94,6 +94,7 @@ default-off protocol은 agent가 읽은 뒤 버리는 데 그치지 않고 main 
 - 기본 mask는 HTTP, HTTP2, DNS, Redis만 포함한다.
 - SQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL은 각각의 enable flag가 켜진 agent에서만 mask에 포함한다.
 - Go gRPC header protocol과 TLS uprobe protocol은 별도 uprobe 경로이므로 main tracepoint BPF mask에는 포함하지 않는다.
+- agent event loop도 `ProtoTLS`는 TLS uprobe flag가 켜진 경우에만, `ProtoGRPCHeader`는 gRPC uprobe flag가 켜진 경우에만 수용한다.
 - disabled protocol은 protocol-specific inference branch와 ringbuf reserve/submit을 건너뛰어 canary 이전 오버헤드를 낮춘다.
 - 활성화된 opt-in protocol이라도 AMQP Confirm.Select처럼 latency correlation state에만 필요한 frame은 agent 내부에서 소비하고, 구조화 semantic metadata가 만들어진 이벤트만 server 전송 대상으로 삼는다.
 - protocol별 enable 전후 overhead 검증은 `events_read/sent`, `events_filtered`, `bpf_main_events_submitted`, `bpf_main_ringbuf_reserve_failed`, CPU/memory delta를 함께 본다.

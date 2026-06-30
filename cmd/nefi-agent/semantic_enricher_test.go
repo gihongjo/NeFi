@@ -514,8 +514,10 @@ func TestTraceProtocolAllowedOptInGates(t *testing.T) {
 		traceProtocolAllowed(model.ProtoAMQP, disabled) ||
 		traceProtocolAllowed(model.ProtoNATS, disabled) ||
 		traceProtocolAllowed(model.ProtoMongo, disabled) ||
-		traceProtocolAllowed(model.ProtoCQL, disabled) {
-		t.Fatal("opt-in protocols should be disabled by default")
+		traceProtocolAllowed(model.ProtoCQL, disabled) ||
+		traceProtocolAllowed(model.ProtoTLS, disabled) ||
+		traceProtocolAllowed(model.ProtoGRPCHeader, disabled) {
+		t.Fatal("opt-in and uprobe-only protocols should be disabled by default")
 	}
 	sqlEnabled := agentConfig{enableSQLSemantic: true}
 	if !traceProtocolAllowed(model.ProtoPgSQL, sqlEnabled) || !traceProtocolAllowed(model.ProtoMySQL, sqlEnabled) {
@@ -538,6 +540,15 @@ func TestTraceProtocolAllowedOptInGates(t *testing.T) {
 	}
 	if !traceProtocolAllowed(model.ProtoCQL, agentConfig{enableCassandraSemantic: true}) {
 		t.Fatal("Cassandra should be allowed when enableCassandraSemantic is true")
+	}
+	if !traceProtocolAllowed(model.ProtoTLS, agentConfig{enableOpenSSLUprobe: true}) {
+		t.Fatal("TLS should be allowed when OpenSSL uprobes are enabled")
+	}
+	if !traceProtocolAllowed(model.ProtoTLS, agentConfig{dangerouslyEnableGoTLSUprobe: true}) {
+		t.Fatal("TLS should be allowed when Go TLS uprobes are enabled")
+	}
+	if !traceProtocolAllowed(model.ProtoGRPCHeader, agentConfig{enableGRPCUprobe: true}) {
+		t.Fatal("gRPC header events should be allowed when gRPC uprobes are enabled")
 	}
 }
 

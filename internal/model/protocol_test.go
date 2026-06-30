@@ -112,12 +112,12 @@ func TestSemanticProtocolLabel(t *testing.T) {
 
 func TestProtocolAllowedUsesDefaultAndOptInGroups(t *testing.T) {
 	defaults := map[ProtocolEnableGroup]bool{}
-	for _, protocol := range []Protocol{ProtoHTTP, ProtoHTTP2, ProtoDNS, ProtoRedis, ProtoTLS, ProtoGRPCHeader} {
+	for _, protocol := range []Protocol{ProtoHTTP, ProtoHTTP2, ProtoDNS, ProtoRedis} {
 		if !ProtocolAllowed(protocol, defaults) {
 			t.Fatalf("ProtocolAllowed(%s) = false, want true by default", protocol)
 		}
 	}
-	for _, protocol := range []Protocol{ProtoPgSQL, ProtoMySQL, ProtoKafka, ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL} {
+	for _, protocol := range []Protocol{ProtoPgSQL, ProtoMySQL, ProtoKafka, ProtoAMQP, ProtoNATS, ProtoMongo, ProtoCQL, ProtoTLS, ProtoGRPCHeader} {
 		if ProtocolAllowed(protocol, defaults) {
 			t.Fatalf("ProtocolAllowed(%s) = true, want false without opt-in", protocol)
 		}

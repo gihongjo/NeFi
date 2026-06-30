@@ -82,8 +82,8 @@ var protocolRegistry = []ProtocolSpec{
 	{Protocol: ProtoNATS, SemanticLabel: SemanticProtocolNATS, DisplayLabel: "NATS", Category: ProtocolCategoryQueue, MainTracepoint: true, EnableGroup: ProtocolEnableGroupNATS, AttributeKeys: []string{"command", "direction", "subject", "reply_to", "queue", "status", "truncated"}},
 	{Protocol: ProtoMongo, SemanticLabel: SemanticProtocolMongoDB, DisplayLabel: "MONGO", Category: ProtocolCategoryDocument, MainTracepoint: true, EnableGroup: ProtocolEnableGroupMongo, AttributeKeys: []string{"command", "database", "collection", "status", "truncated"}},
 	{Protocol: ProtoCQL, SemanticLabel: SemanticProtocolCassandra, DisplayLabel: "CQL", Category: ProtocolCategoryDatabase, MainTracepoint: true, EnableGroup: ProtocolEnableGroupCassandra, AttributeKeys: []string{"operation", "keyspace", "table", "status", "truncated"}},
-	{Protocol: ProtoTLS, DisplayLabel: "TLS", Category: ProtocolCategoryTLS, DefaultEnabled: true},
-	{Protocol: ProtoGRPCHeader, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC_HDR", Category: ProtocolCategoryGRPC, DefaultEnabled: true},
+	{Protocol: ProtoTLS, DisplayLabel: "TLS", Category: ProtocolCategoryTLS},
+	{Protocol: ProtoGRPCHeader, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC_HDR", Category: ProtocolCategoryGRPC},
 }
 
 var protocolSpecByBPF = func() map[Protocol]ProtocolSpec {

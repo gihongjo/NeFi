@@ -176,6 +176,12 @@ func validateAgentConfig(cfg agentConfig) error {
 }
 
 func traceProtocolAllowed(protocol model.Protocol, cfg agentConfig) bool {
+	switch protocol {
+	case model.ProtoTLS:
+		return cfg.enableOpenSSLUprobe || cfg.dangerouslyEnableGoTLSUprobe
+	case model.ProtoGRPCHeader:
+		return cfg.enableGRPCUprobe
+	}
 	return model.ProtocolAllowed(protocol, enabledProtocolGroups(cfg))
 }
 
