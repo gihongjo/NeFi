@@ -8,6 +8,7 @@ EBPF_GENERATE_IMAGE="${EBPF_GENERATE_IMAGE:-nefi-ebpf-generate:local}"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 mkdir -p "$tmp_dir/gotmp" "$tmp_dir/gocache"
+GO_TEST_PARALLELISM="${GO_TEST_PARALLELISM:-2}"
 
 echo "[ci] building Linux eBPF/Go toolchain image: ${EBPF_GENERATE_IMAGE}"
 docker build --target agent-build-base -f Dockerfile.agent -t "$EBPF_GENERATE_IMAGE" .
@@ -21,6 +22,7 @@ docker run --rm \
   -w /app \
   "$EBPF_GENERATE_IMAGE" \
   go test \
+    -p="$GO_TEST_PARALLELISM" \
     ./cmd/nefi-agent \
     ./internal/agent/ebpf \
     ./internal/agent/grpc \
