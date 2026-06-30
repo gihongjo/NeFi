@@ -396,7 +396,7 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 Kafka, AMQP와 Cassandra CQL demo 주의:
 
 - `make demo-kafka-test`는 frame-aware sink/client로 Produce/FETCH parser와 latency correlation을 빠르게 검증한다.
-- `make demo-kafka-live-test`는 Redpanda broker와 `rpk` produce/consume client 경로에서 실제 broker/client negotiation 뒤에도 Kafka semantic edge와 latency detail이 유지되는지 검증한다.
+- `make demo-kafka-live-test`는 Redpanda broker와 controlled Python Kafka client 경로에서 실제 broker에 대한 Produce/FETCH semantic edge와 latency detail이 유지되는지 검증한다. `rpk`는 topic 생성 init 단계에만 쓰고, steady traffic은 Python client가 같은 socket에서 `sendall`/`recv(4096)`로 만든다.
 - `make demo-amqp-test`는 RabbitMQ endpoint로 confirm-mode publish를 수행해 Basic.Publish/Basic.Ack latency correlation을 검증한다.
 - `make demo-cassandra-test`는 Alpine 기반 CQL sink로 `SELECT`와 prepared `INSERT EXECUTE` request/response correlation, latency, query fingerprint를 검증한다. 실제 Cassandra 서버가 query를 accept했는지는 검증하지 않는다.
 - `make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서 CQL query accept와 latency correlation을 검증한다.

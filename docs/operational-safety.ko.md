@@ -135,9 +135,10 @@ PostgreSQL/MySQL, AMQP, NATS, MongoDB, Cassandra CQL도 같은 패턴의
 통과했다. 다만 기본 SQL demo의 MySQL frame-aware sink보다 비용이 더 들기 때문에
 canary node와 짧은 soak에서 먼저 실행하고, long soak 승격 전에는 drop/reserve
 failure와 restart delta를 다시 확인한다. Kafka 실제 broker/client 검증은
-`demo-kafka-live-*` target을 사용한다. Redpanda broker와 `rpk` client pod의
-resource 사용량은 검증 workload 비용이며, nefi agent/server overhead budget과
-분리해서 본다. live Cassandra 검증은 `demo-cassandra-live-*` target을 사용하며,
+`demo-kafka-live-*` target을 사용한다. Redpanda broker와 controlled Python
+client pod의 resource 사용량은 검증 workload 비용이며, nefi agent/server
+overhead budget과 분리해서 본다. `rpk`는 topic 생성 init 단계 비용으로만 본다.
+live Cassandra 검증은 `demo-cassandra-live-*` target을 사용하며,
 JVM 비용이 크므로 canary node와 짧은 soak에서만 실행한다.
 
 soak가 통과하면 마지막에 structured summary를 출력한다. 이 summary에는

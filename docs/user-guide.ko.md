@@ -281,9 +281,10 @@ canary를 운영 승격 근거로 쓸 때는 같은 image/tag에서
 `make demo-protocol-validate-gated PROTOCOL=mysql-live`가 smoke, overhead,
 짧은 soak, cleanup gate까지 통과해야 한다.
 Kafka 기본 demo는 frame-aware sink/client로 Produce/FETCH parser/topology 경로를
-빠르게 검증하고, `make demo-kafka-live-test`는 Redpanda broker와 `rpk`
-produce/consume client 경로에서 실제 broker/client negotiation 후 Kafka semantic
-edge와 latency detail이 유지되는지 검증한다.
+빠르게 검증하고, `make demo-kafka-live-test`는 Redpanda broker와 controlled
+Python Kafka client 경로에서 실제 broker에 대한 Produce/FETCH semantic edge와
+latency detail이 유지되는지 검증한다. `rpk`는 live topic 생성 init 단계에만
+사용하고, steady traffic은 `recv(4096)` 기반 Python client로 만든다.
 Cassandra 기본 demo는 경량 CQL sink로 parser/topology 경로를 빠르게 검증하고,
 `make demo-cassandra-live-test`는 실제 Cassandra server/client 경로에서 query
 accept와 latency correlation을 검증한다.

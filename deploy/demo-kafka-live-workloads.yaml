@@ -30,7 +30,7 @@ spec:
             - |
               set -eu
               service_host="${KAFKA_LIVE_SERVICE_HOST:-kafka-live}"
-              exec redpanda start \
+              exec rpk redpanda start \
                 --mode=dev-container \
                 --check=false \
                 --kafka-addr=PLAINTEXT://0.0.0.0:9092 \
@@ -86,8 +86,8 @@ spec:
       labels:
         app: kafka-live-trafficgen
     spec:
-      containers:
-        - name: rpk-client
+      initContainers:
+        - name: topic-init
           image: docker.io/redpandadata/redpanda@sha256:218469e5d088757bb2c3ff4c5e272f7eebdc4e94c933e6e15aff10b845cbcd07
           command: ["/bin/sh", "-c"]
           args:
@@ -99,16 +99,173 @@ spec:
                 sleep 2
               done
               rpk topic create "${topic}" -p 1 -r 1 -X brokers="${brokers}" >/dev/null 2>&1 || true
-              count=0
-              while true; do
-                printf 'nefi-kafka-live-%s\n' "${count}" | rpk topic produce "${topic}" -X brokers="${brokers}" >/dev/null
-                rpk topic consume "${topic}" -n 1 -o start -X brokers="${brokers}" >/dev/null
-                count=$((count + 1))
-                if [ "$count" -eq 1 ] || [ $((count % 10)) -eq 0 ]; then
-                  echo "kafka live trafficgen request count=$count"
-                fi
-                sleep 2
-              done
+      containers:
+        - name: kafka-client
+          image: docker.io/library/python@sha256:585f88f854292ed2e4c84b96f7f5a21a20a13cb84efdde7a67639aae93f46206
+          command: ["python", "-u", "-c"]
+          args:
+            - |
+              import os
+              import socket
+              import struct
+              import time
+              import zlib
+
+              API_PRODUCE = 0
+              API_FETCH = 1
+              TOPIC = os.environ.get("KAFKA_LIVE_TOPIC", "nefi-demo")
+
+              def kafka_string(value):
+                  data = value.encode("utf-8")
+                  return struct.pack(">h", len(data)) + data
+
+              def kafka_nullable_string(value):
+                  return kafka_string(value)
+
+              def kafka_bytes(value):
+                  return struct.pack(">i", len(value)) + value
+
+              def kafka_frame(body):
+                  return struct.pack(">i", len(body)) + body
+
+              def kafka_message_set(value):
+                  msg_body = bytearray()
+                  msg_body.extend(struct.pack(">bb", 0, 0))  # magic, attributes
+                  msg_body.extend(struct.pack(">i", -1))  # null key
+                  msg_body.extend(kafka_bytes(value))
+                  crc = zlib.crc32(msg_body) & 0xFFFFFFFF
+                  message = struct.pack(">I", crc) + msg_body
+                  return struct.pack(">qi", 0, len(message)) + message
+
+              def produce_request(correlation_id, value):
+                  body = bytearray()
+                  body.extend(struct.pack(">h", API_PRODUCE))
+                  body.extend(struct.pack(">h", 2))
+                  body.extend(struct.pack(">i", correlation_id))
+                  body.extend(kafka_nullable_string("nefi-live-client"))
+                  body.extend(struct.pack(">h", 1))  # required_acks
+                  body.extend(struct.pack(">i", 5000))  # timeout_ms
+                  body.extend(struct.pack(">i", 1))  # topic_data count
+                  body.extend(kafka_string(TOPIC))
+                  body.extend(struct.pack(">i", 1))  # partition_data count
+                  body.extend(struct.pack(">i", 0))  # partition
+                  body.extend(kafka_bytes(kafka_message_set(value)))
+                  return kafka_frame(body)
+
+              def fetch_request(correlation_id):
+                  body = bytearray()
+                  body.extend(struct.pack(">h", API_FETCH))
+                  body.extend(struct.pack(">h", 4))  # Redpanda-supported Fetch API version
+                  body.extend(struct.pack(">i", correlation_id))
+                  body.extend(kafka_nullable_string("nefi-live-client"))
+                  body.extend(struct.pack(">i", -1))  # replica_id
+                  body.extend(struct.pack(">i", 1000))  # max_wait_ms
+                  body.extend(struct.pack(">i", 1))  # min_bytes
+                  body.extend(struct.pack(">i", 1048576))  # max_bytes
+                  body.extend(struct.pack(">b", 0))  # isolation_level
+                  body.extend(struct.pack(">i", 1))  # topics count
+                  body.extend(kafka_string(TOPIC))
+                  body.extend(struct.pack(">i", 1))  # partitions count
+                  body.extend(struct.pack(">i", 0))  # partition
+                  body.extend(struct.pack(">q", 0))  # fetch_offset
+                  body.extend(struct.pack(">i", 1048576))  # max_bytes
+                  return kafka_frame(body)
+
+              def read_i16(buf, off):
+                  if off + 2 > len(buf):
+                      raise RuntimeError("short Kafka int16")
+                  return struct.unpack(">h", buf[off:off + 2])[0], off + 2
+
+              def read_i32(buf, off):
+                  if off + 4 > len(buf):
+                      raise RuntimeError("short Kafka int32")
+                  return struct.unpack(">i", buf[off:off + 4])[0], off + 4
+
+              def read_string(buf, off):
+                  n, off = read_i16(buf, off)
+                  if n < 0 or off + n > len(buf):
+                      raise RuntimeError("invalid Kafka string")
+                  return buf[off:off + n].decode("utf-8", "replace"), off + n
+
+              def first_partition_error(frame, api_key):
+                  body = frame[4:]
+                  correlation_id, off = read_i32(body, 0)
+                  if api_key == API_FETCH:
+                      _throttle_ms, off = read_i32(body, off)
+                  topic_count, off = read_i32(body, off)
+                  if topic_count <= 0:
+                      raise RuntimeError(f"Kafka response {correlation_id} has no topics")
+                  _topic, off = read_string(body, off)
+                  partition_count, off = read_i32(body, off)
+                  if partition_count <= 0:
+                      raise RuntimeError(f"Kafka response {correlation_id} has no partitions")
+                  _partition, off = read_i32(body, off)
+                  error_code, _off = read_i16(body, off)
+                  return error_code
+
+              class KafkaLiveConn:
+                  def __init__(self):
+                      host = os.environ.get("KAFKA_LIVE_SERVICE_HOST", "kafka-live")
+                      port = int(os.environ.get("KAFKA_LIVE_SERVICE_PORT_KAFKA", os.environ.get("KAFKA_LIVE_SERVICE_PORT", "9092")))
+                      self.sock = socket.create_connection((host, port), timeout=5)
+                      self.sock.settimeout(5)
+                      self.buf = bytearray()
+                      self.correlation_id = 1
+
+                  def close(self):
+                      self.sock.close()
+
+                  def recv_more(self):
+                      chunk = self.sock.recv(4096)
+                      if not chunk:
+                          raise RuntimeError("Kafka live broker closed connection")
+                      self.buf.extend(chunk)
+
+                  def recv_frame(self):
+                      while len(self.buf) < 4:
+                          self.recv_more()
+                      frame_len = struct.unpack(">i", self.buf[:4])[0]
+                      if frame_len <= 0 or frame_len > 1000000:
+                          raise RuntimeError(f"invalid Kafka live frame length: {frame_len}")
+                      need = 4 + frame_len
+                      while len(self.buf) < need:
+                          self.recv_more()
+                      frame = bytes(self.buf[:need])
+                      del self.buf[:need]
+                      return frame
+
+                  def next_correlation_id(self):
+                      value = self.correlation_id
+                      self.correlation_id += 1
+                      return value
+
+                  def call(self, api_key, frame):
+                      self.sock.sendall(frame)
+                      response = self.recv_frame()
+                      error_code = first_partition_error(response, api_key)
+                      if error_code != 0:
+                          raise RuntimeError(f"Kafka live api={api_key} error_code={error_code}")
+                      return response
+
+              successes = 0
+              while True:
+                  conn = None
+                  try:
+                      conn = KafkaLiveConn()
+                      while True:
+                          value = f"nefi-kafka-live-{successes}".encode("utf-8")
+                          conn.call(API_PRODUCE, produce_request(conn.next_correlation_id(), value))
+                          conn.call(API_FETCH, fetch_request(conn.next_correlation_id()))
+                          successes += 1
+                          if successes == 1 or successes % 10 == 0:
+                              print(f"kafka live trafficgen request count={successes}", flush=True)
+                          time.sleep(2)
+                  except Exception as exc:
+                      print(f"kafka live trafficgen error: {exc}", flush=True)
+                      time.sleep(1)
+                  finally:
+                      if conn is not None:
+                          conn.close()
           resources:
             requests:
               cpu: 10m

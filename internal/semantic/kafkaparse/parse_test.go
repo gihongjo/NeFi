@@ -397,6 +397,12 @@ func TestParseFlexibleProduceResponseError(t *testing.T) {
 	}
 }
 
+func TestParseResponseRejectsImpossibleKafkaErrorCode(t *testing.T) {
+	if msg := ParseResponse(produceResponse(77, "orders", 26925), APIProduce); msg != nil {
+		t.Fatalf("ParseResponse() = %+v, want nil", msg)
+	}
+}
+
 func TestParseFetchResponseOK(t *testing.T) {
 	msg := ParseResponseWithVersion(fetchResponse(78, "orders", 0), APIFetch, 2)
 	if msg == nil {

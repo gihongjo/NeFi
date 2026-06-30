@@ -98,15 +98,15 @@ production build를 고정한다. 실제 screenshot review를 대체하지는 �
 경로는 smoke, overhead, 60초 short soak, cleanup summary, CPU/memory budget,
 agent BPF protocol filter 원복을 한 번에 확인한다. 아래 `Smoke target`은 문제
 분리를 위한 개별 검증 target이며, 현재 클러스터 기준 gated evidence는
-2026-07-01 기준 SQL, MySQL live, Kafka, AMQP, NATS, MongoDB, Cassandra CQL,
-Cassandra live에서 통과했다.
+2026-07-01 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB,
+Cassandra CQL, Cassandra live에서 통과했다.
 
 | Protocol | Enable flag | Demo target | Smoke target | Matrix 기대값 |
 | --- | --- | --- | --- | --- |
 | PostgreSQL/MySQL | `enable_sql_semantic=true` | `make demo-sql-up` | `make demo-sql-test` | `TM-SQL-WORKLOAD`, `protocols[]`에 `postgresql`/`mysql`, query fingerprint/table summary, SQL 원문 미노출. `PROTOCOL=sql` gated 검증에서 PostgreSQL live DB와 MySQL frame-aware sink의 smoke/overhead/60초 short soak/cleanup이 통과해야 한다. |
 | MySQL live server/client canary | `enable_sql_semantic=true` | `make demo-mysql-live-up` | `make demo-mysql-live-test` | 실제 MySQL 8.x server/client 경로에서 `TM-SQL-WORKLOAD`, `protocols[]`에 `mysql`, command/query fingerprint/table summary, SQL 원문 미노출을 검증한다. `PROTOCOL=mysql-live` gated 검증은 MySQL CLI COM_QUERY NUL-prefix parser fallback과 live workload cleanup까지 포함한다. |
 | Kafka | `enable_kafka_semantic=true` | `make demo-kafka-up` | `make demo-kafka-test` | `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce/FETCH topic summary와 producer/consumer direction, payload/key/value 미노출. `PROTOCOL=kafka` gated 검증에서 frame-aware broker sink/producer-consumer trafficgen smoke/overhead/60초 short soak/cleanup이 통과해야 한다. |
-| Kafka live broker/client canary | `enable_kafka_semantic=true` | `make demo-kafka-live-up` | `make demo-kafka-live-test` | Redpanda broker와 `rpk` produce/consume client 경로에서 `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce/FETCH topic 또는 topic id summary, producer/consumer direction, payload/key/value 미노출을 검증한다. `PROTOCOL=kafka-live` gated 검증은 실제 broker/client workload cleanup까지 포함한다. |
+| Kafka live broker/client canary | `enable_kafka_semantic=true` | `make demo-kafka-live-up` | `make demo-kafka-live-test` | Redpanda broker와 controlled Python Kafka client 경로에서 `TM-KAFKA-WORKLOAD`, `protocols[]`에 `kafka`, Produce/FETCH topic 또는 topic id summary, producer/consumer direction, payload/key/value 미노출을 검증한다. `rpk`는 topic 생성 init에만 사용한다. `PROTOCOL=kafka-live` gated 검증은 실제 broker/client workload cleanup까지 포함한다. |
 | AMQP | `enable_amqp_semantic=true` | `make demo-amqp-up` | `make demo-amqp-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `amqp`, Basic.Publish routing summary와 producer direction, Basic.Deliver consumer metadata 단위 검증, Basic.Return/Close error status, confirm-mode Ack/Nack latency, body/header/reply-text 미노출. `PROTOCOL=amqp` gated 검증에서 RabbitMQ live buffered-read trafficgen 경로가 통과해야 한다. |
 | NATS | `enable_nats_semantic=true` | `make demo-nats-up` | `make demo-nats-test` | `TM-MESSAGING-WORKLOAD`, `protocols[]`에 `nats`, request subject/reply-to/status summary와 latency, PUB/REQUEST producer direction, SUB/MSG consumer direction, body 미노출. `PROTOCOL=nats` gated 검증에서 buffered-read request-reply trafficgen 경로가 통과해야 한다. |
 | MongoDB | `enable_mongo_semantic=true` | `make demo-mongo-up` | `make demo-mongo-test` | `TM-DOCUMENT-CQL-WORKLOAD`, `protocols[]`에 `mongodb`, command/database/collection/status/latency summary, document/filter 미노출. `PROTOCOL=mongo` gated 검증에서 buffered-read raw OP_MSG trafficgen smoke/overhead/60초 short soak/cleanup이 통과해야 한다. |

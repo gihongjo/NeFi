@@ -13,6 +13,7 @@ const (
 	kafkaResponseMinLen = 4
 	kafkaTopicIDLen     = 16
 	maxKafkaTopicLen    = 96
+	maxKafkaErrorCode   = 200
 )
 
 const (
@@ -137,6 +138,9 @@ func ParseResponseWithVersion(payload []byte, apiKey int16, apiVersion int16) *R
 	if !found {
 		return nil
 	}
+	if !validKafkaErrorCode(statusCode) {
+		return nil
+	}
 	status := "OK"
 	isError := false
 	if found && statusCode != 0 {
@@ -151,6 +155,10 @@ func ParseResponseWithVersion(payload []byte, apiKey int16, apiVersion int16) *R
 		Error:         isError,
 		Truncated:     truncated,
 	}
+}
+
+func validKafkaErrorCode(code int16) bool {
+	return code >= -1 && code <= maxKafkaErrorCode
 }
 
 func requestHeaderFlexible(apiKey int16, apiVersion int16) bool {
