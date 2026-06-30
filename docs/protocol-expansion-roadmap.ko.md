@@ -407,7 +407,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 - server test: generic semantic aggregation, latency summary, protocol/operation/resource cap.
 - UI test: protocol badge/filter/detail panel, truncation 표시.
 - Kubernetes smoke: 기본 protocol은 `make demo-test`, 선택형 protocol은 `make demo-<protocol>-test`; payload-free/API-WebSocket semantic attribute allowlist 확인 후 `make demo-overhead` 또는 protocol별 `*-overhead`, short soak를 실행.
-- 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory를 비교하고, overhead summary의 `protocol` field가 검증 대상과 일치하는지 확인한다.
+- 운영 검증: enable 전후 `events_read/sent`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory를 비교하고, overhead summary의 `protocol` field가 검증 대상과 일치하는지 확인한다. soak summary의 `overhead.resource_thresholds`가 비어 있지 않으면 해당 run을 resource budget gate evidence로 사용할 수 있다.
 - system/CNI namespace exclusion 유지 확인.
 
 ## 완료 기준

@@ -638,9 +638,19 @@ require_invalid_output_mode \
   "NEFI_SOAK_OVERHEAD_PROTOCOL must be a safe label" \
   env NEFI_SOAK_OVERHEAD_PROTOCOL='bad/protocol' scripts/k8s-soak-test.sh
 
+require_invalid_output_mode \
+  soak-overhead-resource-threshold \
+  "NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB must be a non-negative number" \
+  env NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=bad scripts/k8s-soak-test.sh
+
 echo "[ci] soak script forwards protocol overhead context"
 require_text scripts/k8s-soak-test.sh 'NEFI_SOAK_OVERHEAD_PROTOCOL'
 require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL"'
+require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$MAX_AGENT_CPU_MILLICORES"'
+require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB="$MAX_AGENT_MEMORY_MIB"'
+require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES="$MAX_SERVER_CPU_MILLICORES"'
+require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB="$MAX_SERVER_MEMORY_MIB"'
+require_text scripts/k8s-soak-test.sh '"resource_thresholds"'
 require_text scripts/k8s-soak-test.sh 'print_soak_summary'
 require_text scripts/k8s-soak-test.sh '"protocol": sys.argv[9]'
 require_text scripts/k8s-soak-test.sh '"restart_check"'
