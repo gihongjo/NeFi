@@ -86,7 +86,7 @@ protocol별 분산 상수를 줄이기 위해 registry를 둔다.
 | attribute allowlist | latency/detail UI에 표시할 protocol-specific metadata key |
 | default enable | 기본 on/off, canary flag, 운영 승격 조건 |
 
-현재 Go 경로는 `internal/model/protocol.go`의 protocol registry가 BPF protocol id, API semantic label, display label, category, main tracepoint 여부, default enable 상태, opt-in group, parser package, redaction policy, protocol attribute allowlist, edge별 protocol/operation/resource key cap을 관리한다. edge cap 기본값은 `model.SemanticOperationResourceKeyLimit`이며, aggregator는 이 registry 정책을 참조한다. agent의 user-space protocol filter와 BPF `protocol_enable_mask`, server topology protocol order, latency detail attribute allowlist는 이 registry를 기준으로 맞춘다. UI의 `ui/src/lib/protocols.js`도 같은 label/order, attribute allowlist, operation/resource key cap 상수를 유지해야 하며, `scripts/ci/test-protocol-registry-drift.sh`가 Go/JS protocol filter drift, registry/UI protocol attribute allowlist drift, key cap drift를 CI에서 비교한다. Parser package와 redaction policy는 `internal/model` registry 테스트로 고정한다.
+현재 Go 경로는 `internal/model/protocol.go`의 protocol registry가 BPF protocol id, API semantic label, display label, category, main tracepoint 여부, default enable 상태, opt-in group, parser package, redaction policy, protocol attribute allowlist, edge별 protocol/operation/resource key cap을 관리한다. edge cap 기본값은 `model.SemanticOperationResourceKeyLimit`이며, aggregator는 이 registry 정책을 참조한다. agent의 user-space protocol filter와 BPF `protocol_enable_mask`, server topology protocol order, latency detail attribute allowlist는 이 registry를 기준으로 맞춘다. UI의 `ui/src/lib/protocols.js`도 같은 label/order, attribute allowlist, operation/resource key cap 상수를 유지해야 하며, `scripts/ci/test-protocol-registry-drift.sh` 또는 `make ci-protocol-registry-drift`가 Go/JS protocol filter drift, registry/UI protocol attribute allowlist drift, key cap drift를 CI에서 비교한다. Parser package와 redaction policy는 `internal/model` registry 테스트로 고정한다.
 
 ### BPF protocol gate
 
@@ -444,7 +444,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 
 공통 검증:
 
-- 빠른 host-safe protocol semantic 회귀: `make ci-protocol-semantics`. Linux agent semantic enricher 실행 검증은 `make ci-linux-agent`로 확인한다.
+- 빠른 host-safe protocol semantic 회귀: registry/UI drift만 볼 때는 `make ci-protocol-registry-drift`, parser와 server/agent semantic 경로까지 함께 볼 때는 `make ci-protocol-semantics`를 사용한다. Linux agent semantic enricher 실행 검증은 `make ci-linux-agent`로 확인한다.
 - protocol 승격 evidence gate 회귀: `scripts/ci/test-protocol-gate-check.py`와 `make ci-k8s-check-scripts`로 protocol alias별 smoke/overhead/soak/cleanup mapping, resource threshold, cleanup BPF filter, 공통 semantic status/code consistency gate, Kafka status sanity gate를 확인한다.
 - parser unit test: 정상 frame, truncated frame, malformed payload, redaction.
 - HTTP/gRPC parser unit test: query string 미노출, path cap, malformed path 무시.
