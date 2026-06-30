@@ -69,27 +69,28 @@
 
 ## Live Cluster 상태
 
-현재 live cluster image:
+현재 live cluster image (2026-07-01 KST `kubectl -n nefi get deploy/ds`
+확인 기준):
 
 ```text
-nefi-server: ghcr.io/gihongjo/nefi-server:external-edge-20260611235528-8388e75
-nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d90bfe
+nefi-server: ghcr.io/gihongjo/nefi-server:protocol-20260618-653a21046933
+nefi-agent:  ghcr.io/gihongjo/nefi-agent:protocol-20260630-3fc2344
 ```
 
 현재 manifest pin:
 
 ```text
-nefi-server: ghcr.io/gihongjo/nefi-server:topology-summary-20260611231800-309efee
-nefi-agent:  ghcr.io/gihongjo/nefi-agent:grpc-attach-telemetry-20260611220500-0d90bfe
+nefi-server: ghcr.io/gihongjo/nefi-server:mvp-20260612124348-80c74da
+nefi-agent:  ghcr.io/gihongjo/nefi-agent:mvp-20260612124348-80c74da
 ```
 
 차이:
 
-- server live image가 manifest pin보다 최신이다.
-- release cut 전에는 현재 commit 기준 server/agent release image를 build/push하고 manifest pin을 그 image tag로 갱신해야 한다.
-- `make release-status RELEASE_VERSION=... AGENT_IMAGE=... SERVER_IMAGE=...`가 image source lineage를 통과한 뒤에도, release cut 전에는 manifest/live image가 아직 release candidate와 다르다는 blocker가 남는 것이 정상이다.
-- 이 상태에서 기대되는 ready 필드는 `source_lineage_ready: yes`, `manifest_alignment_ready: no`, `live_alignment_ready: no`다.
-- 2026-06-11T23:59:27Z 기준 `make release-gate RELEASE_VERSION=v0.1.0-mvp.1 ...`는 registry image 존재, manifest 재현성, rollout status까지 통과한 뒤 `live server image mismatch`에서 의도대로 실패했다.
+- live server/agent image는 protocol 확장 canary 검증에 쓰인 image이며 manifest pin보다 최신이다.
+- live server와 live agent의 source sha가 서로 다르므로 이 조합 자체는 release 후보 쌍이 아니다.
+- release cut 전에는 같은 checkout 기준 server/agent release image를 build/push하고 manifest pin을 그 image tag로 갱신해야 한다.
+- 현재 live image를 expected image로 넣은 `make release-status RELEASE_VERSION=v0.1.0-mvp.1 ...`는 `live_alignment_ready: yes`를 보고하지만 `source_lineage_ready: no`, `manifest_alignment_ready: no`, `local_release_status_ready: no`를 보고한다.
+- 이 상태의 주요 blocker는 agent/server image source sha 불일치, expected image source commit 미확인, prod manifest image 불일치다.
 
 ## 남은 Release 작업
 
