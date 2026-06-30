@@ -11,6 +11,16 @@ export GOTMPDIR="${GOTMPDIR:-$tmp_dir/gotmp}"
 export GOCACHE="${GOCACHE:-$tmp_dir/gocache}"
 GO_TEST_PARALLELISM="${GO_TEST_PARALLELISM:-2}"
 
+require_text() {
+  local file="$1"
+  local expected="$2"
+
+  if ! grep -Fq "$expected" "$file"; then
+    echo "[ci] expected ${file} to contain: ${expected}" >&2
+    exit 1
+  fi
+}
+
 echo "[ci] protocol registry drift"
 scripts/ci/test-protocol-registry-drift.sh
 
@@ -48,6 +58,14 @@ if missing:
         + ", ".join(repr(text) for text in missing)
     )
 PY
+
+echo "[ci] protocol semantic coverage guards"
+require_text internal/server/aggregator/aggregator_test.go "TestAggregator_EndpointStatsIncludeProtocolInKey"
+require_text internal/server/aggregator/aggregator_test.go "TestAggregator_EdgeMethodKeysIncludeProtocol"
+require_text internal/server/api/handler_test.go "TestGetStats_EndpointStatsIncludeProtocol"
+require_text internal/server/api/handler_test.go "TestGetEdgeLatencyIncludesExpandedGenericProtocols"
+require_text internal/server/api/handler_test.go "TestGetEdgeLatencyFiltersByProtocol"
+require_text internal/server/hub/hub_test.go "TestMarshalStatsPreservesProtocolSeparatedEndpointStats"
 
 echo "[ci] protocol semantic Go regression tests"
 go test -p="$GO_TEST_PARALLELISM" \
