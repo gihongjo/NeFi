@@ -123,6 +123,16 @@ func TestParseExecuteRequest(t *testing.T) {
 	}
 }
 
+func TestParseRequestResponseEntryPointsDisambiguateEFrames(t *testing.T) {
+	payload := pgMessage('E', pgExecuteBody("portal-secret-name"))
+	if req := ParseRequest(payload); req == nil || req.Command != "EXECUTE" {
+		t.Fatalf("ParseRequest() = %+v, want EXECUTE request", req)
+	}
+	if resp := ParseResponse(payload); resp != nil {
+		t.Fatalf("ParseResponse(execute-shaped E frame) = %+v, want nil", resp)
+	}
+}
+
 func TestParseCommandCompleteResponse(t *testing.T) {
 	msg := Parse(pgMessage('C', []byte("SELECT 1\x00")))
 	if msg == nil || msg.Response == nil {

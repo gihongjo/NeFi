@@ -716,7 +716,7 @@ func (e *semanticEnricher) redisHasPendingOppositeDirection(key semanticConnKey,
 }
 
 func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
-	parsed := pgsqlparse.Parse(ev.Payload())
+	parsed := parsePostgreSQLEvent(ev)
 	if parsed == nil {
 		return agentgrpc.EventMetadata{}
 	}
@@ -781,6 +781,23 @@ func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string)
 		e.rememberPostgreSQLStatement(key, entry.statementKey, entry)
 	}
 	return sqlResponseMetadata(entry, parsed.Response.Status, parsed.Response.StatusCode, parsed.Response.Error, parsed.Response.Truncated, ev.TimestampNs)
+}
+
+func parsePostgreSQLEvent(ev *model.DataEvent) *pgsqlparse.Message {
+	switch ev.MsgType {
+	case model.MsgRequest:
+		if req := pgsqlparse.ParseRequest(ev.Payload()); req != nil {
+			return &pgsqlparse.Message{Request: req}
+		}
+		return nil
+	case model.MsgResponse:
+		if resp := pgsqlparse.ParseResponse(ev.Payload()); resp != nil {
+			return &pgsqlparse.Message{Response: resp}
+		}
+		return nil
+	default:
+		return pgsqlparse.Parse(ev.Payload())
+	}
 }
 
 func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {

@@ -1643,6 +1643,29 @@ func TestSemanticEnricherPostgreSQLSameDirectionResponseDoesNotPopRequest(t *tes
 	}
 }
 
+func TestSemanticEnricherPostgreSQLMsgResponseDoesNotCreateExecuteRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "postgres-client-abc12-def34"
+
+	resp := dataEventWithPayload(
+		model.ProtoPgSQL,
+		608,
+		39,
+		4_000,
+		pgSemanticMessage('E', pgSemanticExecuteBody("portal-secret-name")),
+	)
+	resp.MsgType = model.MsgResponse
+	resp.Direction = 1
+	md := enricher.enrich(resp, pod)
+	if md.SemanticProtocol != "" || md.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("response-shaped execute metadata = %+v, want empty", md)
+	}
+	key := semanticSQLKey{podName: pod, pid: 608, fd: 39, protocol: model.ProtoPgSQL}
+	if pending := len(enricher.sqlCache[key]); pending != 0 {
+		t.Fatalf("pending postgres requests = %d, want 0", pending)
+	}
+}
+
 func TestSemanticEnricherPostgreSQLErrorResponse(t *testing.T) {
 	enricher := newSemanticEnricher()
 

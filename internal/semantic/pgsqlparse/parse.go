@@ -43,13 +43,23 @@ func Parse(payload []byte) *Message {
 	if len(payload) < pgMessageHeaderLen {
 		return nil
 	}
-	if req := parseRequest(payload); req != nil {
+	if req := ParseRequest(payload); req != nil {
 		return &Message{Request: req}
 	}
-	if resp := parseResponse(payload); resp != nil {
+	if resp := ParseResponse(payload); resp != nil {
 		return &Message{Response: resp}
 	}
 	return nil
+}
+
+// ParseRequest returns PostgreSQL frontend request metadata only.
+func ParseRequest(payload []byte) *Request {
+	return parseRequest(payload)
+}
+
+// ParseResponse returns PostgreSQL backend response metadata only.
+func ParseResponse(payload []byte) *Response {
+	return parseResponse(payload)
 }
 
 func parseRequest(payload []byte) *Request {
