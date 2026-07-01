@@ -1100,6 +1100,72 @@ func TestSemanticEnricherRedisSkipsAmbiguousArrayWithoutPoppingPending(t *testin
 	}
 }
 
+func TestSemanticEnricherRedisArrayResponseThatLooksLikeCommand(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "redis-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoRedis,
+		505,
+		26,
+		1_000,
+		[]byte("*2\r\n$4\r\nMGET\r\n$9\r\nnefi-demo\r\n"),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		reqMD.SemanticOperation != "MGET" ||
+		reqMD.SemanticResource != "keys:1" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoRedis,
+		505,
+		26,
+		4_000,
+		[]byte("*2\r\n$3\r\nGET\r\n$18\r\nsecret-token-value\r\n"),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		respMD.SemanticOperation != "MGET" ||
+		respMD.SemanticResource != "keys:1" ||
+		respMD.SemanticStatus != "ARRAY" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		!respMD.SemanticTruncated {
+		t.Fatalf("array response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 3_000 {
+		t.Fatalf("LatencyNs = %d, want 3000", respMD.LatencyNs)
+	}
+	for _, forbidden := range []string{"secret", "token", "value", "GET"} {
+		if strings.Contains(respMD.SemanticResource, forbidden) {
+			t.Fatalf("response resource leaked %q: %q", forbidden, respMD.SemanticResource)
+		}
+	}
+	if respMD.SemanticAttributes["command"] != "MGET" ||
+		respMD.SemanticAttributes["key_shape"] != "keys:1" ||
+		respMD.SemanticAttributes["status"] != "ARRAY" ||
+		respMD.SemanticAttributes["truncated"] != "true" {
+		t.Fatalf("response attributes = %+v", respMD.SemanticAttributes)
+	}
+
+	final := dataEventWithPayload(
+		model.ProtoRedis,
+		505,
+		26,
+		5_000,
+		[]byte("+OK\r\n"),
+	)
+	final.Direction = 1
+	finalMD := enricher.enrich(final, pod)
+	if finalMD.SemanticProtocol != "" || finalMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("final metadata = %+v, want empty after array response consumed pending request", finalMD)
+	}
+}
+
 func TestSemanticEnricherRedisMonitorIsIgnored(t *testing.T) {
 	enricher := newSemanticEnricher()
 

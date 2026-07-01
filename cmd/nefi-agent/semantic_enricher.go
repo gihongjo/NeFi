@@ -97,6 +97,7 @@ type semanticRedisEntry struct {
 	keyCount  int
 	truncated bool
 	timestamp uint64
+	direction uint8
 	expiresAt time.Time
 }
 
@@ -570,12 +571,20 @@ func (e *semanticEnricher) enrichRedis(ev *model.DataEvent, podName string) agen
 
 	key := semanticConnKey{podName: podName, pid: ev.PID, fd: ev.FD}
 	if parsed.Request != nil {
+		if e.redisHasPendingOppositeDirection(key, ev.Direction) {
+			entry, ok := e.popRedis(key)
+			if !ok {
+				return agentgrpc.EventMetadata{}
+			}
+			return redisResponseMetadata(entry, &redisparse.Response{Status: "ARRAY", Truncated: true}, ev.TimestampNs)
+		}
 		e.pushRedis(key, semanticRedisEntry{
 			operation: parsed.Request.Command,
 			resource:  parsed.Request.Resource,
 			keyCount:  parsed.Request.KeyCount,
 			truncated: parsed.Request.Truncated,
 			timestamp: ev.TimestampNs,
+			direction: ev.Direction,
 			expiresAt: time.Now().Add(semanticCacheTTL),
 		})
 		return agentgrpc.EventMetadata{
@@ -595,24 +604,32 @@ func (e *semanticEnricher) enrichRedis(ev *model.DataEvent, podName string) agen
 		return agentgrpc.EventMetadata{}
 	}
 
+	return redisResponseMetadata(entry, parsed.Response, ev.TimestampNs)
+}
+
+func redisResponseMetadata(entry semanticRedisEntry, resp *redisparse.Response, responseTs uint64) agentgrpc.EventMetadata {
 	result := model.SemanticResultSuccess
 	statusCode := int32(0)
-	if parsed.Response.Error {
+	status := ""
+	if resp != nil && resp.Error {
 		result = model.SemanticResultError
 		statusCode = 1
+	}
+	if resp != nil {
+		status = resp.Status
 	}
 	md := agentgrpc.EventMetadata{
 		SemanticProtocol:   model.SemanticProtocolRedis,
 		SemanticOperation:  entry.operation,
 		SemanticResource:   entry.resource,
 		SemanticStatusCode: statusCode,
-		SemanticStatus:     parsed.Response.Status,
+		SemanticStatus:     status,
 		SemanticResult:     result,
-		SemanticAttributes: redisResponseAttributes(entry, parsed.Response),
-		SemanticTruncated:  entry.truncated || parsed.Response.Truncated,
+		SemanticAttributes: redisResponseAttributes(entry, resp),
+		SemanticTruncated:  entry.truncated || (resp != nil && resp.Truncated),
 	}
-	if entry.timestamp > 0 && ev.TimestampNs >= entry.timestamp {
-		md.LatencyNs = ev.TimestampNs - entry.timestamp
+	if entry.timestamp > 0 && responseTs >= entry.timestamp {
+		md.LatencyNs = responseTs - entry.timestamp
 	}
 	return md
 }
@@ -685,6 +702,11 @@ func (e *semanticEnricher) popRedis(key semanticConnKey) (semanticRedisEntry, bo
 		e.redisCache[key] = pending
 	}
 	return entry, true
+}
+
+func (e *semanticEnricher) redisHasPendingOppositeDirection(key semanticConnKey, direction uint8) bool {
+	pending := e.redisCache[key]
+	return len(pending) > 0 && pending[0].direction != direction
 }
 
 func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
