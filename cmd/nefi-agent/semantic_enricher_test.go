@@ -2994,6 +2994,25 @@ func TestSemanticEnricherNATSSkipsUnmatchedReplyMessage(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherNATSSkipsBodyFragmentBeforeProtocolLikeLine(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	ev := dataEventWithPayload(
+		model.ProtoNATS,
+		644,
+		75,
+		20_000,
+		[]byte("secret-body-fragment\r\nPUB tenant.orders 14\r\nsecret-payload\r\n"),
+	)
+	md := enricher.enrich(ev, "nats-client-abc12-def34")
+	if md.SemanticProtocol != "" || md.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("body fragment metadata = %+v, want empty", md)
+	}
+	if len(enricher.natsCache) != 0 {
+		t.Fatalf("nats cache len = %d, want 0", len(enricher.natsCache))
+	}
+}
+
 func TestSemanticEnricherMongoOPMsgResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 

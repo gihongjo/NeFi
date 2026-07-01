@@ -39,7 +39,7 @@ func Parse(payload []byte) *Message {
 		if msg != nil {
 			return msg
 		}
-		if truncated {
+		if truncated || !isSkippableControlLine(line) {
 			return nil
 		}
 		remaining = rest
@@ -99,6 +99,19 @@ func parseLine(line []byte, truncated bool) *Message {
 		}
 	default:
 		return nil
+	}
+}
+
+func isSkippableControlLine(line []byte) bool {
+	fields := strings.Fields(string(line))
+	if len(fields) == 0 {
+		return true
+	}
+	switch strings.ToUpper(fields[0]) {
+	case "CONNECT", "INFO", "PING", "PONG", "+OK":
+		return true
+	default:
+		return false
 	}
 }
 

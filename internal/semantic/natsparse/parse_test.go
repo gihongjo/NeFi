@@ -56,6 +56,13 @@ func TestParseSkipsControlLinesBeforePUB(t *testing.T) {
 	}
 }
 
+func TestParseDoesNotScanPastUnknownBodyFragment(t *testing.T) {
+	input := []byte("secret-body-fragment\r\nPUB tenant.orders 14\r\nsecret-payload\r\n")
+	if msg := Parse(input); msg != nil {
+		t.Fatalf("Parse(body fragment) = %+v, want nil", msg)
+	}
+}
+
 func TestParseSUB(t *testing.T) {
 	msg := Parse([]byte("SUB tenant.orders workers sid-1\r\n"))
 	if msg == nil {
