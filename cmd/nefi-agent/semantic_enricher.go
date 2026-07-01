@@ -120,6 +120,7 @@ type semanticSQLEntry struct {
 	hasPortalKey    bool
 	control         bool
 	truncated       bool
+	direction       uint8
 	timestamp       uint64
 	expiresAt       time.Time
 }
@@ -730,6 +731,7 @@ func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string)
 					entry.portalKey = parsed.Request.PortalKey
 					entry.hasPortalKey = true
 					entry.control = true
+					entry.direction = ev.Direction
 					entry.timestamp = 0
 					entry.expiresAt = now.Add(semanticCacheTTL)
 					e.pushSQL(key, entry)
@@ -747,6 +749,7 @@ func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string)
 			statementKey:    parsed.Request.StatementKey,
 			hasStatementKey: parsed.Request.HasStatementKey,
 			truncated:       parsed.Request.Truncated,
+			direction:       ev.Direction,
 			timestamp:       ev.TimestampNs,
 			expiresAt:       now.Add(semanticCacheTTL),
 		}
@@ -761,7 +764,7 @@ func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string)
 	if parsed.Response == nil {
 		return agentgrpc.EventMetadata{}
 	}
-	entry, ok := e.popSQL(key)
+	entry, ok := e.popSQLResponse(key, ev.Direction)
 	if !ok {
 		return agentgrpc.EventMetadata{}
 	}
@@ -799,6 +802,7 @@ func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agen
 			command:   parsed.Request.Command,
 			table:     parsed.Request.Table,
 			truncated: parsed.Request.Truncated,
+			direction: ev.Direction,
 			timestamp: ev.TimestampNs,
 			expiresAt: now.Add(semanticCacheTTL),
 		}
@@ -813,7 +817,7 @@ func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agen
 	if parsed.Response == nil {
 		return agentgrpc.EventMetadata{}
 	}
-	entry, ok := e.popSQL(key)
+	entry, ok := e.popSQLResponse(key, ev.Direction)
 	if !ok {
 		return agentgrpc.EventMetadata{}
 	}
@@ -889,12 +893,15 @@ func (e *semanticEnricher) pushSQL(key semanticSQLKey, entry semanticSQLEntry) {
 	e.sqlCache[key] = append(pending, entry)
 }
 
-func (e *semanticEnricher) popSQL(key semanticSQLKey) (semanticSQLEntry, bool) {
+func (e *semanticEnricher) popSQLResponse(key semanticSQLKey, responseDirection uint8) (semanticSQLEntry, bool) {
 	pending := e.sqlCache[key]
 	if len(pending) == 0 {
 		return semanticSQLEntry{}, false
 	}
 	entry := pending[0]
+	if entry.direction == responseDirection {
+		return semanticSQLEntry{}, false
+	}
 	pending = pending[1:]
 	if len(pending) == 0 {
 		delete(e.sqlCache, key)

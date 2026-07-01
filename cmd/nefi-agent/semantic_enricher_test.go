@@ -1226,6 +1226,7 @@ func TestSemanticEnricherPostgreSQLResponseLatency(t *testing.T) {
 		8_000,
 		pgSemanticMessage('C', []byte("SELECT 1\x00")),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "postgres-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		respMD.SemanticOperation != "SELECT" ||
@@ -1276,6 +1277,7 @@ func TestSemanticEnricherPostgreSQLParseResponseLatency(t *testing.T) {
 		10_000,
 		pgSemanticMessage('1', nil),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, pod)
 	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		respMD.SemanticOperation != "INSERT" ||
@@ -1323,6 +1325,7 @@ func TestSemanticEnricherPostgreSQLBindExecuteUsesParsedMetadata(t *testing.T) {
 		22_000,
 		pgSemanticMessage('1', nil),
 	)
+	parseResp.Direction = 1
 	parseRespMD := enricher.enrich(parseResp, pod)
 	if parseRespMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		parseRespMD.SemanticOperation != "INSERT" ||
@@ -1357,6 +1360,7 @@ func TestSemanticEnricherPostgreSQLBindExecuteUsesParsedMetadata(t *testing.T) {
 		24_000,
 		pgSemanticMessage('2', nil),
 	)
+	bindResp.Direction = 1
 	bindRespMD := enricher.enrich(bindResp, pod)
 	if bindRespMD.SemanticProtocol != "" || bindRespMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("bind response metadata = %+v, want empty", bindRespMD)
@@ -1396,6 +1400,7 @@ func TestSemanticEnricherPostgreSQLBindExecuteUsesParsedMetadata(t *testing.T) {
 		36_000,
 		pgSemanticMessage('C', []byte("INSERT 0 1\x00")),
 	)
+	execResp.Direction = 1
 	execRespMD := enricher.enrich(execResp, pod)
 	if execRespMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		execRespMD.SemanticOperation != "INSERT" ||
@@ -1471,6 +1476,7 @@ func TestSemanticEnricherPostgreSQLBindErrorDoesNotCreatePortal(t *testing.T) {
 		51_000,
 		pgSemanticMessage('E', []byte("SERROR\x00C26000\x00Mmissing statement\x00\x00")),
 	)
+	bindErr.Direction = 1
 	errMD := enricher.enrich(bindErr, pod)
 	if errMD.SemanticProtocol != "" || errMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("bind error metadata = %+v, want empty", errMD)
@@ -1503,6 +1509,7 @@ func TestSemanticEnricherPostgreSQLMalformedResponseDoesNotPopRequest(t *testing
 		4_000,
 		pgSemanticMessage('C', []byte("SELECT 1")),
 	)
+	malformed.Direction = 1
 	malformedMD := enricher.enrich(malformed, pod)
 	if malformedMD.SemanticProtocol != "" || malformedMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("malformed response metadata = %+v, want empty", malformedMD)
@@ -1519,11 +1526,64 @@ func TestSemanticEnricherPostgreSQLMalformedResponseDoesNotPopRequest(t *testing
 		8_000,
 		pgSemanticMessage('C', []byte("SELECT 1\x00")),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, pod)
 	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherPostgreSQLSameDirectionResponseDoesNotPopRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "postgres-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoPgSQL,
+		607,
+		38,
+		3_000,
+		pgSemanticMessage('Q', []byte("SELECT * FROM accounts WHERE id = 1\x00")),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	sameDirectionResp := dataEventWithPayload(
+		model.ProtoPgSQL,
+		607,
+		38,
+		4_000,
+		pgSemanticMessage('C', []byte("SELECT 1\x00")),
+	)
+	sameDirectionResp.Direction = 0
+	sameDirectionMD := enricher.enrich(sameDirectionResp, pod)
+	if sameDirectionMD.SemanticProtocol != "" || sameDirectionMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("same-direction postgres response metadata = %+v, want empty", sameDirectionMD)
+	}
+	key := semanticSQLKey{podName: pod, pid: 607, fd: 38, protocol: model.ProtoPgSQL}
+	if pending := len(enricher.sqlCache[key]); pending != 1 {
+		t.Fatalf("pending postgres requests = %d, want 1", pending)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoPgSQL,
+		607,
+		38,
+		8_000,
+		pgSemanticMessage('C', []byte("SELECT 1\x00")),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 5_000 {
+		t.Fatalf("postgres response metadata = %+v", respMD)
 	}
 }
 
@@ -1546,6 +1606,7 @@ func TestSemanticEnricherPostgreSQLErrorResponse(t *testing.T) {
 		4_000,
 		pgSemanticMessage('E', []byte("SERROR\x00C23505\x00Mduplicate key\x00\x00")),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "postgres-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		respMD.SemanticOperation != "INSERT" ||
@@ -1587,6 +1648,7 @@ func TestSemanticEnricherMySQLResponseLatency(t *testing.T) {
 		12_000,
 		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "mysql-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		respMD.SemanticOperation != "SELECT" ||
@@ -1636,6 +1698,7 @@ func TestSemanticEnricherMySQLStmtPrepareResponseLatency(t *testing.T) {
 		17_000,
 		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x01, 0x00}),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, pod)
 	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		respMD.SemanticOperation != "INSERT" ||
@@ -1684,6 +1747,7 @@ func TestSemanticEnricherMySQLStmtExecuteUsesPreparedMetadata(t *testing.T) {
 		33_000,
 		mysqlSemanticPacketWithSeq(1, mysqlSemanticStmtPrepareOK(statementID)),
 	)
+	prepareResp.Direction = 1
 	prepareRespMD := enricher.enrich(prepareResp, pod)
 	if prepareRespMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		prepareRespMD.SemanticOperation != "INSERT" ||
@@ -1729,6 +1793,7 @@ func TestSemanticEnricherMySQLStmtExecuteUsesPreparedMetadata(t *testing.T) {
 		45_000,
 		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
 	)
+	execResp.Direction = 1
 	execRespMD := enricher.enrich(execResp, pod)
 	if execRespMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		execRespMD.SemanticOperation != "INSERT" ||
@@ -1861,6 +1926,7 @@ func TestSemanticEnricherMySQLStmtExecuteResponseLatency(t *testing.T) {
 		25_000,
 		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, pod)
 	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		respMD.SemanticOperation != "EXECUTE" ||
@@ -1899,6 +1965,7 @@ func TestSemanticEnricherMySQLErrorResponse(t *testing.T) {
 		6_000,
 		mysqlSemanticPacketWithSeq(1, []byte{0xff, 0x62, 0x04, '#', '2', '3', '0', '0', '0'}),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "mysql-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		respMD.SemanticOperation != "INSERT" ||
@@ -1946,6 +2013,7 @@ func TestSemanticEnricherMySQLUnsupportedCommandDoesNotPopPending(t *testing.T) 
 		9_000,
 		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, pod)
 	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		respMD.SemanticOperation != "SELECT" ||
@@ -1983,6 +2051,7 @@ func TestSemanticEnricherMySQLMalformedResponseDoesNotPopPending(t *testing.T) {
 		6_000,
 		mysqlSemanticPacketWithSeq(1, []byte{0xff, 0x62}),
 	)
+	malformed.Direction = 1
 	malformedMD := enricher.enrich(malformed, pod)
 	if malformedMD.SemanticProtocol != "" || malformedMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("malformed response metadata = %+v, want empty", malformedMD)
@@ -1999,11 +2068,65 @@ func TestSemanticEnricherMySQLMalformedResponseDoesNotPopPending(t *testing.T) {
 		9_000,
 		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, pod)
 	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherMySQLSameDirectionResponseDoesNotPopPending(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mysql-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoMySQL,
+		618,
+		50,
+		5_000,
+		mysqlSemanticPacket(append([]byte{0x03}, []byte("SELECT * FROM accounts WHERE id = 1")...)),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		reqMD.SemanticOperation != "SELECT" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	sameDirectionResp := dataEventWithPayload(
+		model.ProtoMySQL,
+		618,
+		50,
+		6_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
+	)
+	sameDirectionResp.Direction = 0
+	sameDirectionMD := enricher.enrich(sameDirectionResp, pod)
+	if sameDirectionMD.SemanticProtocol != "" || sameDirectionMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("same-direction mysql response metadata = %+v, want empty", sameDirectionMD)
+	}
+	key := semanticSQLKey{podName: pod, pid: 618, fd: 50, protocol: model.ProtoMySQL}
+	if pending := len(enricher.sqlCache[key]); pending != 1 {
+		t.Fatalf("pending mysql requests = %d, want 1", pending)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMySQL,
+		618,
+		50,
+		9_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 4_000 {
+		t.Fatalf("mysql response metadata = %+v", respMD)
 	}
 }
 
