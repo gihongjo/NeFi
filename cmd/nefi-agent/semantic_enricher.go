@@ -88,6 +88,7 @@ type semanticDNSEntry struct {
 	operation string
 	resource  string
 	timestamp uint64
+	direction uint8
 	expiresAt time.Time
 }
 
@@ -527,6 +528,7 @@ func (e *semanticEnricher) enrichDNS(ev *model.DataEvent, podName string) agentg
 			operation: operation,
 			resource:  resource,
 			timestamp: ev.TimestampNs,
+			direction: ev.Direction,
 			expiresAt: time.Now().Add(semanticCacheTTL),
 		})
 		return md
@@ -536,8 +538,7 @@ func (e *semanticEnricher) enrichDNS(ev *model.DataEvent, podName string) agentg
 	if parsed.RCode != 0 {
 		md.SemanticResult = model.SemanticResultError
 	}
-	if entry, ok := e.dnsCache[key]; ok {
-		delete(e.dnsCache, key)
+	if entry, ok := e.popDNSResponse(key, ev.Direction); ok {
 		if entry.operation != "" {
 			md.SemanticOperation = entry.operation
 		}
@@ -1717,6 +1718,15 @@ func (e *semanticEnricher) setHTTP(key semanticConnKey, entry semanticHTTPEntry)
 func (e *semanticEnricher) setDNS(key semanticDNSKey, entry semanticDNSEntry) {
 	evictOneIfFull(e.dnsCache, key, semanticDNSMaxEntries)
 	e.dnsCache[key] = entry
+}
+
+func (e *semanticEnricher) popDNSResponse(key semanticDNSKey, responseDirection uint8) (semanticDNSEntry, bool) {
+	entry, ok := e.dnsCache[key]
+	if !ok || entry.direction == responseDirection {
+		return semanticDNSEntry{}, false
+	}
+	delete(e.dnsCache, key)
+	return entry, true
 }
 
 func evictOneIfFull[K comparable, V any](cache map[K]V, key K, maxEntries int) {

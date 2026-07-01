@@ -893,6 +893,7 @@ func TestSemanticEnricherDNSResponseLatency(t *testing.T) {
 	)
 	resp.RemoteIP = req.RemoteIP
 	resp.RemotePort = req.RemotePort
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolDNS ||
 		respMD.SemanticOperation != "A" ||
@@ -906,6 +907,61 @@ func TestSemanticEnricherDNSResponseLatency(t *testing.T) {
 	}
 	if respMD.SemanticAttributes["qtype"] != "A" || respMD.SemanticAttributes["rcode"] != "NOERROR" {
 		t.Fatalf("SemanticAttributes = %+v", respMD.SemanticAttributes)
+	}
+}
+
+func TestSemanticEnricherDNSResponseRequiresOppositeDirection(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoDNS,
+		405,
+		53,
+		1_000,
+		dnsSemanticPayload(0x25, 0, "api.default.svc.cluster.local", 1),
+	)
+	req.RemoteIP = 0x0a60000a
+	req.RemotePort = 53
+	_ = enricher.enrich(req, "client-abc12-def34")
+
+	resp := dataEventWithPayload(
+		model.ProtoDNS,
+		405,
+		53,
+		6_500,
+		dnsSemanticPayload(0x25, 0x8000, "api.default.svc.cluster.local", 1),
+	)
+	resp.RemoteIP = req.RemoteIP
+	resp.RemotePort = req.RemotePort
+	respMD := enricher.enrich(resp, "client-abc12-def34")
+	if respMD.SemanticProtocol != model.SemanticProtocolDNS ||
+		respMD.SemanticStatus != "NOERROR" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("same-direction response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 0 {
+		t.Fatalf("same-direction LatencyNs = %d, want 0", respMD.LatencyNs)
+	}
+	if len(enricher.dnsCache) != 1 {
+		t.Fatalf("dns cache len after same-direction response = %d, want 1", len(enricher.dnsCache))
+	}
+
+	oppositeResp := dataEventWithPayload(
+		model.ProtoDNS,
+		405,
+		53,
+		7_500,
+		dnsSemanticPayload(0x25, 0x8000, "api.default.svc.cluster.local", 1),
+	)
+	oppositeResp.RemoteIP = req.RemoteIP
+	oppositeResp.RemotePort = req.RemotePort
+	oppositeResp.Direction = 1
+	oppositeMD := enricher.enrich(oppositeResp, "client-abc12-def34")
+	if oppositeMD.LatencyNs != 6_500 {
+		t.Fatalf("opposite-direction LatencyNs = %d, want 6500", oppositeMD.LatencyNs)
+	}
+	if len(enricher.dnsCache) != 0 {
+		t.Fatalf("dns cache len after opposite-direction response = %d, want 0", len(enricher.dnsCache))
 	}
 }
 

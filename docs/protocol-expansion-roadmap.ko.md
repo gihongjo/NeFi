@@ -36,7 +36,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 | --- | --- | --- |
 | `http` | HTTP/1.x request/response metadata | method, path, status, latency |
 | `grpc` | HTTP/2/gRPC 또는 Go gRPC uprobe metadata | gRPC path, status, latency |
-| `dns` | DNS request/response metadata-only 1차 pipeline | qtype, capped query name, rcode, latency |
+| `dns` | DNS request/response metadata-only 1차 pipeline. response는 pending query와 반대 방향일 때만 latency를 닫아 같은 방향 response-like packet 오인을 줄인다 | qtype, capped query name, rcode, latency |
 | `redis` | Redis RESP metadata-only 1차 pipeline. pending request와 반대 방향의 command-like bulk array는 response로 닫아 Redis array response 오인을 줄인다 | command, redacted `key_shape`, `key_count`, OK/ERR/ARRAY, latency |
 | `postgresql` | PostgreSQL simple query/Parse/Bind/Execute metadata-only 1차 pipeline, statement/portal hash key 기반 execute fingerprint correlation, direction-aware response matching, 기본 off. 2026-06-18 PostgreSQL live DB optional smoke, SQL overhead gate, 60초 short soak 통과. 2026-07-01 현재 클러스터 gated evidence 경로 통과 | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, SQLSTATE, latency |
 | `mysql` | MySQL COM_QUERY/COM_STMT_PREPARE/COM_STMT_EXECUTE metadata-only 1차 pipeline, prepare OK statement id 기반 execute fingerprint correlation, direction-aware response matching, 기본 off. 2026-06-18 MySQL frame-aware sink optional smoke, SQL overhead gate, 60초 short soak 통과. 2026-06-30 실제 MySQL 8.x server/client live canary smoke, overhead gate, 60초 short soak 통과. 2026-07-01 현재 클러스터 SQL과 MySQL live gated evidence 경로 통과 | operation, query fingerprint 또는 prepared execution marker fallback, capped table metadata, error code/SQLSTATE, latency |
@@ -179,7 +179,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 
 | Protocol | 수집 metadata | 금지 데이터 | Edge/시각화 | 주요 난이도 |
 | --- | --- | --- | --- | --- |
-| DNS | redacted query name, qtype, rcode, latency | full packet, raw domain list 무제한 저장 | workload -> DNS server edge detail에 query summary 표시. domain node는 후순위 | UDP/TCP DNS 처리, query cardinality |
+| DNS | redacted query name, qtype, rcode, direction-aware latency | full packet, raw domain list 무제한 저장 | workload -> DNS server edge detail에 query summary 표시. domain node는 후순위 | UDP/TCP DNS 처리, query cardinality, same-direction response-like packet 오인 방지 |
 | Redis | command, redacted `key_shape`, key count, OK/ERR/ARRAY, latency | value, full key 원문, MONITOR payload | workload -> redis edge에 command/key_shape summary 표시 | pipelining, RESP partial frame, unknown RESP array는 TCP-only fallback. pending request와 반대 방향의 command-like bulk array response는 request로 오인하지 않고 기존 request latency를 닫음 |
 | PostgreSQL | operation, normalized query fingerprint 또는 prepared execution marker fallback, optional table, SQLSTATE, direction-aware latency | SQL 원문, statement name, portal name, bind value | workload -> database edge에 operation/fingerprint summary 표시 | startup/auth, long-lived prepared statement/portal TTL tuning, same-direction response-like frame 오인 방지 |
 | MySQL | command, normalized query fingerprint 또는 prepared execution marker fallback, optional table, error code, direction-aware latency | SQL 원문, statement id, bind value | PostgreSQL과 같은 SQL summary UI 사용 | packet split, long-lived prepared statement TTL tuning, same-direction response-like packet 오인 방지 |
