@@ -2968,6 +2968,7 @@ func TestSemanticEnricherMongoOPMsgResponseLatency(t *testing.T) {
 		18_500,
 		mongoSemanticOPMsgResponse(201, 101, 1, 0, "secret-response"),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "mongo-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
 		respMD.SemanticOperation != "FIND" ||
@@ -3010,6 +3011,7 @@ func TestSemanticEnricherMongoShortOPReplyDoesNotPopRequest(t *testing.T) {
 		13_000,
 		mongoSemanticHeader(1, 204, 104, make([]byte, 19)),
 	)
+	shortResp.Direction = 1
 	shortMD := enricher.enrich(shortResp, podName)
 	if shortMD.SemanticProtocol != "" || shortMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("short OP_REPLY metadata = %+v, want empty", shortMD)
@@ -3026,10 +3028,66 @@ func TestSemanticEnricherMongoShortOPReplyDoesNotPopRequest(t *testing.T) {
 		18_500,
 		mongoSemanticOPMsgResponse(205, 104, 1, 0, "secret-response"),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, podName)
 	if respMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherMongoSameDirectionResponseDoesNotPopRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mongo-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoMongo,
+		654,
+		85,
+		12_000,
+		mongoSemanticOPMsgWithIDs(106, 0, "find", "orders", "secret-token"),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
+		reqMD.SemanticOperation != "FIND" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	sameDirectionResp := dataEventWithPayload(
+		model.ProtoMongo,
+		654,
+		85,
+		13_000,
+		mongoSemanticOPMsgResponse(206, 106, 1, 0, "secret-response"),
+	)
+	sameDirectionResp.Direction = 0
+	sameDirectionMD := enricher.enrich(sameDirectionResp, pod)
+	if sameDirectionMD.SemanticProtocol != "" || sameDirectionMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("same-direction mongo response metadata = %+v, want empty", sameDirectionMD)
+	}
+	key := semanticMongoKey{podName: pod, pid: 654, fd: 85, requestID: 106}
+	if _, ok := enricher.mongoCache[key]; !ok {
+		t.Fatal("same-direction MongoDB response closed pending request")
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMongo,
+		654,
+		85,
+		18_500,
+		mongoSemanticOPMsgResponse(207, 106, 1, 0, "secret-response"),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
+		respMD.SemanticOperation != "FIND" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 6_500 {
 		t.Fatalf("response metadata = %+v", respMD)
 	}
 }
@@ -3053,6 +3111,7 @@ func TestSemanticEnricherMongoErrorResponse(t *testing.T) {
 		13_000,
 		mongoSemanticOPMsgResponse(202, 102, 0, 13, "secret-response"),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "mongo-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
 		respMD.SemanticOperation != "INSERT" ||
@@ -3142,6 +3201,7 @@ func TestSemanticEnricherCQLResponseLatency(t *testing.T) {
 		29_000,
 		cqlSemanticFrame(true, 7, 0x08, []byte{0, 0, 0, 1}),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "cql-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolCassandra ||
 		respMD.SemanticOperation != "SELECT" ||
@@ -3180,6 +3240,7 @@ func TestSemanticEnricherCQLShortResultDoesNotPopRequest(t *testing.T) {
 		21_000,
 		cqlSemanticFrame(true, 7, 0x08, []byte{0, 0, 0}),
 	)
+	shortResp.Direction = 1
 	shortMD := enricher.enrich(shortResp, podName)
 	if shortMD.SemanticProtocol != "" || shortMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("short result metadata = %+v, want empty", shortMD)
@@ -3196,10 +3257,66 @@ func TestSemanticEnricherCQLShortResultDoesNotPopRequest(t *testing.T) {
 		29_000,
 		cqlSemanticFrame(true, 7, 0x08, []byte{0, 0, 0, 1}),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, podName)
 	if respMD.SemanticProtocol != model.SemanticProtocolCassandra ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
+func TestSemanticEnricherCQLSameDirectionResponseDoesNotPopRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "cql-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoCQL,
+		664,
+		95,
+		20_000,
+		cqlSemanticFrame(false, 12, 0x07, cqlSemanticLongString("SELECT * FROM nefi_demo.accounts")),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		reqMD.SemanticOperation != "SELECT" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	sameDirectionResp := dataEventWithPayload(
+		model.ProtoCQL,
+		664,
+		95,
+		21_000,
+		cqlSemanticFrame(true, 12, 0x08, []byte{0, 0, 0, 1}),
+	)
+	sameDirectionResp.Direction = 0
+	sameDirectionMD := enricher.enrich(sameDirectionResp, pod)
+	if sameDirectionMD.SemanticProtocol != "" || sameDirectionMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("same-direction cql response metadata = %+v, want empty", sameDirectionMD)
+	}
+	key := semanticCQLKey{podName: pod, pid: 664, fd: 95, streamID: 12}
+	if _, ok := enricher.cqlCache[key]; !ok {
+		t.Fatal("same-direction CQL response closed pending request")
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoCQL,
+		664,
+		95,
+		29_000,
+		cqlSemanticFrame(true, 12, 0x08, []byte{0, 0, 0, 1}),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		respMD.SemanticOperation != "SELECT" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 9_000 {
 		t.Fatalf("response metadata = %+v", respMD)
 	}
 }
@@ -3223,6 +3340,7 @@ func TestSemanticEnricherCQLErrorResponse(t *testing.T) {
 		21_000,
 		cqlSemanticFrame(true, 8, 0x00, []byte{0, 0, 0x10, 0x00}),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "cql-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolCassandra ||
 		respMD.SemanticOperation != "PREPARE" ||
@@ -3273,6 +3391,7 @@ func TestSemanticEnricherCQLExecuteRedactsPreparedIDAndBindValues(t *testing.T) 
 		39_000,
 		cqlSemanticFrame(true, 9, 0x08, []byte{0, 0, 0, 1}),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, podName)
 	if respMD.SemanticProtocol != model.SemanticProtocolCassandra ||
 		respMD.SemanticOperation != "EXECUTE" ||
@@ -3327,6 +3446,7 @@ func TestSemanticEnricherCQLPrepareExecuteUsesPreparedMetadata(t *testing.T) {
 		21_000,
 		cqlSemanticFrame(true, 10, 0x08, cqlSemanticPreparedResultBody(preparedID)),
 	)
+	prepareResp.Direction = 1
 	prepareRespMD := enricher.enrich(prepareResp, podName)
 	if prepareRespMD.SemanticProtocol != model.SemanticProtocolCassandra ||
 		prepareRespMD.SemanticOperation != "PREPARE" ||
@@ -3374,6 +3494,7 @@ func TestSemanticEnricherCQLPrepareExecuteUsesPreparedMetadata(t *testing.T) {
 		39_000,
 		cqlSemanticFrame(true, 11, 0x08, []byte{0, 0, 0, 1}),
 	)
+	executeResp.Direction = 1
 	executeRespMD := enricher.enrich(executeResp, podName)
 	if executeRespMD.SemanticProtocol != model.SemanticProtocolCassandra ||
 		executeRespMD.SemanticOperation != "INSERT" ||

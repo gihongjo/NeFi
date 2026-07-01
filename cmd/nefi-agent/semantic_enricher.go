@@ -228,6 +228,7 @@ type semanticMongoEntry struct {
 	database   string
 	collection string
 	truncated  bool
+	direction  uint8
 	timestamp  uint64
 	expiresAt  time.Time
 }
@@ -255,6 +256,7 @@ type semanticCQLEntry struct {
 	preparedKey       uint64
 	hasPreparedKey    bool
 	truncated         bool
+	direction         uint8
 	timestamp         uint64
 	expiresAt         time.Time
 }
@@ -1429,7 +1431,7 @@ func (e *semanticEnricher) enrichMongo(ev *model.DataEvent, podName string) agen
 	}
 	if parsed.IsResponse {
 		key := semanticMongoKey{podName: podName, pid: ev.PID, fd: ev.FD, requestID: parsed.ResponseTo}
-		entry, ok := e.popMongo(key)
+		entry, ok := e.popMongoResponse(key, ev.Direction)
 		if !ok {
 			return agentgrpc.EventMetadata{}
 		}
@@ -1443,6 +1445,7 @@ func (e *semanticEnricher) enrichMongo(ev *model.DataEvent, podName string) agen
 		database:   parsed.Database,
 		collection: parsed.Collection,
 		truncated:  parsed.Truncated,
+		direction:  ev.Direction,
 		timestamp:  ev.TimestampNs,
 		expiresAt:  time.Now().Add(semanticCacheTTL),
 	}
@@ -1516,9 +1519,9 @@ func (e *semanticEnricher) setMongo(key semanticMongoKey, entry semanticMongoEnt
 	e.mongoCache[key] = entry
 }
 
-func (e *semanticEnricher) popMongo(key semanticMongoKey) (semanticMongoEntry, bool) {
+func (e *semanticEnricher) popMongoResponse(key semanticMongoKey, responseDirection uint8) (semanticMongoEntry, bool) {
 	entry, ok := e.mongoCache[key]
-	if !ok {
+	if !ok || entry.direction == responseDirection {
 		return semanticMongoEntry{}, false
 	}
 	delete(e.mongoCache, key)
@@ -1541,13 +1544,14 @@ func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentg
 			preparedKey:       parsed.Request.PreparedKey,
 			hasPreparedKey:    parsed.Request.HasPreparedKey,
 			truncated:         parsed.Request.Truncated,
+			direction:         ev.Direction,
 			timestamp:         ev.TimestampNs,
 			expiresAt:         now.Add(semanticCacheTTL),
 		}
 		key := semanticCQLKey{podName: podName, pid: ev.PID, fd: ev.FD, streamID: parsed.Request.StreamID}
 		if parsed.Request.Operation == "EXECUTE" && parsed.Request.HasPreparedKey {
 			if prepared, ok := e.lookupCQLPrepared(key, parsed.Request.PreparedKey, now); ok {
-				entry = cqlPreparedExecuteEntry(prepared, parsed.Request, ev.TimestampNs, now.Add(semanticCacheTTL))
+				entry = cqlPreparedExecuteEntry(prepared, parsed.Request, ev.Direction, ev.TimestampNs, now.Add(semanticCacheTTL))
 			}
 		}
 		e.setCQL(key, entry)
@@ -1563,7 +1567,7 @@ func (e *semanticEnricher) enrichCQL(ev *model.DataEvent, podName string) agentg
 		return agentgrpc.EventMetadata{}
 	}
 	key := semanticCQLKey{podName: podName, pid: ev.PID, fd: ev.FD, streamID: parsed.Response.StreamID}
-	entry, ok := e.popCQL(key)
+	entry, ok := e.popCQLResponse(key, ev.Direction)
 	if !ok {
 		return agentgrpc.EventMetadata{}
 	}
@@ -1618,19 +1622,20 @@ func (e *semanticEnricher) setCQL(key semanticCQLKey, entry semanticCQLEntry) {
 	e.cqlCache[key] = entry
 }
 
-func (e *semanticEnricher) popCQL(key semanticCQLKey) (semanticCQLEntry, bool) {
+func (e *semanticEnricher) popCQLResponse(key semanticCQLKey, responseDirection uint8) (semanticCQLEntry, bool) {
 	entry, ok := e.cqlCache[key]
-	if !ok {
+	if !ok || entry.direction == responseDirection {
 		return semanticCQLEntry{}, false
 	}
 	delete(e.cqlCache, key)
 	return entry, true
 }
 
-func cqlPreparedExecuteEntry(prepared semanticCQLEntry, req *cqlparse.Request, timestamp uint64, expiresAt time.Time) semanticCQLEntry {
+func cqlPreparedExecuteEntry(prepared semanticCQLEntry, req *cqlparse.Request, direction uint8, timestamp uint64, expiresAt time.Time) semanticCQLEntry {
 	entry := prepared
 	entry.preparedKey = req.PreparedKey
 	entry.hasPreparedKey = req.HasPreparedKey
+	entry.direction = direction
 	entry.timestamp = timestamp
 	entry.expiresAt = expiresAt
 	entry.truncated = prepared.truncated || req.Truncated
