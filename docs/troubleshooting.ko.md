@@ -228,6 +228,27 @@ protocol parser가 노출한 `ERROR_<code>` 문자열과 numeric status code가 
 Kafka에서는 `kafka_status_codes_sane=false` 또는 `kafka_status_code_violations`도
 확인한다. 개별 target은 실패 원인을 나눠 볼 때 사용한다.
 
+운영 승격 evidence를 남길 때는 아래처럼 gated target을 우선 사용한다.
+각 명령은 `NEFI_SMOKE_OUTPUT=summary`,
+`NEFI_SOAK_SMOKE_OUTPUT=summary`, `NEFI_OVERHEAD_OUTPUT=summary`,
+`NEFI_SOAK_OVERHEAD_OUTPUT=summary`, `NEFI_SOAK_DURATION_SECONDS=60`,
+`NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250`,
+`NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256`,
+`NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500`,
+`NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512`, `RUN_SOAK=1`과 함께 실행한다.
+
+```bash
+make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
+make demo-protocol-validate-gated PROTOCOL=mysql-live LOG=/tmp/nefi-mysql-live.log
+make demo-protocol-validate-gated PROTOCOL=kafka LOG=/tmp/nefi-kafka.log
+make demo-protocol-validate-gated PROTOCOL=kafka-live LOG=/tmp/nefi-kafka-live.log
+make demo-protocol-validate-gated PROTOCOL=amqp LOG=/tmp/nefi-amqp.log
+make demo-protocol-validate-gated PROTOCOL=nats LOG=/tmp/nefi-nats.log
+make demo-protocol-validate-gated PROTOCOL=mongo LOG=/tmp/nefi-mongo.log
+make demo-protocol-validate-gated PROTOCOL=cassandra LOG=/tmp/nefi-cassandra.log
+make demo-protocol-validate-gated PROTOCOL=cassandra-live LOG=/tmp/nefi-cassandra-live.log
+```
+
 ```bash
 # PostgreSQL/MySQL
 make demo-protocol-enable PROTOCOL=sql
@@ -338,7 +359,8 @@ optional protocol flag나 agent BPF protocol filter 원복 실패로 본다.
 smoke summary의 `semantic_status_code_violations=[]`가 아니면 semantic status 문자열과
 numeric status code가 일관되지 않은 것이므로 parser/enricher 경로를 먼저 확인한다.
 현재 gate checker는 `semantic_status_code_violations`와
-`kafka_status_code_violations` 필드가 누락된 로그도 거부한다. 오래된 로그를
+`kafka_status_code_violations` 필드가 누락된 로그도 거부하며,
+Kafka 검증은 `kafka_status_code_violations=[]`를 통과해야 한다. 오래된 로그를
 재판정하다가 이 실패가 나오면 parser 문제가 아니라 evidence 포맷이 낡은
 것이므로 같은 image/tag에서 gated 검증 로그를 다시 캡처한다.
 `mysql-live` server pod와 trafficgen pod의 CPU/memory는 live 검증 workload 비용이므로

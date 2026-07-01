@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
+python3 - <<'PY'
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+FILES = {
+    "makefile": Path("Makefile"),
+    "roadmap": Path("docs/protocol-expansion-roadmap.ko.md"),
+    "matrix": Path("docs/topology-edge-matrix.ko.md"),
+    "user_guide": Path("docs/user-guide.ko.md"),
+    "troubleshooting": Path("docs/troubleshooting.ko.md"),
+    "configuration": Path("docs/configuration.ko.md"),
+}
+
+texts = {name: path.read_text(encoding="utf-8") for name, path in FILES.items()}
+
+protocols = [
+    {
+        "gate": "sql",
+        "demo": "sql",
+        "flag": "enable_sql_semantic",
+        "semantic": ["postgresql", "mysql"],
+        "manifest": "deploy/demo-sql-workloads.yaml",
+    },
+    {
+        "gate": "mysql-live",
+        "demo": "mysql-live",
+        "flag": "enable_sql_semantic",
+        "semantic": ["mysql"],
+        "manifest": "deploy/demo-mysql-live-workloads.yaml",
+    },
+    {
+        "gate": "kafka",
+        "demo": "kafka",
+        "flag": "enable_kafka_semantic",
+        "semantic": ["kafka"],
+        "manifest": "deploy/demo-kafka-workloads.yaml",
+    },
+    {
+        "gate": "kafka-live",
+        "demo": "kafka-live",
+        "flag": "enable_kafka_semantic",
+        "semantic": ["kafka"],
+        "manifest": "deploy/demo-kafka-live-workloads.yaml",
+    },
+    {
+        "gate": "amqp",
+        "demo": "amqp",
+        "flag": "enable_amqp_semantic",
+        "semantic": ["amqp"],
+        "manifest": "deploy/demo-amqp-workloads.yaml",
+    },
+    {
+        "gate": "nats",
+        "demo": "nats",
+        "flag": "enable_nats_semantic",
+        "semantic": ["nats"],
+        "manifest": "deploy/demo-nats-workloads.yaml",
+    },
+    {
+        "gate": "mongo",
+        "demo": "mongo",
+        "flag": "enable_mongo_semantic",
+        "semantic": ["mongodb"],
+        "manifest": "deploy/demo-mongo-workloads.yaml",
+    },
+    {
+        "gate": "cassandra",
+        "demo": "cassandra",
+        "flag": "enable_cassandra_semantic",
+        "semantic": ["cassandra"],
+        "manifest": "deploy/demo-cassandra-workloads.yaml",
+    },
+    {
+        "gate": "cassandra-live",
+        "demo": "cassandra-live",
+        "flag": "enable_cassandra_semantic",
+        "semantic": ["cassandra"],
+        "manifest": "deploy/demo-cassandra-live-workloads.yaml",
+    },
+]
+
+errors: list[str] = []
+
+
+def require(file_key: str, needle: str, context: str) -> None:
+    if needle not in texts[file_key]:
+        errors.append(f"{FILES[file_key]} missing {context}: {needle}")
+
+
+for spec in protocols:
+    gate = spec["gate"]
+    demo = spec["demo"]
+    flag = spec["flag"]
+
+    require("makefile", f"demo-{demo}-up:", f"{gate} demo up target")
+    require("makefile", f"demo-{demo}-test:", f"{gate} demo test target")
+    require("makefile", f"demo-{demo}-overhead:", f"{gate} demo overhead target")
+    require("makefile", f"demo-{demo}-soak:", f"{gate} demo soak target")
+    require("makefile", f"demo-{demo}-down:", f"{gate} demo down target")
+    require("makefile", spec["manifest"], f"{gate} manifest reference")
+
+    for doc in ("roadmap", "matrix", "user_guide", "troubleshooting"):
+        require(doc, f"PROTOCOL={gate}", f"{gate} gated validation label")
+
+    for doc in ("matrix", "user_guide", "troubleshooting"):
+        require(doc, f"make demo-{demo}-up", f"{gate} demo up doc")
+        require(doc, f"make demo-{demo}-test", f"{gate} demo test doc")
+
+    for doc in ("user_guide", "troubleshooting"):
+        require(doc, f"make demo-{demo}-overhead", f"{gate} demo overhead doc")
+        require(doc, f"make demo-{demo}-soak", f"{gate} demo soak doc")
+
+    for doc in ("troubleshooting",):
+        require(doc, f"make demo-{demo}-down", f"{gate} demo down doc")
+
+    require("user_guide", f"make demo-protocol-validate-gated PROTOCOL={gate}", f"{gate} user guide gated command")
+    require("troubleshooting", f"make demo-protocol-validate-gated PROTOCOL={gate}", f"{gate} troubleshooting gated command")
+    require("configuration", flag, f"{gate} configuration flag")
+
+    for semantic in spec["semantic"]:
+        require("roadmap", semantic, f"{gate} roadmap semantic label {semantic}")
+        require("matrix", semantic, f"{gate} matrix semantic label {semantic}")
+
+for doc in ("roadmap", "user_guide", "troubleshooting"):
+    require(doc, "semantic_status_code_violations=[]", "status/code evidence requirement")
+    require(doc, "kafka_status_code_violations=[]", "Kafka status evidence requirement")
+    require(doc, "agent_bpf_protocol_filter_default=true", "cleanup BPF filter evidence requirement")
+
+require("matrix", "2026-07-01 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB", "optional protocol evidence status")
+require("matrix", "Cassandra CQL, Cassandra live에서 통과했다", "Cassandra optional evidence status")
+require("configuration", "운영 기본값은 모두 `false`", "default-off protocol policy")
+
+if errors:
+    for error in errors:
+        print(f"[ci] protocol-docs: {error}", file=sys.stderr)
+    sys.exit(1)
+
+print(f"[ci] protocol docs PASS: {len(protocols)} optional protocol gates")
+PY
