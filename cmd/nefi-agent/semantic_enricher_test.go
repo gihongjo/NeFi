@@ -2693,6 +2693,7 @@ func TestSemanticEnricherNATSRequestReplyLatency(t *testing.T) {
 		20_000,
 		[]byte("PUB svc.lookup _INBOX.reply.1 14\r\nsecret-payload\r\n"),
 	)
+	req.Direction = 0
 	reqMD := enricher.enrich(req, "nats-client-abc12-def34")
 	if reqMD.SemanticProtocol != model.SemanticProtocolNATS ||
 		reqMD.SemanticOperation != "REQUEST" ||
@@ -2714,6 +2715,7 @@ func TestSemanticEnricherNATSRequestReplyLatency(t *testing.T) {
 		27_500,
 		[]byte("MSG _INBOX.reply.1 sid-1 15\r\nsecret-response\r\n"),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "nats-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolNATS ||
 		respMD.SemanticOperation != "REQUEST" ||
@@ -2730,6 +2732,65 @@ func TestSemanticEnricherNATSRequestReplyLatency(t *testing.T) {
 	}
 	if strings.Contains(respMD.SemanticResource, "secret-response") {
 		t.Fatalf("response resource leaked payload: %q", respMD.SemanticResource)
+	}
+}
+
+func TestSemanticEnricherNATSSameDirectionMessageDoesNotCloseRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "nats-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoNATS,
+		643,
+		74,
+		20_000,
+		[]byte("PUB svc.lookup _INBOX.reply.1 14\r\nsecret-payload\r\n"),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolNATS ||
+		reqMD.SemanticOperation != "REQUEST" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	sameDirectionMsg := dataEventWithPayload(
+		model.ProtoNATS,
+		643,
+		74,
+		21_000,
+		[]byte("MSG _INBOX.reply.1 sid-1 15\r\nsecret-response\r\n"),
+	)
+	sameDirectionMsg.Direction = 0
+	sameDirectionMD := enricher.enrich(sameDirectionMsg, pod)
+	if sameDirectionMD.SemanticProtocol != model.SemanticProtocolNATS ||
+		sameDirectionMD.SemanticOperation != "MESSAGE" ||
+		sameDirectionMD.SemanticResource != "subject:_INBOX.reply.1" ||
+		sameDirectionMD.SemanticResult != model.SemanticResultSuccess ||
+		sameDirectionMD.LatencyNs != 0 {
+		t.Fatalf("same-direction message metadata = %+v", sameDirectionMD)
+	}
+	key := semanticNATSKey{podName: pod, pid: 643, fd: 74, replyTo: "_INBOX.reply.1"}
+	if _, ok := enricher.natsCache[key]; !ok {
+		t.Fatal("same-direction NATS message closed pending request")
+	}
+
+	reply := dataEventWithPayload(
+		model.ProtoNATS,
+		643,
+		74,
+		27_500,
+		[]byte("MSG _INBOX.reply.1 sid-1 15\r\nsecret-response\r\n"),
+	)
+	reply.Direction = 1
+	replyMD := enricher.enrich(reply, pod)
+	if replyMD.SemanticProtocol != model.SemanticProtocolNATS ||
+		replyMD.SemanticOperation != "REQUEST" ||
+		replyMD.SemanticResource != reqMD.SemanticResource ||
+		replyMD.SemanticStatus != "OK" ||
+		replyMD.SemanticResult != model.SemanticResultSuccess ||
+		replyMD.LatencyNs != 7_500 {
+		t.Fatalf("reply metadata = %+v", replyMD)
 	}
 }
 

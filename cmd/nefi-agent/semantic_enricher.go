@@ -208,6 +208,7 @@ type semanticNATSEntry struct {
 	subject   string
 	replyTo   string
 	truncated bool
+	direction uint8
 	timestamp uint64
 	expiresAt time.Time
 }
@@ -1279,6 +1280,7 @@ func (e *semanticEnricher) enrichNATS(ev *model.DataEvent, podName string) agent
 			subject:   parsed.Subject,
 			replyTo:   parsed.ReplyTo,
 			truncated: parsed.Truncated,
+			direction: ev.Direction,
 			timestamp: ev.TimestampNs,
 			expiresAt: time.Now().Add(semanticCacheTTL),
 		}
@@ -1288,7 +1290,7 @@ func (e *semanticEnricher) enrichNATS(ev *model.DataEvent, podName string) agent
 
 	if parsed.Operation == "MESSAGE" && parsed.Subject != "" {
 		responseKey := semanticNATSKey{podName: podName, pid: ev.PID, fd: ev.FD, replyTo: parsed.Subject}
-		if entry, ok := e.popNATS(responseKey); ok {
+		if entry, ok := e.popNATSResponse(responseKey, ev.Direction); ok {
 			return natsResponseMetadata(entry, parsed, ev.TimestampNs)
 		}
 	}
@@ -1373,9 +1375,9 @@ func (e *semanticEnricher) setNATS(key semanticNATSKey, entry semanticNATSEntry)
 	e.natsCache[key] = entry
 }
 
-func (e *semanticEnricher) popNATS(key semanticNATSKey) (semanticNATSEntry, bool) {
+func (e *semanticEnricher) popNATSResponse(key semanticNATSKey, responseDirection uint8) (semanticNATSEntry, bool) {
 	entry, ok := e.natsCache[key]
-	if !ok {
+	if !ok || entry.direction == responseDirection {
 		return semanticNATSEntry{}, false
 	}
 	delete(e.natsCache, key)
