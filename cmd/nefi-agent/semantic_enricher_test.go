@@ -2456,6 +2456,7 @@ func TestSemanticEnricherAMQPConfirmAckLatency(t *testing.T) {
 		10_000,
 		amqpSemanticPublishFrame("events", "tenant.order.created"),
 	)
+	req.Direction = 0
 	reqMD := enricher.enrich(req, pod)
 	if reqMD.SemanticProtocol != model.SemanticProtocolAMQP ||
 		reqMD.SemanticOperation != "PUBLISH" ||
@@ -2474,6 +2475,7 @@ func TestSemanticEnricherAMQPConfirmAckLatency(t *testing.T) {
 		16_500,
 		amqpSemanticAckFrame(1, 1, false),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, pod)
 	if respMD.SemanticProtocol != model.SemanticProtocolAMQP ||
 		respMD.SemanticOperation != "PUBLISH" ||
@@ -2562,10 +2564,16 @@ func TestSemanticEnricherAMQPConfirmNackAndMultipleAck(t *testing.T) {
 	pod := "amqp-client-abc12-def34"
 
 	_ = enricher.enrich(dataEventWithPayload(model.ProtoAMQP, 633, 64, 10_000, amqpSemanticConfirmSelectFrame(1)), pod)
-	_ = enricher.enrich(dataEventWithPayload(model.ProtoAMQP, 633, 64, 11_000, amqpSemanticPublishFrame("events", "tenant.one")), pod)
-	_ = enricher.enrich(dataEventWithPayload(model.ProtoAMQP, 633, 64, 12_000, amqpSemanticPublishFrame("events", "tenant.two")), pod)
+	pubOne := dataEventWithPayload(model.ProtoAMQP, 633, 64, 11_000, amqpSemanticPublishFrame("events", "tenant.one"))
+	pubOne.Direction = 0
+	_ = enricher.enrich(pubOne, pod)
+	pubTwo := dataEventWithPayload(model.ProtoAMQP, 633, 64, 12_000, amqpSemanticPublishFrame("events", "tenant.two"))
+	pubTwo.Direction = 0
+	_ = enricher.enrich(pubTwo, pod)
 
-	respMD := enricher.enrich(dataEventWithPayload(model.ProtoAMQP, 633, 64, 20_000, amqpSemanticNackFrame(1, 2, true)), pod)
+	resp := dataEventWithPayload(model.ProtoAMQP, 633, 64, 20_000, amqpSemanticNackFrame(1, 2, true))
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, pod)
 	if respMD.SemanticProtocol != model.SemanticProtocolAMQP ||
 		respMD.SemanticOperation != "PUBLISH" ||
 		respMD.SemanticResource != "routing:tenant.two" ||
@@ -2579,6 +2587,47 @@ func TestSemanticEnricherAMQPConfirmNackAndMultipleAck(t *testing.T) {
 	}
 	if len(enricher.amqpCache) != 0 {
 		t.Fatalf("amqp cache len = %d, want 0 after multiple nack", len(enricher.amqpCache))
+	}
+}
+
+func TestSemanticEnricherAMQPSameDirectionAckDoesNotClosePublishConfirm(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "amqp-client-abc12-def34"
+
+	_ = enricher.enrich(dataEventWithPayload(model.ProtoAMQP, 635, 66, 9_000, amqpSemanticConfirmSelectFrame(1)), pod)
+
+	req := dataEventWithPayload(model.ProtoAMQP, 635, 66, 10_000, amqpSemanticPublishFrame("events", "tenant.order.created"))
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolAMQP ||
+		reqMD.SemanticOperation != "PUBLISH" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("publish metadata = %+v", reqMD)
+	}
+
+	consumerAck := dataEventWithPayload(model.ProtoAMQP, 635, 66, 11_000, amqpSemanticAckFrame(1, 1, false))
+	consumerAck.Direction = 0
+	consumerAckMD := enricher.enrich(consumerAck, pod)
+	if consumerAckMD.SemanticProtocol != "" || consumerAckMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("same-direction ack metadata = %+v, want empty", consumerAckMD)
+	}
+	if len(enricher.amqpCache) != 1 {
+		t.Fatalf("amqp cache len = %d, want pending publish preserved", len(enricher.amqpCache))
+	}
+
+	brokerAck := dataEventWithPayload(model.ProtoAMQP, 635, 66, 16_000, amqpSemanticAckFrame(1, 1, false))
+	brokerAck.Direction = 1
+	brokerAckMD := enricher.enrich(brokerAck, pod)
+	if brokerAckMD.SemanticProtocol != model.SemanticProtocolAMQP ||
+		brokerAckMD.SemanticOperation != "PUBLISH" ||
+		brokerAckMD.SemanticResource != reqMD.SemanticResource ||
+		brokerAckMD.SemanticStatus != "ACK" ||
+		brokerAckMD.SemanticResult != model.SemanticResultSuccess ||
+		brokerAckMD.LatencyNs != 6_000 {
+		t.Fatalf("broker ack metadata = %+v", brokerAckMD)
+	}
+	if len(enricher.amqpCache) != 0 {
+		t.Fatalf("amqp cache len = %d, want empty after broker confirm", len(enricher.amqpCache))
 	}
 }
 

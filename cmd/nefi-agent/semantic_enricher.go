@@ -190,6 +190,7 @@ type semanticAMQPPublishEntry struct {
 	exchange   string
 	routingKey string
 	truncated  bool
+	direction  uint8
 	timestamp  uint64
 	expiresAt  time.Time
 }
@@ -1145,6 +1146,7 @@ func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent, podName string) agent
 				exchange:   parsed.Exchange,
 				routingKey: parsed.RoutingKey,
 				truncated:  parsed.Truncated,
+				direction:  ev.Direction,
 				timestamp:  ev.TimestampNs,
 				expiresAt:  time.Now().Add(semanticCacheTTL),
 			}
@@ -1152,7 +1154,7 @@ func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent, podName string) agent
 			return amqpPublishRequestMetadata(entry)
 		}
 	case "ACK", "NACK":
-		entry, ok := e.popAMQPPublish(channelKey, parsed.DeliveryTag, parsed.Multiple)
+		entry, ok := e.popAMQPPublish(channelKey, parsed.DeliveryTag, parsed.Multiple, ev.Direction)
 		if !ok {
 			return agentgrpc.EventMetadata{}
 		}
@@ -1235,7 +1237,7 @@ func (e *semanticEnricher) setAMQPPublish(key semanticAMQPPublishKey, entry sema
 	e.amqpCache[key] = entry
 }
 
-func (e *semanticEnricher) popAMQPPublish(channelKey semanticAMQPChannelKey, deliveryTag uint64, multiple bool) (semanticAMQPPublishEntry, bool) {
+func (e *semanticEnricher) popAMQPPublish(channelKey semanticAMQPChannelKey, deliveryTag uint64, multiple bool, responseDirection uint8) (semanticAMQPPublishEntry, bool) {
 	if deliveryTag == 0 {
 		return semanticAMQPPublishEntry{}, false
 	}
@@ -1247,18 +1249,18 @@ func (e *semanticEnricher) popAMQPPublish(channelKey semanticAMQPChannelKey, del
 		seq:     deliveryTag,
 	}
 	entry, ok := e.amqpCache[key]
+	if !ok || entry.direction == responseDirection {
+		return semanticAMQPPublishEntry{}, false
+	}
 	if multiple {
 		for k := range e.amqpCache {
 			if k.podName == channelKey.podName && k.pid == channelKey.pid &&
 				k.fd == channelKey.fd && k.channel == channelKey.channel &&
-				k.seq <= deliveryTag {
+				k.seq <= deliveryTag && e.amqpCache[k].direction != responseDirection {
 				delete(e.amqpCache, k)
 			}
 		}
 		return entry, ok
-	}
-	if !ok {
-		return semanticAMQPPublishEntry{}, false
 	}
 	delete(e.amqpCache, key)
 	return entry, true
