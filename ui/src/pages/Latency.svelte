@@ -288,7 +288,7 @@
         </div>
 
         {#if panel.loading}
-          <div class="detail-loading">P95/P99 계산 중...</div>
+          <div class="detail-loading">percentile 계산 중...</div>
         {:else if panel.reason === 'tcp_filter'}
           <div class="detail-loading detail-state">
             TCP 필터는 connection hint만 표시합니다. method, status, latency 같은 semantic metric은 HTTP/gRPC/DNS 등 semantic protocol 필터 또는 All에서 확인합니다.
