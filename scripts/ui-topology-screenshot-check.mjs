@@ -343,13 +343,13 @@ const latencyByEdge = {
         protocol: 'nats',
         method: 'REQUEST',
         path: 'subject:orders.lookup',
-        attributes: { command: 'REQUEST', direction: 'producer', subject: 'orders.lookup', reply_to: '_INBOX.nefi', status: 'OK' },
+        attributes: { command: 'REQUEST', direction: 'producer', subject: 'orders.lookup', reply_to: '_INBOX.nefi', status: '(multiple)' },
         total: 3,
         success: 2,
         error: 1,
         success_rate: 66.7,
         avg_latency_ms: 10.2,
-        status_counts: [{ status: 1, count: 1 }],
+        status_counts: [{ status: 0, count: 2 }, { status: 1, count: 1 }],
       },
       {
         protocol: 'mongodb',
@@ -576,6 +576,8 @@ async function main() {
     assert.match(dnsDetailText, /api\.internal\.example\.\.\./);
     assert.match(dnsDetailText, /qtype=A/);
     assert.match(dnsDetailText, /rcode=NOERROR/);
+    assert.match(dnsDetailText, /NOERROR x5/);
+    assert.match(dnsDetailText, /NXDOMAIN x1/);
     assert.match(dnsDetailText, /truncated=true/);
 
     const sqlText = await selectEdgePanelText(page, 'nefi-demo/db-client->nefi-demo/postgres');
@@ -589,6 +591,7 @@ async function main() {
     assert.match(sqlDetailText, /query:pg-3f2a91/);
     assert.match(sqlDetailText, /operation=SELECT/);
     assert.match(sqlDetailText, /status=OK/);
+    assert.match(sqlDetailText, /OK x3/);
     assert.match(sqlDetailText, /table=orders/);
     assert.doesNotMatch(sqlDetailText, /SELECT \* FROM/);
 
@@ -599,10 +602,10 @@ async function main() {
     assert.match(expandedText, /NATS/);
     assert.match(expandedText, /MONGO/);
     assert.match(expandedText, /CQL/);
-    assert.match(expandedText, /Commands/);
-    await page.waitForFunction(() => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('Command / Key'), null, { timeout: 5000 });
+    assert.match(expandedText, /Operations/);
+    await page.waitForFunction(() => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('Operation / Resource'), null, { timeout: 5000 });
     const expandedDetailText = await page.locator('[data-testid="topology-edge-panel"]').innerText();
-    assert.match(expandedDetailText, /Command \/ Key/);
+    assert.match(expandedDetailText, /Operation \/ Resource/);
     assert.match(expandedDetailText, /command=GET/);
     assert.match(expandedDetailText, /key_shape=tenant:\*/);
     assert.match(expandedDetailText, /api=PRODUCE/);
@@ -611,6 +614,7 @@ async function main() {
     assert.match(expandedDetailText, /routing_key=orders\.\*/);
     assert.match(expandedDetailText, /command=REQUEST/);
     assert.match(expandedDetailText, /reply_to=_INBOX\.nefi/);
+    assert.match(expandedDetailText, /OK x2 · ERROR x1/);
     assert.match(expandedDetailText, /command=find/);
     assert.match(expandedDetailText, /collection=demo_items/);
     assert.match(expandedDetailText, /operation=SELECT/);
