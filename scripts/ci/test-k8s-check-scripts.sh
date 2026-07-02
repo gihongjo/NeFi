@@ -66,6 +66,77 @@ for script in scripts:
         pos = end + len("\nPY\n")
 PY
 
+echo "[ci] k8s smoke status-code helpers reject malformed evidence"
+python3 - <<'PY'
+import ast
+from pathlib import Path
+
+text = Path("scripts/k8s-smoke-test.sh").read_text(encoding="utf-8")
+start = text.index("<<'PY'\n") + len("<<'PY'\n")
+end = text.index("\nPY\n", start)
+tree = ast.parse(text[start:end], filename="scripts/k8s-smoke-test.sh:embedded-python")
+wanted = {
+    "semantic_status_code_violations",
+    "kafka_status_code_violations",
+    "is_kafka_event",
+}
+nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
+found = {node.name for node in nodes}
+missing = wanted - found
+if missing:
+    raise SystemExit(f"missing helper function(s): {sorted(missing)}")
+
+module = ast.Module(body=nodes, type_ignores=[])
+ast.fix_missing_locations(module)
+namespace = {
+    "MAX_KAFKA_STATUS_CODE": 200,
+    "summarize_event": lambda event: event,
+}
+exec(compile(module, "scripts/k8s-smoke-test.sh:status-helper-test", "exec"), namespace)
+
+semantic_violations = namespace["semantic_status_code_violations"]
+kafka_violations = namespace["kafka_status_code_violations"]
+
+def reasons(violations):
+    return {item.get("reason") for item in violations}
+
+generic_missing = semantic_violations({"events": [
+    {"semantic_protocol": "amqp", "semantic_status": "ERROR_404"},
+]})
+if "missing ERROR semantic_status_code" not in reasons(generic_missing):
+    raise SystemExit(f"generic missing code was not rejected: {generic_missing}")
+
+generic_mismatch = semantic_violations({"events": [
+    {"semantic_protocol": "amqp", "semantic_status": "ERROR_404", "semantic_status_code": 200},
+]})
+if "semantic status/code mismatch" not in reasons(generic_mismatch):
+    raise SystemExit(f"generic mismatch was not rejected: {generic_mismatch}")
+
+generic_ok = semantic_violations({"events": [
+    {"semantic_protocol": "amqp", "semantic_status": "ERROR_404", "semantic_status_code": 404},
+]})
+if generic_ok:
+    raise SystemExit(f"generic matching ERROR status/code should pass: {generic_ok}")
+
+kafka_missing = kafka_violations({"events": [
+    {"semantic_protocol": "kafka", "semantic_status": "ERROR_3"},
+]})
+if "missing ERROR semantic_status_code" not in reasons(kafka_missing):
+    raise SystemExit(f"Kafka missing code was not rejected: {kafka_missing}")
+
+kafka_range = kafka_violations({"events": [
+    {"semantic_protocol": "kafka", "semantic_status": "ERROR_26925", "semantic_status_code": 26925},
+]})
+if "semantic_status_code out of range" not in reasons(kafka_range):
+    raise SystemExit(f"Kafka out-of-range code was not rejected: {kafka_range}")
+
+kafka_ok = kafka_violations({"events": [
+    {"semantic_protocol": "kafka", "semantic_status": "ERROR_3", "semantic_status_code": 3},
+]})
+if kafka_ok:
+    raise SystemExit(f"Kafka matching ERROR status/code should pass: {kafka_ok}")
+PY
+
 require_text() {
   local file="$1"
   local expected="$2"
