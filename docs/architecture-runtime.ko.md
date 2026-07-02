@@ -456,6 +456,7 @@ UI는 `ui/src`의 Svelte 앱이고, 빌드 결과가 `web/dist`에 들어가 ser
 - Agent status badge: `/api/v1/agents`
 
 Topology UI는 cytoscape.js와 dagre layout을 사용한다. edge source에 따라 semantic metric, TCP hint, service backend edge를 구분해 표시한다.
+Dashboard, Topology, Latency는 같은 UI protocol registry label을 사용한다. Dashboard의 protocol filter는 `/ws` 또는 `/api/v1/stats`의 endpoint metric 행을 좁히고, Topology/Latency의 protocol filter는 topology edge와 edge latency detail query를 좁힌다. 따라서 TCP-only connection hint는 Topology/Latency에서는 edge로 보일 수 있지만 Dashboard endpoint metric table에서는 빈 결과가 될 수 있다.
 
 ## 오버헤드 제어 지점
 

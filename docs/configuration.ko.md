@@ -128,7 +128,9 @@ make deploy-canary
 - `events_dropped`, sender queue drop, server hub/store drop이 증가하지 않는다.
 - `bpf_*_reserve_failed`가 지속 증가하지 않는다.
 - agent/server CPU와 memory가 resource budget 안에 남는다.
+- Dashboard/Topology/Latency UI에서 같은 registry label과 protocol filter가 적용된다.
 - Topology/Latency UI에서 새 protocol badge와 summary가 metadata-only로 표시된다.
+- Dashboard는 endpoint metric table만 protocol filter로 좁히므로 TCP-only connection hint는 빈 결과가 될 수 있다.
 
 ## 운영 튜닝 설정
 

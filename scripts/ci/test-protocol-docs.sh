@@ -147,6 +147,8 @@ require("matrix", "attributes", "edge latency attribute field")
 require("matrix", "2026-07-01 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB", "optional protocol evidence status")
 require("matrix", "Cassandra CQL, Cassandra live에서 통과했다", "Cassandra optional evidence status")
 require("configuration", "운영 기본값은 모두 `false`", "default-off protocol policy")
+require("configuration", "Dashboard/Topology/Latency UI에서 같은 registry label과 protocol filter가 적용된다", "UI protocol filter consistency policy")
+require("configuration", "TCP-only connection hint는 빈 결과가 될 수 있다", "Dashboard TCP-only endpoint metric distinction")
 
 if errors:
     for error in errors:

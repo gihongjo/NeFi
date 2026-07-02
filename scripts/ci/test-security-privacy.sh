@@ -91,6 +91,7 @@ require_text internal/model/protocol.go "ProtocolRedactionMetadataOnly"
 require_text internal/model/protocol_test.go "TestSemanticProtocolParserAndRedactionPolicy"
 require_text docs/security-privacy.ko.md "redaction policy"
 require_text docs/protocol-expansion-roadmap.ko.md "Parser package와 redaction policy"
+require_text docs/security-privacy.ko.md "Dashboard protocol filter는 endpoint metric 행만 좁히며 protocol-specific attributes나 raw payload를 새로 표시하지 않는다."
 
 echo "[ci] security/privacy tests cover /api/v1/agents diagnostic redaction"
 require_text internal/server/api/handler.go "redactDiagnosticString"
