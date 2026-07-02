@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -486,6 +487,32 @@ function sendJSON(res, value) {
   res.end(JSON.stringify(value));
 }
 
+function webSocketAcceptKey(key) {
+  return crypto
+    .createHash('sha1')
+    .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+    .digest('base64');
+}
+
+function webSocketTextFrame(value) {
+  const payload = Buffer.from(JSON.stringify(value));
+  if (payload.length < 126) {
+    return Buffer.concat([Buffer.from([0x81, payload.length]), payload]);
+  }
+  if (payload.length <= 0xffff) {
+    const header = Buffer.alloc(4);
+    header[0] = 0x81;
+    header[1] = 126;
+    header.writeUInt16BE(payload.length, 2);
+    return Buffer.concat([header, payload]);
+  }
+  const header = Buffer.alloc(10);
+  header[0] = 0x81;
+  header[1] = 127;
+  header.writeBigUInt64BE(BigInt(payload.length), 2);
+  return Buffer.concat([header, payload]);
+}
+
 async function sendFile(res, urlPath) {
   const cleanPath = urlPath === '/' ? '/index.html' : decodeURIComponent(urlPath);
   const target = path.normalize(path.join(distDir, cleanPath));
@@ -508,6 +535,7 @@ async function sendFile(res, urlPath) {
 }
 
 function startServer() {
+  const wsSockets = new Set();
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname === '/api/v1/stats') return sendJSON(res, statsPayload);
@@ -521,6 +549,33 @@ function startServer() {
     if (url.pathname === '/api/v1/namespaces') return sendJSON(res, { namespaces: ['nefi-demo'] });
     if (url.pathname === '/api/v1/agents') return sendJSON(res, { agents: [] });
     return sendFile(res, url.pathname);
+  });
+  server.on('upgrade', (req, socket) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname !== '/ws') {
+      socket.destroy();
+      return;
+    }
+    const key = req.headers['sec-websocket-key'];
+    if (!key) {
+      socket.destroy();
+      return;
+    }
+    wsSockets.add(socket);
+    socket.on('close', () => wsSockets.delete(socket));
+    socket.write([
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${webSocketAcceptKey(key)}`,
+      '',
+      '',
+    ].join('\r\n'));
+    socket.write(webSocketTextFrame({ type: 'stats', endpoints: statsPayload.endpoints }));
+  });
+  server.on('close', () => {
+    for (const socket of wsSockets) socket.destroy();
+    wsSockets.clear();
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -750,23 +805,46 @@ async function main() {
       'latency detail should refetch with the active Kafka protocol filter',
     );
 
-    await page.goto(`${baseURL}/`, { waitUntil: 'networkidle' });
-    await page.locator('select').selectOption('300');
+    await page.goto(`${baseURL}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('table tbody tr', { timeout: 5000 });
-    const dashboardText = await page.locator('body').innerText();
-    assert.match(dashboardText, /전체 요청/);
-    assert.match(dashboardText, /Protocol/);
-    assert.match(dashboardText, /Operation/);
-    assert.match(dashboardText, /Resource/);
-    assert.match(dashboardText, /topic:orders/);
+    const dashboardLiveText = await page.locator('body').innerText();
+    assert.match(dashboardLiveText, /Live/);
+    assert.match(dashboardLiveText, /전체 요청/);
+    assert.match(dashboardLiveText, /Protocol/);
+    assert.match(dashboardLiveText, /Operation/);
+    assert.match(dashboardLiveText, /Resource/);
+    assert.match(dashboardLiveText, /topic:orders/);
     await page.locator('.protocol-filters label', { hasText: 'PostgreSQL' }).locator('input').check();
     await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 1, null, { timeout: 5000 });
-    const dashboardSQLRow = await page.locator('tbody tr').first().innerText();
-    assert.match(dashboardSQLRow, /db-client/);
-    assert.match(dashboardSQLRow, /SQL/);
-    assert.match(dashboardSQLRow, /SELECT/);
-    assert.match(dashboardSQLRow, /query:pg-3f2a91/);
-    assert.doesNotMatch(dashboardSQLRow, /topic:orders|svc\.cluster\.local/);
+    const dashboardLiveSQLRow = await page.locator('tbody tr').first().innerText();
+    assert.match(dashboardLiveSQLRow, /db-client/);
+    assert.match(dashboardLiveSQLRow, /SQL/);
+    assert.match(dashboardLiveSQLRow, /SELECT/);
+    assert.match(dashboardLiveSQLRow, /query:pg-3f2a91/);
+    assert.doesNotMatch(dashboardLiveSQLRow, /topic:orders|svc\.cluster\.local/);
+    await page.locator('.protocol-filters .filter-clear').click();
+    await page.locator('.protocol-filters label', { hasText: 'TCP' }).locator('input').check();
+    await page.waitForSelector('text=선택한 프로토콜의 endpoint metric이 없습니다.', { timeout: 5000 });
+    const dashboardLiveTCPText = await page.locator('.empty').innerText();
+    assert.match(dashboardLiveTCPText, /선택한 프로토콜의 endpoint metric이 없습니다\./);
+
+    await page.locator('.protocol-filters .filter-clear').click();
+    await page.locator('select').selectOption('300');
+    await page.waitForSelector('table tbody tr', { timeout: 5000 });
+    const dashboardRESTText = await page.locator('body').innerText();
+    assert.match(dashboardRESTText, /전체 요청/);
+    assert.match(dashboardRESTText, /Protocol/);
+    assert.match(dashboardRESTText, /Operation/);
+    assert.match(dashboardRESTText, /Resource/);
+    assert.match(dashboardRESTText, /topic:orders/);
+    await page.locator('.protocol-filters label', { hasText: 'PostgreSQL' }).locator('input').check();
+    await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 1, null, { timeout: 5000 });
+    const dashboardRESTSQLRow = await page.locator('tbody tr').first().innerText();
+    assert.match(dashboardRESTSQLRow, /db-client/);
+    assert.match(dashboardRESTSQLRow, /SQL/);
+    assert.match(dashboardRESTSQLRow, /SELECT/);
+    assert.match(dashboardRESTSQLRow, /query:pg-3f2a91/);
+    assert.doesNotMatch(dashboardRESTSQLRow, /topic:orders|svc\.cluster\.local/);
     await page.locator('.protocol-filters .filter-clear').click();
     await page.locator('.protocol-filters label', { hasText: 'TCP' }).locator('input').check();
     await page.waitForSelector('text=선택한 프로토콜의 endpoint metric이 없습니다.', { timeout: 5000 });
