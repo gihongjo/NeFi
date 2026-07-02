@@ -272,7 +272,7 @@
 
     <!-- 상세 패널 -->
     {#if selected}
-      <div class="detail-panel">
+      <div class="detail-panel" data-testid="latency-detail-panel">
         <div class="detail-header">
           <div class="route">
             <span class="node-tag">{selected.source}</span>

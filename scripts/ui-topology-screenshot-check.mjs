@@ -493,6 +493,23 @@ async function selectEdgePanelText(page, edgeID) {
   return panel.innerText();
 }
 
+async function selectLatencyRowText(page, rowText) {
+  const row = page.locator('tbody tr', { hasText: rowText }).first();
+  await row.waitFor({ state: 'visible', timeout: 5000 });
+  await row.click();
+  const panel = page.locator('[data-testid="latency-detail-panel"]');
+  await panel.waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForFunction(
+    () => {
+      const text = document.querySelector('[data-testid="latency-detail-panel"]')?.innerText || '';
+      return text.includes('평균') && text.includes('Operation /') && !text.includes('계산 중');
+    },
+    null,
+    { timeout: 5000 },
+  );
+  return panel.innerText();
+}
+
 async function waitForLatencyRequest(page, predicate, description) {
   for (let i = 0; i < 30; i++) {
     if (latencyRequests.some(predicate)) return;
@@ -638,6 +655,29 @@ async function main() {
     assert.doesNotMatch(backendText, /Success rate/);
     assert.doesNotMatch(backendText, /Methods/);
     assert.doesNotMatch(backendText, /TCP hints/);
+
+    await page.goto(`${baseURL}/latency`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('table tbody tr', { timeout: 5000 });
+    const latencyBodyText = await page.locator('body').innerText();
+    assert.match(latencyBodyText, /서비스 레이턴시/);
+    assert.match(latencyBodyText, /REDIS\+KAFKA\+AMQP\+NATS\+MONGO\+CQL/);
+
+    const latencyExpandedText = await selectLatencyRowText(page, 'protocol-suite');
+    assert.match(latencyExpandedText, /Operation \/ Resource/);
+    assert.match(latencyExpandedText, /OK x2 · ERROR x1/);
+    assert.match(latencyExpandedText, /command=REQUEST/);
+    assert.match(latencyExpandedText, /reply_to=_INBOX\.nefi/);
+    assert.match(latencyExpandedText, /collection=demo_items/);
+    assert.match(latencyExpandedText, /keyspace=shop/);
+    assert.doesNotMatch(latencyExpandedText, /record-payload|raw-value|SELECT \* FROM/);
+
+    latencyRequests.length = 0;
+    await page.locator('.filter-row label', { hasText: 'KAFKA' }).locator('input').check();
+    await waitForLatencyRequest(
+      page,
+      req => req.edgeID === 'nefi-demo/db-client->nefi-demo/protocol-suite' && req.protocols.length === 1 && req.protocols[0] === 'kafka',
+      'latency detail should refetch with the active Kafka protocol filter',
+    );
 
     await page.screenshot({ path: outputPath, fullPage: false });
     console.log(`[ui-topology-screenshot] PASS ${outputPath} canvases=${stats.canvases} colored_pixels=${stats.coloredPixels}`);
