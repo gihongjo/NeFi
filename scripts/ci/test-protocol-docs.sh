@@ -143,6 +143,8 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
 
 require("matrix", "status_counts", "edge latency status distribution field")
 require("matrix", "attributes", "edge latency attribute field")
+require("roadmap", "p50_ms", "edge latency P50 field")
+require("matrix", "p50_ms", "edge latency P50 field")
 
 require("matrix", "2026-07-01 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB", "optional protocol evidence status")
 require("matrix", "Cassandra CQL, Cassandra live에서 통과했다", "Cassandra optional evidence status")

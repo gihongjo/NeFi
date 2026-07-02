@@ -146,6 +146,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 - `/api/v1/stats`와 WebSocket stats의 endpoint 집계 키는 `namespace/pod/protocol/operation/resource`로 둔다. 같은 workload에서 HTTP `GET /x`와 Redis `GET /x`처럼 operation/resource 문자열이 겹쳐도 서로 합쳐지지 않아야 한다.
 - topology edge의 `method_count` cap 키도 protocol을 포함한다. 필드명은 기존 API 호환성 때문에 유지하지만 의미는 protocol/operation/resource cardinality다.
 - `/api/v1/topology/edge/latency`의 `methods[]`에는 protocol별 allowlist를 통과한 `attributes`와 status distribution인 `status_counts`를 optional로 포함해 UI detail이 topic, direction, database, keyspace/table, status summary 같은 metadata를 표시할 수 있게 한다.
+- `/api/v1/topology/edge/latency`의 edge-level latency summary는 `avg_latency_ms`, `p50_ms`, `p95_ms`, `p99_ms`를 포함한다.
 - `/api/v1/topology/edge/latency`는 `protocol` filter가 있으면 matched event, latency sample, method/resource summary, timeseries를 같은 semantic protocol scope로 좁힌다. TCP-only edge는 semantic latency가 없으므로 server API를 `protocol=tcp`만으로 직접 호출하면 빈 latency detail을 반환한다. UI는 TCP-only filter에서 이 detail query를 보내지 않고 connection hint 설명 상태를 표시한다.
 - UI detail도 `methods[].attributes`를 그대로 모두 표시하지 않고 protocol별 allowlist helper를 통해 표시한다.
 - `/api/v1/events`와 `/ws` event serialization도 같은 registry allowlist를 적용해 unsafe semantic attribute key가 그대로 노출되지 않게 한다.
