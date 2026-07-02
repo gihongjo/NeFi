@@ -1069,6 +1069,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
 {
   "status": "pass",
   "protocol": "kafka",
+  "duration_seconds": 60,
   "failures": [],
   "max_drop_delta": 0,
   "overhead": {
@@ -1081,7 +1082,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     }
   },
   "restart_check": {"failures": []},
-  "smoke": {"expectations": {"kafka": true}}
+  "smoke": {"enabled": true, "expectations": {"kafka": true}}
 }
 [demo] protocol cleanup summary
 {
@@ -1385,6 +1386,26 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "overhead resources.thresholds missing required CPU/memory budget" "$tmp_dir/protocol-gate-no-thresholds.out"
 grep -Fq "soak overhead.resource_thresholds missing required CPU/memory budget" "$tmp_dir/protocol-gate-no-thresholds.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-soak-smoke-disabled.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace(
+        '"smoke": {"enabled": true, "expectations": {"kafka": true}}',
+        '"smoke": {"enabled": false, "expectations": {}}',
+    ),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-soak-smoke-disabled.log" >"$tmp_dir/protocol-gate-soak-smoke-disabled.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to require enabled soak smoke evidence" >&2
+  exit 1
+fi
+grep -Fq "soak smoke.enabled is not true" "$tmp_dir/protocol-gate-soak-smoke-disabled.out"
+grep -Fq "soak smoke.expectations.kafka is missing" "$tmp_dir/protocol-gate-soak-smoke-disabled.out"
 
 sed '/\[demo\] protocol cleanup summary/,$d' "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-no-cleanup.log"
 if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-no-cleanup.log" >"$tmp_dir/protocol-gate-no-cleanup.out" 2>&1; then

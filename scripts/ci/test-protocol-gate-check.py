@@ -210,6 +210,7 @@ def valid_soak(spec):
     return {
         "status": "pass",
         "protocol": spec.overhead_protocol,
+        "duration_seconds": 60,
         "failures": [],
         "max_drop_delta": 0,
         "overhead": {
@@ -218,6 +219,7 @@ def valid_soak(spec):
         },
         "restart_check": {"failures": []},
         "smoke": {
+            "enabled": True,
             "expectations": {
                 key: True for key in spec.soak_expectations
             },
@@ -269,6 +271,31 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     [],
                 )
                 self.assertEqual(gate.validate_cleanup(valid_cleanup(spec), spec), [])
+
+    def test_soak_requires_enabled_smoke_and_expectations(self):
+        for protocol, spec in sorted(gate.PROTOCOLS.items()):
+            first_expectation = spec.soak_expectations[0]
+            with self.subTest(protocol=protocol, field="smoke_disabled"):
+                soak = valid_soak(spec)
+                soak["smoke"]["enabled"] = False
+                self.assertIn(
+                    "soak smoke.enabled is not true",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
+            with self.subTest(protocol=protocol, field="expectation_missing"):
+                soak = valid_soak(spec)
+                soak["smoke"]["expectations"].pop(first_expectation)
+                self.assertIn(
+                    f"soak smoke.expectations.{first_expectation} is missing",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
+            with self.subTest(protocol=protocol, field="duration_zero"):
+                soak = valid_soak(spec)
+                soak["duration_seconds"] = 0
+                self.assertIn(
+                    "soak duration_seconds is not positive",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
 
     def test_all_protocol_specs_reject_kafka_status_violations(self):
         for protocol, spec in sorted(gate.PROTOCOLS.items()):

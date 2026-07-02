@@ -693,6 +693,8 @@ def validate_soak(
         failures.append(f"soak protocol={soak.get('protocol')!r}, want {spec.overhead_protocol!r}")
     if soak.get("failures"):
         failures.append(f"soak failures={soak.get('failures')!r}")
+    if count_for(soak, "duration_seconds") <= 0:
+        failures.append("soak duration_seconds is not positive")
     if count_for(soak, "max_drop_delta") > max_drop_delta:
         failures.append(f"soak max_drop_delta={soak.get('max_drop_delta')}, want <= {max_drop_delta}")
 
@@ -710,9 +712,13 @@ def validate_soak(
         failures.append(f"soak restart failures={restart_failures!r}")
 
     smoke = soak.get("smoke") or {}
+    if smoke.get("enabled") is not True:
+        failures.append("soak smoke.enabled is not true")
     expectations = smoke.get("expectations") or {}
     for key in spec.soak_expectations:
-        if isinstance(expectations, dict) and key in expectations and expectations.get(key) is not True:
+        if not isinstance(expectations, dict) or key not in expectations:
+            failures.append(f"soak smoke.expectations.{key} is missing")
+        elif expectations.get(key) is not True:
             failures.append(f"soak smoke.expectations.{key} is not true")
 
     return failures
