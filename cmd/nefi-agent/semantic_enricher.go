@@ -363,6 +363,9 @@ func requiresSemanticTraceMetadata(protocol model.Protocol) bool {
 }
 
 func hasSemanticTraceMetadata(metadata agentgrpc.EventMetadata) bool {
+	if !model.IsSemanticProtocolLabel(metadata.SemanticProtocol) {
+		return false
+	}
 	return model.FilterSemanticFieldValue(metadata.SemanticOperation) != "" ||
 		model.FilterSemanticFieldValue(metadata.SemanticResource) != "" ||
 		metadata.SemanticStatusCode != 0 ||
