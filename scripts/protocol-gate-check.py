@@ -224,6 +224,16 @@ LATENCY_DETAIL_BY_CHECK = {
     "cassandra_latency_ok": ("cassandra_latency", "cassandra"),
 }
 
+REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL = {
+    "postgresql": ("operation", "command", "table", "status"),
+    "mysql": ("operation", "command", "table", "status"),
+    "kafka": ("direction", "status"),
+    "amqp": ("direction", "exchange", "routing_key", "status"),
+    "nats": ("direction", "subject", "reply_to", "status"),
+    "mongodb": ("command", "database", "collection", "status"),
+    "cassandra": ("table", "status"),
+}
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -397,7 +407,23 @@ def required_operations_for_protocol(spec: ProtocolSpec, protocol: str) -> tuple
     return ()
 
 
-def latency_detail_has_success_status(detail: Any, protocol: str, operations: tuple[str, ...]) -> bool:
+def method_has_required_attributes(method: Any, protocol: str) -> bool:
+    if not isinstance(method, dict):
+        return False
+    required_attributes = REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL.get(protocol)
+    if not required_attributes:
+        return False
+    attributes = method.get("attributes")
+    if not isinstance(attributes, dict):
+        return False
+    for key in required_attributes:
+        value = attributes.get(key)
+        if value is None or str(value) == "":
+            return False
+    return True
+
+
+def latency_detail_has_required_evidence(detail: Any, protocol: str, operations: tuple[str, ...]) -> bool:
     if not isinstance(detail, dict):
         return False
     required_operations = set(operations)
@@ -414,6 +440,8 @@ def latency_detail_has_success_status(detail: Any, protocol: str, operations: tu
         if method.get("method") not in required_operations:
             continue
         if count_for(method, "total") <= 0:
+            continue
+        if not method_has_required_attributes(method, protocol):
             continue
         if method_has_status_count(method, 0):
             return True
@@ -471,9 +499,9 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
         else:
             detail_key, detail_protocol = detail_requirement
             required_operations = required_operations_for_protocol(spec, detail_protocol)
-            if not latency_detail_has_success_status(smoke.get(detail_key), detail_protocol, required_operations):
+            if not latency_detail_has_required_evidence(smoke.get(detail_key), detail_protocol, required_operations):
                 failures.append(
-                    f"smoke {detail_key}.methods[] lacks {detail_protocol} required operation with success status code 0",
+                    f"smoke {detail_key}.methods[] lacks {detail_protocol} required operation/status/attributes evidence",
                 )
     failures.extend(validate_operation_counts(smoke, spec))
 

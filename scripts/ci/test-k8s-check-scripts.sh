@@ -1000,6 +1000,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
         "protocol": "kafka",
         "method": "PRODUCE",
         "path": "topic:nefi-demo",
+        "attributes": {"direction": "producer", "topic": "nefi-demo", "status": "OK"},
         "total": 3,
         "status_counts": [{"status": 0, "count": 3}]
       }
@@ -1104,7 +1105,7 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   echo "[ci] expected protocol gate checker to reject latency detail without status_counts evidence" >&2
   exit 1
 fi
-grep -Fq "smoke kafka_latency.methods[] lacks kafka required operation with success status code 0" "$tmp_dir/protocol-gate-missing-status-count.out"
+grep -Fq "smoke kafka_latency.methods[] lacks kafka required operation/status/attributes evidence" "$tmp_dir/protocol-gate-missing-status-count.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-wrong-detail-operation.log" <<'PY'
 import sys
@@ -1123,7 +1124,26 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   echo "[ci] expected protocol gate checker to reject latency detail without required operation evidence" >&2
   exit 1
 fi
-grep -Fq "smoke kafka_latency.methods[] lacks kafka required operation with success status code 0" "$tmp_dir/protocol-gate-wrong-detail-operation.out"
+grep -Fq "smoke kafka_latency.methods[] lacks kafka required operation/status/attributes evidence" "$tmp_dir/protocol-gate-wrong-detail-operation.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-detail-attributes.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace(
+        '        "attributes": {"direction": "producer", "topic": "nefi-demo", "status": "OK"},\n',
+        '',
+    ),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-missing-detail-attributes.log" >"$tmp_dir/protocol-gate-missing-detail-attributes.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject latency detail without attribute evidence" >&2
+  exit 1
+fi
+grep -Fq "smoke kafka_latency.methods[] lacks kafka required operation/status/attributes evidence" "$tmp_dir/protocol-gate-missing-detail-attributes.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-operation-count.log" <<'PY'
 import sys

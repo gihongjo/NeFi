@@ -366,6 +366,9 @@ Kafka 검증은 `kafka_status_code_violations=[]`를 통과해야 한다. 오래
 protocol-filtered latency detail의 `methods[].status_counts`에 성공 status code
 `0` count가 없으면 UI의 status distribution과 smoke 판정이 어긋난 것이므로
 server latency aggregation 또는 agent `semantic_status_code` 생성 경로를 확인한다.
+`methods[].attributes`에 protocol-specific metadata가 없으면 UI detail과 gated
+evidence가 protocol 내용을 설명할 수 없으므로 server latency aggregation의
+attribute allowlist와 API serialization 경로를 확인한다.
 smoke summary의 `event_semantic_operation_counts`에서 protocol별 필수 operation이
 빠지거나 count가 0이면 parser/enricher가 semantic operation을 만들지 못했거나
 오래된 evidence 포맷을 재판정한 것이다. 같은 image/tag에서 gated 검증 로그를

@@ -134,9 +134,11 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
     require(doc, "kafka_status_code_violations=[]", "Kafka status evidence requirement")
     require(doc, "agent_bpf_protocol_filter_default=true", "cleanup BPF filter evidence requirement")
     require(doc, "status_counts", "latency detail status distribution requirement")
+    require(doc, "attributes", "latency detail attribute evidence requirement")
     require(doc, "event_semantic_operation_counts", "semantic operation count evidence requirement")
 
 require("matrix", "status_counts", "edge latency status distribution field")
+require("matrix", "attributes", "edge latency attribute field")
 
 require("matrix", "2026-07-01 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB", "optional protocol evidence status")
 require("matrix", "Cassandra CQL, Cassandra live에서 통과했다", "Cassandra optional evidence status")
