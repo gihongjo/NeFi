@@ -2257,6 +2257,19 @@ func TestEdgeSemanticFieldsCapsGenericSemanticFields(t *testing.T) {
 	}
 }
 
+func TestEdgeSemanticFieldsRejectsInvalidSemanticResult(t *testing.T) {
+	_, _, _, _, _, _, ok := edgeSemanticFields(&nefiv1.TraceEvent{
+		SemanticProtocol:  model.SemanticProtocolKafka,
+		SemanticOperation: "PRODUCE",
+		SemanticResource:  "topic:orders",
+		SemanticResult:    99,
+	})
+
+	if ok {
+		t.Fatal("edgeSemanticFields accepted invalid semantic result")
+	}
+}
+
 func TestGetEdgeLatencyUsesOwnerWorkloadResolver(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
 		{

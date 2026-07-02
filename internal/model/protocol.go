@@ -81,6 +81,17 @@ const (
 	SemanticResultError   SemanticResult = 2
 )
 
+// IsKnownSemanticResult reports whether result is a valid wire value for
+// TraceEvent.semantic_result.
+func IsKnownSemanticResult(result uint32) bool {
+	switch SemanticResult(result) {
+	case SemanticResultUnknown, SemanticResultSuccess, SemanticResultError:
+		return true
+	default:
+		return false
+	}
+}
+
 var protocolRegistry = []ProtocolSpec{
 	{Protocol: ProtoHTTP, SemanticLabel: SemanticProtocolHTTP, DisplayLabel: "HTTP", Category: ProtocolCategoryHTTP, MainTracepoint: true, DefaultEnabled: true, ParserPackage: "internal/semantic/httpparse", RedactionPolicy: ProtocolRedactionPathOnly, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},
 	{Protocol: ProtoHTTP2, SemanticLabel: SemanticProtocolGRPC, DisplayLabel: "GRPC", Category: ProtocolCategoryGRPC, MainTracepoint: true, DefaultEnabled: true, ParserPackage: "internal/semantic/http2parse", RedactionPolicy: ProtocolRedactionPathOnly, OperationResourceKeyLimit: SemanticOperationResourceKeyLimit},

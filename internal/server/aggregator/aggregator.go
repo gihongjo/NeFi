@@ -496,7 +496,7 @@ func semanticRecordFields(ev *nefiv1.TraceEvent) (protocol, method, path string,
 		return "", "", "", false, false, false
 	}
 	if ev.SemanticProtocol != "" && ev.SemanticResult != uint32(model.SemanticResultUnknown) {
-		if !model.IsSemanticProtocolLabel(ev.SemanticProtocol) {
+		if !model.IsKnownSemanticResult(ev.SemanticResult) || !model.IsSemanticProtocolLabel(ev.SemanticProtocol) {
 			return "", "", "", false, false, false
 		}
 		return ev.SemanticProtocol,

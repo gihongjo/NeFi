@@ -709,3 +709,20 @@ func TestSemanticResultWireValues(t *testing.T) {
 			SemanticResultUnknown, SemanticResultSuccess, SemanticResultError)
 	}
 }
+
+func TestIsKnownSemanticResult(t *testing.T) {
+	for _, value := range []uint32{
+		uint32(SemanticResultUnknown),
+		uint32(SemanticResultSuccess),
+		uint32(SemanticResultError),
+	} {
+		if !IsKnownSemanticResult(value) {
+			t.Fatalf("IsKnownSemanticResult(%d) = false, want true", value)
+		}
+	}
+	for _, value := range []uint32{3, 99, 1<<31 - 1} {
+		if IsKnownSemanticResult(value) {
+			t.Fatalf("IsKnownSemanticResult(%d) = true, want false", value)
+		}
+	}
+}

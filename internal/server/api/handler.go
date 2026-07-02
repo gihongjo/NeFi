@@ -1155,7 +1155,7 @@ func recordEdgeMethodAttributes(acc *edgeMethodAccumulator, protocol string, att
 
 func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, status int32, success, failed, ok bool) {
 	if ev.SemanticProtocol != "" && ev.SemanticResult != uint32(model.SemanticResultUnknown) {
-		if !model.IsSemanticProtocolLabel(ev.SemanticProtocol) {
+		if !model.IsKnownSemanticResult(ev.SemanticResult) || !model.IsSemanticProtocolLabel(ev.SemanticProtocol) {
 			return "", "", "", 0, false, false, false
 		}
 		return ev.SemanticProtocol,

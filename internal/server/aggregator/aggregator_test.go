@@ -422,6 +422,36 @@ func TestAggregator_ExpandedGenericSemanticProtocols(t *testing.T) {
 	}
 }
 
+func TestAggregatorRejectsInvalidSemanticResult(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:          uint32(model.ProtoKafka),
+			Namespace:         "default",
+			PodName:           "producer-abcdef123-abcde",
+			RemoteNs:          "default",
+			RemotePod:         "broker-abcdef123-abcde",
+			RemoteKind:        model.EndpointKindWorkload,
+			Direction:         1,
+			SemanticProtocol:  model.SemanticProtocolKafka,
+			SemanticOperation: "PRODUCE",
+			SemanticResource:  "topic:orders",
+			SemanticResult:    99,
+			LatencyNs:         1_000_000,
+		},
+	})
+
+	if got := a.Snapshot(DefaultWindowSec); len(got) != 0 {
+		t.Fatalf("Snapshot() accepted invalid semantic result: %+v", got)
+	}
+	if got := a.SnapshotEdges(DefaultWindowSec); len(got) != 0 {
+		t.Fatalf("SnapshotEdges() accepted invalid semantic result: %+v", got)
+	}
+}
+
 func TestAggregator_EndpointStatsIncludeProtocolInKey(t *testing.T) {
 	s := newFakeStore()
 	a := New(s)
