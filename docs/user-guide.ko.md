@@ -338,6 +338,15 @@ Topology 화면은 여러 출처의 edge를 함께 보여준다.
 
 세부 edge 조합은 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)를 기준으로 해석한다.
 
+## UI Protocol Filter
+
+Dashboard, Topology, Latency 화면은 같은 protocol registry 순서와 label을 사용한다.
+
+- Dashboard의 protocol filter는 endpoint metric 행을 좁힌다. TCP-only connection hint는 endpoint metric이 아니므로 Dashboard에서 TCP만 선택하면 행이 없을 수 있다.
+- Topology의 protocol filter는 edge의 `protocols[]` 기준으로 graph edge를 좁힌다. HTTP+TCP처럼 semantic metric과 TCP hint가 병합된 edge는 HTTP 또는 TCP 필터 양쪽에서 보일 수 있다.
+- Latency의 protocol filter는 edge 목록과 `/api/v1/topology/edge/latency?protocol=<name>` detail 조회 범위를 함께 좁힌다.
+- protocol filter로 행이나 edge가 사라졌다면 먼저 `All`로 초기화한 뒤 namespace filter, edge source filter, traffic 발생 여부를 분리해 확인한다.
+
 ## gRPC Method/Status/Latency 확인
 
 gRPC method, status, latency는 전역 attach가 아니라 opt-in 방식이다.

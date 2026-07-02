@@ -4,14 +4,17 @@
   import { createWS } from '../lib/websocket.js';
   import { fetchStats } from '../api/client.js';
   import { nsFilter } from '../lib/ns.svelte.js';
-  import { protocolDisplayLabel } from '../lib/protocols.js';
+  import { protocolDisplayLabel, protocolFilterOptions, protocolSelectionMatches } from '../lib/protocols.js';
 
   let endpoints = $state([]);
   let connected = $state(false);
   let windowSec = $state(60);
+  let selectedProtocols = $state([]);
 
   let wsHandle = null;
   let pollTimer = null;
+
+  const protocolOptions = protocolFilterOptions();
 
   // WebSocket — window=60일 때 실시간 수신
   onMount(() => {
@@ -47,7 +50,8 @@
   let filtered = $derived(
     endpoints.filter(ep => {
       const ns = nsFilter.active;
-      return !ns || ep.namespace === ns;
+      if (ns && ep.namespace !== ns) return false;
+      return protocolSelectionMatches([endpointProtocol(ep)], selectedProtocols);
     })
   );
 
@@ -73,10 +77,41 @@
   }
 
   function endpointProtocolLabel(ep) {
-    const label = protocolDisplayLabel(ep.protocol);
+    const label = protocolDisplayLabel(endpointProtocol(ep));
     if (label) return label;
     if (ep.method === 'gRPC') return 'GRPC';
     return ep.method ? 'HTTP' : '—';
+  }
+
+  function endpointProtocol(ep) {
+    if (ep?.protocol) return ep.protocol;
+    if (ep?.method === 'gRPC') return 'grpc';
+    if (ep?.method) return 'http';
+    return '';
+  }
+
+  function protocolChecked(protocol) {
+    return selectedProtocols.includes(protocol);
+  }
+
+  function toggleProtocol(protocol) {
+    if (selectedProtocols.includes(protocol)) {
+      selectedProtocols = selectedProtocols.filter(value => value !== protocol);
+      return;
+    }
+    selectedProtocols = [...selectedProtocols, protocol];
+  }
+
+  function clearProtocolFilter() {
+    selectedProtocols = [];
+  }
+
+  function emptyText() {
+    if (!connected && endpoints.length === 0) return '서버에 연결 중...';
+    if (endpoints.length === 0) return '수신된 데이터가 없습니다.';
+    if (selectedProtocols.length > 0) return '선택한 프로토콜의 endpoint metric이 없습니다.';
+    if (nsFilter.active) return '선택한 namespace의 endpoint metric이 없습니다.';
+    return '수신된 데이터가 없습니다.';
   }
 </script>
 
@@ -100,6 +135,22 @@
         <option value={300}>5분</option>
       </select>
     </label>
+
+    <div class="protocol-filters" aria-label="프로토콜 필터">
+      {#each protocolOptions as protocol}
+        <label class:selected={protocolChecked(protocol.id)} title={`${protocol.label} endpoint metric만 표시합니다`}>
+          <input
+            type="checkbox"
+            checked={protocolChecked(protocol.id)}
+            onchange={() => toggleProtocol(protocol.id)}
+          />
+          {protocol.label}
+        </label>
+      {/each}
+      {#if selectedProtocols.length > 0}
+        <button class="filter-clear" onclick={clearProtocolFilter}>All</button>
+      {/if}
+    </div>
   </div>
 
   {#if filtered.length > 0}
@@ -128,7 +179,7 @@
   <div class="table-wrap">
     {#if filtered.length === 0}
       <div class="empty">
-        {connected ? '수신된 데이터가 없습니다.' : '서버에 연결 중...'}
+        {emptyText()}
       </div>
     {:else}
       <table>
@@ -243,6 +294,55 @@
     outline: none;
   }
   select:focus { border-color: #6366f1; }
+
+  .protocol-filters {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-end;
+    flex-wrap: wrap;
+    max-width: min(760px, 100%);
+    padding-bottom: 1px;
+  }
+  .protocol-filters label {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 4px 8px;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    background: #0f172a;
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 1.2;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .protocol-filters label.selected {
+    border-color: #6366f1;
+    background: #1e1b4b;
+    color: #c4b5fd;
+  }
+  .protocol-filters input[type="checkbox"] {
+    width: 13px;
+    height: 13px;
+    accent-color: #6366f1;
+    cursor: pointer;
+  }
+  .filter-clear {
+    min-height: 28px;
+    padding: 4px 9px;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    background: #1e293b;
+    color: #e2e8f0;
+    font-size: 12px;
+    cursor: pointer;
+    align-self: center;
+  }
+  .filter-clear:hover { background: #334155; }
 
   .summary {
     display: flex;

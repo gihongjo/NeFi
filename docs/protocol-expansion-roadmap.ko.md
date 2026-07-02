@@ -207,6 +207,7 @@ Topology UI는 현재 `semantic_metric`, `tcp_only`, `metadata_only` 구분을 �
 | --- | --- |
 | protocol badge | `HTTP`, `GRPC`, `DNS`, `REDIS`, `SQL`, `KAFKA`, `AMQP`, `NATS`, `MONGO`, `CQL`, `TCP` |
 | protocol filter | edge source filter와 별도로 protocol multi-select 또는 segmented filter 제공 |
+| dashboard filter | endpoint metric table도 같은 registry 기반 protocol filter를 제공하되, TCP-only connection hint는 endpoint metric이 아니므로 빈 결과가 가능함을 빈 상태에서 구분 |
 | edge detail | 공통 metric과 protocol-specific summary를 분리 |
 | latency panel | protocol별 operation/resource summary와 status distribution 표시 |
 | truncation 표시 | resource summary cap, sample cap, protocol/operation/resource key cap을 명확히 표시 |
@@ -216,6 +217,10 @@ UI는 server가 이미 allowlist한 `methods[].attributes`만 기대하지만, �
 protocol별 표시 allowlist를 한 번 더 적용한다. 따라서 `query`, `document`,
 `payload`, `body`, `headers`, `filter` 같은 원문성 key가 응답에 섞여도
 detail 문자열에는 표시하지 않는다.
+Dashboard, Topology, Latency의 protocol filter option은 UI registry의 같은
+순서와 label을 사용한다. Dashboard는 endpoint metric 행을, Topology와
+Latency는 edge 및 edge latency detail을 좁히므로 TCP-only hint의 표시 여부는
+화면마다 다를 수 있다.
 
 공통 detail:
 
