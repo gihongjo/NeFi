@@ -215,6 +215,10 @@ summary와 cleanup summary를 gate checker로 판정한다. 실패해도 demo wo
 semantic flag disable을 시도한다. 승격 evidence용 경로라서 soak summary, cleanup
 summary, soak smoke expectation, CPU/memory threshold가 모두 필수다. cleanup summary는
 `config_disabled=true`와 `agent_bpf_protocol_filter_default=true`를 포함해야 한다.
+overhead summary는 agent별 `events_filtered`, `events_sent`,
+`bpf_main_events_submitted` 같은 `delta`와 `*_per_sec` `rates` telemetry를
+포함해야 하며, soak summary는 `duration_seconds`와 `smoke.enabled=true`, 대상
+protocol expectation을 포함해야 한다.
 smoke summary의 `unexpected_edges`와
 `unexpected_nodes`도 0이어야 한다. 모든 semantic event는
 `semantic_status_codes_consistent=true`와 `semantic_status_code_violations=[]`를

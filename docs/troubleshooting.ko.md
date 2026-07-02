@@ -363,6 +363,16 @@ numeric status code가 일관되지 않은 것이므로 parser/enricher 경로�
 Kafka 검증은 `kafka_status_code_violations=[]`를 통과해야 한다. 오래된 로그를
 재판정하다가 이 실패가 나오면 parser 문제가 아니라 evidence 포맷이 낡은
 것이므로 같은 image/tag에서 gated 검증 로그를 다시 캡처한다.
+overhead summary는 agent별 `delta`와 `rates` telemetry schema도 포함해야 한다.
+`events_read`, `events_filtered`, `events_sent`, `bpf_main_events_submitted` 또는
+각 `*_per_sec` rate field가 빠졌다는 실패는 drop이 없다는 뜻이 아니라 현재
+overhead evidence schema가 부족하다는 뜻이다. 같은 image/tag에서
+`NEFI_OVERHEAD_OUTPUT=summary`와 `NEFI_SOAK_OVERHEAD_OUTPUT=summary`를 켠 gated
+검증 로그를 다시 캡처한다.
+soak summary는 `duration_seconds`가 양수이고 `smoke.enabled=true`이며 대상
+protocol expectation이 true여야 한다. 이 값이 없거나 false면 short soak 중
+protocol smoke를 실제로 재확인했다는 증거가 부족하므로 승격 evidence로 보지
+않는다.
 protocol-filtered latency detail의 `methods[].status_counts`에 성공 status code
 `0` count가 없으면 UI의 status distribution과 smoke 판정이 어긋난 것이므로
 server latency aggregation 또는 agent `semantic_status_code` 생성 경로를 확인한다.

@@ -136,6 +136,10 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
     require(doc, "status_counts", "latency detail status distribution requirement")
     require(doc, "attributes", "latency detail attribute evidence requirement")
     require(doc, "event_semantic_operation_counts", "semantic operation count evidence requirement")
+    require(doc, "duration_seconds", "soak duration evidence requirement")
+    require(doc, "smoke.enabled=true", "soak smoke enabled evidence requirement")
+    require(doc, "events_filtered", "overhead telemetry evidence requirement")
+    require(doc, "bpf_main_events_submitted", "BPF submitted telemetry evidence requirement")
 
 require("matrix", "status_counts", "edge latency status distribution field")
 require("matrix", "attributes", "edge latency attribute field")
