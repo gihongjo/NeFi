@@ -219,7 +219,9 @@ smoke summary의 `unexpected_edges`와
 `unexpected_nodes`도 0이어야 한다. 모든 semantic event는
 `semantic_status_codes_consistent=true`와 `semantic_status_code_violations=[]`를
 통과해야 하며, Kafka 검증은 추가로 `kafka_status_codes_sane=true`와
-`kafka_status_code_violations=[]`를 요구한다. `RUN_SOAK=0`이나 resource budget env 누락은
+`kafka_status_code_violations=[]`를 요구한다. protocol별 latency detail은
+`methods[].status_counts`에 성공 status code `0` count가 있어야 smoke가 통과한다.
+`RUN_SOAK=0`이나 resource budget env 누락은
 초기에 거부한다. cleanup 직후 agent startup log 조회가 늦는 클러스터에서는
 `NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS`와
 `NEFI_PROTOCOL_CLEANUP_LOG_DELAY_SECONDS`로 BPF protocol filter 확인 retry를
@@ -228,7 +230,8 @@ smoke summary의 `unexpected_edges`와
 `demo-protocol-disable`을 직접 실행한다.
 
 승격 evidence 로그를 나중에 재판정할 때도 위 두 violation 필드는 반드시
-빈 list로 존재해야 한다. 필드가 빠진 오래된 로그는 현재 gate 기준을
+빈 list로 존재해야 하고, protocol-filtered latency detail summary에는
+`status_counts`가 포함돼야 한다. 필드가 빠진 오래된 로그는 현재 gate 기준을
 충족하지 않는 stale evidence로 보고, 같은 image/tag에서 gated 검증을 다시
 캡처한다.
 
