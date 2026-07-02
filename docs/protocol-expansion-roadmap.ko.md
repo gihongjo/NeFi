@@ -146,7 +146,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 - `/api/v1/stats`와 WebSocket stats의 endpoint 집계 키는 `namespace/pod/protocol/operation/resource`로 둔다. 같은 workload에서 HTTP `GET /x`와 Redis `GET /x`처럼 operation/resource 문자열이 겹쳐도 서로 합쳐지지 않아야 한다.
 - topology edge의 `method_count` cap 키도 protocol을 포함한다. 필드명은 기존 API 호환성 때문에 유지하지만 의미는 protocol/operation/resource cardinality다.
 - `/api/v1/topology/edge/latency`의 `methods[]`에는 protocol별 allowlist를 통과한 `attributes`와 status distribution인 `status_counts`를 optional로 포함해 UI detail이 topic, direction, database, keyspace/table, status summary 같은 metadata를 표시할 수 있게 한다.
-- `/api/v1/topology/edge/latency`는 `protocol` filter가 있으면 matched event, latency sample, method/resource summary, timeseries를 같은 semantic protocol scope로 좁힌다. TCP-only edge는 semantic latency가 없으므로 protocol filter가 `tcp`뿐이면 빈 latency detail을 반환한다.
+- `/api/v1/topology/edge/latency`는 `protocol` filter가 있으면 matched event, latency sample, method/resource summary, timeseries를 같은 semantic protocol scope로 좁힌다. TCP-only edge는 semantic latency가 없으므로 server API를 `protocol=tcp`만으로 직접 호출하면 빈 latency detail을 반환한다. UI는 TCP-only filter에서 이 detail query를 보내지 않고 connection hint 설명 상태를 표시한다.
 - UI detail도 `methods[].attributes`를 그대로 모두 표시하지 않고 protocol별 allowlist helper를 통해 표시한다.
 - `/api/v1/events`와 `/ws` event serialization도 같은 registry allowlist를 적용해 unsafe semantic attribute key가 그대로 노출되지 않게 한다.
 - 기존 HTTP/gRPC 클라이언트를 깨지 않도록 새 필드는 optional로 추가한다.
@@ -219,8 +219,10 @@ protocol별 표시 allowlist를 한 번 더 적용한다. 따라서 `query`, `do
 detail 문자열에는 표시하지 않는다.
 Dashboard, Topology, Latency의 protocol filter option은 UI registry의 같은
 순서와 label을 사용한다. Dashboard는 endpoint metric 행을, Topology와
-Latency는 edge 및 edge latency detail을 좁히므로 TCP-only hint의 표시 여부는
-화면마다 다를 수 있다.
+Latency는 edge 및 edge latency detail scope를 좁힌다. 단 TCP-only filter는
+semantic latency detail query 대상이 아니므로 Topology/Latency detail은
+connection hint 설명 상태를 표시하고 Dashboard는 빈 endpoint metric 결과가
+될 수 있다.
 
 공통 detail:
 
