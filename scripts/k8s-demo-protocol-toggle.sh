@@ -220,7 +220,17 @@ fi
 
 echo "[demo] ${action_label} ${canonical_protocol} semantic via ${config_key} in ${NEFI_NAMESPACE}/${NEFI_AGENT_CONFIGMAP}"
 "$KUBECTL" -n "$NEFI_NAMESPACE" patch configmap "$NEFI_AGENT_CONFIGMAP" --type merge -p "{\"data\":{\"${config_key}\":\"${desired}\"}}"
+cleanup_log_since_time=""
+if [[ "$action" == "disable" ]]; then
+  cleanup_log_since_time="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+fi
 "$KUBECTL" -n "$NEFI_NAMESPACE" rollout restart "daemonset/${NEFI_AGENT_DAEMONSET}"
+if [[ "$action" == "disable" ]]; then
+  rollout_restart_time="$("$KUBECTL" -n "$NEFI_NAMESPACE" get daemonset "$NEFI_AGENT_DAEMONSET" -o 'jsonpath={.spec.template.metadata.annotations.kubectl\.kubernetes\.io/restartedAt}' 2>/dev/null || true)"
+  if [[ "$rollout_restart_time" != "" ]]; then
+    cleanup_log_since_time="$rollout_restart_time"
+  fi
+fi
 "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "daemonset/${NEFI_AGENT_DAEMONSET}" --timeout="$NEFI_AGENT_ROLLOUT_TIMEOUT"
 
 if [[ "$action" != "disable" ]]; then
@@ -256,7 +266,11 @@ PY
     filter=""
     last_error=""
     for _ in $(seq 1 "$NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS"); do
-      if "$KUBECTL" -n "$NEFI_NAMESPACE" logs "pod/${pod}" -c "$NEFI_AGENT_CONTAINER" --since="$NEFI_PROTOCOL_CLEANUP_LOG_SINCE" --tail="$NEFI_PROTOCOL_CLEANUP_LOG_TAIL" >"$tmp_dir/log-${safe_pod}.txt" 2>"$tmp_dir/log-${safe_pod}.err"; then
+      log_since_args=(--since="$NEFI_PROTOCOL_CLEANUP_LOG_SINCE")
+      if [[ "$cleanup_log_since_time" != "" ]]; then
+        log_since_args=(--since-time="$cleanup_log_since_time")
+      fi
+      if "$KUBECTL" -n "$NEFI_NAMESPACE" logs "pod/${pod}" -c "$NEFI_AGENT_CONTAINER" "${log_since_args[@]}" --tail="$NEFI_PROTOCOL_CLEANUP_LOG_TAIL" >"$tmp_dir/log-${safe_pod}.txt" 2>"$tmp_dir/log-${safe_pod}.err"; then
         filter="$(sed -n 's/.*BPF protocol filter: //p' "$tmp_dir/log-${safe_pod}.txt" | tail -n 1)"
         if [[ "$filter" != "" ]]; then
           break
@@ -287,7 +301,8 @@ python3 - \
   "$NEFI_AGENT_CONFIGMAP" \
   "$NEFI_AGENT_LABEL_SELECTOR" \
   "$verify_bpf_filter" \
-  "$NEFI_PROTOCOL_CLEANUP_EXPECTED_BPF_FILTER" <<'PY'
+  "$NEFI_PROTOCOL_CLEANUP_EXPECTED_BPF_FILTER" \
+  "$cleanup_log_since_time" <<'PY'
 import json
 import sys
 
@@ -304,6 +319,7 @@ import sys
     label_selector,
     verify_bpf_filter_raw,
     expected_bpf_filter,
+    cleanup_log_since_time,
 ) = sys.argv[1:]
 
 with open(configmap_path, "r", encoding="utf-8") as f:
@@ -353,6 +369,7 @@ summary = {
     "agent_label_selector": label_selector,
     "agent_bpf_protocol_filter_checked": verify_bpf_filter,
     "agent_bpf_protocol_filter_expected": expected_bpf_filter,
+    "agent_bpf_protocol_filter_since_time": cleanup_log_since_time,
     "agent_bpf_protocol_filter_default": filter_default,
     "agent_bpf_protocol_filters": filters,
     "agent_bpf_protocol_filter_errors": errors,

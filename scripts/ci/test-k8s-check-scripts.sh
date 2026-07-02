@@ -454,6 +454,8 @@ require_text scripts/k8s-demo-protocol-toggle.sh "protocol cleanup summary"
 require_text scripts/k8s-demo-protocol-toggle.sh "agent_bpf_protocol_filter_default"
 require_text scripts/k8s-demo-protocol-toggle.sh "NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS"
 require_text scripts/k8s-demo-protocol-toggle.sh "NEFI_PROTOCOL_CLEANUP_LOG_DELAY_SECONDS"
+require_text scripts/k8s-demo-protocol-toggle.sh "--since-time="
+require_text scripts/k8s-demo-protocol-toggle.sh "agent_bpf_protocol_filter_since_time"
 require_text scripts/k8s-demo-protocol-validate.sh "demo-protocol-enable"
 require_text scripts/k8s-demo-protocol-validate.sh "demo-protocol-disable"
 require_text scripts/k8s-demo-protocol-validate.sh "MAKE_BIN"
@@ -589,7 +591,11 @@ case "${1:-} ${2:-} ${3:-}" in
     emit_configmap
     ;;
   "get daemonset nefi-agent")
-    emit_daemonset
+    if [[ "${4:-}" == "-o" && "${5:-}" == jsonpath* ]]; then
+      echo "2026-07-03T01:50:31+09:00"
+    else
+      emit_daemonset
+    fi
     ;;
   "get pods -l")
     cat <<'JSON'
