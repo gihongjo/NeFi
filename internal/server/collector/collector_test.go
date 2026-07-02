@@ -407,6 +407,41 @@ func TestEnrichGRPCPeer_UsesAgentSideMetadataWithoutPayload(t *testing.T) {
 	}
 }
 
+func TestEnrichGRPCPeer_InvalidStatusDoesNotUseClientPeer(t *testing.T) {
+	svc := newService()
+
+	clientReq := &nefiv1.TraceEvent{
+		Protocol:     14,
+		Namespace:    "nefi-demo",
+		PodName:      "grpc-trafficgen-abc123def-uvw12",
+		RemoteNs:     "nefi-demo",
+		RemotePod:    "grpcbin",
+		Direction:    0,
+		Pid:          101,
+		Fd:           7,
+		GrpcPath:     "/grpcbin.GRPCBin/Empty",
+		GrpcStatus:   -1,
+		GrpcStreamId: 7,
+	}
+	svc.enrichGRPCPeer(clientReq)
+
+	serverResp := &nefiv1.TraceEvent{
+		Protocol:     14,
+		Namespace:    "nefi-demo",
+		PodName:      "grpcbin-fb6747c95-lzwmd",
+		Direction:    0,
+		Pid:          202,
+		Fd:           7,
+		GrpcPath:     "/grpcbin.GRPCBin/Empty",
+		GrpcStatus:   17,
+		GrpcStreamId: 7,
+	}
+	svc.enrichGRPCPeer(serverResp)
+	if serverResp.RemoteNs != "" || serverResp.RemotePod != "" {
+		t.Fatalf("invalid grpc status should not use peer cache: %+v", serverResp)
+	}
+}
+
 func TestEnrichGRPC_PreservesAgentSideMetadataOverPayload(t *testing.T) {
 	svc := newService()
 	payload := buildHeadersFrame(99, flagEndHeaders, []hpack.HeaderField{

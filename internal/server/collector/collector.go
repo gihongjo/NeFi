@@ -230,7 +230,7 @@ func (s *Service) enrichGRPCPeer(event *nefiv1.TraceEvent) {
 		return
 	}
 
-	if event.GrpcStatus < 0 || event.RemotePod != "" || event.Direction != 0 {
+	if !model.IsValidGRPCStatus(event.GrpcStatus) || event.RemotePod != "" || event.Direction != 0 {
 		return
 	}
 
