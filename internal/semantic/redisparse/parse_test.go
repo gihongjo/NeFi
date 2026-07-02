@@ -72,6 +72,34 @@ func TestParseRedisResponses(t *testing.T) {
 	}
 }
 
+func TestParseTruncatedBulkResponse(t *testing.T) {
+	msg := Parse([]byte("$9\r\npartial"))
+	if msg == nil || msg.Response == nil {
+		t.Fatalf("Parse() = %+v, want truncated bulk response", msg)
+	}
+	if msg.Response.Status != "BULK" || !msg.Response.Truncated || msg.Response.Error {
+		t.Fatalf("response = %+v, want truncated BULK", msg.Response)
+	}
+}
+
+func TestParseRejectsMalformedRESP(t *testing.T) {
+	tests := map[string][]byte{
+		"invalid array count":    []byte("*x\r\n"),
+		"negative array count":   []byte("*-1\r\n"),
+		"invalid bulk length":    []byte("$abc\r\n"),
+		"negative bulk length":   []byte("$-2\r\n"),
+		"invalid integer":        []byte(":abc\r\n"),
+		"invalid first bulk arg": []byte("*2\r\n$bad\r\nGET\r\n$3\r\nkey\r\n"),
+	}
+	for name, input := range tests {
+		t.Run(name, func(t *testing.T) {
+			if msg := Parse(input); msg != nil {
+				t.Fatalf("Parse(%q) = %+v, want nil", input, msg)
+			}
+		})
+	}
+}
+
 func TestParseTruncatedArrayRequest(t *testing.T) {
 	msg := Parse([]byte("*3\r\n$3\r\nSET\r\n$9\r\npartial"))
 	if msg == nil || msg.Request == nil {

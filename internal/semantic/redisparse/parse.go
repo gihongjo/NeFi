@@ -78,8 +78,7 @@ func parseArray(payload []byte) *Message {
 		}
 		item, next, itemTruncated, itemOK := readBulkString(payload, off)
 		if !itemOK {
-			truncated = true
-			break
+			return nil
 		}
 		items = append(items, item)
 		off = next
@@ -172,14 +171,34 @@ func parseResponse(payload []byte) *Response {
 		status := simpleStatus(payload[1:], "ERR")
 		return &Response{Status: status, Error: true}
 	case ':':
+		line, _, ok := readLine(payload, 0)
+		if !ok {
+			line = bytes.TrimSpace(payload)
+		}
+		if len(line) < 2 {
+			return nil
+		}
+		if _, err := strconv.ParseInt(string(line[1:]), 10, 64); err != nil {
+			return nil
+		}
 		return &Response{Status: "OK"}
 	case '$':
-		line, _, ok := readLine(payload, 0)
+		line, dataOff, ok := readLine(payload, 0)
 		if !ok {
 			return &Response{Status: "BULK", Truncated: true}
 		}
-		if bytes.Equal(line, []byte("$-1")) {
+		if len(line) < 2 {
+			return nil
+		}
+		n, err := strconv.Atoi(string(line[1:]))
+		if err != nil || n < -1 {
+			return nil
+		}
+		if n == -1 {
 			return &Response{Status: "NIL"}
+		}
+		if dataOff+n+2 > len(payload) || payload[dataOff+n] != '\r' || payload[dataOff+n+1] != '\n' {
+			return &Response{Status: "BULK", Truncated: true}
 		}
 		return &Response{Status: "OK"}
 	default:
