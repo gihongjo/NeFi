@@ -115,6 +115,7 @@ require_text scripts/k8s-smoke-test.sh "websocket semantic event message not obs
 require_text scripts/k8s-smoke-test.sh "semantic_status_codes_consistent"
 require_text scripts/k8s-smoke-test.sh "semantic_status_code_violations"
 require_text scripts/k8s-smoke-test.sh "negative semantic_status_code"
+require_text scripts/k8s-smoke-test.sh "missing ERROR semantic_status_code"
 require_text scripts/k8s-smoke-test.sh "event_protocol_counts"
 require_text scripts/k8s-smoke-test.sh "event_semantic_protocol_counts"
 require_text scripts/k8s-smoke-test.sh "event_semantic_operation_counts"

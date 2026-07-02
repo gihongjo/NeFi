@@ -1182,6 +1182,14 @@ def semantic_status_code_violations(events_resp, limit=5):
 
         status = event.get("semantic_status")
         if isinstance(status, str) and status.startswith("ERROR_"):
+            if code is None:
+                violations.append({
+                    "reason": "missing ERROR semantic_status_code",
+                    "semantic_status": status,
+                    "event": summarize_event(event),
+                })
+                if len(violations) >= limit:
+                    break
             raw_status_code = status[len("ERROR_"):]
             try:
                 status_code = int(raw_status_code)
@@ -1243,6 +1251,14 @@ def kafka_status_code_violations(events_resp, limit=5):
 
         status = event.get("semantic_status")
         if isinstance(status, str) and status.startswith("ERROR_"):
+            if code is None:
+                violations.append({
+                    "reason": "missing ERROR semantic_status_code",
+                    "semantic_status": status,
+                    "event": summarize_event(event),
+                })
+                if len(violations) >= limit:
+                    break
             raw_status_code = status[len("ERROR_"):]
             try:
                 status_code = int(raw_status_code)
