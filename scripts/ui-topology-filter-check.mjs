@@ -7,6 +7,7 @@ import {
   edgeTooltipDisplay,
 } from '../ui/src/lib/topologyGraph.js';
 import {
+  SEMANTIC_ATTRIBUTE_VALUE_LIMIT,
   SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT,
   protocolAttributesText,
   protocolFilterOptions,
@@ -328,6 +329,11 @@ for (const [protocol, attrs, want] of attributeCases) {
   assert.equal(got, want, protocol);
   assert.doesNotMatch(got, /secret|token|tenant|payload|body|document|query|headers|filter|channel|raw_packet|raw-key|value/);
 }
+const longKafkaTopic = 'orders-'.repeat(40);
+assert.equal(
+  protocolAttributesText('kafka', { api: 'PRODUCE', topic: longKafkaTopic }),
+  `api=PRODUCE · topic=${longKafkaTopic.slice(0, SEMANTIC_ATTRIBUTE_VALUE_LIMIT)}...`,
+);
 assert.equal(protocolAttributesText('unknown', { token: 'secret' }), '');
 
 const undefinedNamespace = graph({ namespaceFilter: undefined });

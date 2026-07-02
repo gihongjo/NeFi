@@ -27,6 +27,7 @@ type driftPayload struct {
 	Protocols                 []protocolOption    `json:"protocols"`
 	AttributeKeys             map[string][]string `json:"attribute_keys"`
 	OperationResourceKeyLimit int                 `json:"operation_resource_key_limit"`
+	AttributeValueLimit       int                 `json:"attribute_value_limit"`
 }
 
 func main() {
@@ -57,6 +58,7 @@ func main() {
 		Protocols:                 options,
 		AttributeKeys:             attributeKeys,
 		OperationResourceKeyLimit: model.SemanticOperationResourceKeyLimit,
+		AttributeValueLimit:       model.SemanticAttributeValueLimit,
 	})
 	if err != nil {
 		panic(err)
@@ -70,6 +72,7 @@ GO_PROTOCOL_REGISTRY="$go_protocol_registry" node --input-type=module <<'NODE'
 import assert from 'node:assert/strict';
 
 import {
+  SEMANTIC_ATTRIBUTE_VALUE_LIMIT,
   SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT,
   protocolAttributeKeys,
   protocolDisplayLabel,
@@ -93,5 +96,6 @@ const uiAttributeKeys = Object.fromEntries(
 );
 assert.deepEqual(uiAttributeKeys, goRegistry.attribute_keys || {});
 assert.equal(SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT, goRegistry.operation_resource_key_limit);
+assert.equal(SEMANTIC_ATTRIBUTE_VALUE_LIMIT, goRegistry.attribute_value_limit);
 console.log('[protocol-registry-drift] PASS');
 NODE

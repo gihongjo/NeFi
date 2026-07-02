@@ -14,6 +14,7 @@ const PROTOCOLS = {
 };
 
 export const SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT = 64;
+export const SEMANTIC_ATTRIBUTE_VALUE_LIMIT = 96;
 
 const PROTOCOL_PRIORITY = [
   'grpc',
@@ -222,7 +223,11 @@ export function protocolAttributeEntries(protocol, attrs) {
   const allowedKeys = PROTOCOL_ATTRIBUTE_KEYS[normalized] || [];
   if (!attrs || allowedKeys.length === 0) return [];
   return allowedKeys
-    .map(key => [key, String(attrs[key] ?? '').trim()])
+    .map(key => {
+      const value = String(attrs[key] ?? '').trim();
+      if (value.length <= SEMANTIC_ATTRIBUTE_VALUE_LIMIT) return [key, value];
+      return [key, `${value.slice(0, SEMANTIC_ATTRIBUTE_VALUE_LIMIT)}...`];
+    })
     .filter(([, value]) => value !== '');
 }
 
