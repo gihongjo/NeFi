@@ -107,7 +107,7 @@ func TestParse_GRPCError(t *testing.T) {
 }
 
 func TestParse_InvalidGRPCStatusIgnored(t *testing.T) {
-	for _, value := range []string{"", "ok", "0x", "18"} {
+	for _, value := range []string{"", "ok", "0x", "17", "18"} {
 		payload := buildHeadersFrame(3, flagEndStream|flagEndHeaders, []hpack.HeaderField{
 			{Name: "grpc-status", Value: value},
 		})

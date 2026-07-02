@@ -189,7 +189,7 @@ func parseHeadersFrame(f Frame, payload []byte, decoder *hpack.Decoder) *Result 
 		case ":status":
 			// HTTP/2 :status — gRPC는 항상 200이므로 별도 처리 불필요
 		case "grpc-status":
-			// gRPC 상태 코드는 0~17 범위. 그 외는 HPACK 디코딩 오류로 간주하고 무시.
+			// gRPC 상태 코드는 0~16 범위다. 그 외는 semantic metadata로 승격하지 않는다.
 			if status := grpcparse.ParseStatus(hf.Value); status != grpcparse.StatusUnknown {
 				r.GRPCStatus = status
 			}

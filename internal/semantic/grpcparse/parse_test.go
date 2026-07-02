@@ -36,6 +36,7 @@ func TestParseStatus(t *testing.T) {
 		{value: "", want: StatusUnknown},
 		{value: "ok", want: StatusUnknown},
 		{value: "0x", want: StatusUnknown},
+		{value: "17", want: StatusUnknown},
 		{value: "18", want: StatusUnknown},
 	} {
 		if got := ParseStatus(tc.value); got != tc.want {
