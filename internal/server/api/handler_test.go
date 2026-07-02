@@ -403,10 +403,10 @@ func TestGetEvents_GenericSemanticFields(t *testing.T) {
 			SemanticProtocol:   model.SemanticProtocolDNS,
 			SemanticOperation:  " A ",
 			SemanticResource:   strings.Repeat("api.", 100),
-			SemanticStatusCode: 0,
-			SemanticStatus:     " NOERROR ",
-			SemanticResult:     uint32(model.SemanticResultSuccess),
-			SemanticAttributes: map[string]string{"qtype": "A", "rcode": "NOERROR", "payload": "secret-payload"},
+			SemanticStatusCode: 3,
+			SemanticStatus:     " NXDOMAIN ",
+			SemanticResult:     uint32(model.SemanticResultError),
+			SemanticAttributes: map[string]string{"qtype": "A", "rcode": "NXDOMAIN", "payload": "secret-payload"},
 			SemanticTruncated:  true,
 			LatencyNs:          1_000_000,
 		},
@@ -428,15 +428,16 @@ func TestGetEvents_GenericSemanticFields(t *testing.T) {
 	ev := resp.Events[0]
 	if ev.SemanticProtocol != model.SemanticProtocolDNS ||
 		ev.SemanticOperation != "A" ||
-		ev.SemanticStatus != "NOERROR" ||
-		ev.SemanticResult != uint32(model.SemanticResultSuccess) ||
+		ev.SemanticStatusCode != 3 ||
+		ev.SemanticStatus != "NXDOMAIN" ||
+		ev.SemanticResult != uint32(model.SemanticResultError) ||
 		!ev.SemanticTruncated {
 		t.Fatalf("semantic event response = %+v", ev)
 	}
 	if len(ev.SemanticResource) <= model.SemanticFieldValueLimit || !strings.HasSuffix(ev.SemanticResource, "...") {
 		t.Fatalf("semantic resource was not capped in event response: len=%d value=%q", len(ev.SemanticResource), ev.SemanticResource)
 	}
-	if ev.SemanticAttributes["qtype"] != "A" || ev.SemanticAttributes["rcode"] != "NOERROR" {
+	if ev.SemanticAttributes["qtype"] != "A" || ev.SemanticAttributes["rcode"] != "NXDOMAIN" {
 		t.Fatalf("semantic attributes = %+v", ev.SemanticAttributes)
 	}
 	if ev.SemanticAttributes["payload"] != "" {
