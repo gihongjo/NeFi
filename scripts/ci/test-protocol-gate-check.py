@@ -50,6 +50,13 @@ def valid_smoke(spec):
         "event_semantic_protocol_counts": {
             label: 10 for label in spec.semantic_labels
         },
+        "event_semantic_operation_counts": {
+            protocol: {
+                operation: 10
+                for operation in operations
+            }
+            for protocol, operations in spec.required_operations
+        },
         "topology_protocol_counts": {
             label: 1 for label in spec.semantic_labels
         },
@@ -72,13 +79,14 @@ def valid_smoke(spec):
     }
     for check in spec.latency_checks:
         detail_key, detail_protocol = gate.LATENCY_DETAIL_BY_CHECK[check]
+        required_operations = dict(spec.required_operations).get(detail_protocol) or ("QUERY",)
         smoke[detail_key] = {
             "sample_count": 1,
             "matched_events": 1,
             "methods": [
                 {
                     "protocol": detail_protocol,
-                    "method": "QUERY",
+                    "method": required_operations[0],
                     "path": "resource",
                     "total": 1,
                     "status_counts": [{"status": 0, "count": 1}],
@@ -269,6 +277,32 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 smoke[detail_key]["methods"][0]["total"] = 0
                 self.assertIn(
                     f"smoke {detail_key}.methods[].status_counts lacks {detail_protocol} success status code 0",
+                    gate.validate_smoke(smoke, spec),
+                )
+
+    def test_operation_counts_are_required(self):
+        for protocol, spec in sorted(gate.PROTOCOLS.items()):
+            first_protocol, first_operations = spec.required_operations[0]
+            first_operation = first_operations[0]
+            with self.subTest(protocol=protocol, field="operation_counts_missing"):
+                smoke = valid_smoke(spec)
+                smoke.pop("event_semantic_operation_counts")
+                self.assertIn(
+                    "smoke event_semantic_operation_counts is missing",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="protocol_missing"):
+                smoke = valid_smoke(spec)
+                smoke["event_semantic_operation_counts"].pop(first_protocol)
+                self.assertIn(
+                    f"smoke event_semantic_operation_counts.{first_protocol} is missing",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="operation_zero"):
+                smoke = valid_smoke(spec)
+                smoke["event_semantic_operation_counts"][first_protocol][first_operation] = 0
+                self.assertIn(
+                    f"smoke event_semantic_operation_counts.{first_protocol}.{first_operation} is not positive",
                     gate.validate_smoke(smoke, spec),
                 )
 

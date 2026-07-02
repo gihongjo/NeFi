@@ -366,6 +366,10 @@ Kafka 검증은 `kafka_status_code_violations=[]`를 통과해야 한다. 오래
 protocol-filtered latency detail의 `methods[].status_counts`에 성공 status code
 `0` count가 없으면 UI의 status distribution과 smoke 판정이 어긋난 것이므로
 server latency aggregation 또는 agent `semantic_status_code` 생성 경로를 확인한다.
+smoke summary의 `event_semantic_operation_counts`에서 protocol별 필수 operation이
+빠지거나 count가 0이면 parser/enricher가 semantic operation을 만들지 못했거나
+오래된 evidence 포맷을 재판정한 것이다. 같은 image/tag에서 gated 검증 로그를
+다시 캡처하고, 재현되면 protocol별 parser와 semantic operation mapping을 확인한다.
 `mysql-live` server pod와 trafficgen pod의 CPU/memory는 live 검증 workload 비용이므로
 nefi agent/server 오버헤드는 overhead summary의 agent/server resource budget으로
 따로 판단한다.

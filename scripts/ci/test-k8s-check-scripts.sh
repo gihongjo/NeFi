@@ -977,6 +977,9 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     "unexpected_nodes": 0
   },
   "event_semantic_protocol_counts": {"kafka": 216},
+  "event_semantic_operation_counts": {
+    "kafka": {"FETCH": 108, "PRODUCE": 108}
+  },
   "topology_protocol_counts": {"kafka": 3},
   "optional_protocol_expectations": {"kafka": true},
   "optional_protocol_window": {
@@ -1101,6 +1104,25 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   exit 1
 fi
 grep -Fq "smoke kafka_latency.methods[].status_counts lacks kafka success status code 0" "$tmp_dir/protocol-gate-missing-status-count.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-operation-count.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace(
+        '  "event_semantic_operation_counts": {\n    "kafka": {"FETCH": 108, "PRODUCE": 108}\n  },\n',
+        '  "event_semantic_operation_counts": {\n    "kafka": {"FETCH": 108, "PRODUCE": 0}\n  },\n',
+    ),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-missing-operation-count.log" >"$tmp_dir/protocol-gate-missing-operation-count.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject missing semantic operation evidence" >&2
+  exit 1
+fi
+grep -Fq "smoke event_semantic_operation_counts.kafka.PRODUCE is not positive" "$tmp_dir/protocol-gate-missing-operation-count.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-stale.log" <<'PY'
 import sys
@@ -1330,6 +1352,7 @@ require_text scripts/protocol-gate-check.py "semantic_status_codes_consistent"
 require_text scripts/protocol-gate-check.py "semantic_status_code_violations"
 require_text scripts/protocol-gate-check.py "kafka_status_codes_sane"
 require_text scripts/protocol-gate-check.py "kafka_status_code_violations"
+require_text scripts/protocol-gate-check.py "event_semantic_operation_counts"
 require_text scripts/protocol-gate-check.py "unexpected_edges"
 require_text scripts/protocol-gate-check.py "unexpected_nodes"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"

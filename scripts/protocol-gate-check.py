@@ -21,6 +21,7 @@ class ProtocolSpec:
     name: str
     semantic_labels: tuple[str, ...]
     latency_checks: tuple[str, ...]
+    required_operations: tuple[tuple[str, tuple[str, ...]], ...]
     smoke_expectations: tuple[str, ...]
     soak_expectations: tuple[str, ...]
     overhead_protocol: str
@@ -33,6 +34,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="sql",
         semantic_labels=("postgresql", "mysql"),
         latency_checks=("postgres_latency_ok", "mysql_latency_ok"),
+        required_operations=(("postgresql", ("CREATE", "INSERT", "SELECT")), ("mysql", ("CREATE", "INSERT", "SELECT"))),
         smoke_expectations=("postgresql", "mysql"),
         soak_expectations=("sql",),
         overhead_protocol="sql",
@@ -43,6 +45,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="sql",
         semantic_labels=("postgresql", "mysql"),
         latency_checks=("postgres_latency_ok", "mysql_latency_ok"),
+        required_operations=(("postgresql", ("CREATE", "INSERT", "SELECT")), ("mysql", ("CREATE", "INSERT", "SELECT"))),
         smoke_expectations=("postgresql", "mysql"),
         soak_expectations=("sql",),
         overhead_protocol="sql",
@@ -53,6 +56,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="sql",
         semantic_labels=("postgresql", "mysql"),
         latency_checks=("postgres_latency_ok", "mysql_latency_ok"),
+        required_operations=(("postgresql", ("CREATE", "INSERT", "SELECT")), ("mysql", ("CREATE", "INSERT", "SELECT"))),
         smoke_expectations=("postgresql", "mysql"),
         soak_expectations=("sql",),
         overhead_protocol="sql",
@@ -63,6 +67,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="mysql-live",
         semantic_labels=("mysql",),
         latency_checks=("mysql_latency_ok",),
+        required_operations=(("mysql", ("CREATE", "INSERT", "SELECT")),),
         smoke_expectations=("mysql",),
         soak_expectations=("mysql",),
         overhead_protocol="mysql-live",
@@ -73,6 +78,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="kafka",
         semantic_labels=("kafka",),
         latency_checks=("kafka_latency_ok",),
+        required_operations=(("kafka", ("FETCH", "PRODUCE")),),
         smoke_expectations=("kafka",),
         soak_expectations=("kafka",),
         overhead_protocol="kafka",
@@ -83,6 +89,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="kafka-live",
         semantic_labels=("kafka",),
         latency_checks=("kafka_latency_ok",),
+        required_operations=(("kafka", ("FETCH", "PRODUCE")),),
         smoke_expectations=("kafka",),
         soak_expectations=("kafka",),
         overhead_protocol="kafka-live",
@@ -93,6 +100,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="amqp",
         semantic_labels=("amqp",),
         latency_checks=("amqp_detail_ok",),
+        required_operations=(("amqp", ("PUBLISH",)),),
         smoke_expectations=("amqp",),
         soak_expectations=("amqp",),
         overhead_protocol="amqp",
@@ -103,6 +111,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="nats",
         semantic_labels=("nats",),
         latency_checks=("nats_detail_ok",),
+        required_operations=(("nats", ("REQUEST",)),),
         smoke_expectations=("nats",),
         soak_expectations=("nats",),
         overhead_protocol="nats",
@@ -113,6 +122,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="mongo",
         semantic_labels=("mongodb",),
         latency_checks=("mongo_detail_ok",),
+        required_operations=(("mongodb", ("FIND",)),),
         smoke_expectations=("mongodb",),
         soak_expectations=("mongo",),
         overhead_protocol="mongo",
@@ -123,6 +133,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="mongo",
         semantic_labels=("mongodb",),
         latency_checks=("mongo_detail_ok",),
+        required_operations=(("mongodb", ("FIND",)),),
         smoke_expectations=("mongodb",),
         soak_expectations=("mongo",),
         overhead_protocol="mongo",
@@ -133,6 +144,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="cassandra",
         semantic_labels=("cassandra",),
         latency_checks=("cassandra_latency_ok",),
+        required_operations=(("cassandra", ("INSERT", "SELECT")),),
         smoke_expectations=("cassandra",),
         soak_expectations=("cassandra",),
         overhead_protocol="cassandra",
@@ -143,6 +155,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="cassandra",
         semantic_labels=("cassandra",),
         latency_checks=("cassandra_latency_ok",),
+        required_operations=(("cassandra", ("INSERT", "SELECT")),),
         smoke_expectations=("cassandra",),
         soak_expectations=("cassandra",),
         overhead_protocol="cassandra",
@@ -153,6 +166,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="cassandra-live",
         semantic_labels=("cassandra",),
         latency_checks=("cassandra_latency_ok",),
+        required_operations=(("cassandra", ("INSERT", "SELECT")),),
         smoke_expectations=("cassandra",),
         soak_expectations=("cassandra",),
         overhead_protocol="cassandra-live",
@@ -163,6 +177,7 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         name="cassandra-live",
         semantic_labels=("cassandra",),
         latency_checks=("cassandra_latency_ok",),
+        required_operations=(("cassandra", ("INSERT", "SELECT")),),
         smoke_expectations=("cassandra",),
         soak_expectations=("cassandra",),
         overhead_protocol="cassandra-live",
@@ -393,6 +408,23 @@ def latency_detail_has_success_status(detail: Any, protocol: str) -> bool:
     return False
 
 
+def validate_operation_counts(smoke: dict[str, Any], spec: ProtocolSpec) -> list[str]:
+    failures: list[str] = []
+    operation_counts = smoke.get("event_semantic_operation_counts")
+    if not isinstance(operation_counts, dict):
+        return ["smoke event_semantic_operation_counts is missing"]
+
+    for protocol, operations in spec.required_operations:
+        protocol_counts = operation_counts.get(protocol)
+        if not isinstance(protocol_counts, dict):
+            failures.append(f"smoke event_semantic_operation_counts.{protocol} is missing")
+            continue
+        for operation in operations:
+            if count_for(protocol_counts, operation) <= 0:
+                failures.append(f"smoke event_semantic_operation_counts.{protocol}.{operation} is not positive")
+    return failures
+
+
 def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str]:
     failures: list[str] = []
     if smoke is None:
@@ -420,6 +452,7 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
                 failures.append(
                     f"smoke {detail_key}.methods[].status_counts lacks {detail_protocol} success status code 0",
                 )
+    failures.extend(validate_operation_counts(smoke, spec))
 
     topology_counts = smoke.get("topology_protocol_counts") or {}
     semantic_counts = smoke.get("event_semantic_protocol_counts") or {}
