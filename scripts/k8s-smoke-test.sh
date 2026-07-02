@@ -1019,7 +1019,7 @@ def is_cassandra_latency_detail(detail):
     return select_ok and insert_ok
 
 
-def summarize_sql_latency(detail):
+def summarize_latency_detail(detail):
     if not detail:
         return None
     return {
@@ -1651,35 +1651,35 @@ while time.time() < deadline:
         "redis_edges": redis_edges[:5],
         "redis_detail_ok": redis_detail_ok,
         "redis_detail_error": redis_detail_error,
-        "redis_detail": summarize_sql_latency(redis_detail),
+        "redis_detail": summarize_latency_detail(redis_detail),
         "postgres_edges": postgres_edges[:5],
         "postgres_latency_ok": postgres_latency_ok,
         "postgres_latency_error": postgres_latency_error,
-        "postgres_latency": summarize_sql_latency(postgres_latency),
+        "postgres_latency": summarize_latency_detail(postgres_latency),
         "mysql_edges": mysql_edges[:5],
         "mysql_latency_ok": mysql_latency_ok,
         "mysql_latency_error": mysql_latency_error,
-        "mysql_latency": summarize_sql_latency(mysql_latency),
+        "mysql_latency": summarize_latency_detail(mysql_latency),
         "kafka_edges": kafka_edges[:5],
         "kafka_latency_ok": kafka_latency_ok,
         "kafka_latency_error": kafka_latency_error,
-        "kafka_latency": summarize_sql_latency(kafka_latency),
+        "kafka_latency": summarize_latency_detail(kafka_latency),
         "amqp_edges": amqp_edges[:5],
         "amqp_detail_ok": amqp_detail_ok,
         "amqp_detail_error": amqp_detail_error,
-        "amqp_detail": summarize_sql_latency(amqp_detail),
+        "amqp_detail": summarize_latency_detail(amqp_detail),
         "nats_edges": nats_edges[:5],
         "nats_detail_ok": nats_detail_ok,
         "nats_detail_error": nats_detail_error,
-        "nats_detail": summarize_sql_latency(nats_detail),
+        "nats_detail": summarize_latency_detail(nats_detail),
         "mongo_edges": mongo_edges[:5],
         "mongo_detail_ok": mongo_detail_ok,
         "mongo_detail_error": mongo_detail_error,
-        "mongo_detail": summarize_sql_latency(mongo_detail),
+        "mongo_detail": summarize_latency_detail(mongo_detail),
         "cassandra_edges": cassandra_edges[:5],
         "cassandra_latency_ok": cassandra_latency_ok,
         "cassandra_latency_error": cassandra_latency_error,
-        "cassandra_latency": summarize_sql_latency(cassandra_latency),
+        "cassandra_latency": summarize_latency_detail(cassandra_latency),
         "external_ip_edges": external_ip_edges[:5],
         "node_edges": node_edges[:5],
         "service_edges": service_edges[:5],
