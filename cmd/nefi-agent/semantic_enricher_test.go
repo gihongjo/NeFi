@@ -1025,6 +1025,7 @@ func TestSemanticEnricherRedisResponseLatency(t *testing.T) {
 		2_000,
 		[]byte("*3\r\n$3\r\nSET\r\n$21\r\ncustomer:tenant-12345\r\n$18\r\nsecret-token-value\r\n"),
 	)
+	req.Direction = 0
 	reqMD := enricher.enrich(req, "redis-client-abc12-def34")
 	if reqMD.SemanticProtocol != model.SemanticProtocolRedis ||
 		reqMD.SemanticOperation != "SET" ||
@@ -1045,6 +1046,7 @@ func TestSemanticEnricherRedisResponseLatency(t *testing.T) {
 		9_500,
 		[]byte("+OK\r\n"),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "redis-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolRedis ||
 		respMD.SemanticOperation != "SET" ||
@@ -1074,6 +1076,7 @@ func TestSemanticEnricherRedisErrorResponse(t *testing.T) {
 		1_000,
 		[]byte("*2\r\n$3\r\nGET\r\n$9\r\nnefi-demo\r\n"),
 	)
+	req.Direction = 0
 	_ = enricher.enrich(req, "redis-client-abc12-def34")
 
 	resp := dataEventWithPayload(
@@ -1083,6 +1086,7 @@ func TestSemanticEnricherRedisErrorResponse(t *testing.T) {
 		2_000,
 		[]byte("-WRONGTYPE operation against a key holding the wrong kind of value\r\n"),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "redis-client-abc12-def34")
 	if respMD.SemanticProtocol != model.SemanticProtocolRedis ||
 		respMD.SemanticOperation != "GET" ||
@@ -1109,6 +1113,61 @@ func TestSemanticEnricherRedisSkipsUnmatchedResponse(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherRedisResponseRequiresOppositeDirection(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "redis-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoRedis,
+		506,
+		27,
+		1_000,
+		[]byte("*2\r\n$3\r\nGET\r\n$9\r\nnefi-demo\r\n"),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		reqMD.SemanticOperation != "GET" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	sameDirectionResp := dataEventWithPayload(
+		model.ProtoRedis,
+		506,
+		27,
+		2_000,
+		[]byte("+OK\r\n"),
+	)
+	sameDirectionResp.Direction = 0
+	sameDirectionMD := enricher.enrich(sameDirectionResp, pod)
+	if sameDirectionMD.SemanticProtocol != "" || sameDirectionMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("same-direction response metadata = %+v, want empty", sameDirectionMD)
+	}
+	if got := len(enricher.redisCache[semanticConnKey{podName: pod, pid: 506, fd: 27}]); got != 1 {
+		t.Fatalf("redis pending len after same-direction response = %d, want 1", got)
+	}
+
+	oppositeResp := dataEventWithPayload(
+		model.ProtoRedis,
+		506,
+		27,
+		3_000,
+		[]byte("+OK\r\n"),
+	)
+	oppositeResp.Direction = 1
+	oppositeMD := enricher.enrich(oppositeResp, pod)
+	if oppositeMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		oppositeMD.SemanticOperation != "GET" ||
+		oppositeMD.SemanticStatus != "OK" ||
+		oppositeMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("opposite-direction response metadata = %+v", oppositeMD)
+	}
+	if oppositeMD.LatencyNs != 2_000 {
+		t.Fatalf("LatencyNs = %d, want 2000", oppositeMD.LatencyNs)
+	}
+}
+
 func TestSemanticEnricherRedisSkipsAmbiguousArrayWithoutPoppingPending(t *testing.T) {
 	enricher := newSemanticEnricher()
 	pod := "redis-client-abc12-def34"
@@ -1120,6 +1179,7 @@ func TestSemanticEnricherRedisSkipsAmbiguousArrayWithoutPoppingPending(t *testin
 		1_000,
 		[]byte("*2\r\n$3\r\nGET\r\n$9\r\nnefi-demo\r\n"),
 	)
+	req.Direction = 0
 	reqMD := enricher.enrich(req, pod)
 	if reqMD.SemanticProtocol != model.SemanticProtocolRedis ||
 		reqMD.SemanticOperation != "GET" ||
@@ -1134,6 +1194,7 @@ func TestSemanticEnricherRedisSkipsAmbiguousArrayWithoutPoppingPending(t *testin
 		2_000,
 		[]byte("*2\r\n$3\r\nfoo\r\n$3\r\nbar\r\n"),
 	)
+	ambiguous.Direction = 0
 	ambiguousMD := enricher.enrich(ambiguous, pod)
 	if ambiguousMD.SemanticProtocol != "" || ambiguousMD.SemanticResult != model.SemanticResultUnknown {
 		t.Fatalf("ambiguous array metadata = %+v, want empty", ambiguousMD)
@@ -1146,6 +1207,7 @@ func TestSemanticEnricherRedisSkipsAmbiguousArrayWithoutPoppingPending(t *testin
 		4_000,
 		[]byte("+OK\r\n"),
 	)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, pod)
 	if respMD.SemanticProtocol != model.SemanticProtocolRedis ||
 		respMD.SemanticOperation != "GET" ||

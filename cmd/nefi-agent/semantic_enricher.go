@@ -605,6 +605,9 @@ func (e *semanticEnricher) enrichRedis(ev *model.DataEvent, podName string) agen
 	if parsed.Response == nil {
 		return agentgrpc.EventMetadata{}
 	}
+	if !e.redisHasPendingOppositeDirection(key, ev.Direction) {
+		return agentgrpc.EventMetadata{}
+	}
 	entry, ok := e.popRedis(key)
 	if !ok {
 		return agentgrpc.EventMetadata{}
