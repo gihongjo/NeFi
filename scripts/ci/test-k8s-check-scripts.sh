@@ -1001,6 +1001,10 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   "kafka_latency": {
     "sample_count": 3,
     "matched_events": 6,
+    "avg_latency_ms": 3.5,
+    "p50_ms": 3.0,
+    "p95_ms": 5.0,
+    "p99_ms": 5.5,
     "methods": [
       {
         "protocol": "kafka",
@@ -1188,6 +1192,22 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   exit 1
 fi
 grep -Fq "smoke kafka_latency.methods[] lacks kafka required operation/status/attributes evidence" "$tmp_dir/protocol-gate-missing-detail-attributes.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-p50.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('    "p50_ms": 3.0,\n', ''),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-missing-p50.log" >"$tmp_dir/protocol-gate-missing-p50.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject latency detail without p50 evidence" >&2
+  exit 1
+fi
+grep -Fq "smoke kafka_latency lacks edge latency percentile evidence" "$tmp_dir/protocol-gate-missing-p50.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-operation-count.log" <<'PY'
 import sys
