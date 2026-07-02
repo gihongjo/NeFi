@@ -516,32 +516,67 @@ cat >"$fake_kubectl" <<'SH'
 set -euo pipefail
 
 mode="${FAKE_KUBECTL_MODE:-ok}"
+protocol_key="${FAKE_PROTOCOL_KEY:-enable_kafka_semantic}"
+protocol_env="${FAKE_PROTOCOL_ENV:-NEFI_ENABLE_KAFKA_SEMANTIC}"
+protocol_arg="${FAKE_PROTOCOL_ARG:---enable-kafka-semantic=\$(NEFI_ENABLE_KAFKA_SEMANTIC)}"
 if [[ "${1:-}" == "-n" ]]; then
   shift 2
 fi
 
+emit_configmap() {
+  local value="false"
+  if [[ "$mode" == "enabled" ]]; then
+    value="true"
+  fi
+  python3 - "$protocol_key" "$value" <<'PY'
+import json
+import sys
+
+key, value = sys.argv[1:]
+print(json.dumps({"data": {key: value}}))
+PY
+}
+
+emit_daemonset() {
+  local arg="$protocol_arg"
+  if [[ "$mode" == "missing_arg" ]]; then
+    arg="--server-addr=nefi-collector.nefi.svc.cluster.local:9090"
+  fi
+  python3 - "$protocol_env" "$protocol_key" "$arg" <<'PY'
+import json
+import sys
+
+env_name, config_key, arg = sys.argv[1:]
+print(json.dumps({
+    "spec": {
+        "template": {
+            "spec": {
+                "containers": [{
+                    "name": "nefi-agent",
+                    "args": [arg],
+                    "env": [{
+                        "name": env_name,
+                        "valueFrom": {
+                            "configMapKeyRef": {
+                                "name": "nefi-agent-config",
+                                "key": config_key,
+                            },
+                        },
+                    }],
+                }],
+            },
+        },
+    },
+}))
+PY
+}
+
 case "${1:-} ${2:-} ${3:-}" in
   "get configmap nefi-agent-config")
-    if [[ "$mode" == "enabled" ]]; then
-      cat <<'JSON'
-{"data":{"enable_kafka_semantic":"true"}}
-JSON
-    else
-      cat <<'JSON'
-{"data":{"enable_kafka_semantic":"false"}}
-JSON
-    fi
+    emit_configmap
     ;;
   "get daemonset nefi-agent")
-    if [[ "$mode" == "missing_arg" ]]; then
-      cat <<'JSON'
-{"spec":{"template":{"spec":{"containers":[{"name":"nefi-agent","args":["--server-addr=nefi-collector.nefi.svc.cluster.local:9090"],"env":[{"name":"NEFI_ENABLE_KAFKA_SEMANTIC","valueFrom":{"configMapKeyRef":{"name":"nefi-agent-config","key":"enable_kafka_semantic"}}}]}]}}}}
-JSON
-    else
-      cat <<'JSON'
-{"spec":{"template":{"spec":{"containers":[{"name":"nefi-agent","args":["--enable-kafka-semantic=$(NEFI_ENABLE_KAFKA_SEMANTIC)"],"env":[{"name":"NEFI_ENABLE_KAFKA_SEMANTIC","valueFrom":{"configMapKeyRef":{"name":"nefi-agent-config","key":"enable_kafka_semantic"}}}]}]}}}}
-JSON
-    fi
+    emit_daemonset
     ;;
   "get pods -l")
     cat <<'JSON'
@@ -574,34 +609,67 @@ esac
 SH
 chmod +x "$fake_kubectl"
 
-KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh check >"$tmp_dir/protocol-check.out"
-grep -Fq "preflight OK" "$tmp_dir/protocol-check.out"
+assert_protocol_toggle_preflight() {
+  local protocol="$1"
+  local canonical_protocol="$2"
+  local config_key="$3"
+  local env_name="$4"
+  local arg_name="$5"
+  local safe_protocol="${protocol//[^A-Za-z0-9_.-]/_}"
 
-FAKE_KUBECTL_MODE=enabled KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh require-enabled >"$tmp_dir/protocol-required.out"
-grep -Fq "preflight OK" "$tmp_dir/protocol-required.out"
+  FAKE_PROTOCOL_KEY="$config_key" FAKE_PROTOCOL_ENV="$env_name" FAKE_PROTOCOL_ARG="$arg_name" \
+    KUBECTL="$fake_kubectl" PROTOCOL="$protocol" \
+    scripts/k8s-demo-protocol-toggle.sh check >"$tmp_dir/protocol-check-${safe_protocol}.out"
+  grep -Fq "preflight OK" "$tmp_dir/protocol-check-${safe_protocol}.out"
+  grep -Fq "$config_key through $env_name" "$tmp_dir/protocol-check-${safe_protocol}.out"
 
-if KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh require-enabled >"$tmp_dir/protocol-disabled.out" 2>&1; then
-  echo "[ci] expected protocol require-enabled to fail when ConfigMap flag is false" >&2
-  exit 1
-fi
-grep -Fq "protocol enable preflight failed" "$tmp_dir/protocol-disabled.out"
-grep -Fq "Run make demo-protocol-enable PROTOCOL=kafka" "$tmp_dir/protocol-disabled.out"
+  FAKE_PROTOCOL_KEY="$config_key" FAKE_PROTOCOL_ENV="$env_name" FAKE_PROTOCOL_ARG="$arg_name" \
+    FAKE_KUBECTL_MODE=enabled KUBECTL="$fake_kubectl" PROTOCOL="$protocol" \
+    scripts/k8s-demo-protocol-toggle.sh require-enabled >"$tmp_dir/protocol-required-${safe_protocol}.out"
+  grep -Fq "preflight OK" "$tmp_dir/protocol-required-${safe_protocol}.out"
 
-KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh enable >"$tmp_dir/protocol-enable.out"
-grep -Fq "enabling kafka semantic via enable_kafka_semantic" "$tmp_dir/protocol-enable.out"
-grep -Fq "configmap/nefi-agent-config patched" "$tmp_dir/protocol-enable.out"
+  if FAKE_PROTOCOL_KEY="$config_key" FAKE_PROTOCOL_ENV="$env_name" FAKE_PROTOCOL_ARG="$arg_name" \
+    KUBECTL="$fake_kubectl" PROTOCOL="$protocol" \
+    scripts/k8s-demo-protocol-toggle.sh require-enabled >"$tmp_dir/protocol-disabled-${safe_protocol}.out" 2>&1; then
+    echo "[ci] expected protocol require-enabled to fail when ConfigMap flag is false for ${protocol}" >&2
+    exit 1
+  fi
+  grep -Fq "protocol enable preflight failed" "$tmp_dir/protocol-disabled-${safe_protocol}.out"
+  grep -Fq "Run make demo-protocol-enable PROTOCOL=${canonical_protocol}" "$tmp_dir/protocol-disabled-${safe_protocol}.out"
 
-KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh disable >"$tmp_dir/protocol-disable.out"
-grep -Fq "disabling kafka semantic via enable_kafka_semantic" "$tmp_dir/protocol-disable.out"
-grep -Fq "protocol cleanup summary" "$tmp_dir/protocol-disable.out"
-grep -Fq '"config_disabled": true' "$tmp_dir/protocol-disable.out"
-grep -Fq '"agent_bpf_protocol_filter_default": true' "$tmp_dir/protocol-disable.out"
+  FAKE_PROTOCOL_KEY="$config_key" FAKE_PROTOCOL_ENV="$env_name" FAKE_PROTOCOL_ARG="$arg_name" \
+    KUBECTL="$fake_kubectl" PROTOCOL="$protocol" \
+    scripts/k8s-demo-protocol-toggle.sh enable >"$tmp_dir/protocol-enable-${safe_protocol}.out"
+  grep -Fq "enabling ${canonical_protocol} semantic via ${config_key}" "$tmp_dir/protocol-enable-${safe_protocol}.out"
+  grep -Fq "configmap/nefi-agent-config patched" "$tmp_dir/protocol-enable-${safe_protocol}.out"
 
-if FAKE_KUBECTL_MODE=missing_arg KUBECTL="$fake_kubectl" PROTOCOL=kafka scripts/k8s-demo-protocol-toggle.sh check >"$tmp_dir/protocol-missing.out" 2>&1; then
-  echo "[ci] expected protocol preflight to fail when live DaemonSet is missing the protocol arg" >&2
-  exit 1
-fi
-grep -Fq 'missing arg --enable-kafka-semantic=$(NEFI_ENABLE_KAFKA_SEMANTIC)' "$tmp_dir/protocol-missing.out"
+  FAKE_PROTOCOL_KEY="$config_key" FAKE_PROTOCOL_ENV="$env_name" FAKE_PROTOCOL_ARG="$arg_name" \
+    KUBECTL="$fake_kubectl" PROTOCOL="$protocol" \
+    scripts/k8s-demo-protocol-toggle.sh disable >"$tmp_dir/protocol-disable-${safe_protocol}.out"
+  grep -Fq "disabling ${canonical_protocol} semantic via ${config_key}" "$tmp_dir/protocol-disable-${safe_protocol}.out"
+  grep -Fq "protocol cleanup summary" "$tmp_dir/protocol-disable-${safe_protocol}.out"
+  grep -Fq '"config_disabled": true' "$tmp_dir/protocol-disable-${safe_protocol}.out"
+  grep -Fq '"agent_bpf_protocol_filter_default": true' "$tmp_dir/protocol-disable-${safe_protocol}.out"
+
+  if FAKE_PROTOCOL_KEY="$config_key" FAKE_PROTOCOL_ENV="$env_name" FAKE_PROTOCOL_ARG="$arg_name" \
+    FAKE_KUBECTL_MODE=missing_arg KUBECTL="$fake_kubectl" PROTOCOL="$protocol" \
+    scripts/k8s-demo-protocol-toggle.sh check >"$tmp_dir/protocol-missing-${safe_protocol}.out" 2>&1; then
+    echo "[ci] expected protocol preflight to fail when live DaemonSet is missing the protocol arg for ${protocol}" >&2
+    exit 1
+  fi
+  grep -Fq "missing arg ${arg_name}" "$tmp_dir/protocol-missing-${safe_protocol}.out"
+}
+
+assert_protocol_toggle_preflight sql sql enable_sql_semantic NEFI_ENABLE_SQL_SEMANTIC '--enable-sql-semantic=$(NEFI_ENABLE_SQL_SEMANTIC)'
+assert_protocol_toggle_preflight postgresql sql enable_sql_semantic NEFI_ENABLE_SQL_SEMANTIC '--enable-sql-semantic=$(NEFI_ENABLE_SQL_SEMANTIC)'
+assert_protocol_toggle_preflight mysql sql enable_sql_semantic NEFI_ENABLE_SQL_SEMANTIC '--enable-sql-semantic=$(NEFI_ENABLE_SQL_SEMANTIC)'
+assert_protocol_toggle_preflight kafka kafka enable_kafka_semantic NEFI_ENABLE_KAFKA_SEMANTIC '--enable-kafka-semantic=$(NEFI_ENABLE_KAFKA_SEMANTIC)'
+assert_protocol_toggle_preflight amqp amqp enable_amqp_semantic NEFI_ENABLE_AMQP_SEMANTIC '--enable-amqp-semantic=$(NEFI_ENABLE_AMQP_SEMANTIC)'
+assert_protocol_toggle_preflight nats nats enable_nats_semantic NEFI_ENABLE_NATS_SEMANTIC '--enable-nats-semantic=$(NEFI_ENABLE_NATS_SEMANTIC)'
+assert_protocol_toggle_preflight mongo mongo enable_mongo_semantic NEFI_ENABLE_MONGO_SEMANTIC '--enable-mongo-semantic=$(NEFI_ENABLE_MONGO_SEMANTIC)'
+assert_protocol_toggle_preflight mongodb mongo enable_mongo_semantic NEFI_ENABLE_MONGO_SEMANTIC '--enable-mongo-semantic=$(NEFI_ENABLE_MONGO_SEMANTIC)'
+assert_protocol_toggle_preflight cassandra cassandra enable_cassandra_semantic NEFI_ENABLE_CASSANDRA_SEMANTIC '--enable-cassandra-semantic=$(NEFI_ENABLE_CASSANDRA_SEMANTIC)'
+assert_protocol_toggle_preflight cql cassandra enable_cassandra_semantic NEFI_ENABLE_CASSANDRA_SEMANTIC '--enable-cassandra-semantic=$(NEFI_ENABLE_CASSANDRA_SEMANTIC)'
 
 echo "[ci] demo protocol validate runner sequences optional protocol checks"
 fake_make="$tmp_dir/fake-make"
