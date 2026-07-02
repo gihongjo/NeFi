@@ -10,7 +10,7 @@ REAL_KUBECTL="$(command -v "${KUBECTL:-kubectl}" || true)"
   exit 1
 }
 
-tmp_dir="$(mktemp -d)"
+tmp_dir="$(mktemp -d "${ROOT_DIR}/.tmp-deploy-verifier.XXXXXX")"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 fakebin="$tmp_dir/bin"
@@ -182,6 +182,77 @@ require_target_text() {
 echo "[ci] deploy verifier accepts current manifests"
 run_verify "" "$tmp_dir/pass.out"
 grep -Fq "deploy manifests are reproducible" "$tmp_dir/pass.out"
+
+echo "[ci] deploy verifier defaults match agent policy"
+cat >"$tmp_dir/policy-defaults.go" <<'GO'
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+
+	agentpolicy "github.com/gihongjo/nefi/internal/agent/policy"
+)
+
+func main() {
+	payload, err := json.Marshal(map[string][]string{
+		"exclude_namespaces": agentpolicy.DefaultExcludeNamespaces(),
+		"deny_processes":     agentpolicy.DefaultDenyProcesses(),
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(string(payload))
+}
+GO
+POLICY_DEFAULTS="$(go run "$tmp_dir/policy-defaults.go")" python3 - <<'PY'
+import json
+import os
+import re
+from pathlib import Path
+
+defaults = json.loads(os.environ["POLICY_DEFAULTS"])
+
+def csv_value(path, key):
+    text = Path(path).read_text(encoding="utf-8")
+    match = re.search(rf"^\s*{re.escape(key)}:\s*(.+?)\s*$", text, re.MULTILINE)
+    if not match:
+        raise SystemExit(f"{path}: missing {key}")
+    return [part.strip().strip('"') for part in match.group(1).split(",") if part.strip()]
+
+for path in (
+    "deploy/base/agent-daemonset.yaml",
+    "deploy/agent-daemonset.yaml",
+    "deploy/overlays/canary/agent-config-patch.yaml",
+    "deploy/overlays/prod/agent-config-patch.yaml",
+):
+    for key, want in defaults.items():
+        got = csv_value(path, key)
+        if got != want:
+            raise SystemExit(f"{path}: {key} = {got}, want {want}")
+
+verify = Path("scripts/ci/verify-deploy.sh").read_text(encoding="utf-8")
+namespace_loop = re.search(r"for namespace in ([^;]+); do\s+require_csv_value \"\$exclude_namespaces\"", verify)
+if not namespace_loop:
+    raise SystemExit("verify-deploy.sh: missing excluded namespace guard loop")
+got_namespaces = namespace_loop.group(1).split()
+if got_namespaces != defaults["exclude_namespaces"]:
+    raise SystemExit(f"verify-deploy.sh excluded namespaces = {got_namespaces}, want {defaults['exclude_namespaces']}")
+
+deny_loop = re.search(r"for process in ([^;]+); do\s+require_csv_value \"\$deny_processes\"", verify)
+if not deny_loop:
+    raise SystemExit("verify-deploy.sh: missing denied process guard loop")
+got_processes = [item.replace("\\*", "*") for item in deny_loop.group(1).split()]
+if got_processes != defaults["deny_processes"]:
+    raise SystemExit(f"verify-deploy.sh denied processes = {got_processes}, want {defaults['deny_processes']}")
+
+system_block = re.search(r"local system_namespaces=\(\s*(.*?)\s*\)", verify, re.S)
+if not system_block:
+    raise SystemExit("verify-deploy.sh: missing system namespace gRPC target guard")
+got_system_namespaces = system_block.group(1).split()
+if got_system_namespaces != defaults["exclude_namespaces"]:
+    raise SystemExit(f"verify-deploy.sh gRPC system namespaces = {got_system_namespaces}, want {defaults['exclude_namespaces']}")
+PY
 
 echo "[ci] deploy-image targets preserve current canary/prod scope"
 reject_target_text agent-deploy-image "apply -f deploy/agent-daemonset.yaml"
