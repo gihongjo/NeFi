@@ -280,17 +280,26 @@ def is_grpc_latency_detail(detail):
         return False
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
-        statuses = method.get("status_counts") or []
-        ok_statuses = [
-            status for status in statuses
-            if status.get("status") == 0 and (status.get("count") or 0) > 0
-        ]
         if (
             method.get("protocol") == "grpc"
             and "grpcbin.GRPCBin" in path
             and (method.get("total") or 0) > 0
-            and ok_statuses
+            and method_has_status_count(method, 0)
         ):
+            return True
+    return False
+
+
+def method_has_status_count(method, status_code):
+    if not isinstance(method, dict):
+        return False
+    for item in method.get("status_counts") or []:
+        try:
+            status = int(item.get("status"))
+            count = int(item.get("count") or 0)
+        except (TypeError, ValueError):
+            continue
+        if status == status_code and count > 0:
             return True
     return False
 
@@ -741,6 +750,7 @@ def is_redis_detail(detail):
             and attrs.get("command")
             and attrs.get("key_shape")
             and (method.get("total") or 0) > 0
+            and method_has_status_count(method, 0)
         ):
             return True
     return False
@@ -791,6 +801,7 @@ def is_sql_latency_detail(detail, protocol):
             and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
             and operation
+            and method_has_status_count(method, 0)
         ):
             return True
     return False
@@ -834,6 +845,7 @@ def is_kafka_latency_detail(detail):
             and attrs.get("direction") == want_direction
             and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
+            and method_has_status_count(method, 0)
         ):
             found_methods.add(operation)
     return {"PRODUCE", "FETCH"}.issubset(found_methods)
@@ -872,6 +884,7 @@ def is_amqp_detail(detail):
             and attrs.get("status") in ("ACK", "(multiple)")
             and (method.get("total") or 0) > 0
             and (method.get("avg_latency_ms") or 0) > 0
+            and method_has_status_count(method, 0)
         ):
             return True
     return False
@@ -910,6 +923,7 @@ def is_nats_detail(detail):
             and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
             and (method.get("avg_latency_ms") or 0) > 0
+            and method_has_status_count(method, 0)
         ):
             return True
     return False
@@ -948,6 +962,7 @@ def is_mongo_detail(detail):
             and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
             and (method.get("avg_latency_ms") or 0) > 0
+            and method_has_status_count(method, 0)
         ):
             return True
     return False
@@ -982,6 +997,7 @@ def is_cassandra_latency_detail(detail):
             and keyspace_ok
             and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
+            and method_has_status_count(method, 0)
         ):
             if method.get("method") == "SELECT":
                 select_ok = True

@@ -79,6 +79,7 @@ wanted = {
     "semantic_status_code_violations",
     "kafka_status_code_violations",
     "is_kafka_event",
+    "method_has_status_count",
 }
 nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
 found = {node.name for node in nodes}
@@ -96,6 +97,7 @@ exec(compile(module, "scripts/k8s-smoke-test.sh:status-helper-test", "exec"), na
 
 semantic_violations = namespace["semantic_status_code_violations"]
 kafka_violations = namespace["kafka_status_code_violations"]
+method_has_status_count = namespace["method_has_status_count"]
 
 def reasons(violations):
     return {item.get("reason") for item in violations}
@@ -135,6 +137,15 @@ kafka_ok = kafka_violations({"events": [
 ]})
 if kafka_ok:
     raise SystemExit(f"Kafka matching ERROR status/code should pass: {kafka_ok}")
+
+if not method_has_status_count({"status_counts": [{"status": 0, "count": 2}]}, 0):
+    raise SystemExit("method status count helper did not accept positive status count")
+
+if method_has_status_count({"status_counts": [{"status": 0, "count": 0}]}, 0):
+    raise SystemExit("method status count helper accepted zero count")
+
+if method_has_status_count({"status_counts": [{"status": "bad", "count": 2}]}, 0):
+    raise SystemExit("method status count helper accepted malformed status")
 PY
 
 require_text() {
@@ -187,6 +198,8 @@ require_text scripts/k8s-smoke-test.sh "semantic_status_codes_consistent"
 require_text scripts/k8s-smoke-test.sh "semantic_status_code_violations"
 require_text scripts/k8s-smoke-test.sh "negative semantic_status_code"
 require_text scripts/k8s-smoke-test.sh "missing ERROR semantic_status_code"
+require_text scripts/k8s-smoke-test.sh "method_has_status_count"
+require_text_count_at_least scripts/k8s-smoke-test.sh "and method_has_status_count(method, 0)" 8
 require_text scripts/k8s-smoke-test.sh "event_protocol_counts"
 require_text scripts/k8s-smoke-test.sh "event_semantic_protocol_counts"
 require_text scripts/k8s-smoke-test.sh "event_semantic_operation_counts"
