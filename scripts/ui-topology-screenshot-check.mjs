@@ -168,6 +168,76 @@ const topology = {
   ],
 };
 
+const statsPayload = {
+  endpoints: [
+    {
+      namespace: 'nefi-demo',
+      workload_name: 'client',
+      pod_name: 'client-7d9f',
+      protocol: 'http',
+      method: 'GET',
+      path: '/api',
+      total: 12,
+      success: 12,
+      error: 0,
+      success_rate: 100,
+      avg_latency_ms: 4.2,
+    },
+    {
+      namespace: 'nefi-demo',
+      workload_name: 'client',
+      pod_name: 'client-7d9f',
+      protocol: 'dns',
+      method: 'A',
+      path: 'svc.cluster.local',
+      total: 7,
+      success: 6,
+      error: 1,
+      success_rate: 85.7,
+      avg_latency_ms: 1.8,
+    },
+    {
+      namespace: 'nefi-demo',
+      workload_name: 'db-client',
+      pod_name: 'db-client-744d',
+      protocol: 'postgresql',
+      method: 'SELECT',
+      path: 'query:pg-3f2a91',
+      total: 3,
+      success: 3,
+      error: 0,
+      success_rate: 100,
+      avg_latency_ms: 7.5,
+    },
+    {
+      namespace: 'nefi-demo',
+      workload_name: 'protocol-suite-client',
+      pod_name: 'protocol-suite-client-54cf',
+      protocol: 'kafka',
+      method: 'PRODUCE',
+      path: 'topic:orders',
+      total: 3,
+      success: 3,
+      error: 0,
+      success_rate: 100,
+      avg_latency_ms: 5.1,
+    },
+    {
+      namespace: 'nefi-demo',
+      workload_name: 'protocol-suite-client',
+      pod_name: 'protocol-suite-client-54cf',
+      protocol: 'cassandra',
+      method: 'SELECT',
+      path: 'query:cql-77af',
+      total: 2,
+      success: 2,
+      error: 0,
+      success_rate: 100,
+      avg_latency_ms: 9.5,
+    },
+  ],
+};
+
 const latencyByEdge = {
   'nefi-demo/client->nefi-demo/server': {
     avg_latency_ms: 4.2,
@@ -440,6 +510,7 @@ async function sendFile(res, urlPath) {
 function startServer() {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/api/v1/stats') return sendJSON(res, statsPayload);
     if (url.pathname === '/api/v1/topology') return sendJSON(res, topology);
     if (url.pathname === '/api/v1/topology/edge/latency') {
       const edgeID = `${url.searchParams.get('src') || ''}->${url.searchParams.get('dst') || ''}`;
@@ -678,6 +749,29 @@ async function main() {
       req => req.edgeID === 'nefi-demo/db-client->nefi-demo/protocol-suite' && req.protocols.length === 1 && req.protocols[0] === 'kafka',
       'latency detail should refetch with the active Kafka protocol filter',
     );
+
+    await page.goto(`${baseURL}/`, { waitUntil: 'networkidle' });
+    await page.locator('select').selectOption('300');
+    await page.waitForSelector('table tbody tr', { timeout: 5000 });
+    const dashboardText = await page.locator('body').innerText();
+    assert.match(dashboardText, /전체 요청/);
+    assert.match(dashboardText, /Protocol/);
+    assert.match(dashboardText, /Operation/);
+    assert.match(dashboardText, /Resource/);
+    assert.match(dashboardText, /topic:orders/);
+    await page.locator('.protocol-filters label', { hasText: 'PostgreSQL' }).locator('input').check();
+    await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 1, null, { timeout: 5000 });
+    const dashboardSQLRow = await page.locator('tbody tr').first().innerText();
+    assert.match(dashboardSQLRow, /db-client/);
+    assert.match(dashboardSQLRow, /SQL/);
+    assert.match(dashboardSQLRow, /SELECT/);
+    assert.match(dashboardSQLRow, /query:pg-3f2a91/);
+    assert.doesNotMatch(dashboardSQLRow, /topic:orders|svc\.cluster\.local/);
+    await page.locator('.protocol-filters .filter-clear').click();
+    await page.locator('.protocol-filters label', { hasText: 'TCP' }).locator('input').check();
+    await page.waitForSelector('text=선택한 프로토콜의 endpoint metric이 없습니다.', { timeout: 5000 });
+    const dashboardTCPText = await page.locator('.empty').innerText();
+    assert.match(dashboardTCPText, /선택한 프로토콜의 endpoint metric이 없습니다\./);
 
     await page.screenshot({ path: outputPath, fullPage: false });
     console.log(`[ui-topology-screenshot] PASS ${outputPath} canvases=${stats.canvases} colored_pixels=${stats.coloredPixels}`);

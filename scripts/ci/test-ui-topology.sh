@@ -71,6 +71,8 @@ require_text scripts/ui-topology-screenshot-check.mjs "collection=demo_items" "M
 require_text scripts/ui-topology-screenshot-check.mjs "keyspace=shop" "Cassandra attribute screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "topology edge panel should refetch latency detail with the active TCP protocol filter" "protocol-filtered edge detail refetch assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "latency detail should refetch with the active Kafka protocol filter" "latency protocol-filtered detail refetch assertion"
+require_text scripts/ui-topology-screenshot-check.mjs "PostgreSQL' }).locator('input').check()" "dashboard PostgreSQL protocol filter screenshot assertion"
+require_text scripts/ui-topology-screenshot-check.mjs "선택한 프로토콜의 endpoint metric이 없습니다." "dashboard TCP protocol empty screenshot assertion"
 require_text scripts/ui-topology-screenshot-check.mjs "--single-process" "macOS sandbox screenshot fallback"
 require_text scripts/ci/test-protocol-registry-drift.sh "protocolFilterOptions" "Go/UI protocol registry drift check"
 require_text scripts/ci/test-protocol-registry-drift.sh "protocolAttributeKeys" "registry/UI protocol attribute allowlist drift check"
