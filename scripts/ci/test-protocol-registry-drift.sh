@@ -77,6 +77,8 @@ import {
   protocolAttributeKeys,
   protocolDisplayLabel,
   protocolFilterOptions,
+  protocolHasSummaryLabels,
+  protocolSummaryLabels,
 } from './ui/src/lib/protocols.js';
 
 const goRegistry = JSON.parse(process.env.GO_PROTOCOL_REGISTRY || '{}');
@@ -88,6 +90,21 @@ const goDisplayProtocols = goProtocols.map(({ id, display_label }) => ({ id, dis
 
 assert.deepEqual(uiFilterProtocols, goFilterProtocols);
 assert.deepEqual(uiDisplayProtocols, goDisplayProtocols);
+
+for (const { id } of goProtocols) {
+  if (id === 'tcp') continue;
+  assert.equal(protocolHasSummaryLabels(id), true, `missing UI summary labels for ${id}`);
+  assert.deepEqual(
+    protocolSummaryLabels([id, 'tcp']),
+    protocolSummaryLabels([id]),
+    `tcp should not change UI summary labels for ${id}`,
+  );
+}
+assert.equal(
+  protocolSummaryLabels(['http', 'redis']).section,
+  'Operation / Resource',
+  'mixed dissimilar protocol summaries should use generic UI labels',
+);
 
 const uiAttributeKeys = Object.fromEntries(
   uiFilterProtocols

@@ -218,6 +218,10 @@ export function protocolSummaryLabels(protocols) {
   return SUMMARY_LABELS[protocol] || DEFAULT_SUMMARY_LABELS;
 }
 
+export function protocolHasSummaryLabels(protocol) {
+  return Boolean(SUMMARY_LABELS[normalizeProtocol(protocol)]);
+}
+
 export function protocolAttributeEntries(protocol, attrs) {
   const normalized = normalizeProtocol(protocol);
   const allowedKeys = PROTOCOL_ATTRIBUTE_KEYS[normalized] || [];

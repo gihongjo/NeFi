@@ -11,6 +11,7 @@ import {
   SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT,
   protocolAttributesText,
   protocolFilterOptions,
+  protocolHasSummaryLabels,
   protocolSelectionMatches,
   protocolSummaryLabels,
 } from '../ui/src/lib/protocols.js';
@@ -312,6 +313,10 @@ assert.equal(protocolSummaryLabels(['http', 'grpc']).section, 'Method / Path');
 assert.equal(protocolSummaryLabels(['postgresql', 'mysql']).section, 'Operation / Fingerprint');
 assert.equal(protocolSummaryLabels(['http', 'redis']).section, 'Operation / Resource');
 assert.equal(protocolSummaryLabels(['dns', 'kafka', 'tcp']).cap, 'protocol operation/resource 상세 일부가 cap으로 생략됐습니다.');
+for (const protocol of ['http', 'grpc', 'dns', 'redis', 'postgresql', 'mysql', 'kafka', 'amqp', 'nats', 'mongodb', 'cassandra']) {
+  assert.equal(protocolHasSummaryLabels(protocol), true);
+}
+assert.equal(protocolHasSummaryLabels('tcp'), false);
 
 const attributeCases = [
   ['dns', { qtype: 'A', rcode: 'NOERROR', raw_packet: 'secret' }, 'qtype=A · rcode=NOERROR'],
