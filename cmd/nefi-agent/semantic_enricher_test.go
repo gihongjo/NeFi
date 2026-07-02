@@ -646,8 +646,10 @@ func TestEnabledMainBPFProtocolsMatchesOptInGates(t *testing.T) {
 			t.Fatalf("enabled BPF protocols missing %s: %v", protocol, enabled)
 		}
 	}
-	if protocolSliceContains(enabled, model.ProtoGRPCHeader) {
-		t.Fatalf("GRPC header uprobe protocol should not be part of main BPF tracepoint mask: %v", enabled)
+	for _, protocol := range []model.Protocol{model.ProtoTLS, model.ProtoGRPCHeader} {
+		if protocolSliceContains(enabled, protocol) {
+			t.Fatalf("uprobe-only protocol %s should not be part of main BPF tracepoint mask: %v", protocol, enabled)
+		}
 	}
 }
 
