@@ -430,7 +430,7 @@ def method_has_status_count(method: Any, status_code: int) -> bool:
     return False
 
 
-def latency_detail_has_percentile_evidence(detail: Any) -> bool:
+def latency_detail_has_summary_evidence(detail: Any) -> bool:
     if not isinstance(detail, dict):
         return False
     for key in ("avg_latency_ms", "p50_ms", "p95_ms", "p99_ms"):
@@ -593,8 +593,8 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
         else:
             detail_key, detail_protocol = detail_requirement
             required_operations = required_operations_for_protocol(spec, detail_protocol)
-            if not latency_detail_has_percentile_evidence(smoke.get(detail_key)):
-                failures.append(f"smoke {detail_key} lacks edge latency percentile evidence")
+            if not latency_detail_has_summary_evidence(smoke.get(detail_key)):
+                failures.append(f"smoke {detail_key} lacks edge latency summary evidence")
             if not latency_detail_has_required_evidence(smoke.get(detail_key), detail_protocol, required_operations):
                 failures.append(
                     f"smoke {detail_key}.methods[] lacks {detail_protocol} required operation/status/attributes evidence",

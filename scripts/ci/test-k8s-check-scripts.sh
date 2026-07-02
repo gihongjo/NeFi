@@ -1207,7 +1207,7 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   echo "[ci] expected protocol gate checker to reject latency detail without p50 evidence" >&2
   exit 1
 fi
-grep -Fq "smoke kafka_latency lacks edge latency percentile evidence" "$tmp_dir/protocol-gate-missing-p50.out"
+grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-missing-p50.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-operation-count.log" <<'PY'
 import sys

@@ -403,7 +403,7 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     smoke[detail_key].pop(field)
                     with self.subTest(protocol=protocol, latency_check=latency_check, field=field):
                         self.assertIn(
-                            f"smoke {detail_key} lacks edge latency percentile evidence",
+                            f"smoke {detail_key} lacks edge latency summary evidence",
                             gate.validate_smoke(smoke, spec),
                         )
 
