@@ -203,6 +203,36 @@ ZERO_CHECKS = (
     "unexpected_nodes",
 )
 
+AGENT_DELTA_KEYS = (
+    "events_read",
+    "events_filtered",
+    "events_enqueued",
+    "events_sent",
+    "conn_hints_sent",
+    "telemetry_sent",
+    "events_dropped",
+    "conn_hints_dropped",
+    "telemetry_dropped",
+    "bpf_main_events_submitted",
+    "bpf_main_ringbuf_reserve_failed",
+    "bpf_grpc_events_submitted",
+    "bpf_grpc_ringbuf_reserve_failed",
+    "bpf_ssl_events_submitted",
+    "bpf_ssl_ringbuf_reserve_failed",
+)
+
+AGENT_RATE_KEYS = (
+    "events_read_per_sec",
+    "events_filtered_per_sec",
+    "events_enqueued_per_sec",
+    "events_sent_per_sec",
+    "conn_hints_sent_per_sec",
+    "telemetry_sent_per_sec",
+    "bpf_main_events_submitted_per_sec",
+    "bpf_grpc_events_submitted_per_sec",
+    "bpf_ssl_events_submitted_per_sec",
+)
+
 DROP_DELTA_KEYS = (
     "events_dropped",
     "conn_hints_dropped",
@@ -610,11 +640,24 @@ def validate_overhead(
         if detail.get("connected") is not True:
             failures.append(f"overhead agent {node} is not connected")
         delta = detail.get("delta") or {}
+        if not isinstance(delta, dict):
+            failures.append(f"overhead agent {node} delta is not an object")
+            delta = {}
+        for key in AGENT_DELTA_KEYS:
+            if key not in delta:
+                failures.append(f"overhead agent {node} delta.{key} is missing")
         for key in DROP_DELTA_KEYS:
             if count_for(delta, key) > max_drop_delta:
                 failures.append(f"overhead agent {node} delta.{key}={delta.get(key)}, want <= {max_drop_delta}")
         if not allow_ssl_events and count_for(delta, "bpf_ssl_events_submitted") != 0:
             failures.append(f"overhead agent {node} delta.bpf_ssl_events_submitted={delta.get('bpf_ssl_events_submitted')}, want 0")
+        rates = detail.get("rates") or {}
+        if not isinstance(rates, dict):
+            failures.append(f"overhead agent {node} rates is not an object")
+            rates = {}
+        for key in AGENT_RATE_KEYS:
+            if key not in rates:
+                failures.append(f"overhead agent {node} rates.{key} is missing")
 
     server_delta = overhead.get("server_delta") or {}
     for key in SERVER_DROP_KEYS:

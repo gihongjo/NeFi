@@ -165,13 +165,32 @@ def valid_overhead(spec):
                 "node-a": {
                     "connected": True,
                     "delta": {
+                        "events_read": 100,
+                        "events_filtered": 10,
+                        "events_enqueued": 90,
+                        "events_sent": 90,
+                        "conn_hints_sent": 4,
+                        "telemetry_sent": 2,
                         "events_dropped": 0,
                         "conn_hints_dropped": 0,
                         "telemetry_dropped": 0,
+                        "bpf_main_events_submitted": 100,
                         "bpf_main_ringbuf_reserve_failed": 0,
+                        "bpf_grpc_events_submitted": 0,
                         "bpf_grpc_ringbuf_reserve_failed": 0,
-                        "bpf_ssl_ringbuf_reserve_failed": 0,
                         "bpf_ssl_events_submitted": 0,
+                        "bpf_ssl_ringbuf_reserve_failed": 0,
+                    },
+                    "rates": {
+                        "events_read_per_sec": 1.667,
+                        "events_filtered_per_sec": 0.167,
+                        "events_enqueued_per_sec": 1.5,
+                        "events_sent_per_sec": 1.5,
+                        "conn_hints_sent_per_sec": 0.067,
+                        "telemetry_sent_per_sec": 0.033,
+                        "bpf_main_events_submitted_per_sec": 1.667,
+                        "bpf_grpc_events_submitted_per_sec": 0,
+                        "bpf_ssl_events_submitted_per_sec": 0,
                     },
                 },
             },
@@ -485,6 +504,22 @@ class ProtocolGateCheckTest(unittest.TestCase):
             ),
             [],
         )
+
+    def test_overhead_requires_current_telemetry_schema(self):
+        spec = gate.PROTOCOLS["kafka"]
+        overhead = valid_overhead(spec)
+        overhead["agents"]["by_node"]["node-a"]["delta"].pop("events_read")
+        overhead["agents"]["by_node"]["node-a"]["rates"].pop("events_read_per_sec")
+
+        failures = gate.validate_overhead(
+            overhead,
+            spec,
+            max_drop_delta=0,
+            allow_ssl_events=False,
+            require_resource_thresholds=True,
+        )
+        self.assertIn("overhead agent node-a delta.events_read is missing", failures)
+        self.assertIn("overhead agent node-a rates.events_read_per_sec is missing", failures)
 
 
 if __name__ == "__main__":

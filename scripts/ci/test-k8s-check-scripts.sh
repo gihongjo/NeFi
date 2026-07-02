@@ -1024,13 +1024,32 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
       "node-a": {
         "connected": true,
         "delta": {
+          "events_read": 100,
+          "events_filtered": 10,
+          "events_enqueued": 90,
+          "events_sent": 90,
+          "conn_hints_sent": 4,
+          "telemetry_sent": 2,
           "events_dropped": 0,
           "conn_hints_dropped": 0,
           "telemetry_dropped": 0,
+          "bpf_main_events_submitted": 100,
           "bpf_main_ringbuf_reserve_failed": 0,
+          "bpf_grpc_events_submitted": 0,
           "bpf_grpc_ringbuf_reserve_failed": 0,
-          "bpf_ssl_ringbuf_reserve_failed": 0,
-          "bpf_ssl_events_submitted": 0
+          "bpf_ssl_events_submitted": 0,
+          "bpf_ssl_ringbuf_reserve_failed": 0
+        },
+        "rates": {
+          "events_read_per_sec": 1.667,
+          "events_filtered_per_sec": 0.167,
+          "events_enqueued_per_sec": 1.5,
+          "events_sent_per_sec": 1.5,
+          "conn_hints_sent_per_sec": 0.067,
+          "telemetry_sent_per_sec": 0.033,
+          "bpf_main_events_submitted_per_sec": 1.667,
+          "bpf_grpc_events_submitted_per_sec": 0,
+          "bpf_ssl_events_submitted_per_sec": 0
         }
       }
     }
@@ -1088,6 +1107,23 @@ python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require
 grep -Fq "[protocol-gate] PASS protocol=kafka" "$tmp_dir/protocol-gate-valid.out"
 grep -Fq "operations={kafka:{FETCH:108, PRODUCE:108}}" "$tmp_dir/protocol-gate-valid.out"
 grep -Fq "details={kafka:PRODUCE[direction,status]}" "$tmp_dir/protocol-gate-valid.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-overhead-telemetry.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('          "events_read": 100,\n', '').replace('          "events_read_per_sec": 1.667,\n', ''),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-missing-overhead-telemetry.log" >"$tmp_dir/protocol-gate-missing-overhead-telemetry.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject overhead summary without telemetry schema evidence" >&2
+  exit 1
+fi
+grep -Fq "overhead agent node-a delta.events_read is missing" "$tmp_dir/protocol-gate-missing-overhead-telemetry.out"
+grep -Fq "overhead agent node-a rates.events_read_per_sec is missing" "$tmp_dir/protocol-gate-missing-overhead-telemetry.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-status-count.log" <<'PY'
 import sys
