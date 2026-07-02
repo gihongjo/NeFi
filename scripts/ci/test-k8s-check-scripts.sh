@@ -1085,6 +1085,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
 LOG
 python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-valid.out"
 grep -Fq "[protocol-gate] PASS protocol=kafka" "$tmp_dir/protocol-gate-valid.out"
+grep -Fq "operations={kafka:{FETCH:108, PRODUCE:108}}" "$tmp_dir/protocol-gate-valid.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-status-count.log" <<'PY'
 import sys

@@ -425,6 +425,16 @@ def validate_operation_counts(smoke: dict[str, Any], spec: ProtocolSpec) -> list
     return failures
 
 
+def operation_summary(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> str:
+    operation_counts = smoke.get("event_semantic_operation_counts") if smoke else {}
+    parts: list[str] = []
+    for protocol, operations in spec.required_operations:
+        protocol_counts = operation_counts.get(protocol) if isinstance(operation_counts, dict) else {}
+        values = ", ".join(f"{operation}:{count_for(protocol_counts, operation)}" for operation in operations)
+        parts.append(f"{protocol}:{{{values}}}")
+    return ", ".join(parts)
+
+
 def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str]:
     failures: list[str] = []
     if smoke is None:
@@ -688,6 +698,7 @@ def main() -> int:
         f"protocol={spec.name} "
         f"semantic={{{', '.join(f'{label}:{count_for(semantic_counts, label)}' for label in spec.semantic_labels)}}} "
         f"topology={{{', '.join(f'{label}:{count_for(topology_counts, label)}' for label in spec.semantic_labels)}}} "
+        f"operations={{{operation_summary(smoke, spec)}}} "
         f"overhead_protocol={spec.overhead_protocol} "
         f"soak={'present' if soak is not None else 'absent'} "
         f"cleanup={'present' if cleanup is not None else 'absent'}",

@@ -306,6 +306,19 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     gate.validate_smoke(smoke, spec),
                 )
 
+    def test_operation_summary_reports_required_counts(self):
+        sql = gate.PROTOCOLS["sql"]
+        self.assertEqual(
+            gate.operation_summary(valid_smoke(sql), sql),
+            "postgresql:{CREATE:10, INSERT:10, SELECT:10}, mysql:{CREATE:10, INSERT:10, SELECT:10}",
+        )
+
+        kafka = gate.PROTOCOLS["kafka"]
+        self.assertEqual(
+            gate.operation_summary(valid_smoke(kafka), kafka),
+            "kafka:{FETCH:10, PRODUCE:10}",
+        )
+
     def test_resource_thresholds_reject_missing_bool_and_negative_values(self):
         self.assertTrue(gate.has_resource_thresholds(RESOURCE_THRESHOLDS))
         self.assertTrue(gate.has_resource_thresholds({
