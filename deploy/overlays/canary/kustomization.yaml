@@ -12,6 +12,6 @@ patches:
 
 images:
   - name: ghcr.io/gihongjo/nefi-agent
-    newTag: mvp-20260612124348-80c74da
+    newTag: protocol-20260702-fccf8dc0cba2
   - name: ghcr.io/gihongjo/nefi-server
-    newTag: mvp-20260612124348-80c74da
+    newTag: protocol-20260702-fccf8dc0cba2

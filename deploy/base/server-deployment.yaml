@@ -89,7 +89,7 @@ spec:
       serviceAccountName: nefi-server
       containers:
         - name: nefi-server
-          image: ghcr.io/gihongjo/nefi-server:mvp-20260612124348-80c74da
+          image: ghcr.io/gihongjo/nefi-server:protocol-20260702-fccf8dc0cba2
           args:
             - --grpc-addr=:9090
             - --http-addr=:8080
