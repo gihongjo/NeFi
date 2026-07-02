@@ -67,6 +67,103 @@ require_text internal/server/api/handler_test.go "TestGetEdgeLatencyIncludesExpa
 require_text internal/server/api/handler_test.go "TestGetEdgeLatencyFiltersByProtocol"
 require_text internal/server/hub/hub_test.go "TestMarshalStatsPreservesProtocolSeparatedEndpointStats"
 
+echo "[ci] protocol parser unit coverage guards"
+python3 - <<'PY'
+from pathlib import Path
+
+coverage = {
+    "dnsparse": {
+        "normal": ("TestParseDNSQuery",),
+        "truncated": ("Truncated", "Caps"),
+        "malformed": ("Malformed", "Rejects"),
+        "redaction": ("Caps", "sanitize", "?"),
+    },
+    "redisparse": {
+        "normal": ("TestParseRESPArrayRequest",),
+        "truncated": ("Truncated",),
+        "malformed": ("Malformed", "Rejects"),
+        "redaction": ("Redacts", "secret", "leaked"),
+    },
+    "pgsqlparse": {
+        "normal": ("TestParseSimpleQueryRequest",),
+        "truncated": ("Truncated", "Caps"),
+        "malformed": ("Malformed", "Rejects"),
+        "redaction": ("fingerprint", "Caps", "SQLState"),
+    },
+    "mysqlparse": {
+        "normal": ("TestParseCOMQueryRequest",),
+        "truncated": ("Truncated", "Caps"),
+        "malformed": ("Malformed", "Rejects"),
+        "redaction": ("fingerprint", "Caps", "DoesNotExpose"),
+    },
+    "kafkaparse": {
+        "normal": ("TestParseProduceRequest",),
+        "truncated": ("Truncated", "Caps"),
+        "malformed": ("Malformed", "Rejects"),
+        "redaction": ("secret", "record-payload", "Sanitizes"),
+    },
+    "amqpparse": {
+        "normal": ("TestParseBasicPublish",),
+        "truncated": ("Truncated", "Caps"),
+        "malformed": ("Malformed", "Rejects", "Invalid"),
+        "redaction": ("DoesNotReadBody", "Sanitizes", "secret"),
+    },
+    "natsparse": {
+        "normal": ("TestParsePUB",),
+        "truncated": ("Truncated", "Caps"),
+        "malformed": ("Malformed", "Rejects"),
+        "redaction": ("secret-payload", "DoesNotScanPastUnknownBodyFragment", "Sanitizes"),
+    },
+    "mongoparse": {
+        "normal": ("TestParseOPMsgCommand",),
+        "truncated": ("Truncated", "Caps"),
+        "malformed": ("Malformed", "Rejects"),
+        "redaction": ("secret-token", "document value", "Compressed"),
+    },
+    "cqlparse": {
+        "normal": ("TestParseQueryRequest",),
+        "truncated": ("Truncated", "Caps"),
+        "malformed": ("Malformed", "Rejects"),
+        "redaction": ("DoesNotExpose", "fingerprint", "bind values"),
+    },
+    "httpparse": {
+        "normal": ("TestParseRequest",),
+        "truncated": ("Caps",),
+        "malformed": ("TestParseNonHTTP",),
+        "redaction": ("StripsQuery", "query"),
+    },
+    "http2parse": {
+        "normal": ("TestParse_GRPCRequest",),
+        "truncated": ("Truncated",),
+        "malformed": ("Invalid", "Ignored"),
+        "redaction": ("InvalidGRPCPathIgnored",),
+    },
+    "grpcparse": {
+        "normal": ("TestParseHeader",),
+        "truncated": ("WithoutValue",),
+        "malformed": ("Malformed", "Invalid"),
+        "redaction": ("SanitizePath",),
+    },
+    "sqlparse": {
+        "normal": ("TestSummarizeFingerprintsWithoutRawSQL",),
+        "truncated": ("Truncated", "Caps"),
+        "malformed": ("Omit", "Uncertain"),
+        "redaction": ("WithoutRawSQL", "NormalizesLiterals"),
+    },
+}
+
+missing = []
+for package, groups in coverage.items():
+    test_path = Path("internal/semantic") / package / "parse_test.go"
+    text = test_path.read_text(encoding="utf-8")
+    for group, terms in groups.items():
+        if not any(term in text for term in terms):
+            missing.append(f"{test_path}: missing {group} parser coverage marker; expected one of {terms!r}")
+
+if missing:
+    raise SystemExit("\n".join(missing))
+PY
+
 echo "[ci] protocol semantic Go regression tests"
 go test -p="$GO_TEST_PARALLELISM" \
   ./internal/model \
