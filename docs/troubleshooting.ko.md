@@ -378,6 +378,13 @@ protocol-filtered latency detail의 edge-level `avg_latency_ms`, `p50_ms`,
 오래된 evidence 포맷을 재판정한 것이다. 같은 image/tag에서 gated 검증 로그를
 다시 캡처하고, 재현되면 `/api/v1/topology/edge/latency` aggregation과 smoke
 summary 생성 경로를 확인한다.
+`demo-protocol-validate-gated`가 optional protocol enable 전에
+`[latency-schema] FAIL`로 중단되고 `p50_ms=missing` 또는 `p50_ms=null` 계열
+오류를 출력하면 parser 문제가 아니라 현재 배포된 `nefi-server` image가 edge
+latency schema 변경보다 오래된 상태다. `make demo-latency-schema-check`로 같은
+실패를 단독 재현한 뒤, current server image를 배포하고 `p50_ms`가 양수로 나오는지
+확인한 다음 gated 검증을 다시 실행한다. 이 live server latency schema preflight는
+canary workload와 optional protocol flag를 건드리기 전에 실패하도록 둔다.
 protocol-filtered latency detail의 `methods[].status_counts`에 성공 status code
 `0` count가 없으면 UI의 status distribution과 smoke 판정이 어긋난 것이므로
 server latency aggregation 또는 agent `semantic_status_code` 생성 경로를 확인한다.

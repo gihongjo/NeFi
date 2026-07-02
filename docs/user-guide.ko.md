@@ -215,6 +215,13 @@ summary와 cleanup summary를 gate checker로 판정한다. 실패해도 demo wo
 semantic flag disable을 시도한다. 승격 evidence용 경로라서 soak summary, cleanup
 summary, soak smoke expectation, CPU/memory threshold가 모두 필수다. cleanup summary는
 `config_disabled=true`와 `agent_bpf_protocol_filter_default=true`를 포함해야 한다.
+optional protocol을 enable하기 전에는 `make demo-latency-schema-check`와 같은
+live server latency schema preflight를 먼저 실행한다. 이 preflight는 현재 배포된
+`nefi-server`의 `/api/v1/topology/edge/latency`가 edge-level `avg_latency_ms`,
+`p50_ms`, `p95_ms`, `p99_ms`를 내보내는지 확인한다. `p50_ms`가 없거나 `null`인
+오래된 server image는 protocol canary workload를 띄우기 전에 거부된다.
+디버깅 중 이미 schema를 별도로 확인한 경우에만
+`NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT=0`으로 건너뛴다.
 overhead summary는 agent별 `events_filtered`, `events_sent`,
 `bpf_main_events_submitted` 같은 `delta`와 `*_per_sec` `rates` telemetry를
 포함해야 하며, soak summary는 `duration_seconds`와 `smoke.enabled=true`, 대상

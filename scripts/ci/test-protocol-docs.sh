@@ -133,6 +133,8 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
     require(doc, "semantic_status_code_violations=[]", "status/code evidence requirement")
     require(doc, "kafka_status_code_violations=[]", "Kafka status evidence requirement")
     require(doc, "agent_bpf_protocol_filter_default=true", "cleanup BPF filter evidence requirement")
+    require(doc, "demo-latency-schema-check", "live latency schema preflight command")
+    require(doc, "live server latency schema preflight", "live latency schema preflight policy")
     require(doc, "avg_latency_ms", "edge latency average evidence requirement")
     require(doc, "p50_ms", "edge latency P50 evidence requirement")
     require(doc, "p95_ms", "edge latency P95 evidence requirement")
@@ -147,8 +149,11 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
 
 require("matrix", "status_counts", "edge latency status distribution field")
 require("matrix", "attributes", "edge latency attribute field")
+require("makefile", "demo-latency-schema-check:", "latency schema preflight make target")
+require("makefile", "NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT", "latency schema preflight make variable")
 require("roadmap", "p50_ms", "edge latency P50 field")
 require("matrix", "p50_ms", "edge latency P50 field")
+require("user_guide", "NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT", "latency schema preflight escape hatch")
 
 require("matrix", "2026-07-01 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB", "optional protocol evidence status")
 require("matrix", "Cassandra CQL, Cassandra live에서 통과했다", "Cassandra optional evidence status")

@@ -12,6 +12,7 @@ MAX_AGENT_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES:-}"
 MAX_AGENT_MEMORY_MIB="${NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB:-}"
 MAX_SERVER_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES:-}"
 MAX_SERVER_MEMORY_MIB="${NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB:-}"
+SCHEMA_PREFLIGHT="${NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT:-1}"
 
 usage() {
   echo "usage: PROTOCOL=sql|mysql-live|kafka|kafka-live|amqp|nats|mongo|cassandra|cassandra-live RUN_SOAK=1 LOG=/tmp/nefi-protocol.log NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 $0" >&2
@@ -79,10 +80,25 @@ if [ -z "$LOG" ]; then
 fi
 
 mkdir -p "$(dirname "$LOG")"
+: >"$LOG"
 
 echo "[demo] gated validation protocol=${PROTOCOL} run_soak=${RUN_SOAK}"
 echo "[demo] resource budget agent_cpu_m=${MAX_AGENT_CPU_MILLICORES} agent_mem_mib=${MAX_AGENT_MEMORY_MIB} server_cpu_m=${MAX_SERVER_CPU_MILLICORES} server_mem_mib=${MAX_SERVER_MEMORY_MIB}"
 echo "[demo] capturing validation evidence to ${LOG}"
+
+if bool_enabled NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT "$SCHEMA_PREFLIGHT"; then
+  echo "[demo] preflight live edge latency schema"
+  set +e
+  KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" DEMO_NAMESPACE="$DEMO_NAMESPACE" scripts/k8s-latency-schema-check.sh 2>&1 | tee -a "$LOG"
+  preflight_rc="${PIPESTATUS[0]}"
+  set -e
+  if (( preflight_rc != 0 )); then
+    echo "[demo] live edge latency schema preflight failed; log=${LOG}" >&2
+    exit "$preflight_rc"
+  fi
+else
+  echo "[demo] skipping live edge latency schema preflight"
+fi
 
 set +e
 "$MAKE_BIN" demo-protocol-validate \
@@ -94,7 +110,7 @@ set +e
   NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$MAX_AGENT_CPU_MILLICORES" \
   NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB="$MAX_AGENT_MEMORY_MIB" \
   NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES="$MAX_SERVER_CPU_MILLICORES" \
-  NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB="$MAX_SERVER_MEMORY_MIB" 2>&1 | tee "$LOG"
+  NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB="$MAX_SERVER_MEMORY_MIB" 2>&1 | tee -a "$LOG"
 validate_rc="${PIPESTATUS[0]}"
 set -e
 

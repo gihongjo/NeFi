@@ -25,6 +25,7 @@ require_invalid_output_mode() {
 bash -n \
   scripts/k8s-demo-protocol-validate.sh \
   scripts/k8s-demo-protocol-gated-validate.sh \
+  scripts/k8s-latency-schema-check.sh \
   scripts/k8s-demo-protocol-toggle.sh \
   scripts/k8s-smoke-test.sh \
   scripts/k8s-owner-smoke-test.sh \
@@ -42,6 +43,7 @@ from pathlib import Path
 scripts = [
     "scripts/k8s-demo-protocol-validate.sh",
     "scripts/k8s-demo-protocol-gated-validate.sh",
+    "scripts/k8s-latency-schema-check.sh",
     "scripts/k8s-demo-protocol-toggle.sh",
     "scripts/k8s-smoke-test.sh",
     "scripts/k8s-owner-smoke-test.sh",
@@ -470,6 +472,13 @@ require_text scripts/k8s-demo-protocol-gated-validate.sh "RUN_SOAK must be enabl
 require_text scripts/k8s-demo-protocol-gated-validate.sh "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "resource budget"
 require_text scripts/k8s-demo-protocol-gated-validate.sh 'NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$MAX_AGENT_CPU_MILLICORES"'
+require_text scripts/k8s-demo-protocol-gated-validate.sh "NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT"
+require_text scripts/k8s-demo-protocol-gated-validate.sh "k8s-latency-schema-check.sh"
+require_text scripts/k8s-latency-schema-check.sh "p50_ms"
+require_text scripts/k8s-latency-schema-check.sh "latency_schema_check"
+require_text scripts/k8s-latency-schema-check.sh "/api/v1/topology/edge/latency"
+require_text Makefile "demo-latency-schema-check:"
+require_text Makefile "NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT"
 require_text Makefile 'NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$(NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES)"'
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=sql" 6
 require_text_count_at_least Makefile "demo-protocol-require-enabled PROTOCOL=kafka" 6
@@ -794,7 +803,7 @@ PY
 
 echo "[ci] gated protocol validate captures evidence and runs gate check"
 : >"$fake_make_log"
-FAKE_MAKE_REQUIRE_RESOURCE_ENV=1 FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka.log" NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate.out"
+FAKE_MAKE_REQUIRE_RESOURCE_ENV=1 FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka.log" NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT=0 NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate.out"
 test -f "$tmp_dir/gated-kafka.log"
 grep -Fq "[demo] gated validation PASS protocol=kafka" "$tmp_dir/protocol-gated-validate.out"
 python3 - "$fake_make_log" <<'PY'
@@ -811,7 +820,7 @@ if targets != want:
 PY
 
 : >"$fake_make_log"
-if FAKE_MAKE_REQUIRE_RESOURCE_ENV=1 FAKE_MAKE_FAIL_TARGET=demo-protocol-validate FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka-fail.log" NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate-fail.out" 2>&1; then
+if FAKE_MAKE_REQUIRE_RESOURCE_ENV=1 FAKE_MAKE_FAIL_TARGET=demo-protocol-validate FAKE_MAKE_LOG="$fake_make_log" MAKE_BIN="$fake_make" PROTOCOL=kafka RUN_SOAK=1 LOG="$tmp_dir/gated-kafka-fail.log" NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT=0 NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 scripts/k8s-demo-protocol-gated-validate.sh >"$tmp_dir/protocol-gated-validate-fail.out" 2>&1; then
   echo "[ci] expected gated protocol validate to return the failed validate status" >&2
   exit 1
 fi
@@ -1484,15 +1493,19 @@ require_text docs/user-guide.ko.md "cleanup summary"
 require_text docs/user-guide.ko.md "CPU/memory threshold가 모두 필수"
 require_text docs/user-guide.ko.md "semantic_status_code_violations=[]"
 require_text docs/user-guide.ko.md "stale evidence"
+require_text docs/user-guide.ko.md "demo-latency-schema-check"
+require_text docs/user-guide.ko.md "NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT"
 require_text docs/troubleshooting.ko.md "demo-protocol-validate-gated PROTOCOL=mysql-live"
 require_text docs/troubleshooting.ko.md "protocol_cleanup"
 require_text docs/troubleshooting.ko.md "semantic_status_code_violations"
 require_text docs/troubleshooting.ko.md "evidence 포맷이 낡은"
+require_text docs/troubleshooting.ko.md "demo-latency-schema-check"
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-gate-check.py"
 require_text docs/protocol-expansion-roadmap.ko.md "NEFI_OVERHEAD_MAX_*"
 require_text docs/protocol-expansion-roadmap.ko.md "semantic_status_code_violations=[]"
 require_text docs/protocol-expansion-roadmap.ko.md "kafka_status_code_violations=[]"
 require_text docs/protocol-expansion-roadmap.ko.md "stale evidence"
 require_text docs/protocol-expansion-roadmap.ko.md "agent_bpf_protocol_filter_default=true"
+require_text docs/protocol-expansion-roadmap.ko.md "demo-latency-schema-check"
 
 echo "[ci] k8s check scripts PASS"

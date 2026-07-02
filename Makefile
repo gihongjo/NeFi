@@ -8,7 +8,7 @@
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-registry-drift ci-protocol-semantics \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
-        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-wait-log demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate demo-protocol-validate-gated protocol-gate-check \
+        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-wait-log demo-latency-schema-check demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate demo-protocol-validate-gated protocol-gate-check \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
         demo-mysql-live-up demo-mysql-live-test demo-mysql-live-overhead demo-mysql-live-soak demo-mysql-live-down \
         demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
@@ -42,6 +42,7 @@ RUN_CHECKS ?= 1
 RUN_SLOW_CHECKS ?= 0
 RUN_IMAGE_BUILD ?= 0
 RUN_SOAK ?= 1
+NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT ?= 1
 DEMO_WAIT_LOG_ATTEMPTS ?= 60
 DEMO_WAIT_LOG_SLEEP_SECONDS ?= 2
 DEMO_WAIT_LOG_TAIL ?= 120
@@ -381,11 +382,14 @@ demo-protocol-enable:
 demo-protocol-disable:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) PROTOCOL=$(PROTOCOL) scripts/k8s-demo-protocol-toggle.sh disable
 
+demo-latency-schema-check:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-latency-schema-check.sh
+
 demo-protocol-validate:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) PROTOCOL=$(PROTOCOL) RUN_SOAK=$(RUN_SOAK) scripts/k8s-demo-protocol-validate.sh
 
 demo-protocol-validate-gated:
-	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) PROTOCOL=$(PROTOCOL) RUN_SOAK=$(RUN_SOAK) LOG="$(LOG)" NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$(NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES)" NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB="$(NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB)" NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES="$(NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES)" NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB="$(NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB)" scripts/k8s-demo-protocol-gated-validate.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) PROTOCOL=$(PROTOCOL) RUN_SOAK=$(RUN_SOAK) LOG="$(LOG)" NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT="$(NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT)" NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$(NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES)" NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB="$(NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB)" NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES="$(NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES)" NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB="$(NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB)" scripts/k8s-demo-protocol-gated-validate.sh
 
 protocol-gate-check:
 	@test -n "$(PROTOCOL)" || { echo "PROTOCOL is required"; exit 1; }
@@ -708,6 +712,7 @@ help:
 	@echo "  make demo-protocol-require-enabled PROTOCOL=kafka  Check live optional protocol flag is enabled"
 	@echo "  make demo-protocol-enable PROTOCOL=kafka    Enable optional protocol semantic flag and restart agent"
 	@echo "  make demo-protocol-disable PROTOCOL=kafka   Disable optional protocol semantic flag and restart agent"
+	@echo "  make demo-latency-schema-check              Check live server edge latency schema before gated protocol validation"
 	@echo "  make demo-protocol-validate PROTOCOL=kafka RUN_SOAK=0  Run enable/up/test/overhead/optional soak/down/disable"
 	@echo "  make demo-protocol-validate-gated PROTOCOL=kafka RUN_SOAK=1 LOG=/tmp/nefi-kafka.log  Run validate, capture soak/cleanup evidence, and gate-check"
 	@echo "  make protocol-gate-check PROTOCOL=kafka LOG=/tmp/nefi-kafka.log  Validate captured canary smoke/overhead/soak/resource/cleanup evidence"
