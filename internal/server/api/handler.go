@@ -900,6 +900,7 @@ type edgeLatencyResponse struct {
 	ScanLimit                int                          `json:"scan_limit"`
 	ScanLimited              bool                         `json:"scan_limited"`
 	AvgLatencyMs             float64                      `json:"avg_latency_ms"`
+	P50Ms                    float64                      `json:"p50_ms"`
 	P95Ms                    float64                      `json:"p95_ms"`
 	P99Ms                    float64                      `json:"p99_ms"`
 	MethodSummaryCount       int                          `json:"method_summary_count"`
@@ -1033,7 +1034,7 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	}
 
 	sort.Float64s(latencies)
-	p95, p99 := percentile(latencies, 0.95), percentile(latencies, 0.99)
+	p50, p95, p99 := percentile(latencies, 0.50), percentile(latencies, 0.95), percentile(latencies, 0.99)
 	avg := 0.0
 	if len(latencies) > 0 {
 		sum := 0.0
@@ -1064,6 +1065,7 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 		ScanLimit:                edgeLatencyScanLimit,
 		ScanLimited:              scanLimited,
 		AvgLatencyMs:             avg,
+		P50Ms:                    p50,
 		P95Ms:                    p95,
 		P99Ms:                    p99,
 		MethodSummaryCount:       methodSummaryCount,

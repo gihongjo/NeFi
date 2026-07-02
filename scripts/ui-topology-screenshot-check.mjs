@@ -242,6 +242,7 @@ const statsPayload = {
 const latencyByEdge = {
   'nefi-demo/client->nefi-demo/server': {
     avg_latency_ms: 4.2,
+    p50_ms: 4.2,
     p95_ms: 7.1,
     p99_ms: 9.3,
     sample_count: 12,
@@ -270,6 +271,7 @@ const latencyByEdge = {
   },
   'nefi-demo/client->kube-system/coredns': {
     avg_latency_ms: 1.8,
+    p50_ms: 1.8,
     p95_ms: 3.4,
     p99_ms: 4.2,
     sample_count: 7,
@@ -314,6 +316,7 @@ const latencyByEdge = {
   },
   'nefi-demo/db-client->nefi-demo/postgres': {
     avg_latency_ms: 8.6,
+    p50_ms: 8.6,
     p95_ms: 12.9,
     p99_ms: 15.1,
     sample_count: 5,
@@ -358,6 +361,7 @@ const latencyByEdge = {
   },
   'nefi-demo/db-client->nefi-demo/protocol-suite': {
     avg_latency_ms: 6.4,
+    p50_ms: 6.4,
     p95_ms: 18.2,
     p99_ms: 24.8,
     sample_count: 18,
@@ -452,6 +456,7 @@ const latencyByEdge = {
 
 const emptySemanticLatency = {
   avg_latency_ms: 0,
+  p50_ms: 0,
   p95_ms: 0,
   p99_ms: 0,
   sample_count: 0,
@@ -696,7 +701,10 @@ async function main() {
     assert.match(semanticText, /Success rate/);
     assert.match(semanticText, /Methods/);
     assert.match(semanticText, /TCP hints/);
-    await page.waitForFunction(() => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('P95'), null, { timeout: 5000 });
+    await page.waitForFunction(() => {
+      const text = document.querySelector('[data-testid="topology-edge-panel"]')?.innerText || '';
+      return text.includes('P50') && text.includes('P95');
+    }, null, { timeout: 5000 });
 
     latencyRequests.length = 0;
     await page.locator('.protocol-filters label', { hasText: 'TCP' }).locator('input').check();
@@ -795,6 +803,7 @@ async function main() {
     assert.match(latencyBodyText, /REDIS\+KAFKA\+AMQP\+NATS\+MONGO\+CQL/);
 
     const latencyExpandedText = await selectLatencyRowText(page, 'protocol-suite');
+    assert.match(latencyExpandedText, /P50/);
     assert.match(latencyExpandedText, /Operation \/ Resource/);
     assert.match(latencyExpandedText, /OK x2 · ERROR x1/);
     assert.match(latencyExpandedText, /command=REQUEST/);

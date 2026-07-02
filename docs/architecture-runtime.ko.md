@@ -385,7 +385,7 @@ Dashboard는 `window=60`일 때 WebSocket stats를 사용하고, 다른 window�
 | `GET /api/v1/stats?window=60` | endpoint 단위 semantic protocol sliding-window metric |
 | `GET /api/v1/events?limit=100&namespace=default` | 최근 event history |
 | `GET /api/v1/topology?limit=5000&namespace=default&window=300` | topology node/edge 응답 |
-| `GET /api/v1/topology/edge/latency?src=...&dst=...&window=300` | 특정 edge latency P95/P99, method summary, timeseries |
+| `GET /api/v1/topology/edge/latency?src=...&dst=...&window=300` | 특정 edge latency P50/P95/P99, method summary, timeseries |
 | `GET /api/v1/namespaces` | metrics, hint, service backend, K8s metadata에서 발견한 namespace 목록 |
 | `GET /api/v1/agents` | agent 연결 상태와 telemetry |
 

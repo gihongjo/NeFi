@@ -1921,6 +1921,9 @@ func TestGetEdgeLatencyIncludesMethodSummaries(t *testing.T) {
 	if resp.SampleCount != 3 {
 		t.Fatalf("sample_count = %d, want 3", resp.SampleCount)
 	}
+	if resp.P50Ms != 10 {
+		t.Fatalf("p50_ms = %.1f, want 10", resp.P50Ms)
+	}
 	if len(resp.Methods) != 2 {
 		t.Fatalf("methods = %+v, want 2 completed semantic summaries", resp.Methods)
 	}
@@ -2170,6 +2173,9 @@ func TestGetEdgeLatencyFiltersByProtocol(t *testing.T) {
 	if resp.MatchedEvents != 1 || resp.SampleCount != 1 || resp.AvgLatencyMs != 20 {
 		t.Fatalf("filtered summary = matched:%d samples:%d avg:%.1f, want 1/1/20", resp.MatchedEvents, resp.SampleCount, resp.AvgLatencyMs)
 	}
+	if resp.P50Ms != 20 {
+		t.Fatalf("filtered p50_ms = %.1f, want 20", resp.P50Ms)
+	}
 	if len(resp.Methods) != 1 || resp.Methods[0].Protocol != model.SemanticProtocolKafka {
 		t.Fatalf("filtered methods = %+v, want only kafka", resp.Methods)
 	}
@@ -2187,6 +2193,9 @@ func TestGetEdgeLatencyFiltersByProtocol(t *testing.T) {
 	}
 	if resp.MatchedEvents != 2 || resp.SampleCount != 2 || resp.AvgLatencyMs != 15 {
 		t.Fatalf("multi protocol summary = matched:%d samples:%d avg:%.1f, want 2/2/15", resp.MatchedEvents, resp.SampleCount, resp.AvgLatencyMs)
+	}
+	if resp.P50Ms != 10 {
+		t.Fatalf("multi protocol p50_ms = %.1f, want 10", resp.P50Ms)
 	}
 	assertEdgeLatencyTimeseries(t, "multi protocol", resp.Timeseries, 2, 2, 15)
 	gotProtocols := make(map[string]bool, len(resp.Methods))
@@ -2212,6 +2221,9 @@ func TestGetEdgeLatencyFiltersByProtocol(t *testing.T) {
 	}
 	if resp.MatchedEvents != 0 || resp.SampleCount != 0 || len(resp.Methods) != 0 {
 		t.Fatalf("tcp filtered summary = matched:%d samples:%d methods:%+v, want empty semantic latency", resp.MatchedEvents, resp.SampleCount, resp.Methods)
+	}
+	if resp.P50Ms != 0 {
+		t.Fatalf("tcp filtered p50_ms = %.1f, want 0", resp.P50Ms)
 	}
 }
 

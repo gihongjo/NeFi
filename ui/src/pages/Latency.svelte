@@ -305,6 +305,12 @@
               <span class="val">{d.avg_latency_ms > 0 ? fmtMs(d.avg_latency_ms) + ' ms' : '—'}</span>
             </div>
             <div class="stat">
+              <span class="lbl">P50</span>
+              <span class="val {d.p50_ms > 200 ? 'red' : d.p50_ms > 50 ? 'yellow' : 'green'}">
+                {d.p50_ms > 0 ? fmtMs(d.p50_ms) + ' ms' : '—'}
+              </span>
+            </div>
+            <div class="stat">
               <span class="lbl">P95</span>
               <span class="val {d.p95_ms > 200 ? 'red' : d.p95_ms > 50 ? 'yellow' : 'green'}">
                 {d.p95_ms > 0 ? fmtMs(d.p95_ms) + ' ms' : '—'}
