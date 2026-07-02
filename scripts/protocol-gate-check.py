@@ -423,15 +423,15 @@ def method_has_required_attributes(method: Any, protocol: str) -> bool:
     return True
 
 
-def latency_detail_has_required_evidence(detail: Any, protocol: str, operations: tuple[str, ...]) -> bool:
+def matching_latency_detail_method(detail: Any, protocol: str, operations: tuple[str, ...]) -> dict[str, Any] | None:
     if not isinstance(detail, dict):
-        return False
+        return None
     required_operations = set(operations)
     if not required_operations:
-        return False
+        return None
     methods = detail.get("methods")
     if not isinstance(methods, list):
-        return False
+        return None
     for method in methods:
         if not isinstance(method, dict):
             continue
@@ -444,8 +444,12 @@ def latency_detail_has_required_evidence(detail: Any, protocol: str, operations:
         if not method_has_required_attributes(method, protocol):
             continue
         if method_has_status_count(method, 0):
-            return True
-    return False
+            return method
+    return None
+
+
+def latency_detail_has_required_evidence(detail: Any, protocol: str, operations: tuple[str, ...]) -> bool:
+    return matching_latency_detail_method(detail, protocol, operations) is not None
 
 
 def validate_operation_counts(smoke: dict[str, Any], spec: ProtocolSpec) -> list[str]:
@@ -472,6 +476,30 @@ def operation_summary(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> str:
         protocol_counts = operation_counts.get(protocol) if isinstance(operation_counts, dict) else {}
         values = ", ".join(f"{operation}:{count_for(protocol_counts, operation)}" for operation in operations)
         parts.append(f"{protocol}:{{{values}}}")
+    return ", ".join(parts)
+
+
+def detail_evidence_summary(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> str:
+    parts: list[str] = []
+    for key in spec.latency_checks:
+        detail_requirement = LATENCY_DETAIL_BY_CHECK.get(key)
+        if not detail_requirement:
+            continue
+        detail_key, protocol = detail_requirement
+        operations = required_operations_for_protocol(spec, protocol)
+        method = matching_latency_detail_method(smoke.get(detail_key) if smoke else None, protocol, operations)
+        if not method:
+            parts.append(f"{protocol}:missing")
+            continue
+        attributes = method.get("attributes") if isinstance(method, dict) else {}
+        attr_keys = []
+        if isinstance(attributes, dict):
+            attr_keys = [
+                key
+                for key in REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL.get(protocol, ())
+                if attributes.get(key) is not None and str(attributes.get(key)) != ""
+            ]
+        parts.append(f"{protocol}:{method.get('method', '')}[{','.join(attr_keys)}]")
     return ", ".join(parts)
 
 
@@ -740,6 +768,7 @@ def main() -> int:
         f"semantic={{{', '.join(f'{label}:{count_for(semantic_counts, label)}' for label in spec.semantic_labels)}}} "
         f"topology={{{', '.join(f'{label}:{count_for(topology_counts, label)}' for label in spec.semantic_labels)}}} "
         f"operations={{{operation_summary(smoke, spec)}}} "
+        f"details={{{detail_evidence_summary(smoke, spec)}}} "
         f"overhead_protocol={spec.overhead_protocol} "
         f"soak={'present' if soak is not None else 'absent'} "
         f"cleanup={'present' if cleanup is not None else 'absent'}",

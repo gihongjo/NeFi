@@ -390,6 +390,22 @@ class ProtocolGateCheckTest(unittest.TestCase):
             "kafka:{FETCH:10, PRODUCE:10}",
         )
 
+    def test_detail_evidence_summary_reports_required_attributes(self):
+        sql = gate.PROTOCOLS["sql"]
+        self.assertEqual(
+            gate.detail_evidence_summary(valid_smoke(sql), sql),
+            (
+                "postgresql:CREATE[operation,command,table,status], "
+                "mysql:CREATE[operation,command,table,status]"
+            ),
+        )
+
+        kafka = gate.PROTOCOLS["kafka"]
+        self.assertEqual(
+            gate.detail_evidence_summary(valid_smoke(kafka), kafka),
+            "kafka:FETCH[direction,status]",
+        )
+
     def test_resource_thresholds_reject_missing_bool_and_negative_values(self):
         self.assertTrue(gate.has_resource_thresholds(RESOURCE_THRESHOLDS))
         self.assertTrue(gate.has_resource_thresholds({
