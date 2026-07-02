@@ -5,7 +5,7 @@
   import { settings } from '../lib/settings.svelte.js';
   import { THEMES } from '../lib/themes.js';
   import { nsFilter } from '../lib/ns.svelte.js';
-  import { protocolAttributesText, protocolDisplayLabel, protocolFilterOptions, protocolSummaryLabels } from '../lib/protocols.js';
+  import { protocolAttributesText, protocolDisplayLabel, protocolFilterOptions, protocolStatusCountsText, protocolSummaryLabels } from '../lib/protocols.js';
   import {
     buildTopologyGraph,
     edgeHasMetricDetails,
@@ -108,9 +108,7 @@
   }
 
   function statusText(method) {
-    const counts = method?.status_counts ?? [];
-    if (!counts.length) return '—';
-    return counts.map(s => `${s.status}:${s.count}`).join(' ');
+    return protocolStatusCountsText(method?.protocol, method?.status_counts, method?.attributes);
   }
 
   function methodAttributesText(method) {

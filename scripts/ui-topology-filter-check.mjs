@@ -13,6 +13,7 @@ import {
   protocolFilterOptions,
   protocolHasSummaryLabels,
   protocolSelectionMatches,
+  protocolStatusCountsText,
   protocolSummaryLabels,
 } from '../ui/src/lib/protocols.js';
 
@@ -334,6 +335,11 @@ for (const [protocol, attrs, want] of attributeCases) {
   assert.equal(got, want, protocol);
   assert.doesNotMatch(got, /secret|token|tenant|payload|body|document|query|headers|filter|channel|raw_packet|raw-key|value/);
 }
+assert.equal(protocolStatusCountsText('dns', [{ status: 3, count: 2 }], { rcode: 'NXDOMAIN' }), 'NXDOMAIN x2');
+assert.equal(protocolStatusCountsText('kafka', [{ status: 3, count: 1 }], { status: 'ERROR_3' }), 'ERROR_3 x1');
+assert.equal(protocolStatusCountsText('postgresql', [{ status: 1, count: 1 }], { status: '23505' }), '23505 x1');
+assert.equal(protocolStatusCountsText('grpc', [{ status: 14, count: 1 }]), 'UNAVAILABLE x1');
+assert.equal(protocolStatusCountsText('redis', [{ status: 0, count: 3 }, { status: 1, count: 1 }], { status: '(multiple)' }), 'OK x3 · ERR x1');
 const longKafkaTopic = 'orders-'.repeat(40);
 assert.equal(
   protocolAttributesText('kafka', { api: 'PRODUCE', topic: longKafkaTopic }),

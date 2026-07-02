@@ -6,6 +6,7 @@
     protocolAttributesText,
     protocolDisplayLabel,
     protocolFilterOptions,
+    protocolStatusCountsText,
     protocolSelectionMatches,
     protocolSummaryLabels,
   } from '../lib/protocols.js';
@@ -106,9 +107,7 @@
     return `${count}/${data.sample_limit}+`;
   }
   function statusText(method) {
-    const counts = method?.status_counts ?? [];
-    if (!counts.length) return '—';
-    return counts.map(s => `${s.status}:${s.count}`).join(' ');
+    return protocolStatusCountsText(method?.protocol, method?.status_counts, method?.attributes);
   }
   function methodAttributesText(method) {
     return protocolAttributesText(method?.protocol, method?.attributes);

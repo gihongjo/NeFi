@@ -148,6 +148,35 @@ const PROTOCOL_ATTRIBUTE_KEYS = {
   cassandra: ['operation', 'keyspace', 'table', 'status', 'truncated'],
 };
 
+const GRPC_STATUS_LABELS = {
+  0: 'OK',
+  1: 'CANCELLED',
+  2: 'UNKNOWN',
+  3: 'INVALID_ARGUMENT',
+  4: 'DEADLINE_EXCEEDED',
+  5: 'NOT_FOUND',
+  6: 'ALREADY_EXISTS',
+  7: 'PERMISSION_DENIED',
+  8: 'RESOURCE_EXHAUSTED',
+  9: 'FAILED_PRECONDITION',
+  10: 'ABORTED',
+  11: 'OUT_OF_RANGE',
+  12: 'UNIMPLEMENTED',
+  13: 'INTERNAL',
+  14: 'UNAVAILABLE',
+  15: 'DATA_LOSS',
+  16: 'UNAUTHENTICATED',
+};
+
+const DNS_RCODE_LABELS = {
+  0: 'NOERROR',
+  1: 'FORMERR',
+  2: 'SERVFAIL',
+  3: 'NXDOMAIN',
+  4: 'NOTIMP',
+  5: 'REFUSED',
+};
+
 function normalizeProtocol(protocol) {
   return String(protocol || '').trim().toLowerCase();
 }
@@ -244,6 +273,59 @@ export function protocolAttributesText(protocol, attrs) {
   return protocolAttributeEntries(protocol, attrs)
     .map(([key, value]) => `${key}=${value}`)
     .join(' · ');
+}
+
+function semanticStatusAttribute(protocol, attrs) {
+  const normalized = normalizeProtocol(protocol);
+  const entries = protocolAttributeEntries(normalized, attrs);
+  const byKey = Object.fromEntries(entries);
+  if (normalized === 'dns' && byKey.rcode && byKey.rcode !== '(multiple)') return byKey.rcode;
+  if (byKey.status && byKey.status !== '(multiple)') return byKey.status;
+  if (normalized === 'amqp' && byKey.status_code && byKey.status_code !== '(multiple)') return byKey.status_code;
+  return '';
+}
+
+export function protocolStatusLabel(protocol, status, attrs = null) {
+  const normalized = normalizeProtocol(protocol);
+  const semanticStatus = semanticStatusAttribute(normalized, attrs);
+  if (semanticStatus) return semanticStatus;
+
+  const value = Number(status);
+  if (!Number.isFinite(value)) return String(status ?? '').trim() || 'unknown';
+
+  if (normalized === 'http') return `${value}`;
+  if (normalized === 'grpc') return GRPC_STATUS_LABELS[value] || `${value}`;
+  if (normalized === 'dns') return DNS_RCODE_LABELS[value] || `RCODE_${value}`;
+  if (normalized === 'redis') return value === 0 ? 'OK' : 'ERR';
+  if (normalized === 'kafka') return value === 0 ? 'OK' : `ERROR_${value}`;
+  if (normalized === 'amqp') {
+    if (value === 0) return 'ACK/OK';
+    if (value === 1) return 'NACK/ERR';
+    return `${value}`;
+  }
+  if (normalized === 'nats') return value === 0 ? 'OK' : 'ERROR';
+  if (normalized === 'postgresql' || normalized === 'mysql' || normalized === 'mongodb' || normalized === 'cassandra') {
+    return value === 0 ? 'OK' : `${value}`;
+  }
+  return value === 0 ? 'OK' : `${value}`;
+}
+
+export function protocolStatusCounts(protocol, counts, attrs = null) {
+  if (!Array.isArray(counts)) return [];
+  const useSemanticStatus = counts.length === 1 ? attrs : null;
+  return counts
+    .map(item => ({
+      status: item?.status,
+      label: protocolStatusLabel(protocol, item?.status, useSemanticStatus),
+      count: Number(item?.count || 0),
+    }))
+    .filter(item => item.count > 0);
+}
+
+export function protocolStatusCountsText(protocol, counts, attrs = null) {
+  const items = protocolStatusCounts(protocol, counts, attrs);
+  if (items.length === 0) return '—';
+  return items.map(item => `${item.label} x${item.count}`).join(' · ');
 }
 
 export function protocolSelectionMatches(protocols, selectedProtocols) {
