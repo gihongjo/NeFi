@@ -2027,16 +2027,18 @@ func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
 		operation   string
 		resource    string
 		status      int32
+		statusLabel string
+		result      model.SemanticResult
 		attrs       map[string]string
 		wantAttrs   map[string]string
 	}{
-		{uint32(model.ProtoPgSQL), model.SemanticProtocolPostgreSQL, "SELECT", "query:pg-fingerprint", 0, map[string]string{"operation": "SELECT", "table": "orders"}, map[string]string{"operation": "SELECT", "table": "orders"}},
-		{uint32(model.ProtoMySQL), model.SemanticProtocolMySQL, "SELECT", "query:mysql-fingerprint", 0, map[string]string{"command": "COM_QUERY", "table": "orders"}, map[string]string{"command": "COM_QUERY", "table": "orders"}},
-		{uint32(model.ProtoKafka), model.SemanticProtocolKafka, "PRODUCE", "topic:orders", 0, map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders"}, map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders"}},
-		{uint32(model.ProtoAMQP), model.SemanticProtocolAMQP, "PUBLISH", "routing:orders.created", 0, map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created"}, map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created"}},
-		{uint32(model.ProtoNATS), model.SemanticProtocolNATS, "PUBLISH", "subject:orders.created", 0, map[string]string{"command": "PUBLISH", "direction": "producer", "subject": "orders.created"}, map[string]string{"command": "PUBLISH", "direction": "producer", "subject": "orders.created"}},
-		{uint32(model.ProtoMongo), model.SemanticProtocolMongoDB, "FIND", "collection:orders", 0, map[string]string{"command": "FIND", "database": "shop", "collection": "orders", "document": "secret"}, map[string]string{"command": "FIND", "database": "shop", "collection": "orders"}},
-		{uint32(model.ProtoCQL), model.SemanticProtocolCassandra, "SELECT", "query:cql-fingerprint", 0, map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders", "query": "SELECT secret"}, map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders"}},
+		{uint32(model.ProtoPgSQL), model.SemanticProtocolPostgreSQL, "SELECT", "query:pg-fingerprint", 0, "OK", model.SemanticResultSuccess, map[string]string{"operation": "SELECT", "table": "orders"}, map[string]string{"operation": "SELECT", "table": "orders"}},
+		{uint32(model.ProtoMySQL), model.SemanticProtocolMySQL, "SELECT", "query:mysql-fingerprint", 0, "OK", model.SemanticResultSuccess, map[string]string{"command": "COM_QUERY", "table": "orders"}, map[string]string{"command": "COM_QUERY", "table": "orders"}},
+		{uint32(model.ProtoKafka), model.SemanticProtocolKafka, "PRODUCE", "topic:orders", 3, "ERROR_3", model.SemanticResultError, map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders"}, map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders"}},
+		{uint32(model.ProtoAMQP), model.SemanticProtocolAMQP, "PUBLISH", "routing:orders.created", 0, "OK", model.SemanticResultSuccess, map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created"}, map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created"}},
+		{uint32(model.ProtoNATS), model.SemanticProtocolNATS, "PUBLISH", "subject:orders.created", 0, "OK", model.SemanticResultSuccess, map[string]string{"command": "PUBLISH", "direction": "producer", "subject": "orders.created"}, map[string]string{"command": "PUBLISH", "direction": "producer", "subject": "orders.created"}},
+		{uint32(model.ProtoMongo), model.SemanticProtocolMongoDB, "FIND", "collection:orders", 0, "OK", model.SemanticResultSuccess, map[string]string{"command": "FIND", "database": "shop", "collection": "orders", "document": "secret"}, map[string]string{"command": "FIND", "database": "shop", "collection": "orders"}},
+		{uint32(model.ProtoCQL), model.SemanticProtocolCassandra, "SELECT", "query:cql-fingerprint", 0, "OK", model.SemanticResultSuccess, map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders", "query": "SELECT secret"}, map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders"}},
 	}
 	events := make([]*nefiv1.TraceEvent, 0, len(cases))
 	for i, tc := range cases {
@@ -2052,9 +2054,9 @@ func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
 			SemanticOperation:  tc.operation,
 			SemanticResource:   tc.resource,
 			SemanticStatusCode: tc.status,
-			SemanticStatus:     "OK",
+			SemanticStatus:     tc.statusLabel,
 			SemanticAttributes: tc.attrs,
-			SemanticResult:     uint32(model.SemanticResultSuccess),
+			SemanticResult:     uint32(tc.result),
 			LatencyNs:          uint64(i+1) * 1_000_000,
 		})
 	}
@@ -2092,7 +2094,11 @@ func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
 		if got.Method != tc.operation || got.Path != tc.resource {
 			t.Fatalf("%s identity = %+v, want %s/%s", tc.protocol, got, tc.operation, tc.resource)
 		}
-		if got.Total != 1 || got.Success != 1 || got.Error != 0 || got.SuccessRate != 100 {
+		wantSuccess, wantError, wantSuccessRate := 1, 0, 100.0
+		if tc.result == model.SemanticResultError {
+			wantSuccess, wantError, wantSuccessRate = 0, 1, 0
+		}
+		if got.Total != 1 || got.Success != wantSuccess || got.Error != wantError || got.SuccessRate != wantSuccessRate {
 			t.Fatalf("%s counts = %+v", tc.protocol, got)
 		}
 		if len(got.StatusCounts) != 1 || got.StatusCounts[0].Status != tc.status || got.StatusCounts[0].Count != 1 {
