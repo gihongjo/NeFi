@@ -467,15 +467,15 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 공통 검증:
 
 - 빠른 host-safe protocol semantic 회귀: registry/UI drift만 볼 때는 `make ci-protocol-registry-drift`, parser와 server/agent semantic 경로까지 함께 볼 때는 `make ci-protocol-semantics`를 사용한다. Linux agent semantic enricher 실행 검증은 `make ci-linux-agent`로 확인한다.
-- protocol 승격 evidence gate 회귀: `scripts/ci/test-protocol-gate-check.py`와 `make ci-k8s-check-scripts`로 protocol alias별 smoke/overhead/soak/cleanup mapping, resource threshold, cleanup BPF filter, 공통 semantic status/code consistency gate, Kafka status sanity gate, latency detail `methods[].status_counts`와 `methods[].attributes`, `event_semantic_operation_counts` 유지 여부를 확인한다.
+- protocol 승격 evidence gate 회귀: `scripts/ci/test-protocol-gate-check.py`와 `make ci-k8s-check-scripts`로 protocol alias별 smoke/overhead/soak/cleanup mapping, resource threshold, cleanup BPF filter, 공통 semantic status/code consistency gate, Kafka status sanity gate, latency detail edge-level `avg_latency_ms`/`p50_ms`/`p95_ms`/`p99_ms`, `methods[].status_counts`, `methods[].attributes`, `event_semantic_operation_counts` 유지 여부를 확인한다.
 - parser unit test: 정상 frame, truncated frame, malformed payload, redaction.
 - HTTP/gRPC parser unit test: query string 미노출, path cap, malformed path 무시.
 - agent test: protocol filter, metadata-only 전송, sender queue drop 없음.
 - server test: generic semantic aggregation, latency summary, protocol/operation/resource cap.
 - UI test: Dashboard endpoint protocol filter(`/ws` stats와 REST stats), Topology/Latency protocol badge/filter/detail panel, TCP-only protocol filter의 semantic latency no-fetch 상태, truncation 표시.
-- Kubernetes smoke: 기본 protocol은 `make demo-test`, 선택형 protocol은 `make demo-<protocol>-test`; payload-free/API-WebSocket semantic attribute allowlist와 latency detail `methods[].status_counts` 확인 후 `make demo-overhead` 또는 protocol별 `*-overhead`, short soak를 실행.
+- Kubernetes smoke: 기본 protocol은 `make demo-test`, 선택형 protocol은 `make demo-<protocol>-test`; payload-free/API-WebSocket semantic attribute allowlist와 latency detail edge-level `avg_latency_ms`/`p50_ms`/`p95_ms`/`p99_ms`, `methods[].status_counts` 확인 후 `make demo-overhead` 또는 protocol별 `*-overhead`, short soak를 실행.
 - 운영 검증: enable 전후 `events_read/sent`, `events_filtered`, `bpf_main_events_submitted`, `events_dropped`, `bpf_*_reserve_failed`, CPU/memory를 비교하고, overhead summary의 `protocol` field가 검증 대상과 일치하는지 확인한다. `NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 RUN_SOAK=1 make demo-protocol-validate-gated PROTOCOL=<protocol> LOG=/tmp/nefi-<protocol>.log`로 evidence 저장과 gate 판정을 한 번에 수행한다. 기존 로그에는 `python3 scripts/protocol-gate-check.py --protocol <protocol> --log /tmp/nefi-<protocol>.log --require-soak --require-resource-thresholds` 또는 `make protocol-gate-check PROTOCOL=<protocol> LOG=/tmp/nefi-<protocol>.log`를 사용한다. gated evidence는 smoke summary의 `checks.unexpected_edges=0`과 `checks.unexpected_nodes=0`, overhead summary의 agent `delta`/`rates` telemetry schema와 `resources.thresholds`, soak summary의 `duration_seconds`, `smoke.enabled=true`, protocol expectation, `overhead.resource_thresholds`, cleanup summary의 `config_disabled=true`와 `agent_bpf_protocol_filter_default=true`를 모두 포함해야 한다.
-- gated evidence는 status/code, operation, detail attribute 검증 결과도 현재 schema로 포함해야 한다. `semantic_status_code_violations=[]`와 `kafka_status_code_violations=[]`가 빈 list로 존재해야 하며, latency detail의 protocol별 성공 summary에는 `methods[].status_counts`에 status code `0` count와 protocol-specific `methods[].attributes`가 있어야 한다. smoke summary의 `event_semantic_operation_counts`에는 SQL `CREATE/INSERT/SELECT`, Kafka `PRODUCE/FETCH`, AMQP `PUBLISH`, NATS `REQUEST`, MongoDB `FIND`, Cassandra `INSERT/SELECT` 같은 protocol별 필수 operation count가 있어야 한다. 필드가 없는 오래된 로그는 stale evidence로 보고 같은 image/tag에서 다시 캡처한다.
+- gated evidence는 status/code, operation, detail attribute, edge latency percentile 검증 결과도 현재 schema로 포함해야 한다. `semantic_status_code_violations=[]`와 `kafka_status_code_violations=[]`가 빈 list로 존재해야 하며, latency detail의 protocol별 성공 summary에는 edge-level `avg_latency_ms`, `p50_ms`, `p95_ms`, `p99_ms`와 `methods[].status_counts`의 status code `0` count, protocol-specific `methods[].attributes`가 있어야 한다. smoke summary의 `event_semantic_operation_counts`에는 SQL `CREATE/INSERT/SELECT`, Kafka `PRODUCE/FETCH`, AMQP `PUBLISH`, NATS `REQUEST`, MongoDB `FIND`, Cassandra `INSERT/SELECT` 같은 protocol별 필수 operation count가 있어야 한다. 필드가 없는 오래된 로그는 stale evidence로 보고 같은 image/tag에서 다시 캡처한다.
 - system/CNI namespace exclusion 유지 확인.
 
 ## 완료 기준
@@ -485,7 +485,7 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 - raw payload 없이 topology semantic edge가 생성된다.
 - protocol-specific metadata가 redaction/cap 정책을 통과한다.
 - TCP-only fallback과 semantic edge 병합이 기존 UI 의미 구분을 깨지 않는다.
-- `/api/v1/topology`, `/api/v1/topology/edge/latency`, `/ws`에서 protocol label과 summary가 일관되고, latency detail의 `status_counts`가 UI status distribution과 smoke 기준을 만족한다.
+- `/api/v1/topology`, `/api/v1/topology/edge/latency`, `/ws`에서 protocol label과 summary가 일관되고, latency detail의 `avg_latency_ms`/`p50_ms`/`p95_ms`/`p99_ms`와 `status_counts`가 UI latency/status distribution과 smoke 기준을 만족한다.
 - `make demo-overhead` 또는 protocol별 `*-overhead`, short soak에서 drop/reserve failure delta가 0이다.
 - canary에서 CPU/memory budget을 초과하지 않는다.
 - 문서, topology edge matrix, troubleshooting, user guide가 같은 protocol 상태를 설명한다.

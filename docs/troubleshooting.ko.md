@@ -373,6 +373,11 @@ soak summary는 `duration_seconds`가 양수이고 `smoke.enabled=true`이며 �
 protocol expectation이 true여야 한다. 이 값이 없거나 false면 short soak 중
 protocol smoke를 실제로 재확인했다는 증거가 부족하므로 승격 evidence로 보지
 않는다.
+protocol-filtered latency detail의 edge-level `avg_latency_ms`, `p50_ms`,
+`p95_ms`, `p99_ms`가 없거나 양수가 아니면 latency sample 집계가 비어 있거나
+오래된 evidence 포맷을 재판정한 것이다. 같은 image/tag에서 gated 검증 로그를
+다시 캡처하고, 재현되면 `/api/v1/topology/edge/latency` aggregation과 smoke
+summary 생성 경로를 확인한다.
 protocol-filtered latency detail의 `methods[].status_counts`에 성공 status code
 `0` count가 없으면 UI의 status distribution과 smoke 판정이 어긋난 것이므로
 server latency aggregation 또는 agent `semantic_status_code` 생성 경로를 확인한다.
