@@ -390,8 +390,18 @@ def method_has_status_count(method: Any, status_code: int) -> bool:
     return False
 
 
-def latency_detail_has_success_status(detail: Any, protocol: str) -> bool:
+def required_operations_for_protocol(spec: ProtocolSpec, protocol: str) -> tuple[str, ...]:
+    for required_protocol, operations in spec.required_operations:
+        if required_protocol == protocol:
+            return operations
+    return ()
+
+
+def latency_detail_has_success_status(detail: Any, protocol: str, operations: tuple[str, ...]) -> bool:
     if not isinstance(detail, dict):
+        return False
+    required_operations = set(operations)
+    if not required_operations:
         return False
     methods = detail.get("methods")
     if not isinstance(methods, list):
@@ -400,6 +410,8 @@ def latency_detail_has_success_status(detail: Any, protocol: str) -> bool:
         if not isinstance(method, dict):
             continue
         if method.get("protocol") != protocol:
+            continue
+        if method.get("method") not in required_operations:
             continue
         if count_for(method, "total") <= 0:
             continue
@@ -458,9 +470,10 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
             failures.append(f"smoke check {key} has no latency detail mapping")
         else:
             detail_key, detail_protocol = detail_requirement
-            if not latency_detail_has_success_status(smoke.get(detail_key), detail_protocol):
+            required_operations = required_operations_for_protocol(spec, detail_protocol)
+            if not latency_detail_has_success_status(smoke.get(detail_key), detail_protocol, required_operations):
                 failures.append(
-                    f"smoke {detail_key}.methods[].status_counts lacks {detail_protocol} success status code 0",
+                    f"smoke {detail_key}.methods[] lacks {detail_protocol} required operation with success status code 0",
                 )
     failures.extend(validate_operation_counts(smoke, spec))
 
