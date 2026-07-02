@@ -1100,7 +1100,7 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   echo "[ci] expected protocol gate checker to reject latency detail without status_counts evidence" >&2
   exit 1
 fi
-grep -Fq "smoke kafka_latency.methods[].status_counts lacks success status code 0" "$tmp_dir/protocol-gate-missing-status-count.out"
+grep -Fq "smoke kafka_latency.methods[].status_counts lacks kafka success status code 0" "$tmp_dir/protocol-gate-missing-status-count.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-stale.log" <<'PY'
 import sys
