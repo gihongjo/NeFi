@@ -522,6 +522,39 @@ func TestGetEvents_PendingGRPCStatusOmitted(t *testing.T) {
 	}
 }
 
+func TestGetEvents_InvalidGRPCStatusOmitted(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:     2,
+			Namespace:    "default",
+			PodName:      "greeter-abc12-xyz01",
+			GrpcStreamId: 1,
+			GrpcPath:     "/helloworld.Greeter/SayHello",
+			GrpcStatus:   17,
+		},
+	}}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/events?limit=10", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+
+	var resp eventsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Events) != 1 {
+		t.Fatalf("events: got %d, want 1", len(resp.Events))
+	}
+	if resp.Events[0].GrpcStatus != nil {
+		t.Fatalf("invalid grpc_status should be omitted, got %v", *resp.Events[0].GrpcStatus)
+	}
+}
+
 func TestGetStats_EndpointStatsIncludeProtocol(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
 		{

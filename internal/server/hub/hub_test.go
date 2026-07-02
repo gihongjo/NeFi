@@ -206,6 +206,27 @@ func TestMarshalEventDoesNotExposePayload(t *testing.T) {
 	}
 }
 
+func TestMarshalEventOmitsInvalidGRPCStatus(t *testing.T) {
+	data, err := marshalEvent(&nefiv1.TraceEvent{
+		Protocol:   2,
+		Namespace:  "default",
+		PodName:    "client-abc12-def34",
+		GrpcPath:   "/pkg.Service/Call",
+		GrpcStatus: 17,
+	})
+	if err != nil {
+		t.Fatalf("marshal event: %v", err)
+	}
+
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal event: %v", err)
+	}
+	if _, ok := raw["grpc_status"]; ok {
+		t.Fatalf("invalid grpc_status should be omitted: %s", string(data))
+	}
+}
+
 func TestMarshalEventIncludesGenericSemanticMetadata(t *testing.T) {
 	data, err := marshalEvent(&nefiv1.TraceEvent{
 		Protocol:           uint32(model.ProtoDNS),

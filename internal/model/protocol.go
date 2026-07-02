@@ -295,6 +295,11 @@ func FilterGRPCPath(path string) string {
 	return filterPathOnly(path, false)
 }
 
+// IsValidGRPCStatus reports whether status is a standard gRPC status code.
+func IsValidGRPCStatus(status int32) bool {
+	return status >= 0 && status <= 16
+}
+
 func filterPathOnly(path string, allowRootDefault bool) string {
 	if idx := strings.IndexByte(path, '?'); idx >= 0 {
 		path = path[:idx]

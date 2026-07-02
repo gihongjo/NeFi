@@ -285,7 +285,7 @@ func marshalStats(stats []aggregator.EndpointStat) ([]byte, error) {
 func marshalEvent(ev *nefiv1.TraceEvent) ([]byte, error) {
 	grpcPath := model.FilterGRPCPath(ev.GrpcPath)
 	var grpcStatus *int32
-	if grpcPath != "" && ev.GrpcStatus >= 0 {
+	if grpcPath != "" && model.IsValidGRPCStatus(ev.GrpcStatus) {
 		status := ev.GrpcStatus
 		grpcStatus = &status
 	}

@@ -665,6 +665,19 @@ func TestFilterGRPCPath(t *testing.T) {
 	}
 }
 
+func TestIsValidGRPCStatus(t *testing.T) {
+	for _, status := range []int32{0, 1, 14, 16} {
+		if !IsValidGRPCStatus(status) {
+			t.Fatalf("IsValidGRPCStatus(%d) = false, want true", status)
+		}
+	}
+	for _, status := range []int32{-1, 17, 18} {
+		if IsValidGRPCStatus(status) {
+			t.Fatalf("IsValidGRPCStatus(%d) = true, want false", status)
+		}
+	}
+}
+
 func protocolSliceContains(protocols []Protocol, want Protocol) bool {
 	for _, protocol := range protocols {
 		if protocol == want {

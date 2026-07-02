@@ -393,7 +393,7 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 		}
 		var grpcStatus *int32
 		grpcPath := model.FilterGRPCPath(ev.GrpcPath)
-		if grpcPath != "" && ev.GrpcStatus >= 0 {
+		if grpcPath != "" && model.IsValidGRPCStatus(ev.GrpcStatus) {
 			status := ev.GrpcStatus
 			grpcStatus = &status
 		}
@@ -1170,7 +1170,7 @@ func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, s
 	switch {
 	case ev.HttpStatus != 0:
 		return "http", ev.HttpMethod, model.FilterHTTPPath(ev.HttpPath), ev.HttpStatus, ev.HttpStatus >= 200 && ev.HttpStatus < 400, ev.HttpStatus >= 400, true
-	case ev.GrpcStatus >= 0 && ev.GrpcPath != "":
+	case model.IsValidGRPCStatus(ev.GrpcStatus) && ev.GrpcPath != "":
 		path := model.FilterGRPCPath(ev.GrpcPath)
 		if path == "" {
 			return "", "", "", 0, false, false, false

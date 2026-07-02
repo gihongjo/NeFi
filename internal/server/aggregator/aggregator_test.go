@@ -101,6 +101,29 @@ func TestAggregator_GRPCSuccess(t *testing.T) {
 	}
 }
 
+func TestAggregator_InvalidGRPCStatusSkipped(t *testing.T) {
+	s := newFakeStore()
+	a := New(s)
+	defer a.Close()
+
+	feedAndWait(s, []*nefiv1.TraceEvent{
+		{
+			Protocol:   2,
+			Namespace:  "default",
+			PodName:    "greeter-abc12-xyz01",
+			GrpcPath:   "/helloworld.Greeter/SayHello",
+			GrpcStatus: 17,
+		},
+	})
+
+	if stats := a.Snapshot(DefaultWindowSec); len(stats) != 0 {
+		t.Fatalf("invalid grpc status should not produce stats: %+v", stats)
+	}
+	if edges := a.SnapshotEdges(DefaultWindowSec); len(edges) != 0 {
+		t.Fatalf("invalid grpc status should not produce edges: %+v", edges)
+	}
+}
+
 func TestAggregator_SnapshotUsesWorkloadResolver(t *testing.T) {
 	s := newFakeStore()
 	a := NewWithResolver(s, fakeWorkloadResolver{

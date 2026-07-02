@@ -510,7 +510,7 @@ func semanticRecordFields(ev *nefiv1.TraceEvent) (protocol, method, path string,
 	switch {
 	case ev.HttpStatus != 0:
 		return model.SemanticProtocolHTTP, ev.HttpMethod, model.FilterHTTPPath(ev.HttpPath), ev.HttpStatus >= 200 && ev.HttpStatus < 400, ev.HttpStatus >= 400, true
-	case ev.GrpcStatus >= 0 && ev.GrpcPath != "":
+	case model.IsValidGRPCStatus(ev.GrpcStatus) && ev.GrpcPath != "":
 		path := model.FilterGRPCPath(ev.GrpcPath)
 		if path == "" {
 			return "", "", "", false, false, false

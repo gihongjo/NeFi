@@ -36,7 +36,7 @@ func ParseStatus(s string) int32 {
 		}
 		status = status*10 + int32(c-'0')
 	}
-	if status > 16 {
+	if !model.IsValidGRPCStatus(status) {
 		return StatusUnknown
 	}
 	return status
