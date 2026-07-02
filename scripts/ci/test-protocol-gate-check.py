@@ -388,6 +388,15 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     f"smoke {detail_key}.methods[] lacks {detail_protocol} required operation/status/attributes evidence",
                     gate.validate_smoke(smoke, spec),
                 )
+            with self.subTest(protocol=protocol, field="required_attribute_missing"):
+                smoke = valid_smoke(spec)
+                detail_key, detail_protocol = gate.LATENCY_DETAIL_BY_CHECK[spec.latency_checks[0]]
+                required_attr = gate.REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL[detail_protocol][0]
+                smoke[detail_key]["methods"][0]["attributes"].pop(required_attr, None)
+                self.assertIn(
+                    f"smoke {detail_key}.methods[] lacks {detail_protocol} required operation/status/attributes evidence",
+                    gate.validate_smoke(smoke, spec),
+                )
             with self.subTest(protocol=protocol, field="zero_total"):
                 smoke = valid_smoke(spec)
                 detail_key, detail_protocol = gate.LATENCY_DETAIL_BY_CHECK[spec.latency_checks[0]]
@@ -450,6 +459,12 @@ class ProtocolGateCheckTest(unittest.TestCase):
         self.assertEqual(
             gate.detail_evidence_summary(valid_smoke(kafka), kafka),
             "kafka:FETCH[direction,status]",
+        )
+
+        cassandra = gate.PROTOCOLS["cassandra"]
+        self.assertEqual(
+            gate.detail_evidence_summary(valid_smoke(cassandra), cassandra),
+            "cassandra:INSERT[operation,table,status]",
         )
 
     def test_resource_thresholds_reject_missing_bool_and_negative_values(self):
