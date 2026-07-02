@@ -480,7 +480,11 @@ func (e *semanticEnricher) enrichGRPCHeader(ev *model.DataEvent, podName string)
 		md.GRPCPath = path
 		md.GRPCStatus = grpcparse.StatusUnknown
 	case "grpc-status":
-		md.GRPCStatus = grpcparse.ParseStatus(value)
+		status := grpcparse.ParseStatus(value)
+		if status == grpcparse.StatusUnknown {
+			return agentgrpc.EventMetadata{}
+		}
+		md.GRPCStatus = status
 		if entry, ok := e.popGRPC(key); ok {
 			md.GRPCPath = entry.path
 			if entry.timestamp > 0 && ev.TimestampNs >= entry.timestamp {

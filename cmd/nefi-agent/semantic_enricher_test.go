@@ -3704,6 +3704,51 @@ func TestSemanticEnricherGRPCHeaderResponseLatency(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherGRPCHeaderInvalidStatusDoesNotCloseStream(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	req := dataEventWithPayload(
+		model.ProtoGRPCHeader,
+		200,
+		3,
+		10_000,
+		[]byte(":path\x00/grpcbin.GRPCBin/Empty\x00"),
+	)
+	reqMD := enricher.enrich(req, "grpcbin-abc12-def34")
+	if reqMD.GRPCPath != "/grpcbin.GRPCBin/Empty" || reqMD.GRPCStatus != -1 || reqMD.GRPCStreamID != 3 {
+		t.Fatalf("request metadata = path=%q status=%d stream=%d",
+			reqMD.GRPCPath, reqMD.GRPCStatus, reqMD.GRPCStreamID)
+	}
+
+	invalidResp := dataEventWithPayload(
+		model.ProtoGRPCHeader,
+		200,
+		3,
+		12_000,
+		[]byte("grpc-status\x0017\x00"),
+	)
+	invalidMD := enricher.enrich(invalidResp, "grpcbin-abc12-def34")
+	if invalidMD.GRPCPath != "" || invalidMD.GRPCStreamID != 0 || invalidMD.LatencyNs != 0 {
+		t.Fatalf("invalid status should not produce grpc metadata: %+v", invalidMD)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoGRPCHeader,
+		200,
+		3,
+		15_000,
+		[]byte("grpc-status\x000\x00"),
+	)
+	respMD := enricher.enrich(resp, "grpcbin-abc12-def34")
+	if respMD.GRPCPath != "/grpcbin.GRPCBin/Empty" || respMD.GRPCStatus != 0 || respMD.GRPCStreamID != 3 {
+		t.Fatalf("response metadata = path=%q status=%d stream=%d",
+			respMD.GRPCPath, respMD.GRPCStatus, respMD.GRPCStreamID)
+	}
+	if respMD.LatencyNs != 5_000 {
+		t.Fatalf("LatencyNs = %d, want 5000", respMD.LatencyNs)
+	}
+}
+
 func TestSemanticEnricherHTTP2GRPCResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 	const flagEndStream = 0x01

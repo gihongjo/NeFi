@@ -149,8 +149,12 @@ func (s *Service) enrichGRPCHeader(event *nefiv1.TraceEvent) {
 		event.GrpcStatus = -1
 
 	case "grpc-status":
+		status := grpcparse.ParseStatus(value)
+		if status == grpcparse.StatusUnknown {
+			return
+		}
 		event.GrpcStreamId = streamID
-		event.GrpcStatus = grpcparse.ParseStatus(value)
+		event.GrpcStatus = status
 		if path, reqTs, ok := s.tracker.popGRPCHdr(key); ok {
 			event.GrpcPath = path
 			if reqTs > 0 && event.TimestampNs >= reqTs {
