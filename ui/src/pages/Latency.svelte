@@ -6,6 +6,7 @@
     protocolAttributesText,
     protocolDisplayLabel,
     protocolFilterOptions,
+    protocolSelectionAllowsSemanticLatency,
     protocolStatusCountsText,
     protocolSelectionMatches,
     protocolSummaryLabels,
@@ -51,6 +52,10 @@
     const protocols = [...selectedProtocols];
     const protocolKey = selectedProtocolKey();
     selected = e;
+    if (!protocolSelectionAllowsSemanticLatency(protocols)) {
+      panel = { loading: false, data: null, protocolKey, reason: 'tcp_filter' };
+      return;
+    }
     panel = { loading: true, data: null, protocolKey };
     try {
       const data = await fetchEdgeLatency(e.source, e.target, 300, protocols);
@@ -284,6 +289,10 @@
 
         {#if panel.loading}
           <div class="detail-loading">P95/P99 계산 중...</div>
+        {:else if panel.reason === 'tcp_filter'}
+          <div class="detail-loading detail-state">
+            TCP 필터는 connection hint만 표시합니다. method, status, latency 같은 semantic metric은 HTTP/gRPC/DNS 등 semantic protocol 필터 또는 All에서 확인합니다.
+          </div>
         {:else if !panel.data}
           <div class="detail-loading">데이터를 불러올 수 없습니다.</div>
         {:else}
@@ -607,6 +616,15 @@
   .stat .val.muted  { color: #64748b; font-size: 13px; font-weight: 400; }
 
   .detail-loading { color: #475569; font-size: 12px; text-align: center; padding: 20px 0; }
+  .detail-state {
+    color: #94a3b8;
+    line-height: 1.5;
+    text-align: left;
+    background: #0f1117;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    padding: 12px;
+  }
 
   .chart-label { font-size: 10px; color: #475569; margin-bottom: 4px; margin-top: 2px; }
   .edge-note {

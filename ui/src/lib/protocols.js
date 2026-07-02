@@ -335,6 +335,11 @@ export function protocolSelectionMatches(protocols, selectedProtocols) {
   return selected.some(protocol => observed.has(protocol));
 }
 
+export function protocolSelectionAllowsSemanticLatency(selectedProtocols) {
+  const selected = normalizeProtocolList(selectedProtocols);
+  return selected.length === 0 || selected.some(protocol => protocol !== 'tcp');
+}
+
 export function protocolFilterOptions() {
   return PROTOCOL_FILTER_ORDER.map(protocol => ({
     id: protocol,

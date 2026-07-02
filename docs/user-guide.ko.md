@@ -344,7 +344,8 @@ Dashboard, Topology, Latency 화면은 같은 protocol registry 순서와 label�
 
 - Dashboard의 protocol filter는 endpoint metric 행을 좁힌다. TCP-only connection hint는 endpoint metric이 아니므로 Dashboard에서 TCP만 선택하면 행이 없을 수 있다.
 - Topology의 protocol filter는 edge의 `protocols[]` 기준으로 graph edge를 좁힌다. HTTP+TCP처럼 semantic metric과 TCP hint가 병합된 edge는 HTTP 또는 TCP 필터 양쪽에서 보일 수 있다.
-- Latency의 protocol filter는 edge 목록과 `/api/v1/topology/edge/latency?protocol=<name>` detail 조회 범위를 함께 좁힌다.
+- TCP만 선택한 Topology/Latency detail은 semantic latency API를 조회하지 않고 connection hint 설명 상태를 표시한다.
+- Latency의 protocol filter는 edge 목록과 `/api/v1/topology/edge/latency?protocol=<name>` detail 조회 범위를 함께 좁힌다. 단, TCP-only filter는 latency metric이 아닌 connection hint 범위라서 detail query 대상에서 제외한다.
 - protocol filter로 행이나 edge가 사라졌다면 먼저 `All`로 초기화한 뒤 namespace filter, edge source filter, traffic 발생 여부를 분리해 확인한다.
 
 ## gRPC Method/Status/Latency 확인

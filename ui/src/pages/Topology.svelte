@@ -5,7 +5,14 @@
   import { settings } from '../lib/settings.svelte.js';
   import { THEMES } from '../lib/themes.js';
   import { nsFilter } from '../lib/ns.svelte.js';
-  import { protocolAttributesText, protocolDisplayLabel, protocolFilterOptions, protocolStatusCountsText, protocolSummaryLabels } from '../lib/protocols.js';
+  import {
+    protocolAttributesText,
+    protocolDisplayLabel,
+    protocolFilterOptions,
+    protocolSelectionAllowsSemanticLatency,
+    protocolStatusCountsText,
+    protocolSummaryLabels,
+  } from '../lib/protocols.js';
   import {
     buildTopologyGraph,
     edgeHasMetricDetails,
@@ -354,7 +361,21 @@
 
   function edgeCanFetchLatency(edge) {
     if (!edge) return false;
-    return edgeHasMetricDetails(edge);
+    return edgeHasMetricDetails(edge) && protocolSelectionAllowsSemanticLatency(selectedProtocols);
+  }
+
+  function edgePanelDisplayFor(edge) {
+    const display = edgePanelDisplay(edge);
+    if (!edgeHasMetricDetails(edge) || protocolSelectionAllowsSemanticLatency(selectedProtocols)) return display;
+    return {
+      ...display,
+      metricState: 'tcp_only',
+      showTrafficCounters: false,
+      showSemanticCount: false,
+      showMethodCount: false,
+      showTCPHintCount: (edge?.tcp_hint_count || 0) > 0,
+      showMethodTruncation: false,
+    };
   }
 
   function edgeKindLabel(edge) {
@@ -365,6 +386,9 @@
   }
 
   function edgeStateTitle(edge) {
+    if (edgeHasMetricDetails(edge) && !protocolSelectionAllowsSemanticLatency(selectedProtocols)) {
+      return 'TCP filter only';
+    }
     const kind = edgeKind(edge || {});
     if (kind === 'service_backend') return 'Service backend metadata';
     if (kind === 'tcp_hint') return 'TCP connection only';
@@ -372,6 +396,9 @@
   }
 
   function edgeStateDescription(edge) {
+    if (edgeHasMetricDetails(edge) && !protocolSelectionAllowsSemanticLatency(selectedProtocols)) {
+      return 'TCP 필터는 connection hint만 표시합니다. method, status, latency 같은 semantic metric은 HTTP/gRPC/DNS 등 semantic protocol 필터 또는 All에서 확인합니다.';
+    }
     const kind = edgeKind(edge || {});
     if (kind === 'service_backend') {
       return 'Service selector와 backend workload 관계입니다. 요청 수, 성공률, 레이턴시는 없습니다.';
@@ -383,6 +410,7 @@
   }
 
   function edgeMetricStateLabel(edge) {
+    if (edgeHasMetricDetails(edge) && !protocolSelectionAllowsSemanticLatency(selectedProtocols)) return 'TCP only';
     const state = edgeMetricState(edge || {});
     if (state === 'metadata_only') return 'metadata only';
     if (state === 'tcp_only') return 'TCP only';
@@ -773,7 +801,7 @@
           <span class="node-id">{panel.dst}</span>
         </div>
         {#if panel.edge}
-          {@const panelDisplay = edgePanelDisplay(panel.edge)}
+          {@const panelDisplay = edgePanelDisplayFor(panel.edge)}
           {@const metricState = panelDisplay.metricState}
           <div class="edge-meta">
             {#each edgeProtocols(panel.edge) as protocol}

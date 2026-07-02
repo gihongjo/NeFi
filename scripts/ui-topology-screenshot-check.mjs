@@ -700,10 +700,16 @@ async function main() {
 
     latencyRequests.length = 0;
     await page.locator('.protocol-filters label', { hasText: 'TCP' }).locator('input').check();
-    await waitForLatencyRequest(
-      page,
-      req => req.edgeID === 'nefi-demo/client->nefi-demo/server' && req.protocols.length === 1 && req.protocols[0] === 'tcp',
-      'topology edge panel should refetch latency detail with the active TCP protocol filter',
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('TCP 필터는 connection hint만 표시합니다.'),
+      null,
+      { timeout: 5000 },
+    );
+    await page.waitForTimeout(250);
+    assert.equal(
+      latencyRequests.filter(req => req.edgeID === 'nefi-demo/client->nefi-demo/server').length,
+      0,
+      'topology TCP-only protocol filter should not fetch semantic latency detail',
     );
     await page.locator('.protocol-filters .filter-clear').click();
     await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 6, null, { timeout: 5000 });
@@ -803,6 +809,28 @@ async function main() {
       page,
       req => req.edgeID === 'nefi-demo/db-client->nefi-demo/protocol-suite' && req.protocols.length === 1 && req.protocols[0] === 'kafka',
       'latency detail should refetch with the active Kafka protocol filter',
+    );
+    await page.locator('.filter-row .filter-clear').click();
+    await waitForLatencyRequest(
+      page,
+      req => req.edgeID === 'nefi-demo/db-client->nefi-demo/protocol-suite' && req.protocols.length === 0,
+      'latency detail should refetch after clearing the protocol filter',
+    );
+    const latencySQLText = await selectLatencyRowText(page, 'postgres');
+    assert.match(latencySQLText, /Operation \/ Fingerprint/);
+    assert.match(latencySQLText, /query:pg-3f2a91/);
+    latencyRequests.length = 0;
+    await page.locator('.filter-row label', { hasText: 'TCP' }).locator('input').check();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="latency-detail-panel"]')?.innerText.includes('TCP 필터는 connection hint만 표시합니다.'),
+      null,
+      { timeout: 5000 },
+    );
+    await page.waitForTimeout(250);
+    assert.equal(
+      latencyRequests.filter(req => req.edgeID === 'nefi-demo/db-client->nefi-demo/postgres').length,
+      0,
+      'latency TCP-only protocol filter should not fetch semantic latency detail',
     );
 
     await page.goto(`${baseURL}/`, { waitUntil: 'domcontentloaded' });

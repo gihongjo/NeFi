@@ -12,6 +12,7 @@ import {
   protocolAttributesText,
   protocolFilterOptions,
   protocolHasSummaryLabels,
+  protocolSelectionAllowsSemanticLatency,
   protocolSelectionMatches,
   protocolStatusCountsText,
   protocolSummaryLabels,
@@ -429,6 +430,10 @@ assert.equal(protocolSelectionMatches(['redis', 'tcp'], []), true);
 assert.equal(protocolSelectionMatches(['amqp'], ['amqp']), true);
 assert.equal(protocolSelectionMatches(['nats'], ['amqp']), false);
 assert.equal(protocolSelectionMatches(['mongodb', 'tcp'], ['cassandra', 'mongodb']), true);
+assert.equal(protocolSelectionAllowsSemanticLatency([]), true);
+assert.equal(protocolSelectionAllowsSemanticLatency(['http']), true);
+assert.equal(protocolSelectionAllowsSemanticLatency(['http', 'tcp']), true);
+assert.equal(protocolSelectionAllowsSemanticLatency(['tcp']), false);
 
 const tcpOnlyConnected = graph({
   namespaceFilter: 'nefi-demo',
