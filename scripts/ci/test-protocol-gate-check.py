@@ -57,6 +57,7 @@ def detail_attributes(protocol, operation):
     if protocol == "kafka":
         direction = "producer" if operation == "PRODUCE" else "consumer"
         return {
+            "api": operation,
             "direction": direction,
             "topic": "nefi-demo",
             "status": "OK",
@@ -458,7 +459,7 @@ class ProtocolGateCheckTest(unittest.TestCase):
         kafka = gate.PROTOCOLS["kafka"]
         self.assertEqual(
             gate.detail_evidence_summary(valid_smoke(kafka), kafka),
-            "kafka:FETCH[direction,status]",
+            "kafka:FETCH[api,direction,topic,status]",
         )
 
         cassandra = gate.PROTOCOLS["cassandra"]
