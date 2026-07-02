@@ -276,7 +276,7 @@ def fetch_matching_edge_latency(edges, is_expected_detail, protocol=""):
 
 
 def is_grpc_latency_detail(detail):
-    if not detail or (detail.get("sample_count") or 0) <= 0 or not has_latency_percentile_summary(detail):
+    if not detail or (detail.get("sample_count") or 0) <= 0 or not has_latency_summary(detail):
         return False
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
@@ -304,7 +304,7 @@ def method_has_status_count(method, status_code):
     return False
 
 
-def has_latency_percentile_summary(detail):
+def has_latency_summary(detail):
     if not isinstance(detail, dict):
         return False
     for key in ("avg_latency_ms", "p50_ms", "p95_ms", "p99_ms"):
@@ -752,7 +752,7 @@ def is_redis_edge(edge):
 
 
 def is_redis_detail(detail):
-    if not detail or (detail.get("sample_count") or 0) <= 0 or not has_latency_percentile_summary(detail):
+    if not detail or (detail.get("sample_count") or 0) <= 0 or not has_latency_summary(detail):
         return False
     for method in detail.get("methods") or []:
         attrs = method.get("attributes") or {}
@@ -794,7 +794,7 @@ def is_mysql_edge(edge):
 
 
 def is_sql_latency_detail(detail, protocol):
-    if not detail or (detail.get("sample_count") or 0) <= 0 or not has_latency_percentile_summary(detail):
+    if not detail or (detail.get("sample_count") or 0) <= 0 or not has_latency_summary(detail):
         return False
     allowed_commands = {
         "postgresql": {"QUERY", "PARSE", "EXECUTE"},
@@ -843,7 +843,7 @@ def kafka_topic_matches(path, attrs):
 
 
 def is_kafka_latency_detail(detail):
-    if not detail or (detail.get("sample_count") or 0) <= 0 or not has_latency_percentile_summary(detail):
+    if not detail or (detail.get("sample_count") or 0) <= 0 or not has_latency_summary(detail):
         return False
     found_methods = set()
     for method in detail.get("methods") or []:
@@ -882,7 +882,7 @@ def is_amqp_detail(detail):
         or (detail.get("matched_events") or 0) <= 0
         or (detail.get("total_latency_samples") or 0) <= 0
         or (detail.get("avg_latency_ms") or 0) <= 0
-        or not has_latency_percentile_summary(detail)
+        or not has_latency_summary(detail)
     ):
         return False
     for method in detail.get("methods") or []:
@@ -922,7 +922,7 @@ def is_nats_detail(detail):
         or (detail.get("matched_events") or 0) <= 0
         or (detail.get("total_latency_samples") or 0) <= 0
         or (detail.get("avg_latency_ms") or 0) <= 0
-        or not has_latency_percentile_summary(detail)
+        or not has_latency_summary(detail)
     ):
         return False
     for method in detail.get("methods") or []:
@@ -962,7 +962,7 @@ def is_mongo_detail(detail):
         or (detail.get("matched_events") or 0) <= 0
         or (detail.get("total_latency_samples") or 0) <= 0
         or (detail.get("avg_latency_ms") or 0) <= 0
-        or not has_latency_percentile_summary(detail)
+        or not has_latency_summary(detail)
     ):
         return False
     for method in detail.get("methods") or []:
@@ -997,7 +997,7 @@ def is_cassandra_edge(edge):
 
 
 def is_cassandra_latency_detail(detail):
-    if not detail or (detail.get("sample_count") or 0) <= 0 or not has_latency_percentile_summary(detail):
+    if not detail or (detail.get("sample_count") or 0) <= 0 or not has_latency_summary(detail):
         return False
     select_ok = False
     insert_ok = False
