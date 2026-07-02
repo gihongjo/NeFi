@@ -394,17 +394,18 @@ class ProtocolGateCheckTest(unittest.TestCase):
                             gate.validate_smoke(smoke, spec),
                         )
 
-    def test_latency_detail_percentiles_are_required(self):
+    def test_latency_detail_summary_fields_are_required(self):
         for protocol, spec in sorted(gate.PROTOCOLS.items()):
             for latency_check in spec.latency_checks:
                 detail_key, _ = gate.LATENCY_DETAIL_BY_CHECK[latency_check]
-                smoke = valid_smoke(spec)
-                smoke[detail_key].pop("p50_ms")
-                with self.subTest(protocol=protocol, latency_check=latency_check):
-                    self.assertIn(
-                        f"smoke {detail_key} lacks edge latency percentile evidence",
-                        gate.validate_smoke(smoke, spec),
-                    )
+                for field in ("avg_latency_ms", "p50_ms", "p95_ms", "p99_ms"):
+                    smoke = valid_smoke(spec)
+                    smoke[detail_key].pop(field)
+                    with self.subTest(protocol=protocol, latency_check=latency_check, field=field):
+                        self.assertIn(
+                            f"smoke {detail_key} lacks edge latency percentile evidence",
+                            gate.validate_smoke(smoke, spec),
+                        )
 
     def test_operation_counts_are_required(self):
         for protocol, spec in sorted(gate.PROTOCOLS.items()):
