@@ -1008,6 +1008,7 @@ func TestSemanticEnricherDNSResponseErrorWithoutCache(t *testing.T) {
 		respMD.SemanticOperation != "AAAA" ||
 		respMD.SemanticResource != "missing.example.com" ||
 		respMD.SemanticStatus != "NXDOMAIN" ||
+		respMD.SemanticStatusCode != 3 ||
 		respMD.SemanticResult != model.SemanticResultError {
 		t.Fatalf("response metadata = %+v", respMD)
 	}

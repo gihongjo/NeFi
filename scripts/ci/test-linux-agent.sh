@@ -10,6 +10,77 @@ trap 'rm -rf "$tmp_dir"' EXIT
 mkdir -p "$tmp_dir/gotmp" "$tmp_dir/gocache"
 GO_TEST_PARALLELISM="${GO_TEST_PARALLELISM:-2}"
 
+echo "[ci] linux agent semantic status/code coverage guards"
+python3 - <<'PY'
+from pathlib import Path
+
+text = Path("cmd/nefi-agent/semantic_enricher_test.go").read_text(encoding="utf-8")
+required = {
+    "dns": (
+        "TestSemanticEnricherDNSResponseErrorWithoutCache",
+        'respMD.SemanticStatus != "NXDOMAIN"',
+        "respMD.SemanticStatusCode != 3",
+    ),
+    "redis": (
+        "TestSemanticEnricherRedisErrorResponse",
+        'respMD.SemanticStatus != "WRONGTYPE"',
+        "respMD.SemanticStatusCode != 1",
+    ),
+    "postgresql": (
+        "TestSemanticEnricherPostgreSQLErrorResponse",
+        'respMD.SemanticStatus != "23505"',
+        "respMD.SemanticStatusCode != 1",
+    ),
+    "mysql": (
+        "TestSemanticEnricherMySQLErrorResponse",
+        'respMD.SemanticStatus != "23000"',
+        "respMD.SemanticStatusCode != 1122",
+    ),
+    "kafka": (
+        "TestSemanticEnricherKafkaErrorResponse",
+        'respMD.SemanticStatus != "ERROR_3"',
+        "respMD.SemanticStatusCode != 3",
+    ),
+    "amqp-return": (
+        "TestSemanticEnricherAMQPReturnError",
+        'md.SemanticStatus != "RETURN_312"',
+        "md.SemanticStatusCode != 312",
+    ),
+    "amqp-nack": (
+        "TestSemanticEnricherAMQPConfirmNackAndMultipleAck",
+        'respMD.SemanticStatus != "NACK"',
+        "respMD.SemanticStatusCode != 1",
+    ),
+    "nats": (
+        "TestSemanticEnricherNATSPublishAndError",
+        'errMD.SemanticStatus != "ERROR"',
+        "errMD.SemanticStatusCode != 1",
+    ),
+    "mongodb": (
+        "TestSemanticEnricherMongoErrorResponse",
+        'respMD.SemanticStatus != "ERROR"',
+        "respMD.SemanticStatusCode != 13",
+    ),
+    "cassandra": (
+        "TestSemanticEnricherCQLErrorResponse",
+        'respMD.SemanticStatus != "ERROR_4096"',
+        "respMD.SemanticStatusCode != 4096",
+    ),
+}
+
+missing = []
+for protocol, markers in required.items():
+    for marker in markers:
+        if marker not in text:
+            missing.append(f"{protocol}: missing {marker!r}")
+
+if missing:
+    raise SystemExit(
+        "cmd/nefi-agent semantic enricher tests must keep error status/status_code coverage:\n"
+        + "\n".join(missing)
+    )
+PY
+
 echo "[ci] building Linux eBPF/Go toolchain image: ${EBPF_GENERATE_IMAGE}"
 docker build --target agent-build-base -f Dockerfile.agent -t "$EBPF_GENERATE_IMAGE" .
 
