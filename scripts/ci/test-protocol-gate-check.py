@@ -64,6 +64,7 @@ def detail_attributes(protocol, operation):
         }
     if protocol == "amqp":
         return {
+            "method": operation,
             "direction": "producer",
             "exchange": "amq.topic",
             "routing_key": "nefi.demo",
