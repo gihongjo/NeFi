@@ -442,6 +442,26 @@ def latency_detail_has_percentile_evidence(detail: Any) -> bool:
     return True
 
 
+def format_latency_metric(value: Any) -> str:
+    try:
+        return f"{float(value):g}"
+    except (TypeError, ValueError):
+        return "missing"
+
+
+def latency_detail_summary(detail: Any) -> str:
+    if not isinstance(detail, dict):
+        return "avg:missing,p50:missing,p95:missing,p99:missing"
+    return ",".join(
+        (
+            f"avg:{format_latency_metric(detail.get('avg_latency_ms'))}",
+            f"p50:{format_latency_metric(detail.get('p50_ms'))}",
+            f"p95:{format_latency_metric(detail.get('p95_ms'))}",
+            f"p99:{format_latency_metric(detail.get('p99_ms'))}",
+        ),
+    )
+
+
 def required_operations_for_protocol(spec: ProtocolSpec, protocol: str) -> tuple[str, ...]:
     for required_protocol, operations in spec.required_operations:
         if required_protocol == protocol:
@@ -529,7 +549,8 @@ def detail_evidence_summary(smoke: dict[str, Any] | None, spec: ProtocolSpec) ->
             continue
         detail_key, protocol = detail_requirement
         operations = required_operations_for_protocol(spec, protocol)
-        method = matching_latency_detail_method(smoke.get(detail_key) if smoke else None, protocol, operations)
+        detail = smoke.get(detail_key) if smoke else None
+        method = matching_latency_detail_method(detail, protocol, operations)
         if not method:
             parts.append(f"{protocol}:missing")
             continue
@@ -541,7 +562,10 @@ def detail_evidence_summary(smoke: dict[str, Any] | None, spec: ProtocolSpec) ->
                 for key in REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL.get(protocol, ())
                 if attributes.get(key) is not None and str(attributes.get(key)) != ""
             ]
-        parts.append(f"{protocol}:{method.get('method', '')}[{','.join(attr_keys)}]")
+        parts.append(
+            f"{protocol}:{method.get('method', '')}[{','.join(attr_keys)}]"
+            f" latency({latency_detail_summary(detail)})",
+        )
     return ", ".join(parts)
 
 

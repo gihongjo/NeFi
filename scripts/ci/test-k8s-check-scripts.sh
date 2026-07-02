@@ -1117,7 +1117,7 @@ LOG
 python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-valid.out"
 grep -Fq "[protocol-gate] PASS protocol=kafka" "$tmp_dir/protocol-gate-valid.out"
 grep -Fq "operations={kafka:{FETCH:108, PRODUCE:108}}" "$tmp_dir/protocol-gate-valid.out"
-grep -Fq "details={kafka:PRODUCE[api,direction,topic,status]}" "$tmp_dir/protocol-gate-valid.out"
+grep -Fq "details={kafka:PRODUCE[api,direction,topic,status] latency(avg:3.5,p50:3,p95:5,p99:5.5)}" "$tmp_dir/protocol-gate-valid.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-overhead-telemetry.log" <<'PY'
 import sys

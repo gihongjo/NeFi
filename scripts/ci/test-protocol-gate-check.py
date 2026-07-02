@@ -469,21 +469,21 @@ class ProtocolGateCheckTest(unittest.TestCase):
         self.assertEqual(
             gate.detail_evidence_summary(valid_smoke(sql), sql),
             (
-                "postgresql:CREATE[operation,command,table,status], "
-                "mysql:CREATE[operation,command,table,status]"
+                "postgresql:CREATE[operation,command,table,status] latency(avg:1,p50:1,p95:1,p99:1), "
+                "mysql:CREATE[operation,command,table,status] latency(avg:1,p50:1,p95:1,p99:1)"
             ),
         )
 
         kafka = gate.PROTOCOLS["kafka"]
         self.assertEqual(
             gate.detail_evidence_summary(valid_smoke(kafka), kafka),
-            "kafka:FETCH[api,direction,topic,status]",
+            "kafka:FETCH[api,direction,topic,status] latency(avg:1,p50:1,p95:1,p99:1)",
         )
 
         cassandra = gate.PROTOCOLS["cassandra"]
         self.assertEqual(
             gate.detail_evidence_summary(valid_smoke(cassandra), cassandra),
-            "cassandra:INSERT[operation,table,status]",
+            "cassandra:INSERT[operation,table,status] latency(avg:1,p50:1,p95:1,p99:1)",
         )
 
     def test_resource_thresholds_reject_missing_bool_and_negative_values(self):
