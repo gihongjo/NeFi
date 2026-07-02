@@ -99,6 +99,10 @@ func (s *Sender) Send(ev *model.DataEvent, namespace, podName, remoteNs, remoteP
 // SendWithMetadata is Send plus pre-parsed semantic metadata. Payload bytes are
 // still controlled only by Options.SendPayload.
 func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remoteNs, remotePod, remoteKind string, metadata EventMetadata) {
+	semanticResult := metadata.SemanticResult
+	if !model.IsKnownSemanticResult(uint32(semanticResult)) {
+		semanticResult = model.SemanticResultUnknown
+	}
 	proto := &nefiv1.TraceEvent{
 		TimestampNs:     ev.TimestampNs,
 		Pid:             ev.PID,
@@ -130,7 +134,7 @@ func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remot
 		SemanticResource:   model.FilterSemanticFieldValue(metadata.SemanticResource),
 		SemanticStatusCode: metadata.SemanticStatusCode,
 		SemanticStatus:     model.FilterSemanticFieldValue(metadata.SemanticStatus),
-		SemanticResult:     uint32(metadata.SemanticResult),
+		SemanticResult:     uint32(semanticResult),
 		SemanticAttributes: model.FilterSemanticProtocolAttributes(metadata.SemanticProtocol, metadata.SemanticAttributes),
 		SemanticTruncated:  metadata.SemanticTruncated,
 	}

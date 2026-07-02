@@ -380,6 +380,34 @@ func TestSenderCapsSemanticFieldsBeforeQueue(t *testing.T) {
 	}
 }
 
+func TestSenderRejectsInvalidSemanticResultBeforeQueue(t *testing.T) {
+	counters := &agentmetrics.Counters{}
+	ev := &model.DataEvent{
+		TimestampNs: 123,
+		PID:         42,
+		FD:          7,
+		Protocol:    model.ProtoKafka,
+	}
+	s := &Sender{
+		nodeName: "node-a",
+		ch:       make(chan *nefiv1.TraceEvent, 1),
+		metrics:  counters,
+	}
+
+	s.SendWithMetadata(ev, "default", "client", "default", "kafka", model.EndpointKindWorkload, EventMetadata{
+		SemanticProtocol:  model.SemanticProtocolKafka,
+		SemanticOperation: "PRODUCE",
+		SemanticResource:  "topic:orders",
+		SemanticStatus:    "OK",
+		SemanticResult:    model.SemanticResult(99),
+	})
+
+	got := <-s.ch
+	if got.SemanticResult != uint32(model.SemanticResultUnknown) {
+		t.Fatalf("SemanticResult = %d, want unknown", got.SemanticResult)
+	}
+}
+
 func TestSenderCountsSentByMessageType(t *testing.T) {
 	counters := &agentmetrics.Counters{}
 	s := &Sender{metrics: counters}
