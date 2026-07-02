@@ -199,6 +199,16 @@ DROP_DELTA_KEYS = (
 
 SERVER_DROP_KEYS = ("hub_client_drops", "store_subscriber_drops")
 
+LATENCY_DETAIL_BY_CHECK = {
+    "postgres_latency_ok": "postgres_latency",
+    "mysql_latency_ok": "mysql_latency",
+    "kafka_latency_ok": "kafka_latency",
+    "amqp_detail_ok": "amqp_detail",
+    "nats_detail_ok": "nats_detail",
+    "mongo_detail_ok": "mongo_detail",
+    "cassandra_latency_ok": "cassandra_latency",
+}
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -349,6 +359,31 @@ def count_for(mapping: Any, key: str) -> int:
         return 0
 
 
+def method_has_status_count(method: Any, status_code: int) -> bool:
+    if not isinstance(method, dict):
+        return False
+    for item in method.get("status_counts") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            status = int(item.get("status"))
+            count = int(item.get("count") or 0)
+        except (TypeError, ValueError):
+            continue
+        if status == status_code and count > 0:
+            return True
+    return False
+
+
+def latency_detail_has_success_status(detail: Any) -> bool:
+    if not isinstance(detail, dict):
+        return False
+    methods = detail.get("methods")
+    if not isinstance(methods, list):
+        return False
+    return any(method_has_status_count(method, 0) for method in methods)
+
+
 def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str]:
     failures: list[str] = []
     if smoke is None:
@@ -367,6 +402,11 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
     for key in spec.latency_checks:
         if checks.get(key) is not True:
             failures.append(f"smoke check {key} is not true")
+        detail_key = LATENCY_DETAIL_BY_CHECK.get(key)
+        if not detail_key:
+            failures.append(f"smoke check {key} has no latency detail mapping")
+        elif not latency_detail_has_success_status(smoke.get(detail_key)):
+            failures.append(f"smoke {detail_key}.methods[].status_counts lacks success status code 0")
 
     topology_counts = smoke.get("topology_protocol_counts") or {}
     semantic_counts = smoke.get("event_semantic_protocol_counts") or {}

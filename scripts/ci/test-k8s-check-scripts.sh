@@ -989,6 +989,19 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   "missing_expected_optional_protocols": {},
   "unexpected_optional_api_events": {},
   "stale_optional_topology_edges": {},
+  "kafka_latency": {
+    "sample_count": 3,
+    "matched_events": 6,
+    "methods": [
+      {
+        "protocol": "kafka",
+        "method": "PRODUCE",
+        "path": "topic:nefi-demo",
+        "total": 3,
+        "status_counts": [{"status": 0, "count": 3}]
+      }
+    ]
+  },
   "semantic_status_code_violations": [],
   "kafka_status_code_violations": []
 }
@@ -1069,6 +1082,25 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
 LOG
 python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-valid.out"
 grep -Fq "[protocol-gate] PASS protocol=kafka" "$tmp_dir/protocol-gate-valid.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-status-count.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace(
+        '        "status_counts": [{"status": 0, "count": 3}]\n',
+        '        "status_counts": []\n',
+    ),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-missing-status-count.log" >"$tmp_dir/protocol-gate-missing-status-count.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject latency detail without status_counts evidence" >&2
+  exit 1
+fi
+grep -Fq "smoke kafka_latency.methods[].status_counts lacks success status code 0" "$tmp_dir/protocol-gate-missing-status-count.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-stale.log" <<'PY'
 import sys

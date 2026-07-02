@@ -45,7 +45,7 @@ def valid_smoke(spec):
     for key in spec.latency_checks:
         checks[key] = True
 
-    return {
+    smoke = {
         "checks": checks,
         "event_semantic_protocol_counts": {
             label: 10 for label in spec.semantic_labels
@@ -70,6 +70,22 @@ def valid_smoke(spec):
         "semantic_status_code_violations": [],
         "kafka_status_code_violations": [],
     }
+    for check in spec.latency_checks:
+        detail_key = gate.LATENCY_DETAIL_BY_CHECK[check]
+        smoke[detail_key] = {
+            "sample_count": 1,
+            "matched_events": 1,
+            "methods": [
+                {
+                    "protocol": spec.semantic_labels[0],
+                    "method": "QUERY",
+                    "path": "resource",
+                    "total": 1,
+                    "status_counts": [{"status": 0, "count": 1}],
+                },
+            ],
+        }
+    return smoke
 
 
 def valid_overhead(spec):
@@ -210,6 +226,33 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 smoke["kafka_status_code_violations"] = {}
                 self.assertIn(
                     "smoke kafka_status_code_violations is not a list",
+                    gate.validate_smoke(smoke, spec),
+                )
+
+    def test_latency_detail_status_counts_are_required(self):
+        for protocol, spec in sorted(gate.PROTOCOLS.items()):
+            with self.subTest(protocol=protocol, field="detail_missing"):
+                smoke = valid_smoke(spec)
+                detail_key = gate.LATENCY_DETAIL_BY_CHECK[spec.latency_checks[0]]
+                smoke.pop(detail_key)
+                self.assertIn(
+                    f"smoke {detail_key}.methods[].status_counts lacks success status code 0",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="status_counts_missing"):
+                smoke = valid_smoke(spec)
+                detail_key = gate.LATENCY_DETAIL_BY_CHECK[spec.latency_checks[0]]
+                smoke[detail_key]["methods"][0].pop("status_counts")
+                self.assertIn(
+                    f"smoke {detail_key}.methods[].status_counts lacks success status code 0",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="success_count_zero"):
+                smoke = valid_smoke(spec)
+                detail_key = gate.LATENCY_DETAIL_BY_CHECK[spec.latency_checks[0]]
+                smoke[detail_key]["methods"][0]["status_counts"] = [{"status": 0, "count": 0}]
+                self.assertIn(
+                    f"smoke {detail_key}.methods[].status_counts lacks success status code 0",
                     gate.validate_smoke(smoke, spec),
                 )
 
