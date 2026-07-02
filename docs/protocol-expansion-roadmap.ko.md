@@ -277,7 +277,9 @@ smoke timeout까지 기다리지 않고 `make demo-protocol-enable PROTOCOL=<nam
 선택형 protocol smoke의 latency/detail 검증은 `/api/v1/topology/edge/latency`를
 `protocol=<label>`로 좁혀 조회한다. 같은 source/target edge에 DNS와 AMQP처럼
 여러 semantic protocol이 병합돼도 검증 대상 protocol의 method/resource detail만
-판정하기 위한 기준이다.
+판정하기 위한 기준이다. SQL, Kafka, AMQP, NATS, MongoDB, Cassandra처럼 같은
+protocol의 후보 edge가 service/workload edge로 여러 개 생길 수 있는 경우에는
+첫 edge만 보지 않고 후보 edge 전체에서 기대 latency/detail을 찾는다.
 반복 가능한 end-to-end 검증은
 `make demo-protocol-validate PROTOCOL=<name> RUN_SOAK=0|1`로 실행한다. 운영
 승격 evidence까지 한 번에 확인할 때는

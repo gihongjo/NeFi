@@ -1509,14 +1509,20 @@ while time.time() < deadline:
             redis_detail_error = str(exc)
     if postgres_edges:
         try:
-            postgres_latency = fetch_edge_latency(postgres_edges[0], "postgresql")
-            postgres_latency_ok = is_sql_latency_detail(postgres_latency, "postgresql")
+            postgres_latency, postgres_latency_ok, postgres_latency_error = fetch_matching_edge_latency(
+                postgres_edges,
+                lambda detail: is_sql_latency_detail(detail, "postgresql"),
+                "postgresql",
+            )
         except Exception as exc:
             postgres_latency_error = str(exc)
     if mysql_edges:
         try:
-            mysql_latency = fetch_edge_latency(mysql_edges[0], "mysql")
-            mysql_latency_ok = is_sql_latency_detail(mysql_latency, "mysql")
+            mysql_latency, mysql_latency_ok, mysql_latency_error = fetch_matching_edge_latency(
+                mysql_edges,
+                lambda detail: is_sql_latency_detail(detail, "mysql"),
+                "mysql",
+            )
         except Exception as exc:
             mysql_latency_error = str(exc)
     if kafka_edges:
@@ -1530,26 +1536,38 @@ while time.time() < deadline:
             kafka_latency_error = str(exc)
     if amqp_edges:
         try:
-            amqp_detail = fetch_edge_latency(amqp_edges[0], "amqp")
-            amqp_detail_ok = is_amqp_detail(amqp_detail)
+            amqp_detail, amqp_detail_ok, amqp_detail_error = fetch_matching_edge_latency(
+                amqp_edges,
+                is_amqp_detail,
+                "amqp",
+            )
         except Exception as exc:
             amqp_detail_error = str(exc)
     if nats_edges:
         try:
-            nats_detail = fetch_edge_latency(nats_edges[0], "nats")
-            nats_detail_ok = is_nats_detail(nats_detail)
+            nats_detail, nats_detail_ok, nats_detail_error = fetch_matching_edge_latency(
+                nats_edges,
+                is_nats_detail,
+                "nats",
+            )
         except Exception as exc:
             nats_detail_error = str(exc)
     if mongo_edges:
         try:
-            mongo_detail = fetch_edge_latency(mongo_edges[0], "mongodb")
-            mongo_detail_ok = is_mongo_detail(mongo_detail)
+            mongo_detail, mongo_detail_ok, mongo_detail_error = fetch_matching_edge_latency(
+                mongo_edges,
+                is_mongo_detail,
+                "mongodb",
+            )
         except Exception as exc:
             mongo_detail_error = str(exc)
     if cassandra_edges:
         try:
-            cassandra_latency = fetch_edge_latency(cassandra_edges[0], "cassandra")
-            cassandra_latency_ok = is_cassandra_latency_detail(cassandra_latency)
+            cassandra_latency, cassandra_latency_ok, cassandra_latency_error = fetch_matching_edge_latency(
+                cassandra_edges,
+                is_cassandra_latency_detail,
+                "cassandra",
+            )
         except Exception as exc:
             cassandra_latency_error = str(exc)
 

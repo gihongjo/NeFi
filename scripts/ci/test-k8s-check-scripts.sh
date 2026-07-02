@@ -158,6 +158,8 @@ require_text scripts/k8s-smoke-test.sh 'attrs.get("table") == "demo_items"'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("operation") == operation'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("command") in allowed_commands'
 require_text scripts/k8s-smoke-test.sh '"COM_STMT_EXECUTE"'
+require_text scripts/k8s-smoke-test.sh 'lambda detail: is_sql_latency_detail(detail, "postgresql")'
+require_text scripts/k8s-smoke-test.sh 'lambda detail: is_sql_latency_detail(detail, "mysql")'
 
 echo "[ci] k8s smoke script supports optional Kafka semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_KAFKA"
@@ -173,6 +175,7 @@ require_text scripts/k8s-smoke-test.sh "kafka_status_code_violations"
 require_text scripts/k8s-smoke-test.sh "kafka_topic_matches"
 require_text scripts/k8s-smoke-test.sh "topic.startswith(\"id:\")"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("direction") == want_direction'
+require_text_count_at_least scripts/k8s-smoke-test.sh "fetch_matching_edge_latency(" 7
 
 echo "[ci] k8s smoke script supports optional AMQP semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_AMQP"
@@ -180,6 +183,7 @@ require_text scripts/k8s-smoke-test.sh "AMQP semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "amqp-trafficgen"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("exchange") == "amq.topic"'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("routing_key") == "nefi.demo"'
+require_text scripts/k8s-smoke-test.sh "is_amqp_detail,"
 
 echo "[ci] k8s smoke script supports optional NATS semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_NATS"
@@ -188,6 +192,7 @@ require_text scripts/k8s-smoke-test.sh "nats-trafficgen"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("subject") == "svc.lookup"'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("reply_to")'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("status") == "OK"'
+require_text scripts/k8s-smoke-test.sh "is_nats_detail,"
 
 echo "[ci] k8s smoke script supports optional MongoDB semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_MONGO"
@@ -195,6 +200,7 @@ require_text scripts/k8s-smoke-test.sh "MongoDB semantic edge and latency detail
 require_text scripts/k8s-smoke-test.sh "mongodb-trafficgen"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("database") == "nefi"'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("collection") == "demo_items"'
+require_text scripts/k8s-smoke-test.sh "is_mongo_detail,"
 
 echo "[ci] k8s smoke script supports optional Cassandra semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_CASSANDRA"
@@ -203,6 +209,7 @@ require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_CASSANDRA_DST_CONTAINS"
 require_text scripts/k8s-smoke-test.sh "Cassandra semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "cassandra-trafficgen"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("table") == "demo_items"'
+require_text scripts/k8s-smoke-test.sh "is_cassandra_latency_detail,"
 require_text_count_at_least scripts/k8s-smoke-test.sh 'and attrs.get("status") == "OK"' 5
 
 echo "[ci] optional protocol demo manifests are digest-pinned and wired to Makefile targets"
