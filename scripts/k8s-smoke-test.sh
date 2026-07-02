@@ -881,7 +881,6 @@ def is_amqp_detail(detail):
         not detail
         or (detail.get("matched_events") or 0) <= 0
         or (detail.get("total_latency_samples") or 0) <= 0
-        or (detail.get("avg_latency_ms") or 0) <= 0
         or not has_latency_summary(detail)
     ):
         return False
@@ -921,7 +920,6 @@ def is_nats_detail(detail):
         not detail
         or (detail.get("matched_events") or 0) <= 0
         or (detail.get("total_latency_samples") or 0) <= 0
-        or (detail.get("avg_latency_ms") or 0) <= 0
         or not has_latency_summary(detail)
     ):
         return False
@@ -961,7 +959,6 @@ def is_mongo_detail(detail):
         not detail
         or (detail.get("matched_events") or 0) <= 0
         or (detail.get("total_latency_samples") or 0) <= 0
-        or (detail.get("avg_latency_ms") or 0) <= 0
         or not has_latency_summary(detail)
     ):
         return False
