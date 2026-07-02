@@ -259,7 +259,7 @@ REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL = {
     "mysql": ("operation", "command", "table", "status"),
     "kafka": ("api", "direction", "topic", "status"),
     "amqp": ("method", "direction", "exchange", "routing_key", "status"),
-    "nats": ("direction", "subject", "reply_to", "status"),
+    "nats": ("command", "direction", "subject", "reply_to", "status"),
     "mongodb": ("command", "database", "collection", "status"),
     "cassandra": ("operation", "table", "status"),
 }

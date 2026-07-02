@@ -72,6 +72,7 @@ def detail_attributes(protocol, operation):
         }
     if protocol == "nats":
         return {
+            "command": operation,
             "direction": "producer",
             "subject": "svc.lookup",
             "reply_to": "_INBOX.nefi",
