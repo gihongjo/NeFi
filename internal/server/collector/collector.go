@@ -143,9 +143,13 @@ func (s *Service) enrichGRPCHeader(event *nefiv1.TraceEvent) {
 
 	switch name {
 	case ":path":
-		s.tracker.setGRPCHdr(key, value, event.TimestampNs)
+		path := grpcparse.SanitizePath(value)
+		if path == "" {
+			return
+		}
+		s.tracker.setGRPCHdr(key, path, event.TimestampNs)
 		event.GrpcStreamId = streamID
-		event.GrpcPath = value
+		event.GrpcPath = path
 		event.GrpcStatus = -1
 
 	case "grpc-status":

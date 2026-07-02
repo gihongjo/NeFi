@@ -290,7 +290,7 @@ func TestEnrichGRPCHeaderInvalidStatusDoesNotCloseStream(t *testing.T) {
 		Pid:         202,
 		Fd:          7,
 		TimestampNs: 2_000,
-		Payload:     []byte(":path\x00/grpcbin.GRPCBin/Empty\x00"),
+		Payload:     []byte(":path\x00/grpcbin.GRPCBin/Empty?token=secret\x00"),
 	}
 	svc.enrichGRPCHeader(req)
 	if req.GrpcPath != "/grpcbin.GRPCBin/Empty" || req.GrpcStatus != -1 || req.GrpcStreamId != 7 {
@@ -328,6 +328,38 @@ func TestEnrichGRPCHeaderInvalidStatusDoesNotCloseStream(t *testing.T) {
 	}
 	if resp.LatencyNs != 500 {
 		t.Fatalf("LatencyNs: got %d, want 500", resp.LatencyNs)
+	}
+}
+
+func TestEnrichGRPCHeaderInvalidPathIgnored(t *testing.T) {
+	svc := newService()
+
+	req := &nefiv1.TraceEvent{
+		Protocol:    14,
+		Namespace:   "nefi-demo",
+		PodName:     "grpcbin-fb6747c95-lzwmd",
+		Pid:         202,
+		Fd:          7,
+		TimestampNs: 2_000,
+		Payload:     []byte(":path\x00grpcbin.GRPCBin/Empty\x00"),
+	}
+	svc.enrichGRPCHeader(req)
+	if req.GrpcPath != "" || req.GrpcStreamId != 0 || req.GrpcStatus != 0 {
+		t.Fatalf("invalid path should not produce grpc metadata: %+v", req)
+	}
+
+	resp := &nefiv1.TraceEvent{
+		Protocol:    14,
+		Namespace:   "nefi-demo",
+		PodName:     "grpcbin-fb6747c95-lzwmd",
+		Pid:         202,
+		Fd:          7,
+		TimestampNs: 2_500,
+		Payload:     []byte("grpc-status\x000\x00"),
+	}
+	svc.enrichGRPCHeader(resp)
+	if resp.GrpcPath != "" || resp.GrpcStatus != 0 || resp.GrpcStreamId != 7 || resp.LatencyNs != 0 {
+		t.Fatalf("invalid path should not be restored on response: %+v", resp)
 	}
 }
 
