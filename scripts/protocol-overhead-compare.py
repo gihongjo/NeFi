@@ -75,6 +75,19 @@ PROTOCOL_ALIASES = {
     "cql-live": "cassandra-live",
 }
 
+SUPPORTED_PROTOCOLS = {
+    "base",
+    "sql",
+    "mysql-live",
+    "kafka",
+    "kafka-live",
+    "amqp",
+    "nats",
+    "mongo",
+    "cassandra",
+    "cassandra-live",
+}
+
 
 def nonnegative_finite_float(value: str) -> float:
     try:
@@ -101,6 +114,22 @@ def expected_protocol_text(value: str | None) -> str:
     if canonical == value:
         return repr(value)
     return f"{canonical!r} (from {value!r})"
+
+
+def add_supported_protocol_failures(
+    label: str,
+    value: str | None,
+    failures: list[str],
+    *,
+    expected: bool = False,
+) -> str | None:
+    canonical = canonical_protocol_label(value)
+    if canonical is None:
+        return None
+    if canonical not in SUPPORTED_PROTOCOLS:
+        prefix = f"{label} expected protocol" if expected else f"{label} protocol"
+        failures.append(f"{prefix}={value!r} is unsupported")
+    return canonical
 
 
 def parse_args() -> argparse.Namespace:
@@ -395,16 +424,33 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
     add_resource_sample_failures("baseline", baseline, failures)
     add_resource_sample_failures("candidate", candidate, failures)
 
-    expected_baseline_protocol = canonical_protocol_label(args.baseline_protocol)
-    expected_candidate_protocol = canonical_protocol_label(args.candidate_protocol)
+    baseline_protocol = baseline.get("protocol")
+    candidate_protocol = candidate.get("protocol")
+    if isinstance(baseline_protocol, str):
+        add_supported_protocol_failures("baseline", baseline_protocol, failures)
+    if isinstance(candidate_protocol, str):
+        add_supported_protocol_failures("candidate", candidate_protocol, failures)
 
-    if expected_baseline_protocol and baseline.get("protocol") != expected_baseline_protocol:
+    expected_baseline_protocol = add_supported_protocol_failures(
+        "baseline",
+        args.baseline_protocol,
+        failures,
+        expected=True,
+    )
+    expected_candidate_protocol = add_supported_protocol_failures(
+        "candidate",
+        args.candidate_protocol,
+        failures,
+        expected=True,
+    )
+
+    if expected_baseline_protocol and baseline_protocol != expected_baseline_protocol:
         failures.append(
-            f"baseline protocol={baseline.get('protocol')!r}, want {expected_protocol_text(args.baseline_protocol)}",
+            f"baseline protocol={baseline_protocol!r}, want {expected_protocol_text(args.baseline_protocol)}",
         )
-    if expected_candidate_protocol and candidate.get("protocol") != expected_candidate_protocol:
+    if expected_candidate_protocol and candidate_protocol != expected_candidate_protocol:
         failures.append(
-            f"candidate protocol={candidate.get('protocol')!r}, want {expected_protocol_text(args.candidate_protocol)}",
+            f"candidate protocol={candidate_protocol!r}, want {expected_protocol_text(args.candidate_protocol)}",
         )
 
     baseline_duration = duration_seconds(baseline)

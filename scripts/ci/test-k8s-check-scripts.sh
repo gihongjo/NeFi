@@ -1677,6 +1677,25 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "candidate protocol='kafka', want 'amqp'" "$tmp_dir/overhead-compare-protocol.out"
 
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol bad >"$tmp_dir/overhead-compare-unsupported-expected.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject unsupported expected candidate protocol" >&2
+  exit 1
+fi
+grep -Fq "candidate expected protocol='bad' is unsupported" "$tmp_dir/overhead-compare-unsupported-expected.out"
+
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-unknown.log" <<'PY'
+from pathlib import Path
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+dst.write_text(src.read_text(encoding="utf-8").replace('"protocol": "kafka"', '"protocol": "unknown"', 1), encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-unknown.log" >"$tmp_dir/overhead-compare-unsupported-summary.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject unsupported summary protocol" >&2
+  exit 1
+fi
+grep -Fq "candidate protocol='unknown' is unsupported" "$tmp_dir/overhead-compare-unsupported-summary.out"
+
 python3 - "$tmp_dir/overhead-base.log" "$tmp_dir/overhead-base-sql.log" <<'PY'
 from pathlib import Path
 import sys
