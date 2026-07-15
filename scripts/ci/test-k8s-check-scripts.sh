@@ -1527,6 +1527,22 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-missing-p50.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-matched-events.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('    "matched_events": 6,\n', ''),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-missing-matched-events.log" >"$tmp_dir/protocol-gate-missing-matched-events.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject latency detail without matched event evidence" >&2
+  exit 1
+fi
+grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-missing-matched-events.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-operation-count.log" <<'PY'
 import sys
 from pathlib import Path
@@ -1994,6 +2010,8 @@ require_text scripts/protocol-gate-check.py "semantic_status_code_violations"
 require_text scripts/protocol-gate-check.py "kafka_status_codes_sane"
 require_text scripts/protocol-gate-check.py "kafka_status_code_violations"
 require_text scripts/protocol-gate-check.py "event_semantic_operation_counts"
+require_text scripts/protocol-gate-check.py "sample_count"
+require_text scripts/protocol-gate-check.py "matched_events"
 require_text scripts/protocol-gate-check.py "unexpected_edges"
 require_text scripts/protocol-gate-check.py "unexpected_nodes"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"
@@ -2006,6 +2024,8 @@ require_text docs/user-guide.ko.md "NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT"
 require_text docs/troubleshooting.ko.md "demo-protocol-validate-gated PROTOCOL=mysql-live"
 require_text docs/troubleshooting.ko.md "protocol_cleanup"
 require_text docs/troubleshooting.ko.md "semantic_status_code_violations"
+require_text docs/troubleshooting.ko.md "sample_count"
+require_text docs/troubleshooting.ko.md "matched_events"
 require_text docs/troubleshooting.ko.md "evidence 포맷이 낡은"
 require_text docs/troubleshooting.ko.md "demo-latency-schema-check"
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-gate-check.py"

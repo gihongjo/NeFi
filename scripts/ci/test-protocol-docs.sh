@@ -183,6 +183,8 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
     require(doc, "agent_bpf_protocol_filter_default=true", "cleanup BPF filter evidence requirement")
     require(doc, "demo-latency-schema-check", "live latency schema preflight command")
     require(doc, "live server latency schema preflight", "live latency schema preflight policy")
+    require(doc, "sample_count", "edge latency sample count evidence requirement")
+    require(doc, "matched_events", "edge latency matched event evidence requirement")
     require(doc, "avg_latency_ms", "edge latency average evidence requirement")
     require(doc, "p50_ms", "edge latency P50 evidence requirement")
     require(doc, "p95_ms", "edge latency P95 evidence requirement")
