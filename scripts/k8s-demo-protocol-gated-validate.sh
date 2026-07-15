@@ -72,11 +72,24 @@ safe_protocol_label() {
   fi
 }
 
+validate_supported_protocol() {
+  case "$PROTOCOL" in
+    sql|postgresql|mysql|mysql-live|kafka|kafka-live|amqp|nats|mongo|mongodb|cassandra|cql|cassandra-live|cql-live)
+      return 0
+      ;;
+    *)
+      echo "unsupported PROTOCOL=${PROTOCOL}; use sql|mysql-live|kafka|kafka-live|amqp|nats|mongo|cassandra|cassandra-live" >&2
+      exit 2
+      ;;
+  esac
+}
+
 if [ -z "$PROTOCOL" ]; then
   usage
   exit 2
 fi
 safe_protocol_label "$PROTOCOL"
+validate_supported_protocol
 
 if ! bool_enabled RUN_SOAK "$RUN_SOAK"; then
   echo "RUN_SOAK must be enabled for gated validation because protocol-gate-check requires soak evidence" >&2

@@ -301,7 +301,9 @@ protocol의 후보 edge가 service/workload edge로 여러 개 생길 수 있는
 `make demo-protocol-validate PROTOCOL=<name> RUN_SOAK=0|1`로 실행한다. 운영
 승격 evidence까지 한 번에 확인할 때는
 `make demo-protocol-validate-gated PROTOCOL=<name> LOG=/tmp/nefi-<name>.log`를
-사용한다. 이 target은 validate 출력 전체를 보존하고, 성공 후
+사용한다. gated runner는 지원 protocol label을 초기에 검증해 잘못된 label로
+budget/preflight나 workload 배포를 시작하지 않는다. 이 target은 validate 출력
+전체를 보존하고, 성공 후
 `protocol-gate-check.py`로 final smoke/overhead/soak/cleanup summary를 판정한다. gated
 target은 승격 evidence용이므로 soak summary가 필수이며 `RUN_SOAK=0`은 초기에
 거부한다. 또한 agent/server CPU와 memory budget을 판정할 수 있도록 네 가지

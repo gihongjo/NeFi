@@ -904,6 +904,16 @@ require_invalid_output_mode \
   "unsupported PROTOCOL=bad" \
   env PROTOCOL=bad scripts/k8s-demo-protocol-validate.sh
 
+require_invalid_output_mode \
+  demo-protocol-gated-validate-safe-name \
+  "PROTOCOL must be a safe label" \
+  env PROTOCOL='bad/name' scripts/k8s-demo-protocol-gated-validate.sh
+
+require_invalid_output_mode \
+  demo-protocol-gated-validate-name \
+  "unsupported PROTOCOL=bad" \
+  env PROTOCOL=bad scripts/k8s-demo-protocol-gated-validate.sh
+
 echo "[ci] demo protocol toggle preflight catches manifest drift"
 fake_kubectl="$tmp_dir/fake-kubectl"
 cat >"$fake_kubectl" <<'SH'
