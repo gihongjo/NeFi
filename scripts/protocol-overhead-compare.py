@@ -46,6 +46,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--baseline", required=True, help="Baseline overhead log or JSON summary.")
     parser.add_argument("--candidate", required=True, help="Protocol canary overhead log or JSON summary.")
+    parser.add_argument(
+        "--baseline-protocol",
+        default="base",
+        help="Expected baseline overhead protocol label. Default: base.",
+    )
     parser.add_argument("--candidate-protocol", help="Expected candidate overhead protocol label.")
     parser.add_argument(
         "--max-agent-cpu-delta-millicores",
@@ -122,6 +127,13 @@ def verdict_status(summary: dict[str, Any]) -> str:
         if isinstance(status, str):
             return status
     return ""
+
+
+def duration_seconds(summary: dict[str, Any]) -> float | None:
+    value = number(summary.get("duration_seconds"))
+    if value is None or value <= 0:
+        return None
+    return value
 
 
 def role_resource_max(summary: dict[str, Any], role: str, metric: str) -> float | None:
@@ -209,9 +221,24 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
     add_verdict_failures("baseline", baseline, failures)
     add_verdict_failures("candidate", candidate, failures)
 
+    if args.baseline_protocol and baseline.get("protocol") != args.baseline_protocol:
+        failures.append(
+            f"baseline protocol={baseline.get('protocol')!r}, want {args.baseline_protocol!r}",
+        )
     if args.candidate_protocol and candidate.get("protocol") != args.candidate_protocol:
         failures.append(
             f"candidate protocol={candidate.get('protocol')!r}, want {args.candidate_protocol!r}",
+        )
+
+    baseline_duration = duration_seconds(baseline)
+    candidate_duration = duration_seconds(candidate)
+    if baseline_duration is None:
+        failures.append("baseline duration_seconds is not positive")
+    if candidate_duration is None:
+        failures.append("candidate duration_seconds is not positive")
+    if baseline_duration is not None and candidate_duration is not None and baseline_duration != candidate_duration:
+        failures.append(
+            f"duration_seconds mismatch: baseline={baseline_duration:g}, candidate={candidate_duration:g}",
         )
 
     resources = resource_comparison(baseline, candidate)
@@ -228,8 +255,8 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
     return {
         "baseline_protocol": baseline.get("protocol"),
         "candidate_protocol": candidate.get("protocol"),
-        "baseline_duration_seconds": baseline.get("duration_seconds"),
-        "candidate_duration_seconds": candidate.get("duration_seconds"),
+        "baseline_duration_seconds": baseline_duration,
+        "candidate_duration_seconds": candidate_duration,
         "resources": resources,
         "agent_rates_per_sec": compared_values(baseline_rates, candidate_rates),
         "agent_counter_deltas": compared_values(baseline_deltas, candidate_deltas),

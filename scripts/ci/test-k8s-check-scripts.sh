@@ -1433,6 +1433,32 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "candidate protocol='kafka', want 'amqp'" "$tmp_dir/overhead-compare-protocol.out"
 
+python3 - "$tmp_dir/overhead-base.log" "$tmp_dir/overhead-base-sql.log" <<'PY'
+from pathlib import Path
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+dst.write_text(src.read_text(encoding="utf-8").replace('"protocol": "base"', '"protocol": "sql"', 1), encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base-sql.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-baseline.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject baseline protocol mismatch" >&2
+  exit 1
+fi
+grep -Fq "baseline protocol='sql', want 'base'" "$tmp_dir/overhead-compare-baseline.out"
+
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-30s.log" <<'PY'
+from pathlib import Path
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+dst.write_text(src.read_text(encoding="utf-8").replace('"duration_seconds": 60', '"duration_seconds": 30', 1), encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-30s.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-duration.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject duration mismatch" >&2
+  exit 1
+fi
+grep -Fq "duration_seconds mismatch: baseline=60, candidate=30" "$tmp_dir/overhead-compare-duration.out"
+
 if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --max-agent-cpu-delta-millicores 4 >"$tmp_dir/overhead-compare-cpu.out" 2>&1; then
   echo "[ci] expected overhead compare to reject CPU delta over budget" >&2
   exit 1
