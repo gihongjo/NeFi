@@ -675,6 +675,32 @@ class ProtocolGateCheckTest(unittest.TestCase):
         self.assertIn("overhead agent node-a delta.events_read is missing", failures)
         self.assertIn("overhead agent node-a rates.events_read_per_sec is missing", failures)
 
+    def test_overhead_requires_positive_aggregate_traffic(self):
+        spec = gate.PROTOCOLS["kafka"]
+        overhead = valid_overhead(spec)
+        delta = overhead["agents"]["by_node"]["node-a"]["delta"]
+        rates = overhead["agents"]["by_node"]["node-a"]["rates"]
+        for key in gate.POSITIVE_OVERHEAD_DELTA_KEYS:
+            delta[key] = 0
+        for key in gate.POSITIVE_OVERHEAD_RATE_KEYS:
+            rates[key] = 0
+
+        failures = gate.validate_overhead(
+            overhead,
+            spec,
+            max_drop_delta=0,
+            allow_ssl_events=False,
+            require_resource_thresholds=True,
+        )
+        self.assertIn("overhead aggregate delta.events_read is not positive", failures)
+        self.assertIn("overhead aggregate delta.events_enqueued is not positive", failures)
+        self.assertIn("overhead aggregate delta.events_sent is not positive", failures)
+        self.assertIn("overhead aggregate delta.bpf_main_events_submitted is not positive", failures)
+        self.assertIn("overhead aggregate rates.events_read_per_sec is not positive", failures)
+        self.assertIn("overhead aggregate rates.events_enqueued_per_sec is not positive", failures)
+        self.assertIn("overhead aggregate rates.events_sent_per_sec is not positive", failures)
+        self.assertIn("overhead aggregate rates.bpf_main_events_submitted_per_sec is not positive", failures)
+
     def test_overhead_requires_pass_verdict(self):
         spec = gate.PROTOCOLS["kafka"]
         overhead = valid_overhead(spec)
