@@ -211,6 +211,8 @@ coverage = {
         "truncated": ("Caps",),
         "malformed": ("TestParseNonHTTP",),
         "redaction": ("StripsQuery", "query"),
+        "request-sensitive-data": ("TestParseRequestIgnoresSensitiveHeadersAndBody",),
+        "response-sensitive-data": ("TestParseResponseIgnoresSensitiveHeadersAndBody",),
     },
     "http2parse": {
         "normal": ("TestParse_GRPCRequest",),

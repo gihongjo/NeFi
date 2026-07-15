@@ -4,7 +4,7 @@
 //   - 요청: method, path, content-type
 //   - 응답: status_code, content-type
 //
-// 보안: Authorization, Cookie, Set-Cookie 헤더는 [REDACTED]로 마스킹한다.
+// 보안: Authorization, Cookie, Set-Cookie 같은 민감 헤더와 body는 Result에 넣지 않는다.
 package httpparse
 
 import (

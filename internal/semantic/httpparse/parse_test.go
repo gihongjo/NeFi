@@ -118,3 +118,53 @@ func TestParsePostRequest(t *testing.T) {
 		t.Errorf("path: got %q, want /api/login", r.Path)
 	}
 }
+
+func TestParseRequestIgnoresSensitiveHeadersAndBody(t *testing.T) {
+	payload := []byte(
+		"POST /api/login?token=query-secret HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"Content-Type: application/json\r\n" +
+			"Authorization: Bearer secret-token\r\n" +
+			"Cookie: session=secret-cookie\r\n" +
+			"Content-Length: 40\r\n" +
+			"\r\n" +
+			"{\"password\":\"secret-body\",\"otp\":\"123456\"}",
+	)
+	r := httpparse.Parse(payload)
+	if r == nil {
+		t.Fatal("expected non-nil result")
+	}
+	if r.Path != "/api/login" || r.Method != "POST" || r.ContentType != "application/json" {
+		t.Fatalf("result = %+v", r)
+	}
+	metadata := strings.ToLower(r.Method + " " + r.Path + " " + r.ContentType)
+	for _, forbidden := range []string{"secret", "authorization", "cookie", "password", "123456"} {
+		if strings.Contains(metadata, forbidden) {
+			t.Fatalf("metadata leaked %q: %+v", forbidden, r)
+		}
+	}
+}
+
+func TestParseResponseIgnoresSensitiveHeadersAndBody(t *testing.T) {
+	payload := []byte(
+		"HTTP/1.1 401 Unauthorized\r\n" +
+			"Content-Type: application/json; charset=utf-8\r\n" +
+			"Set-Cookie: session=secret-cookie\r\n" +
+			"Content-Length: 32\r\n" +
+			"\r\n" +
+			"{\"error\":\"secret-response-body\"}",
+	)
+	r := httpparse.Parse(payload)
+	if r == nil {
+		t.Fatal("expected non-nil result")
+	}
+	if r.StatusCode != 401 || r.ContentType != "application/json" {
+		t.Fatalf("result = %+v", r)
+	}
+	metadata := strings.ToLower(r.ContentType)
+	for _, forbidden := range []string{"secret", "cookie", "response-body"} {
+		if strings.Contains(metadata, forbidden) {
+			t.Fatalf("metadata leaked %q: %+v", forbidden, r)
+		}
+	}
+}
