@@ -2,7 +2,7 @@
 
 이 문서는 nefi가 현재 HTTP/gRPC/DNS/Redis/TCP 중심 topology에서 Pixie 수준의 protocol coverage로 확장하기 위해 필요한 기반 기능, protocol별 구현 항목, server/API/UI 시각화 변경, 검증 기준을 정리한다.
 
-기준 protocol 목록은 Pixie의 공식 지원 목록을 참고한다: HTTP, HTTP2/gRPC, DNS, Redis, MySQL, PostgreSQL, Kafka, AMQP, NATS, MongoDB, Cassandra. 참고 문서: [Pixie Data Sources](https://docs.px.dev/about-pixie/data-sources/). 2026-07-15 확인 기준으로 Pixie는 HTTP2를 Golang gRPC 중심으로 설명하고, Golang gRPC와 NATS 추적에는 debug information 조건을 둔다. nefi는 이 목록을 coverage 기준으로 삼되, Pixie의 full-body tracing parity가 아니라 metadata-only semantic topology parity를 목표로 한다.
+기준 protocol 목록은 Pixie의 공식 지원 목록을 참고한다: HTTP, HTTP2/gRPC, DNS, Redis, MySQL, PostgreSQL, Kafka, AMQP, NATS, MongoDB, Cassandra. 참고 문서: [Pixie Data Sources](https://docs.px.dev/about-pixie/data-sources/). 2026-07-16 확인 기준으로 Pixie는 HTTP2를 Golang gRPC 중심으로 설명하고, Golang gRPC와 NATS 추적에는 debug information 조건을 둔다. nefi는 이 목록을 coverage 기준으로 삼되, Pixie의 full-body tracing parity가 아니라 metadata-only semantic topology parity를 목표로 한다.
 
 이 문서는 2026-06-18의 최초 protocol expansion gap 분석에서 시작했고,
 2026-06-30 선택형 protocol canary 재검증 결과를 반영한다. 로드맵 최초
@@ -17,6 +17,14 @@ SQL/Kafka/AMQP/NATS/MongoDB/Cassandra의 기본 off canary pipeline까지 진행
 “Pixie-like coverage를 metadata-only 정책으로 어떤 순서로 검증하고 운영
 승격할 것인가”를 의미한다.
 
+## 현재 상태 요약
+
+- 로드맵 최초 기준에서는 topology 제품 protocol을 `http`, `grpc`, `tcp` 3개로 보았고, BPF protocol enum에만 MySQL, CQL, PgSQL, DNS, Redis, NATS, Mongo, Kafka, AMQP 번호가 준비된 상태였다.
+- 현재 코드 기준으로는 HTTP/gRPC/TCP에 더해 DNS와 Redis가 기본 semantic path에 포함됐고, SQL/Kafka/AMQP/NATS/MongoDB/Cassandra는 기본 off canary pipeline까지 구현됐다.
+- agent 기본 main tracepoint filter는 HTTP, HTTP2, DNS, Redis만 켠다. SQL, Kafka, AMQP, NATS, MongoDB, Cassandra는 protocol별 flag가 켜진 canary agent에서만 BPF mask와 user-space filter에 포함한다.
+- 정책은 metadata-only다. raw payload, query 원문, message body, key/value, document body, CQL 원문은 agent 밖으로 보내지 않는다.
+- 이 문서는 protocol 확장 설계와 검증 기준만 정의한다. 문서 변경 단계에서는 공개 API, proto, Kubernetes manifest, 런타임 동작을 바꾸지 않는다.
+
 ## 기본 방향
 
 nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic topology다.
@@ -28,7 +36,7 @@ nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic t
 - 새 protocol은 canary에서 명시 flag로 켜고, drop/reserve failure와 CPU/memory 기준을 통과한 뒤 기본 활성화 여부를 결정한다.
 - TLS 위 protocol parsing은 plaintext protocol parser와 redaction 정책이 먼저 안정화된 뒤 별도 단계로 검토한다.
 
-## 현재 상태
+## 상세 상태
 
 현재 `/api/v1/topology`의 기본 활성 protocol label은 다섯 가지다. SQL, Kafka, AMQP, NATS, MongoDB, Cassandra semantic은 구현되어 있지만 각각의 opt-in flag가 켜진 agent에서만 추가된다.
 
