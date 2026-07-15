@@ -90,7 +90,7 @@ wanted = {
     "method_has_status_count",
 }
 nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
-found = {node.name for node in nodes}
+found = {node.name for node in nodes if isinstance(node, ast.FunctionDef)}
 missing = wanted - found
 if missing:
     raise SystemExit(f"missing helper function(s): {sorted(missing)}")
@@ -214,12 +214,27 @@ start = text.index("<<'PY'\n") + len("<<'PY'\n")
 end = text.index("\nPY\n", start)
 tree = ast.parse(text[start:end], filename="scripts/k8s-smoke-test.sh:embedded-python")
 wanted = {
+    "contains_forbidden_fragment",
+    "semantic_attributes_clean",
+    "latency_detail_attributes_clean",
     "method_has_status_count",
     "has_latency_summary",
     "is_cassandra_latency_detail",
 }
-nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
-found = {node.name for node in nodes}
+wanted_constants = {
+    "FORBIDDEN_PAYLOAD_FRAGMENTS",
+    "FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS",
+    "FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS",
+    "SEMANTIC_ATTRIBUTE_ALLOWLIST",
+    "MAX_SEMANTIC_FIELD_VALUE_LEN",
+}
+nodes = []
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id in wanted_constants for target in node.targets):
+        nodes.append(node)
+    if isinstance(node, ast.FunctionDef) and node.name in wanted:
+        nodes.append(node)
+found = {node.name for node in nodes if isinstance(node, ast.FunctionDef)}
 missing = wanted - found
 if missing:
     raise SystemExit(f"missing helper function(s): {sorted(missing)}")
@@ -297,6 +312,9 @@ start = text.index("<<'PY'\n") + len("<<'PY'\n")
 end = text.index("\nPY\n", start)
 tree = ast.parse(text[start:end], filename="scripts/k8s-smoke-test.sh:embedded-python")
 wanted = {
+    "contains_forbidden_fragment",
+    "semantic_attributes_clean",
+    "latency_detail_attributes_clean",
     "method_has_status_count",
     "has_latency_summary",
     "is_sql_latency_detail",
@@ -308,8 +326,20 @@ wanted = {
     "is_cassandra_latency_detail",
     "summarize_latency_detail",
 }
-nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
-found = {node.name for node in nodes}
+wanted_constants = {
+    "FORBIDDEN_PAYLOAD_FRAGMENTS",
+    "FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS",
+    "FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS",
+    "SEMANTIC_ATTRIBUTE_ALLOWLIST",
+    "MAX_SEMANTIC_FIELD_VALUE_LEN",
+}
+nodes = []
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id in wanted_constants for target in node.targets):
+        nodes.append(node)
+    if isinstance(node, ast.FunctionDef) and node.name in wanted:
+        nodes.append(node)
+found = {node.name for node in nodes if isinstance(node, ast.FunctionDef)}
 missing = wanted - found
 if missing:
     raise SystemExit(f"missing helper function(s): {sorted(missing)}")
@@ -428,6 +458,10 @@ amqp_missing_method = copy.deepcopy(amqp_valid)
 amqp_missing_method["methods"][0]["attributes"].pop("method")
 if namespace["is_amqp_detail"](amqp_missing_method):
     raise SystemExit("AMQP detail without method attribute should fail")
+amqp_extra_channel = copy.deepcopy(amqp_valid)
+amqp_extra_channel["methods"][0]["attributes"]["channel"] = "1"
+if namespace["is_amqp_detail"](amqp_extra_channel):
+    raise SystemExit("AMQP detail with non-allowlisted channel attribute should fail")
 
 nats_valid = detail([
     {
@@ -583,6 +617,7 @@ require_text scripts/k8s-smoke-test.sh "events_semantic_attributes_clean"
 require_text scripts/k8s-smoke-test.sh "events_semantic_fields_clean"
 require_text scripts/k8s-smoke-test.sh "events_path_fields_clean"
 require_text scripts/k8s-smoke-test.sh "contains_forbidden_fragment"
+require_text scripts/k8s-smoke-test.sh "latency_detail_attributes_clean"
 require_text scripts/k8s-smoke-test.sh "SEMANTIC_ATTRIBUTE_ALLOWLIST"
 require_text scripts/k8s-smoke-test.sh "MAX_SEMANTIC_FIELD_VALUE_LEN"
 require_text scripts/k8s-smoke-test.sh "websocket_payload_clean"
