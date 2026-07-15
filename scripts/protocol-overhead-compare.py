@@ -67,6 +67,14 @@ RESOURCE_METRICS = (
     ("server_memory_mib", "server", "memory_mib"),
 )
 
+PROTOCOL_ALIASES = {
+    "postgresql": "sql",
+    "mysql": "sql",
+    "mongodb": "mongo",
+    "cql": "cassandra",
+    "cql-live": "cassandra-live",
+}
+
 
 def nonnegative_finite_float(value: str) -> float:
     try:
@@ -80,6 +88,19 @@ def nonnegative_finite_float(value: str) -> float:
             f"must be a non-negative finite number, got {value!r}",
         )
     return parsed
+
+
+def canonical_protocol_label(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return PROTOCOL_ALIASES.get(value, value)
+
+
+def expected_protocol_text(value: str | None) -> str:
+    canonical = canonical_protocol_label(value)
+    if canonical == value:
+        return repr(value)
+    return f"{canonical!r} (from {value!r})"
 
 
 def parse_args() -> argparse.Namespace:
@@ -374,13 +395,16 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
     add_resource_sample_failures("baseline", baseline, failures)
     add_resource_sample_failures("candidate", candidate, failures)
 
-    if args.baseline_protocol and baseline.get("protocol") != args.baseline_protocol:
+    expected_baseline_protocol = canonical_protocol_label(args.baseline_protocol)
+    expected_candidate_protocol = canonical_protocol_label(args.candidate_protocol)
+
+    if expected_baseline_protocol and baseline.get("protocol") != expected_baseline_protocol:
         failures.append(
-            f"baseline protocol={baseline.get('protocol')!r}, want {args.baseline_protocol!r}",
+            f"baseline protocol={baseline.get('protocol')!r}, want {expected_protocol_text(args.baseline_protocol)}",
         )
-    if args.candidate_protocol and candidate.get("protocol") != args.candidate_protocol:
+    if expected_candidate_protocol and candidate.get("protocol") != expected_candidate_protocol:
         failures.append(
-            f"candidate protocol={candidate.get('protocol')!r}, want {args.candidate_protocol!r}",
+            f"candidate protocol={candidate.get('protocol')!r}, want {expected_protocol_text(args.candidate_protocol)}",
         )
 
     baseline_duration = duration_seconds(baseline)

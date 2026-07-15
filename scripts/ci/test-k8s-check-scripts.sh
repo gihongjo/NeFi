@@ -1534,6 +1534,37 @@ grep -Fq '"telemetry_dropped"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"max_drop_delta"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"hub_client_drops"' "$tmp_dir/overhead-compare-pass.out"
 
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-sql.log" "$tmp_dir/overhead-mongo.log" "$tmp_dir/overhead-cassandra.log" "$tmp_dir/overhead-cassandra-live.log" <<'PY'
+from pathlib import Path
+import sys
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+for protocol, dst in (
+    ("sql", sys.argv[2]),
+    ("mongo", sys.argv[3]),
+    ("cassandra", sys.argv[4]),
+    ("cassandra-live", sys.argv[5]),
+):
+    Path(dst).write_text(src.replace('"protocol": "kafka"', f'"protocol": "{protocol}"', 1), encoding="utf-8")
+PY
+for alias_case in \
+  "postgresql:$tmp_dir/overhead-sql.log:sql" \
+  "mysql:$tmp_dir/overhead-sql.log:sql" \
+  "mongodb:$tmp_dir/overhead-mongo.log:mongo" \
+  "cql:$tmp_dir/overhead-cassandra.log:cassandra" \
+  "cql-live:$tmp_dir/overhead-cassandra-live.log:cassandra-live"; do
+  alias="${alias_case%%:*}"
+  rest="${alias_case#*:}"
+  candidate_log="${rest%%:*}"
+  canonical="${rest#*:}"
+  python3 scripts/protocol-overhead-compare.py \
+    --baseline "$tmp_dir/overhead-base.log" \
+    --candidate "$candidate_log" \
+    --candidate-protocol "$alias" >"$tmp_dir/overhead-compare-alias-${alias}.out"
+  grep -Fq "[overhead-compare] PASS" "$tmp_dir/overhead-compare-alias-${alias}.out"
+  grep -Fq "\"candidate_protocol\": \"$canonical\"" "$tmp_dir/overhead-compare-alias-${alias}.out"
+done
+
 python3 - "$tmp_dir/overhead-base.log" "$tmp_dir/overhead-base-empty-traffic.log" <<'PY'
 from pathlib import Path
 import sys
