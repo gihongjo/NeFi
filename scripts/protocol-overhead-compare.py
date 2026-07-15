@@ -281,6 +281,43 @@ def add_summary_schema_failures(label: str, summary: dict[str, Any], failures: l
             failures.append(f"{label} server_delta.{key}={server_delta.get(key)}, want >= 0")
 
 
+def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: list[str]) -> None:
+    resources = summary.get("resources")
+    if not isinstance(resources, dict):
+        failures.append(f"{label} resources is missing")
+        return
+
+    after = resources.get("after")
+    if not isinstance(after, dict) or after.get("available") is not True:
+        failures.append(f"{label} resources.after is unavailable")
+        return
+
+    pods = after.get("pods")
+    if not isinstance(pods, dict) or not pods:
+        failures.append(f"{label} resources.after.pods is empty")
+        return
+
+    seen_roles: set[str] = set()
+    for pod_name, pod in pods.items():
+        if not isinstance(pod, dict):
+            failures.append(f"{label} resources.after.pods.{pod_name} is not an object")
+            continue
+        role = pod.get("role")
+        if role not in ("agent", "server"):
+            continue
+        seen_roles.add(role)
+        for metric in ("cpu_millicores", "memory_mib"):
+            value = number(pod.get(metric))
+            if value is None:
+                failures.append(f"{label} resources.after.pods.{pod_name}.{metric} is missing or not numeric")
+            elif value < 0:
+                failures.append(f"{label} resources.after.pods.{pod_name}.{metric}={pod.get(metric)}, want >= 0")
+
+    for role in ("agent", "server"):
+        if role not in seen_roles:
+            failures.append(f"{label} resources.after.pods has no {role} sample")
+
+
 def check_resource_threshold(
     resources: dict[str, dict[str, float | None]],
     key: str,
@@ -317,6 +354,8 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
     add_verdict_failures("candidate", candidate, failures)
     add_summary_schema_failures("baseline", baseline, failures)
     add_summary_schema_failures("candidate", candidate, failures)
+    add_resource_sample_failures("baseline", baseline, failures)
+    add_resource_sample_failures("candidate", candidate, failures)
 
     if args.baseline_protocol and baseline.get("protocol") != args.baseline_protocol:
         failures.append(

@@ -1583,6 +1583,56 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "max_drop_delta mismatch: baseline=0, candidate=1" "$tmp_dir/overhead-compare-drop-threshold.out"
 
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-no-resources.log" <<'PY'
+from pathlib import Path
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+old = '''  "resources": {
+    "after": {
+      "available": true,
+      "pods": {
+        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89},
+        "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}
+      }
+    },
+    "failures": [],
+    "thresholds": {}
+  }'''
+new = '''  "resources": {
+    "after": {"available": false},
+    "failures": [],
+    "thresholds": {}
+  }'''
+text = src.read_text(encoding="utf-8")
+if old not in text:
+    raise SystemExit("candidate resource fixture block not found")
+dst.write_text(text.replace(old, new, 1), encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-no-resources.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-no-resources.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject candidate without resource samples" >&2
+  exit 1
+fi
+grep -Fq "candidate resources.after is unavailable" "$tmp_dir/overhead-compare-no-resources.out"
+
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-no-server-resource.log" <<'PY'
+from pathlib import Path
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+old = '        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89},\n        "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}'
+new = '        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89}'
+text = src.read_text(encoding="utf-8")
+if old not in text:
+    raise SystemExit("candidate server resource fixture block not found")
+dst.write_text(text.replace(old, new, 1), encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-no-server-resource.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-no-server-resource.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject candidate without server resource sample" >&2
+  exit 1
+fi
+grep -Fq "candidate resources.after.pods has no server sample" "$tmp_dir/overhead-compare-no-server-resource.out"
+
 if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --max-agent-cpu-delta-millicores 4 >"$tmp_dir/overhead-compare-cpu.out" 2>&1; then
   echo "[ci] expected overhead compare to reject CPU delta over budget" >&2
   exit 1

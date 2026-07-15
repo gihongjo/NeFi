@@ -430,6 +430,11 @@ baseline 또는 candidate의 `events_read`, `events_enqueued`, `events_sent`,
 `candidate server_delta.store_subscriber_drops is missing or not numeric` 같은
 실패는 overhead 차이가 0이라는 뜻이 아니라 오래된/incomplete evidence를 비교한
 것이므로 두 로그를 같은 image/tag 기준으로 다시 캡처한다.
+`candidate resources.after is unavailable` 또는
+`candidate resources.after.pods has no server sample`이 나오면 resource delta
+threshold를 생략했더라도 비교 가능한 CPU/memory evidence가 부족한 상태다.
+metrics-server 또는 resource snapshot 수집 경로를 복구한 뒤 baseline과 canary를
+같은 조건으로 다시 캡처한다.
 
 ```bash
 make protocol-overhead-compare \
