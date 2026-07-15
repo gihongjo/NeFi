@@ -261,7 +261,7 @@ REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL = {
     "amqp": ("method", "direction", "exchange", "routing_key", "status"),
     "nats": ("command", "direction", "subject", "reply_to", "status"),
     "mongodb": ("command", "database", "collection", "status"),
-    "cassandra": ("operation", "table", "status"),
+    "cassandra": ("operation", "keyspace", "table", "status"),
 }
 
 

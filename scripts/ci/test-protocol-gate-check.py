@@ -407,6 +407,16 @@ class ProtocolGateCheckTest(unittest.TestCase):
                             gate.validate_smoke(smoke, spec),
                         )
 
+    def test_cassandra_keyspace_attribute_is_required(self):
+        spec = gate.PROTOCOLS["cassandra"]
+        smoke = valid_smoke(spec)
+        smoke["cassandra_latency"]["methods"][0]["attributes"].pop("keyspace")
+
+        self.assertIn(
+            "smoke cassandra_latency.methods[] lacks cassandra required operation/status/attributes evidence",
+            gate.validate_smoke(smoke, spec),
+        )
+
     def test_operation_counts_are_required(self):
         for protocol, spec in sorted(gate.PROTOCOLS.items()):
             first_protocol, first_operations = spec.required_operations[0]
@@ -465,7 +475,7 @@ class ProtocolGateCheckTest(unittest.TestCase):
         cassandra = gate.PROTOCOLS["cassandra"]
         self.assertEqual(
             gate.detail_evidence_summary(valid_smoke(cassandra), cassandra),
-            "cassandra:INSERT[operation,table,status] latency(avg:1,p50:1,p95:1,p99:1)",
+            "cassandra:INSERT[operation,keyspace,table,status] latency(avg:1,p50:1,p95:1,p99:1)",
         )
 
     def test_resource_thresholds_reject_missing_bool_and_negative_values(self):
