@@ -233,6 +233,20 @@ AGENT_RATE_KEYS = (
     "bpf_ssl_events_submitted_per_sec",
 )
 
+POSITIVE_OVERHEAD_DELTA_KEYS = (
+    "events_read",
+    "events_enqueued",
+    "events_sent",
+    "bpf_main_events_submitted",
+)
+
+POSITIVE_OVERHEAD_RATE_KEYS = (
+    "events_read_per_sec",
+    "events_enqueued_per_sec",
+    "events_sent_per_sec",
+    "bpf_main_events_submitted_per_sec",
+)
+
 DROP_DELTA_KEYS = (
     "events_dropped",
     "conn_hints_dropped",
@@ -417,6 +431,33 @@ def count_for(mapping: Any, key: str) -> int:
         return int(value)
     except (TypeError, ValueError):
         return 0
+
+
+def numeric_for(mapping: Any, key: str) -> float:
+    if not isinstance(mapping, dict):
+        return 0.0
+    value = mapping.get(key) or 0
+    if isinstance(value, bool):
+        return 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def summed_agent_section_values(by_node: Any, section: str, keys: tuple[str, ...]) -> dict[str, float]:
+    totals = {key: 0.0 for key in keys}
+    if not isinstance(by_node, dict):
+        return totals
+    for detail in by_node.values():
+        if not isinstance(detail, dict):
+            continue
+        values = detail.get(section)
+        if not isinstance(values, dict):
+            continue
+        for key in keys:
+            totals[key] += numeric_for(values, key)
+    return totals
 
 
 def positive_window_seconds(value: Any) -> bool:
@@ -777,6 +818,15 @@ def validate_overhead(
         for key in AGENT_RATE_KEYS:
             if key not in rates:
                 failures.append(f"overhead agent {node} rates.{key} is missing")
+
+    delta_totals = summed_agent_section_values(by_node, "delta", POSITIVE_OVERHEAD_DELTA_KEYS)
+    for key, total in delta_totals.items():
+        if total <= 0:
+            failures.append(f"overhead aggregate delta.{key} is not positive")
+    rate_totals = summed_agent_section_values(by_node, "rates", POSITIVE_OVERHEAD_RATE_KEYS)
+    for key, total in rate_totals.items():
+        if total <= 0:
+            failures.append(f"overhead aggregate rates.{key} is not positive")
 
     server_delta = overhead.get("server_delta") or {}
     for key in SERVER_DROP_KEYS:

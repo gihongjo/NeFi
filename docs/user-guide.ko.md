@@ -235,6 +235,9 @@ overhead summary는 agent별 `events_filtered`, `events_sent`,
 `bpf_main_events_submitted` 같은 `delta`와 `*_per_sec` `rates` telemetry를
 포함해야 하며, soak summary는 `duration_seconds`와 `smoke.enabled=true`, 대상
 protocol expectation을 포함해야 한다.
+또한 overhead 구간이 실제 traffic을 관측했다는 증거로 agent 전체 합산
+`events_read`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted`와
+대응 `*_per_sec` rate가 모두 양수여야 한다.
 overhead summary의 `verdict.status=pass`, `primary_cause`, `action`도 승격
 evidence의 일부다. 이 필드가 없으면 drop이 없다는 뜻이 아니라 오래된
 overhead evidence 포맷이므로 같은 image/tag에서 다시 캡처한다.

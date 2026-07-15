@@ -1718,6 +1718,32 @@ fi
 grep -Fq "overhead agent node-a delta.events_read is missing" "$tmp_dir/protocol-gate-missing-overhead-telemetry.out"
 grep -Fq "overhead agent node-a rates.events_read_per_sec is missing" "$tmp_dir/protocol-gate-missing-overhead-telemetry.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-empty-overhead-traffic.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+for before, after in (
+    ('          "events_read": 100,', '          "events_read": 0,'),
+    ('          "events_enqueued": 90,', '          "events_enqueued": 0,'),
+    ('          "events_sent": 90,', '          "events_sent": 0,'),
+    ('          "bpf_main_events_submitted": 100,', '          "bpf_main_events_submitted": 0,'),
+    ('          "events_read_per_sec": 1.667,', '          "events_read_per_sec": 0,'),
+    ('          "events_enqueued_per_sec": 1.5,', '          "events_enqueued_per_sec": 0,'),
+    ('          "events_sent_per_sec": 1.5,', '          "events_sent_per_sec": 0,'),
+    ('          "bpf_main_events_submitted_per_sec": 1.667,', '          "bpf_main_events_submitted_per_sec": 0,'),
+):
+    src = src.replace(before, after)
+Path(sys.argv[2]).write_text(src, encoding="utf-8")
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-empty-overhead-traffic.log" >"$tmp_dir/protocol-gate-empty-overhead-traffic.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject overhead summary without positive traffic evidence" >&2
+  exit 1
+fi
+grep -Fq "overhead aggregate delta.events_read is not positive" "$tmp_dir/protocol-gate-empty-overhead-traffic.out"
+grep -Fq "overhead aggregate delta.events_enqueued is not positive" "$tmp_dir/protocol-gate-empty-overhead-traffic.out"
+grep -Fq "overhead aggregate rates.events_sent_per_sec is not positive" "$tmp_dir/protocol-gate-empty-overhead-traffic.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-status-count.log" <<'PY'
 import sys
 from pathlib import Path
@@ -2233,9 +2259,11 @@ def protocol_log(protocol_name):
         "resources": {"failures": [], "thresholds": thresholds},
     }
     overhead["agents"]["by_node"]["node-a"]["delta"]["events_read"] = 100
+    overhead["agents"]["by_node"]["node-a"]["delta"]["events_enqueued"] = 90
     overhead["agents"]["by_node"]["node-a"]["delta"]["events_sent"] = 90
     overhead["agents"]["by_node"]["node-a"]["delta"]["bpf_main_events_submitted"] = 100
     overhead["agents"]["by_node"]["node-a"]["rates"]["events_read_per_sec"] = 1.667
+    overhead["agents"]["by_node"]["node-a"]["rates"]["events_enqueued_per_sec"] = 1.5
     overhead["agents"]["by_node"]["node-a"]["rates"]["events_sent_per_sec"] = 1.5
     overhead["agents"]["by_node"]["node-a"]["rates"]["bpf_main_events_submitted_per_sec"] = 1.667
     soak = {

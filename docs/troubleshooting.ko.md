@@ -392,11 +392,16 @@ Kafka 검증은 `kafka_status_code_violations=[]`를 통과해야 한다. 오래
 재판정하다가 이 실패가 나오면 parser 문제가 아니라 evidence 포맷이 낡은
 것이므로 같은 image/tag에서 gated 검증 로그를 다시 캡처한다.
 overhead summary는 agent별 `delta`와 `rates` telemetry schema도 포함해야 한다.
-`events_read`, `events_filtered`, `events_sent`, `bpf_main_events_submitted` 또는
+`events_read`, `events_filtered`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted` 또는
 각 `*_per_sec` rate field가 빠졌다는 실패는 drop이 없다는 뜻이 아니라 현재
 overhead evidence schema가 부족하다는 뜻이다. 같은 image/tag에서
 `NEFI_OVERHEAD_OUTPUT=summary`와 `NEFI_SOAK_OVERHEAD_OUTPUT=summary`를 켠 gated
 검증 로그를 다시 캡처한다.
+`overhead aggregate delta.* is not positive` 또는
+`overhead aggregate rates.* is not positive`가 나오면 schema는 최신이지만 overhead
+측정 구간에 실제 event/read/enqueue/send/BPF submit 흐름이 없었다는 뜻이다.
+traffic generator, protocol flag, canary workload 상태를 확인한 뒤 같은 image/tag에서
+다시 캡처한다.
 overhead summary의 `verdict.status=pass`, `primary_cause`, `action`이 없으면
 원인 분리 evidence가 부족한 stale log다. `verdict.status=fail`이면
 `primary_cause`와 `action`을 먼저 보고 BPF ring buffer, agent sender,
