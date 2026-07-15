@@ -170,16 +170,37 @@ assert.ok(
   'protocol-gate-check default BPF protocol filter drifted from Go registry',
 );
 
-const gateAllowlistMatch = fileText['scripts/protocol-gate-check.py'].match(/ALLOWED_DETAIL_ATTRIBUTES_BY_PROTOCOL = \{([\s\S]*?)\n\}/);
-assert.ok(gateAllowlistMatch, 'protocol gate checker missing ALLOWED_DETAIL_ATTRIBUTES_BY_PROTOCOL');
-const gateAttributeKeys = {};
-for (const line of gateAllowlistMatch[1].split('\n')) {
-  const match = line.match(/^\s*"([^"]+)":\s*\(([^)]*)\),?\s*$/);
-  if (!match) continue;
-  gateAttributeKeys[match[1]] = [...match[2].matchAll(/"([^"]+)"/g)].map(([, key]) => key);
+function parsePythonTupleStringMap(text, constantName) {
+  const mapMatch = text.match(new RegExp(`${constantName} = \\{([\\s\\S]*?)\\n\\}`));
+  assert.ok(mapMatch, `protocol gate checker missing ${constantName}`);
+  const parsed = {};
+  for (const line of mapMatch[1].split('\n')) {
+    const match = line.match(/^\s*"([^"]+)":\s*\(([^)]*)\),?\s*$/);
+    if (!match) continue;
+    parsed[match[1]] = [...match[2].matchAll(/"([^"]+)"/g)].map(([, key]) => key);
+  }
+  return parsed;
 }
+
+const gateText = fileText['scripts/protocol-gate-check.py'];
+const gateAttributeKeys = parsePythonTupleStringMap(gateText, 'ALLOWED_DETAIL_ATTRIBUTES_BY_PROTOCOL');
 for (const [protocol, keys] of Object.entries(gateAttributeKeys)) {
   assert.deepEqual(keys, goRegistry.attribute_keys?.[protocol], `protocol gate attribute allowlist drifted for ${protocol}`);
+}
+
+const gateRequiredAttributeKeys = parsePythonTupleStringMap(gateText, 'REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL');
+assert.deepEqual(
+  Object.keys(gateRequiredAttributeKeys).sort(),
+  Object.keys(gateAttributeKeys).sort(),
+  'protocol gate required attribute protocol set drifted from allowlist protocol set',
+);
+for (const [protocol, keys] of Object.entries(gateRequiredAttributeKeys)) {
+  const allowed = new Set(gateAttributeKeys[protocol] || []);
+  const registry = new Set(goRegistry.attribute_keys?.[protocol] || []);
+  for (const key of keys) {
+    assert.ok(allowed.has(key), `protocol gate required attribute ${protocol}.${key} is missing from gate allowlist`);
+    assert.ok(registry.has(key), `protocol gate required attribute ${protocol}.${key} is missing from Go registry`);
+  }
 }
 
 for (const group of goEnableGroups) {

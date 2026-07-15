@@ -233,6 +233,7 @@ require("makefile", "scripts/ci/test-protocol-gate-check.sh", "protocol gate che
 require("makefile", "ci-k8s-check-scripts:", "Kubernetes helper CI target")
 require("roadmap", "make ci-protocol-gate-check", "protocol gate checker roadmap command")
 require("roadmap", "make ci-k8s-check-scripts", "Kubernetes helper roadmap command")
+require("roadmap", "gate checker required attribute drift", "gate required attribute drift coverage")
 require("roadmap", "p50_ms", "edge latency P50 field")
 require("matrix", "p50_ms", "edge latency P50 field")
 require("user_guide", "NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT", "latency schema preflight escape hatch")
