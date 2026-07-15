@@ -337,6 +337,16 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
         failures.append(
             f"duration_seconds mismatch: baseline={baseline_duration:g}, candidate={candidate_duration:g}",
         )
+    baseline_max_drop_delta = required_mapping_number(baseline, "max_drop_delta")
+    candidate_max_drop_delta = required_mapping_number(candidate, "max_drop_delta")
+    if (
+        baseline_max_drop_delta is not None
+        and candidate_max_drop_delta is not None
+        and baseline_max_drop_delta != candidate_max_drop_delta
+    ):
+        failures.append(
+            f"max_drop_delta mismatch: baseline={baseline_max_drop_delta:g}, candidate={candidate_max_drop_delta:g}",
+        )
 
     resources = resource_comparison(baseline, candidate)
     check_resource_threshold(resources, "agent_cpu_millicores", args.max_agent_cpu_delta_millicores, failures)
@@ -357,8 +367,8 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
         "baseline_duration_seconds": baseline_duration,
         "candidate_duration_seconds": candidate_duration,
         "max_drop_delta": compared_values(
-            {"max_drop_delta": number(baseline.get("max_drop_delta")) or 0.0},
-            {"max_drop_delta": number(candidate.get("max_drop_delta")) or 0.0},
+            {"max_drop_delta": baseline_max_drop_delta or 0.0},
+            {"max_drop_delta": candidate_max_drop_delta or 0.0},
         ),
         "resources": resources,
         "agent_rates_per_sec": compared_values(baseline_rates, candidate_rates),

@@ -1570,6 +1570,19 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "duration_seconds mismatch: baseline=60, candidate=30" "$tmp_dir/overhead-compare-duration.out"
 
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-drop-threshold.log" <<'PY'
+from pathlib import Path
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+dst.write_text(src.read_text(encoding="utf-8").replace('"max_drop_delta": 0', '"max_drop_delta": 1', 1), encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-drop-threshold.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-drop-threshold.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject drop threshold mismatch" >&2
+  exit 1
+fi
+grep -Fq "max_drop_delta mismatch: baseline=0, candidate=1" "$tmp_dir/overhead-compare-drop-threshold.out"
+
 if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --max-agent-cpu-delta-millicores 4 >"$tmp_dir/overhead-compare-cpu.out" 2>&1; then
   echo "[ci] expected overhead compare to reject CPU delta over budget" >&2
   exit 1
