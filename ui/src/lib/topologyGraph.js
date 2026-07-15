@@ -1,4 +1,9 @@
-import { protocolGraphLabel, protocolLabelStyle, protocolSelectionMatches } from './protocols.js';
+import {
+  protocolGraphLabel,
+  protocolLabelStyle,
+  protocolSelectionAllowsSemanticLatency,
+  protocolSelectionMatches,
+} from './protocols.js';
 
 export function edgeObservedBy(edge) {
   return edge?.observed_by || ((edge?.total || 0) === 0 ? 'conn_hint' : 'metrics');
@@ -62,6 +67,24 @@ export function edgeMetricState(edge) {
 export function edgeHasMetricDetails(edge) {
   return edgeMetricState(edge) === 'semantic_metric' &&
     (!!edge?.has_semantic_metrics || (edge?.total || 0) > 0);
+}
+
+function normalizeSelectedProtocols(selectedProtocols) {
+  return (Array.isArray(selectedProtocols) ? selectedProtocols : [selectedProtocols])
+    .map(protocol => String(protocol || '').trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function latencyEdgeMatchesProtocolFilter(edge, selectedProtocols = []) {
+  const selected = normalizeSelectedProtocols(selectedProtocols);
+  if (selected.length === 0) return edgeHasMetricDetails(edge);
+  if (!protocolSelectionMatches(edgeProtocols(edge), selected)) return false;
+  if (edgeHasMetricDetails(edge)) return true;
+  return edgeMetricState(edge) === 'tcp_only' && selected.includes('tcp');
+}
+
+export function latencyEdgeCanFetchDetail(edge, selectedProtocols = []) {
+  return edgeHasMetricDetails(edge) && protocolSelectionAllowsSemanticLatency(selectedProtocols);
 }
 
 export function edgePanelDisplay(edge) {

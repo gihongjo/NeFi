@@ -5,6 +5,8 @@ import {
   edgeMethodCountText,
   edgePanelDisplay,
   edgeTooltipDisplay,
+  latencyEdgeCanFetchDetail,
+  latencyEdgeMatchesProtocolFilter,
 } from '../ui/src/lib/topologyGraph.js';
 import {
   SEMANTIC_ATTRIBUTE_VALUE_LIMIT,
@@ -179,6 +181,21 @@ assert.equal(backendTooltip.showCounts, false);
 assert.equal(backendTooltip.showTCPHintCount, false);
 assert.equal(backendTooltip.showMetricAbsent, true);
 assert.equal(backendTooltip.showMethodTruncation, false);
+const httpTcpEdge = edge(all, 'nefi-demo/client->nefi-demo/server');
+const tcpOnlyEdge = edge(all, 'nefi-demo/client->10.0.0.15');
+const serviceBackendEdge = edge(all, 'service/nefi-demo/server->nefi-demo/server');
+assert.equal(latencyEdgeMatchesProtocolFilter(httpTcpEdge, []), true);
+assert.equal(latencyEdgeMatchesProtocolFilter(tcpOnlyEdge, []), false);
+assert.equal(latencyEdgeMatchesProtocolFilter(serviceBackendEdge, []), false);
+assert.equal(latencyEdgeMatchesProtocolFilter(httpTcpEdge, ['http']), true);
+assert.equal(latencyEdgeMatchesProtocolFilter(httpTcpEdge, ['tcp']), true);
+assert.equal(latencyEdgeMatchesProtocolFilter(tcpOnlyEdge, ['tcp']), true);
+assert.equal(latencyEdgeMatchesProtocolFilter(serviceBackendEdge, ['tcp']), false);
+assert.equal(latencyEdgeCanFetchDetail(httpTcpEdge, []), true);
+assert.equal(latencyEdgeCanFetchDetail(httpTcpEdge, ['http']), true);
+assert.equal(latencyEdgeCanFetchDetail(httpTcpEdge, ['http', 'tcp']), true);
+assert.equal(latencyEdgeCanFetchDetail(httpTcpEdge, ['tcp']), false);
+assert.equal(latencyEdgeCanFetchDetail(tcpOnlyEdge, ['tcp']), false);
 const clientNode = all.elements.find(el => el.data.id === 'nefi-demo/client' && !el.data.source)?.data;
 assert.equal(clientNode?.workload_kind, 'Deployment');
 
@@ -255,6 +272,8 @@ assert.equal(edge(futureProtocolGraph, 'nefi-demo/client->kube-system/coredns').
 assert.equal(edge(futureProtocolGraph, 'nefi-demo/client->kube-system/coredns').label_bg, '#0f766e');
 assert.equal(edge(futureProtocolGraph, 'nefi-demo/db-client->nefi-demo/postgres').label, 'SQL');
 assert.equal(edge(futureProtocolGraph, 'nefi-demo/db-client->nefi-demo/postgres').label_bg, '#6d28d9');
+assert.equal(latencyEdgeMatchesProtocolFilter(edge(futureProtocolGraph, 'nefi-demo/db-client->nefi-demo/postgres'), ['tcp', 'postgresql']), true);
+assert.equal(latencyEdgeCanFetchDetail(edge(futureProtocolGraph, 'nefi-demo/db-client->nefi-demo/postgres'), ['tcp', 'postgresql']), true);
 
 const protocolCases = [
   ['http', 'HTTP', '#15803d'],
