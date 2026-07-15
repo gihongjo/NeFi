@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -418,7 +419,7 @@ def has_resource_thresholds(value: Any) -> bool:
             parsed = float(raw)
         except (TypeError, ValueError):
             return False
-        if parsed < 0:
+        if not math.isfinite(parsed) or parsed < 0:
             return False
     return True
 
@@ -474,9 +475,10 @@ def required_numeric_value(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
     try:
-        return float(value)
+        parsed = float(value)
     except (TypeError, ValueError):
         return None
+    return parsed if math.isfinite(parsed) else None
 
 
 def required_int_value(value: Any) -> int | None:

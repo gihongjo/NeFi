@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -140,11 +141,13 @@ def number(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, float)):
-        return float(value)
+        parsed = float(value)
+        return parsed if math.isfinite(parsed) else None
     try:
-        return float(str(value))
+        parsed = float(str(value))
     except ValueError:
         return None
+    return parsed if math.isfinite(parsed) else None
 
 
 def required_mapping_number(mapping: Any, key: str) -> float | None:

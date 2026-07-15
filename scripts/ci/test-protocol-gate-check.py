@@ -681,6 +681,14 @@ class ProtocolGateCheckTest(unittest.TestCase):
         negative["server_cpu_millicores"] = -1
         self.assertFalse(gate.has_resource_thresholds(negative))
 
+        nonfinite = dict(RESOURCE_THRESHOLDS)
+        nonfinite["agent_memory_mib"] = "NaN"
+        self.assertFalse(gate.has_resource_thresholds(nonfinite))
+
+        infinite = dict(RESOURCE_THRESHOLDS)
+        infinite["agent_memory_mib"] = "Infinity"
+        self.assertFalse(gate.has_resource_thresholds(infinite))
+
     def test_overhead_requires_resource_samples_for_gated_evidence(self):
         spec = gate.PROTOCOLS["kafka"]
 
@@ -820,7 +828,9 @@ class ProtocolGateCheckTest(unittest.TestCase):
         rates = overhead["agents"]["by_node"]["node-a"]["rates"]
         delta["events_read"] = True
         delta["events_dropped"] = False
+        delta["events_enqueued"] = float("nan")
         rates["events_read_per_sec"] = True
+        rates["events_enqueued_per_sec"] = "Infinity"
 
         failures = gate.validate_overhead(
             overhead,
@@ -831,7 +841,9 @@ class ProtocolGateCheckTest(unittest.TestCase):
         )
         self.assertIn("overhead agent node-a delta.events_read is not numeric", failures)
         self.assertIn("overhead agent node-a delta.events_dropped is not numeric", failures)
+        self.assertIn("overhead agent node-a delta.events_enqueued is not numeric", failures)
         self.assertIn("overhead agent node-a rates.events_read_per_sec is not numeric", failures)
+        self.assertIn("overhead agent node-a rates.events_enqueued_per_sec is not numeric", failures)
 
     def test_overhead_requires_positive_duration(self):
         spec = gate.PROTOCOLS["kafka"]

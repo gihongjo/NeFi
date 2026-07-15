@@ -1538,6 +1538,24 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "candidate server_delta.store_subscriber_drops is missing or not numeric" "$tmp_dir/overhead-compare-missing-candidate-server-delta.out"
 
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-nonfinite.log" <<'PY'
+from pathlib import Path
+import sys
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('          "events_read": 100,', '          "events_read": NaN,', 1)
+    .replace('          "events_read_per_sec": 1.667,', '          "events_read_per_sec": "Infinity",', 1),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-nonfinite.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-nonfinite.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject non-finite numeric evidence" >&2
+  exit 1
+fi
+grep -Fq "candidate agent node-a delta.events_read is missing or not numeric" "$tmp_dir/overhead-compare-nonfinite.out"
+grep -Fq "candidate agent node-a rates.events_read_per_sec is missing or not numeric" "$tmp_dir/overhead-compare-nonfinite.out"
+
 if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol amqp >"$tmp_dir/overhead-compare-protocol.out" 2>&1; then
   echo "[ci] expected overhead compare to reject candidate protocol mismatch" >&2
   exit 1
