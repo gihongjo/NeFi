@@ -534,6 +534,13 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     "smoke topology_window_sec is missing or out of range",
                     gate.validate_smoke(smoke, spec),
                 )
+            with self.subTest(protocol=protocol, field="window_fractional"):
+                smoke = valid_smoke(spec)
+                smoke["edge_latency_window_sec"] = 120.5
+                self.assertIn(
+                    "smoke edge_latency_window_sec is missing or out of range",
+                    gate.validate_smoke(smoke, spec),
+                )
 
     def test_latency_detail_status_counts_are_required(self):
         def remove_detail(smoke, detail_key, _detail_protocol):
@@ -646,6 +653,10 @@ class ProtocolGateCheckTest(unittest.TestCase):
             (
                 "scanned_events_exceeds_scan_limit",
                 lambda detail: detail.update({"scanned_events": 2, "scan_limit": 1}),
+            ),
+            (
+                "method_count_exceeds_method_limit",
+                lambda detail: detail.update({"method_summary_count": 9, "method_summary_limit": 8}),
             ),
             ("method_count_below_returned_methods", lambda detail: detail.update({"method_summary_count": 0})),
             ("method_limit_below_returned_methods", lambda detail: detail.update({"method_summary_limit": 0})),

@@ -553,11 +553,8 @@ def positive_window_seconds(value: Any) -> bool:
 
 
 def window_seconds_value(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
+    parsed = required_int_value(value)
+    if parsed is None:
         return None
     if not 1 <= parsed <= 300:
         return None
@@ -619,6 +616,8 @@ def latency_detail_has_summary_evidence(detail: Any) -> bool:
     if counts["matched_events"] > counts["scanned_events"]:
         return False
     if counts["scanned_events"] > counts["scan_limit"]:
+        return False
+    if counts["method_summary_count"] > counts["method_summary_limit"]:
         return False
     if len(methods) > counts["method_summary_count"] or len(methods) > counts["method_summary_limit"]:
         return False
