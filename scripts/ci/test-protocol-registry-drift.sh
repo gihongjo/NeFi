@@ -170,6 +170,18 @@ assert.ok(
   'protocol-gate-check default BPF protocol filter drifted from Go registry',
 );
 
+const gateAllowlistMatch = fileText['scripts/protocol-gate-check.py'].match(/ALLOWED_DETAIL_ATTRIBUTES_BY_PROTOCOL = \{([\s\S]*?)\n\}/);
+assert.ok(gateAllowlistMatch, 'protocol gate checker missing ALLOWED_DETAIL_ATTRIBUTES_BY_PROTOCOL');
+const gateAttributeKeys = {};
+for (const line of gateAllowlistMatch[1].split('\n')) {
+  const match = line.match(/^\s*"([^"]+)":\s*\(([^)]*)\),?\s*$/);
+  if (!match) continue;
+  gateAttributeKeys[match[1]] = [...match[2].matchAll(/"([^"]+)"/g)].map(([, key]) => key);
+}
+for (const [protocol, keys] of Object.entries(gateAttributeKeys)) {
+  assert.deepEqual(keys, goRegistry.attribute_keys?.[protocol], `protocol gate attribute allowlist drifted for ${protocol}`);
+}
+
 for (const group of goEnableGroups) {
   const envGroup = group.toUpperCase();
   const configKey = `enable_${group}_semantic`;
