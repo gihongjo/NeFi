@@ -670,10 +670,16 @@ def latency_detail_has_summary_evidence(detail: Any) -> bool:
         return False
     if len(methods) > counts["method_summary_count"] or len(methods) > counts["method_summary_limit"]:
         return False
+    latency_metrics: dict[str, float] = {}
     for key in ("avg_latency_ms", "p50_ms", "p95_ms", "p99_ms"):
         parsed = required_numeric_for(detail, key)
         if parsed is None or parsed <= 0:
             return False
+        latency_metrics[key] = parsed
+    if latency_metrics["p50_ms"] > latency_metrics["p95_ms"]:
+        return False
+    if latency_metrics["p95_ms"] > latency_metrics["p99_ms"]:
+        return False
     return True
 
 

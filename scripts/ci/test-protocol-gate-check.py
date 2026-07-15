@@ -713,6 +713,21 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     gate.validate_smoke(smoke, spec),
                 )
 
+    def test_latency_detail_percentiles_must_be_monotonic(self):
+        spec = gate.PROTOCOLS["kafka"]
+        cases = (
+            ("p50_exceeds_p95", {"p50_ms": 6.0, "p95_ms": 5.0, "p99_ms": 7.0}),
+            ("p95_exceeds_p99", {"p50_ms": 3.0, "p95_ms": 8.0, "p99_ms": 7.0}),
+        )
+        for name, values in cases:
+            smoke = valid_smoke(spec)
+            smoke["kafka_latency"].update(values)
+            with self.subTest(case=name):
+                self.assertIn(
+                    "smoke kafka_latency lacks edge latency summary evidence",
+                    gate.validate_smoke(smoke, spec),
+                )
+
     def test_cassandra_keyspace_attribute_is_required(self):
         spec = gate.PROTOCOLS["cassandra"]
         smoke = valid_smoke(spec)

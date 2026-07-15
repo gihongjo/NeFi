@@ -284,8 +284,9 @@ smoke summary의 `unexpected_edges`와
 `window_sec`, `sample_count`, `sample_limit`, `total_latency_samples`,
 `matched_events`, `scanned_events`, `scan_limit`, `method_summary_count`,
 `method_summary_limit`, edge-level `avg_latency_ms`, `p50_ms`, `p95_ms`, `p99_ms`가
-양수여야 하고, `samples_truncated`, `scan_limited`, `method_summaries_truncated`는
-bool 값으로 존재해야 한다.
+양수여야 하며 `p50_ms <= p95_ms <= p99_ms` 순서를 만족해야 한다.
+`samples_truncated`, `scan_limited`, `method_summaries_truncated`는 bool 값으로
+존재해야 한다.
 대상 protocol의 `methods[].status_counts`에 성공 status code `0` count가 있어야
 하며, `methods[].attributes`에는 protocol-specific metadata가 있어야 한다.
 `methods[].attributes`에는 protocol allowlist 밖의 raw성 key가 없어야 하며,

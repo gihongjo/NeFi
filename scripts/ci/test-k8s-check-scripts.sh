@@ -2602,6 +2602,22 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-missing-p50.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-nonmonotonic-percentiles.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('    "p50_ms": 3.0,\n    "p95_ms": 5.0,\n', '    "p50_ms": 6.0,\n    "p95_ms": 5.0,\n'),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-nonmonotonic-percentiles.log" >"$tmp_dir/protocol-gate-nonmonotonic-percentiles.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject non-monotonic latency percentiles" >&2
+  exit 1
+fi
+grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-nonmonotonic-percentiles.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-total-samples.log" <<'PY'
 import sys
 from pathlib import Path
