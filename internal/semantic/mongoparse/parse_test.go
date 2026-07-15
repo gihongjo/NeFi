@@ -52,6 +52,25 @@ func opMsgFrame(command string, collection string, trailingSecret string) []byte
 	return mongoHeader(opMsg, 1, 0, body)
 }
 
+func opMsgDocumentSequence(identifier string, docs ...[]byte) []byte {
+	section := make([]byte, 4)
+	section = append(section, []byte(identifier)...)
+	section = append(section, 0)
+	for _, doc := range docs {
+		section = append(section, doc...)
+	}
+	binary.LittleEndian.PutUint32(section[0:4], uint32(len(section)))
+	return append([]byte{opMsgSectionSeq}, section...)
+}
+
+func opMsgFrameWithSequenceBeforeBody(command string, collection string, trailingSecret string) []byte {
+	body := make([]byte, 4)
+	body = append(body, opMsgDocumentSequence("documents", bsonStringCommand("ignored", "secret-doc", "", "secret-token"))...)
+	body = append(body, opMsgSectionBody)
+	body = append(body, bsonStringCommand(command, collection, "nefi", trailingSecret)...)
+	return mongoHeader(opMsg, 11, 0, body)
+}
+
 func bsonStatusDocument(okValue int32, code int32, trailingSecret string) []byte {
 	body := make([]byte, 4)
 	body = append(body, bsonTypeInt32)
@@ -84,6 +103,14 @@ func opMsgResponseFrame(requestID int32, responseTo int32, okValue int32, code i
 	return mongoHeader(opMsg, requestID, responseTo, body)
 }
 
+func opMsgResponseFrameWithSequenceBeforeBody(requestID int32, responseTo int32, okValue int32, code int32, trailingSecret string) []byte {
+	body := make([]byte, 4)
+	body = append(body, opMsgDocumentSequence("documents", bsonStringCommand("ignored", "secret-response-doc", "", "secret-token"))...)
+	body = append(body, opMsgSectionBody)
+	body = append(body, bsonStatusDocument(okValue, code, trailingSecret)...)
+	return mongoHeader(opMsg, requestID, responseTo, body)
+}
+
 func TestParseOPMsgCommand(t *testing.T) {
 	msg := Parse(opMsgFrame("find", "orders", "secret-token"))
 	if msg == nil {
@@ -103,6 +130,26 @@ func TestParseOPMsgCommand(t *testing.T) {
 	attrs := Attributes(msg)
 	if attrs["database"] != "nefi" || attrs["collection"] != "orders" {
 		t.Fatalf("attributes = %+v", attrs)
+	}
+}
+
+func TestParseOPMsgSkipsDocumentSequenceBeforeBody(t *testing.T) {
+	msg := Parse(opMsgFrameWithSequenceBeforeBody("find", "orders", "secret-command"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != "FIND" || msg.Resource != "collection:orders" ||
+		msg.Command != "FIND" || msg.Database != "nefi" || msg.Collection != "orders" {
+		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	for _, forbidden := range []string{"secret-doc", "secret-token", "secret-command"} {
+		if strings.Contains(msg.Resource, forbidden) ||
+			strings.Contains(msg.Command, forbidden) ||
+			strings.Contains(msg.Collection, forbidden) ||
+			strings.Contains(attrs["collection"], forbidden) {
+			t.Fatalf("document sequence leaked %q: msg=%+v attrs=%+v", forbidden, msg, attrs)
+		}
 	}
 }
 
@@ -170,6 +217,25 @@ func TestParseOPMsgResponseStatusOK(t *testing.T) {
 	attrs := Attributes(msg)
 	if attrs["command"] != "RESPONSE" || attrs["status"] != statusOK {
 		t.Fatalf("attributes = %+v", attrs)
+	}
+}
+
+func TestParseOPMsgResponseSkipsDocumentSequenceBeforeBody(t *testing.T) {
+	msg := Parse(opMsgResponseFrameWithSequenceBeforeBody(8, 7, 1, 0, "secret-response"))
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if !msg.IsResponse || msg.RequestID != 8 || msg.ResponseTo != 7 ||
+		msg.Status != statusOK || msg.StatusCode != 0 || msg.Error {
+		t.Fatalf("response = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	for _, forbidden := range []string{"secret-response-doc", "secret-token", "secret-response"} {
+		if strings.Contains(msg.Resource, forbidden) ||
+			strings.Contains(msg.Status, forbidden) ||
+			strings.Contains(attrs["status"], forbidden) {
+			t.Fatalf("document sequence leaked %q: msg=%+v attrs=%+v", forbidden, msg, attrs)
+		}
 	}
 }
 
@@ -243,6 +309,13 @@ func TestParseRejectsMalformedOPMsgBody(t *testing.T) {
 	body = binary.LittleEndian.AppendUint32(body, 4) // invalid BSON document length
 	if msg := Parse(mongoHeader(opMsg, 5, 0, body)); msg != nil {
 		t.Fatalf("invalid BSON body Parse() = %+v, want nil", msg)
+	}
+
+	body = make([]byte, 4)
+	body = append(body, opMsgSectionSeq)
+	body = binary.LittleEndian.AppendUint32(body, 4) // invalid document sequence size
+	if msg := Parse(mongoHeader(opMsg, 6, 0, body)); msg != nil {
+		t.Fatalf("invalid document sequence Parse() = %+v, want nil", msg)
 	}
 }
 

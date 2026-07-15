@@ -425,6 +425,25 @@ func mongoSemanticOPMsgWithIDs(requestID int32, responseTo int32, command string
 	return mongoSemanticHeader(2013, requestID, responseTo, body)
 }
 
+func mongoSemanticOPMsgDocumentSequence(identifier string, docs ...[]byte) []byte {
+	section := make([]byte, 4)
+	section = append(section, []byte(identifier)...)
+	section = append(section, 0)
+	for _, doc := range docs {
+		section = append(section, doc...)
+	}
+	binary.LittleEndian.PutUint32(section[0:4], uint32(len(section)))
+	return append([]byte{1}, section...)
+}
+
+func mongoSemanticOPMsgWithSequenceBeforeBody(requestID int32, responseTo int32, command string, collection string, trailingSecret string) []byte {
+	body := make([]byte, 4)
+	body = append(body, mongoSemanticOPMsgDocumentSequence("documents", mongoSemanticBSONStringCommand("ignored", "secret-doc", "", "secret-token"))...)
+	body = append(body, 0)
+	body = append(body, mongoSemanticBSONStringCommand(command, collection, "nefi", trailingSecret)...)
+	return mongoSemanticHeader(2013, requestID, responseTo, body)
+}
+
 func mongoSemanticBSONStatus(okValue int32, code int32, trailingSecret string) []byte {
 	body := make([]byte, 4)
 	body = append(body, 0x10)
@@ -452,6 +471,14 @@ func mongoSemanticBSONStatus(okValue int32, code int32, trailingSecret string) [
 
 func mongoSemanticOPMsgResponse(requestID int32, responseTo int32, okValue int32, code int32, trailingSecret string) []byte {
 	body := make([]byte, 4)
+	body = append(body, 0)
+	body = append(body, mongoSemanticBSONStatus(okValue, code, trailingSecret)...)
+	return mongoSemanticHeader(2013, requestID, responseTo, body)
+}
+
+func mongoSemanticOPMsgResponseWithSequenceBeforeBody(requestID int32, responseTo int32, okValue int32, code int32, trailingSecret string) []byte {
+	body := make([]byte, 4)
+	body = append(body, mongoSemanticOPMsgDocumentSequence("documents", mongoSemanticBSONStringCommand("ignored", "secret-response-doc", "", "secret-token"))...)
 	body = append(body, 0)
 	body = append(body, mongoSemanticBSONStatus(okValue, code, trailingSecret)...)
 	return mongoSemanticHeader(2013, requestID, responseTo, body)
@@ -3269,6 +3296,60 @@ func TestSemanticEnricherMongoOPMsgResponseLatency(t *testing.T) {
 	}
 	if strings.Contains(respMD.SemanticResource, "secret-response") {
 		t.Fatalf("mongo response resource leaked document value: %q", respMD.SemanticResource)
+	}
+}
+
+func TestSemanticEnricherMongoOPMsgSkipsDocumentSequences(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mongo-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoMongo,
+		650,
+		81,
+		12_000,
+		mongoSemanticOPMsgWithSequenceBeforeBody(108, 0, "find", "orders", "secret-command"),
+	)
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
+		reqMD.SemanticOperation != "FIND" ||
+		reqMD.SemanticResource != "collection:orders" ||
+		reqMD.SemanticAttributes["database"] != "nefi" ||
+		reqMD.SemanticAttributes["collection"] != "orders" {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+	for _, forbidden := range []string{"secret-doc", "secret-token", "secret-command"} {
+		if strings.Contains(reqMD.SemanticResource, forbidden) ||
+			strings.Contains(reqMD.SemanticAttributes["collection"], forbidden) {
+			t.Fatalf("request leaked document sequence value %q: %+v", forbidden, reqMD)
+		}
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMongo,
+		650,
+		81,
+		18_500,
+		mongoSemanticOPMsgResponseWithSequenceBeforeBody(208, 108, 1, 0, "secret-response"),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolMongoDB ||
+		respMD.SemanticOperation != "FIND" ||
+		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["status"] != "OK" {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 6_500 {
+		t.Fatalf("LatencyNs = %d, want 6500", respMD.LatencyNs)
+	}
+	for _, forbidden := range []string{"secret-response-doc", "secret-token", "secret-response"} {
+		if strings.Contains(respMD.SemanticResource, forbidden) ||
+			strings.Contains(respMD.SemanticAttributes["status"], forbidden) {
+			t.Fatalf("response leaked document sequence value %q: %+v", forbidden, respMD)
+		}
 	}
 }
 

@@ -13,6 +13,7 @@ const (
 	opMsg              = 2013
 	opCompressed       = 2012
 	opMsgSectionBody   = 0
+	opMsgSectionSeq    = 1
 	maxMongoNameLen    = 96
 	statusObserved     = "OBSERVED"
 	statusOK           = "OK"
@@ -104,6 +105,13 @@ func parseOPMsg(body []byte, truncated bool) *Message {
 				return nil
 			}
 			return newMessage(cmd, db, coll, truncated || t)
+		case opMsgSectionSeq:
+			next, ok, t := skipOPMsgDocumentSequence(body, off, truncated)
+			truncated = truncated || t
+			if !ok {
+				return nil
+			}
+			off = next
 		default:
 			return nil
 		}
@@ -241,11 +249,40 @@ func opMsgResponseStatus(body []byte) (status string, statusCode int32, isError 
 		switch kind {
 		case opMsgSectionBody:
 			return bsonOKStatus(body[off:])
+		case opMsgSectionSeq:
+			next, ok, t := skipOPMsgDocumentSequence(body, off, truncated)
+			truncated = truncated || t
+			if !ok {
+				return "", 0, false, false, truncated
+			}
+			off = next
 		default:
 			return "", 0, false, false, true
 		}
 	}
 	return "", 0, false, false, false
+}
+
+func skipOPMsgDocumentSequence(body []byte, off int, truncated bool) (int, bool, bool) {
+	if off+4 > len(body) {
+		return off, false, true
+	}
+	size := int(int32(binary.LittleEndian.Uint32(body[off : off+4])))
+	if size < 5 {
+		return off, false, true
+	}
+	next := off + size
+	if next > len(body) {
+		return len(body), false, true
+	}
+	identifierEnd := off + 4
+	for identifierEnd < next && body[identifierEnd] != 0 {
+		identifierEnd++
+	}
+	if identifierEnd >= next {
+		return off, false, true
+	}
+	return next, true, truncated
 }
 
 func bsonOKStatus(doc []byte) (status string, statusCode int32, isError bool, ok bool, truncated bool) {
