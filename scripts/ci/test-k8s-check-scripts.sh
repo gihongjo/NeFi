@@ -1912,6 +1912,29 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "candidate resources.after is unavailable" "$tmp_dir/overhead-compare-no-resources.out"
 
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-agent-resource-count-mismatch.log" <<'PY'
+from pathlib import Path
+import copy
+import json
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+text = src.read_text(encoding="utf-8")
+json_start = text.index("{")
+data = json.loads(text[json_start:])
+data["agents"]["before_connected"] = 2
+data["agents"]["before_total"] = 2
+data["agents"]["after_connected"] = 2
+data["agents"]["after_total"] = 2
+data["agents"]["by_node"]["node-b"] = copy.deepcopy(data["agents"]["by_node"]["node-a"])
+dst.write_text(text[:json_start] + json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-agent-resource-count-mismatch.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-agent-resource-count-mismatch.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject candidate without full agent resource coverage" >&2
+  exit 1
+fi
+grep -Fq "candidate resources.after.pods agent sample count=1, want after_total=2" "$tmp_dir/overhead-compare-agent-resource-count-mismatch.out"
+
 python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-no-server-resource.log" <<'PY'
 from pathlib import Path
 import sys

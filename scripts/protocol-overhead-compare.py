@@ -389,6 +389,11 @@ def add_summary_schema_failures(label: str, summary: dict[str, Any], failures: l
 
 
 def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: list[str]) -> None:
+    expected_agent_count = None
+    agents = summary.get("agents")
+    if isinstance(agents, dict):
+        expected_agent_count = required_mapping_int(agents, "after_total")
+
     resources = summary.get("resources")
     if not isinstance(resources, dict):
         failures.append(f"{label} resources is missing")
@@ -405,6 +410,7 @@ def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: 
         return
 
     seen_roles: set[str] = set()
+    role_counts = {"agent": 0, "server": 0}
     for pod_name, pod in pods.items():
         if not isinstance(pod, dict):
             failures.append(f"{label} resources.after.pods.{pod_name} is not an object")
@@ -413,6 +419,7 @@ def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: 
         if role not in ("agent", "server"):
             continue
         seen_roles.add(role)
+        role_counts[role] += 1
         for metric in ("cpu_millicores", "memory_mib"):
             value = number(pod.get(metric))
             if value is None:
@@ -423,6 +430,16 @@ def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: 
     for role in ("agent", "server"):
         if role not in seen_roles:
             failures.append(f"{label} resources.after.pods has no {role} sample")
+    if (
+        expected_agent_count is not None
+        and expected_agent_count > 0
+        and "agent" in seen_roles
+        and role_counts["agent"] != expected_agent_count
+    ):
+        failures.append(
+            f"{label} resources.after.pods agent sample count={role_counts['agent']}, "
+            f"want after_total={expected_agent_count}",
+        )
 
 
 def check_resource_threshold(

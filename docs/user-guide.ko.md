@@ -258,8 +258,9 @@ candidate 모두 agent 전체 합산 `events_read`, `events_enqueued`, `events_s
 `bpf_main_events_submitted`와 대응 rate가 양수여야 하며, agent `delta`/`rates`
 전체 schema, server `hub_client_drops`, `store_subscriber_drops`가 양쪽 로그에
 모두 있어야 한다. resource delta threshold를 지정하지 않아도 baseline과
-candidate 양쪽의 `resources.after.available=true`와 agent/server pod별
-`cpu_millicores`, `memory_mib` sample은 필수다. 이 sample이 없으면 CPU/memory
+candidate 양쪽의 `resources.after.available=true`, `agents.after_total`과 일치하는
+agent pod별 `cpu_millicores`/`memory_mib` sample, server pod별
+`cpu_millicores`/`memory_mib` sample은 필수다. 이 sample이 없으면 CPU/memory
 증가가 0이라는 뜻이 아니라 resource evidence가 빠진 stale/incomplete 로그로
 보고 다시 캡처한다.
 

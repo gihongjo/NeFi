@@ -857,6 +857,27 @@ class ProtocolGateCheckTest(unittest.TestCase):
             ),
         )
 
+        missing_agent_resource = valid_overhead(spec)
+        missing_agent_resource["agents"].update({
+            "before_connected": 2,
+            "before_total": 2,
+            "after_connected": 2,
+            "after_total": 2,
+        })
+        missing_agent_resource["agents"]["by_node"]["node-b"] = copy.deepcopy(
+            missing_agent_resource["agents"]["by_node"]["node-a"],
+        )
+        self.assertIn(
+            "overhead resources.after.pods agent sample count=1, want after_total=2",
+            gate.validate_overhead(
+                missing_agent_resource,
+                spec,
+                max_drop_delta=0,
+                allow_ssl_events=False,
+                require_resource_thresholds=True,
+            ),
+        )
+
     def test_cleanup_rejects_non_default_bpf_filter_after_disable(self):
         spec = gate.PROTOCOLS["kafka-live"]
         cleanup = valid_cleanup(spec)

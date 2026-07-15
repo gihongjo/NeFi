@@ -439,7 +439,7 @@ def has_resource_thresholds(value: Any) -> bool:
     return True
 
 
-def validate_resource_samples(value: Any, prefix: str) -> list[str]:
+def validate_resource_samples(value: Any, prefix: str, expected_agent_count: int | None = None) -> list[str]:
     if not isinstance(value, dict):
         return [f"{prefix} resources is missing"]
 
@@ -453,6 +453,7 @@ def validate_resource_samples(value: Any, prefix: str) -> list[str]:
 
     failures: list[str] = []
     seen_roles: set[str] = set()
+    role_counts = {"agent": 0, "server": 0}
     for pod_name, pod in pods.items():
         if not isinstance(pod, dict):
             failures.append(f"{prefix} resources.after.pods.{pod_name} is not an object")
@@ -461,6 +462,7 @@ def validate_resource_samples(value: Any, prefix: str) -> list[str]:
         if role not in ("agent", "server"):
             continue
         seen_roles.add(role)
+        role_counts[role] += 1
         for metric in ("cpu_millicores", "memory_mib"):
             value = required_numeric_value(pod.get(metric))
             if value is None:
@@ -471,6 +473,16 @@ def validate_resource_samples(value: Any, prefix: str) -> list[str]:
     for role in ("agent", "server"):
         if role not in seen_roles:
             failures.append(f"{prefix} resources.after.pods has no {role} sample")
+    if (
+        expected_agent_count is not None
+        and expected_agent_count > 0
+        and "agent" in seen_roles
+        and role_counts["agent"] != expected_agent_count
+    ):
+        failures.append(
+            f"{prefix} resources.after.pods agent sample count={role_counts['agent']}, "
+            f"want after_total={expected_agent_count}",
+        )
     return failures
 
 
@@ -988,7 +1000,13 @@ def validate_overhead(
     if require_resource_thresholds and not has_resource_thresholds(thresholds):
         failures.append("overhead resources.thresholds missing required CPU/memory budget")
     if require_resource_thresholds:
-        failures.extend(validate_resource_samples(raw_resources, "overhead"))
+        failures.extend(
+            validate_resource_samples(
+                raw_resources,
+                "overhead",
+                expected_agent_count=agent_counts.get("after_total"),
+            ),
+        )
     if resources.get("failures"):
         failures.append(f"overhead resource failures={resources.get('failures')!r}")
 
