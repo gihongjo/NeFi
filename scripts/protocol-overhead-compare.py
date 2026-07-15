@@ -242,15 +242,6 @@ def required_mapping_string_list(mapping: Any, key: str) -> list[str] | None:
     return value
 
 
-def verdict_status(summary: dict[str, Any]) -> str:
-    verdict = summary.get("verdict")
-    if isinstance(verdict, dict):
-        status = verdict.get("status")
-        if isinstance(status, str):
-            return status
-    return ""
-
-
 def duration_seconds(summary: dict[str, Any]) -> float | None:
     value = number(summary.get("duration_seconds"))
     if value is None or value <= 0:

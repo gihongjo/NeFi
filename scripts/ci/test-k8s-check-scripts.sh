@@ -3128,6 +3128,8 @@ require_text scripts/protocol-gate-check.py "unexpected_edges"
 require_text scripts/protocol-gate-check.py "unexpected_nodes"
 require_text scripts/protocol-gate-check.py "overhead verdict.status"
 require_text scripts/k8s-overhead-check.sh "primary_cause"
+require_text scripts/k8s-overhead-check.sh '"reason":'
+require_text scripts/k8s-overhead-check.sh '"action":'
 require_text scripts/k8s-overhead-check.sh "Continue canary or promotion validation"
 require_text scripts/k8s-smoke-test.sh "total_latency_samples"
 require_text scripts/k8s-smoke-test.sh "method_summary_count"
