@@ -288,6 +288,9 @@ smoke summary의 `unexpected_edges`와
 bool 값으로 존재해야 한다.
 대상 protocol의 `methods[].status_counts`에 성공 status code `0` count가 있어야
 하며, `methods[].attributes`에는 protocol-specific metadata가 있어야 한다.
+`methods[].attributes`에는 protocol allowlist 밖의 raw성 key가 없어야 하며,
+`payload`, `body`, `query`, `document`, `headers`, `key`, `value` 같은 key가
+섞인 evidence는 metadata-only 정책 위반으로 보고 운영 승격에 사용하지 않는다.
 smoke summary의 `event_semantic_operation_counts`에는 protocol별 필수 operation
 count가 있어야 smoke가 통과한다.
 `RUN_SOAK=0`이나 resource budget env 누락은

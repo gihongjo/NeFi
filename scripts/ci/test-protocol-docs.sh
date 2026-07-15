@@ -242,6 +242,8 @@ require("matrix", "Cassandra CQL, Cassandra live가 현재 attribute evidence ga
 require("configuration", "운영 기본값은 모두 `false`", "default-off protocol policy")
 require("configuration", "Dashboard/Topology/Latency UI에서 같은 registry label과 protocol filter가 적용된다", "UI protocol filter consistency policy")
 require("configuration", "TCP-only connection hint는 빈 결과가 될 수 있다", "Dashboard TCP-only endpoint metric distinction")
+require("user_guide", "protocol allowlist 밖의 raw성 key", "unsafe latency detail attribute policy")
+require("user_guide", "metadata-only 정책 위반", "metadata-only promotion policy")
 require("troubleshooting", "protocol allowlist 밖의 raw성 key", "unsafe latency detail attribute gate troubleshooting")
 require("troubleshooting", "metadata-only allowlist를 우회", "metadata-only allowlist troubleshooting")
 
