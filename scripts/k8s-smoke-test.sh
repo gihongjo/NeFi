@@ -7,6 +7,8 @@ DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
 LOCAL_PORT="${NEFI_SMOKE_LOCAL_PORT:-18080}"
 WAIT_SECONDS="${NEFI_SMOKE_WAIT_SECONDS:-120}"
 OUTPUT="${NEFI_SMOKE_OUTPUT:-full}"
+TOPOLOGY_WINDOW_SECONDS="${NEFI_SMOKE_TOPOLOGY_WINDOW_SECONDS:-300}"
+EDGE_LATENCY_WINDOW_SECONDS="${NEFI_SMOKE_EDGE_LATENCY_WINDOW_SECONDS:-$TOPOLOGY_WINDOW_SECONDS}"
 EXPECT_SQL="${NEFI_SMOKE_EXPECT_SQL:-0}"
 EXPECT_KAFKA="${NEFI_SMOKE_EXPECT_KAFKA:-0}"
 EXPECT_AMQP="${NEFI_SMOKE_EXPECT_AMQP:-0}"
@@ -37,6 +39,18 @@ normalize_optional_bool() {
       exit 2
       ;;
   esac
+}
+
+validate_window_seconds() {
+  local name="$1"
+  local value="$2"
+  local min="$3"
+  local max="$4"
+
+  if [[ ! "$value" =~ ^[0-9]+$ ]] || (( value < min || value > max )); then
+    echo "[smoke] ${name} must be an integer between ${min} and ${max}, got: ${value}" >&2
+    exit 2
+  fi
 }
 
 case "$OUTPUT" in
@@ -128,6 +142,8 @@ esac
 
 EXPECT_POSTGRES="$(normalize_optional_bool NEFI_SMOKE_EXPECT_POSTGRES "$EXPECT_POSTGRES")"
 EXPECT_MYSQL="$(normalize_optional_bool NEFI_SMOKE_EXPECT_MYSQL "$EXPECT_MYSQL")"
+validate_window_seconds NEFI_SMOKE_TOPOLOGY_WINDOW_SECONDS "$TOPOLOGY_WINDOW_SECONDS" 1 300
+validate_window_seconds NEFI_SMOKE_EDGE_LATENCY_WINDOW_SECONDS "$EDGE_LATENCY_WINDOW_SECONDS" 1 300
 
 pf_log="${TMPDIR:-/tmp}/nefi-port-forward.$$"
 pf_pid=""
@@ -162,7 +178,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" "$EXPECT_KAFKA" "$EXPECT_AMQP" "$EXPECT_NATS" "$EXPECT_MONGO" "$EXPECT_CASSANDRA" "$EXPECT_POSTGRES" "$EXPECT_MYSQL" <<'PY'
+python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" "$EXPECT_KAFKA" "$EXPECT_AMQP" "$EXPECT_NATS" "$EXPECT_MONGO" "$EXPECT_CASSANDRA" "$EXPECT_POSTGRES" "$EXPECT_MYSQL" "$TOPOLOGY_WINDOW_SECONDS" "$EDGE_LATENCY_WINDOW_SECONDS" <<'PY'
 import base64
 import hashlib
 import json
@@ -186,6 +202,8 @@ expect_mongo = sys.argv[9] == "1"
 expect_cassandra = sys.argv[10] == "1"
 expect_postgres = (sys.argv[11] == "1") if sys.argv[11] else expect_sql
 expect_mysql = (sys.argv[12] == "1") if sys.argv[12] else expect_sql
+topology_window_seconds = int(sys.argv[13])
+edge_latency_window_seconds = int(sys.argv[14])
 mysql_src = os.environ.get("NEFI_SMOKE_MYSQL_SRC") or f"{demo_ns}/mysql-trafficgen"
 mysql_dst_contains = os.environ.get("NEFI_SMOKE_MYSQL_DST_CONTAINS") or "mysql"
 kafka_src = os.environ.get("NEFI_SMOKE_KAFKA_SRC") or f"{demo_ns}/kafka-trafficgen"
@@ -250,7 +268,7 @@ def is_grpc_edge(edge):
 
 
 def fetch_edge_latency(edge, protocol=""):
-    params = {"src": edge.get("source", ""), "dst": edge.get("target", ""), "window": 300}
+    params = {"src": edge.get("source", ""), "dst": edge.get("target", ""), "window": edge_latency_window_seconds}
     if protocol:
         params["protocol"] = protocol
     return fetch(
@@ -629,6 +647,8 @@ def summarize_smoke(last):
         "event_count": last.get("event_count", 0),
         "node_count": last.get("node_count", 0),
         "edge_count": last.get("edge_count", 0),
+        "topology_window_sec": last.get("topology_window_sec"),
+        "edge_latency_window_sec": last.get("edge_latency_window_sec"),
         "event_protocol_counts": last.get("event_protocol_counts", {}),
         "event_semantic_protocol_counts": last.get("event_semantic_protocol_counts", {}),
         "event_semantic_operation_counts": last.get("event_semantic_operation_counts", {}),
@@ -1492,7 +1512,7 @@ while time.time() < deadline:
     events_resp = fetch("/api/v1/events", {"limit": 10000, "namespace": demo_ns})
     topo_resp = fetch(
         "/api/v1/topology",
-        {"limit": 50000, "namespace": demo_ns, "window": 300},
+        {"limit": 50000, "namespace": demo_ns, "window": topology_window_seconds},
     )
     agents_error = ""
     try:
@@ -1644,6 +1664,8 @@ while time.time() < deadline:
         "event_count": len(events),
         "node_count": len(nodes),
         "edge_count": len(edges),
+        "topology_window_sec": topology_window_seconds,
+        "edge_latency_window_sec": edge_latency_window_seconds,
         "event_protocol_counts": event_protocol_counts(events),
         "event_semantic_protocol_counts": event_semantic_protocol_counts(events),
         "event_semantic_operation_counts": event_semantic_operation_counts(events),

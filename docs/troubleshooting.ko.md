@@ -259,6 +259,10 @@ Kafka에서는 `kafka_status_codes_sane=false` 또는 `kafka_status_code_violati
 `NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256`,
 `NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500`,
 `NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512`, `RUN_SOAK=1`과 함께 실행한다.
+gated 검증의 smoke topology/edge-latency window는 기본 120초다. 직전 optional
+protocol의 stale topology evidence가 반복되면
+`NEFI_PROTOCOL_GATE_SMOKE_WINDOW_SECONDS=60`으로 줄여 같은 window를 preflight, smoke,
+soak smoke에 적용한다. 값은 1~300초 범위에서만 허용한다.
 
 ```bash
 make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log

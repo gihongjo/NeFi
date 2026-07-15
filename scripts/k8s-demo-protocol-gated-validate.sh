@@ -16,6 +16,7 @@ SCHEMA_PREFLIGHT="${NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT:-1}"
 STALE_PREFLIGHT="${NEFI_PROTOCOL_GATE_STALE_PREFLIGHT:-1}"
 STALE_ATTEMPTS="${NEFI_PROTOCOL_GATE_STALE_ATTEMPTS:-12}"
 STALE_DELAY_SECONDS="${NEFI_PROTOCOL_GATE_STALE_DELAY_SECONDS:-30}"
+SMOKE_WINDOW_SECONDS="${NEFI_PROTOCOL_GATE_SMOKE_WINDOW_SECONDS:-120}"
 
 usage() {
   echo "usage: PROTOCOL=sql|mysql-live|kafka|kafka-live|amqp|nats|mongo|cassandra|cassandra-live RUN_SOAK=1 LOG=/tmp/nefi-protocol.log NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=250 NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB=256 NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES=500 NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=512 $0" >&2
@@ -89,6 +90,11 @@ validate_required_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES" "
 validate_required_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB" "$MAX_SERVER_MEMORY_MIB"
 validate_required_positive_integer "NEFI_PROTOCOL_GATE_STALE_ATTEMPTS" "$STALE_ATTEMPTS"
 validate_required_positive_integer "NEFI_PROTOCOL_GATE_STALE_DELAY_SECONDS" "$STALE_DELAY_SECONDS"
+validate_required_positive_integer "NEFI_PROTOCOL_GATE_SMOKE_WINDOW_SECONDS" "$SMOKE_WINDOW_SECONDS"
+if (( SMOKE_WINDOW_SECONDS > 300 )); then
+  echo "NEFI_PROTOCOL_GATE_SMOKE_WINDOW_SECONDS must be <= 300, got: ${SMOKE_WINDOW_SECONDS}" >&2
+  exit 2
+fi
 
 if [ -z "$LOG" ]; then
   LOG="${TMPDIR:-/tmp}/nefi-${PROTOCOL}-validate-$(date +%Y%m%d%H%M%S).log"
@@ -162,6 +168,8 @@ wait_for_optional_window_clean() {
       NEFI_NAMESPACE="$NEFI_NAMESPACE" \
       DEMO_NAMESPACE="$DEMO_NAMESPACE" \
       NEFI_SMOKE_OUTPUT=summary \
+      NEFI_SMOKE_TOPOLOGY_WINDOW_SECONDS="$SMOKE_WINDOW_SECONDS" \
+      NEFI_SMOKE_EDGE_LATENCY_WINDOW_SECONDS="$SMOKE_WINDOW_SECONDS" \
       scripts/k8s-smoke-test.sh >"$smoke_log" 2>&1
     smoke_rc="$?"
     set -e
@@ -186,7 +194,11 @@ wait_for_optional_window_clean() {
 
 echo "[demo] gated validation protocol=${PROTOCOL} run_soak=${RUN_SOAK}"
 echo "[demo] resource budget agent_cpu_m=${MAX_AGENT_CPU_MILLICORES} agent_mem_mib=${MAX_AGENT_MEMORY_MIB} server_cpu_m=${MAX_SERVER_CPU_MILLICORES} server_mem_mib=${MAX_SERVER_MEMORY_MIB}"
+echo "[demo] smoke validation window=${SMOKE_WINDOW_SECONDS}s"
 echo "[demo] capturing validation evidence to ${LOG}"
+
+export NEFI_SMOKE_TOPOLOGY_WINDOW_SECONDS="$SMOKE_WINDOW_SECONDS"
+export NEFI_SMOKE_EDGE_LATENCY_WINDOW_SECONDS="$SMOKE_WINDOW_SECONDS"
 
 if bool_enabled NEFI_PROTOCOL_GATE_STALE_PREFLIGHT "$STALE_PREFLIGHT"; then
   wait_for_optional_window_clean

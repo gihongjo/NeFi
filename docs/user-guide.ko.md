@@ -217,6 +217,10 @@ summary와 cleanup summary를 gate checker로 판정한다. 실패해도 demo wo
 semantic flag disable을 시도한다. 승격 evidence용 경로라서 soak summary, cleanup
 summary, soak smoke expectation, CPU/memory threshold가 모두 필수다. cleanup summary는
 `config_disabled=true`와 `agent_bpf_protocol_filter_default=true`를 포함해야 한다.
+gated 검증은 기본적으로 smoke topology와 edge-latency 판정 window를 120초로
+맞춘다. 이전 protocol 검증의 optional edge가 topology window에 오래 남아 stale evidence를
+만들면 `NEFI_PROTOCOL_GATE_SMOKE_WINDOW_SECONDS=60`처럼 줄이고, 더 긴 관찰이 필요하면
+최대 300초까지 늘린다.
 optional protocol을 enable하기 전에는 `make demo-latency-schema-check`와 같은
 live server latency schema preflight를 먼저 실행한다. 이 preflight는 현재 배포된
 `nefi-server`의 `/api/v1/topology/edge/latency`가 edge-level `avg_latency_ms`,
