@@ -391,7 +391,10 @@ numeric status code가 일관되지 않은 것이므로 parser/enricher 경로�
 Kafka 검증은 `kafka_status_code_violations=[]`를 통과해야 한다. 오래된 로그를
 재판정하다가 이 실패가 나오면 parser 문제가 아니라 evidence 포맷이 낡은
 것이므로 같은 image/tag에서 gated 검증 로그를 다시 캡처한다.
-overhead summary는 agent별 `delta`와 `rates` telemetry schema도 포함해야 한다.
+overhead summary는 양수 `duration_seconds`와 agent별 `delta`, `rates` telemetry
+schema도 포함해야 한다.
+`overhead duration_seconds is not positive`가 나오면 overhead summary가 잘렸거나
+오래된 evidence 포맷이므로 같은 image/tag에서 gated 검증 로그를 다시 캡처한다.
 `events_read`, `events_filtered`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted` 또는
 각 `*_per_sec` rate field가 빠졌다는 실패는 drop이 없다는 뜻이 아니라 현재
 overhead evidence schema가 부족하다는 뜻이다. 같은 image/tag에서

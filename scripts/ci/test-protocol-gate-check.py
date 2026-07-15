@@ -173,6 +173,7 @@ def valid_smoke(spec):
 def valid_overhead(spec):
     return {
         "protocol": spec.overhead_protocol,
+        "duration_seconds": 60,
         "failures": [],
         "max_drop_delta": 0,
         "verdict": {
@@ -674,6 +675,23 @@ class ProtocolGateCheckTest(unittest.TestCase):
         )
         self.assertIn("overhead agent node-a delta.events_read is missing", failures)
         self.assertIn("overhead agent node-a rates.events_read_per_sec is missing", failures)
+
+    def test_overhead_requires_positive_duration(self):
+        spec = gate.PROTOCOLS["kafka"]
+        for value in (0, -1, None, True):
+            with self.subTest(value=value):
+                overhead = valid_overhead(spec)
+                overhead["duration_seconds"] = value
+                self.assertIn(
+                    "overhead duration_seconds is not positive",
+                    gate.validate_overhead(
+                        overhead,
+                        spec,
+                        max_drop_delta=0,
+                        allow_ssl_events=False,
+                        require_resource_thresholds=True,
+                    ),
+                )
 
     def test_overhead_requires_positive_aggregate_traffic(self):
         spec = gate.PROTOCOLS["kafka"]

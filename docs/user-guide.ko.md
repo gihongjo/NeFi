@@ -231,7 +231,7 @@ live server latency schema preflight를 먼저 실행한다. 이 preflight는 �
 오래된 server image는 protocol canary workload를 띄우기 전에 거부된다.
 디버깅 중 이미 schema를 별도로 확인한 경우에만
 `NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT=0`으로 건너뛴다.
-overhead summary는 agent별 `events_filtered`, `events_sent`,
+overhead summary는 양수 `duration_seconds`와 agent별 `events_filtered`, `events_sent`,
 `bpf_main_events_submitted` 같은 `delta`와 `*_per_sec` `rates` telemetry를
 포함해야 하며, soak summary는 `duration_seconds`와 `smoke.enabled=true`, 대상
 protocol expectation을 포함해야 한다.

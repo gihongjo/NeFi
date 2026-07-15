@@ -774,6 +774,8 @@ def validate_overhead(
         failures.append(f"overhead failures={overhead.get('failures')!r}")
     if count_for(overhead, "max_drop_delta") > max_drop_delta:
         failures.append(f"overhead max_drop_delta={overhead.get('max_drop_delta')}, want <= {max_drop_delta}")
+    if numeric_for(overhead, "duration_seconds") <= 0:
+        failures.append("overhead duration_seconds is not positive")
     verdict = overhead.get("verdict")
     if not isinstance(verdict, dict):
         failures.append("overhead verdict is missing")

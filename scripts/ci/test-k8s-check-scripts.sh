@@ -1768,6 +1768,22 @@ fi
 grep -Fq "overhead agent node-a delta.events_read is missing" "$tmp_dir/protocol-gate-missing-overhead-telemetry.out"
 grep -Fq "overhead agent node-a rates.events_read_per_sec is missing" "$tmp_dir/protocol-gate-missing-overhead-telemetry.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-overhead-zero-duration.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('"duration_seconds": 60,\n  "failures": [],', '"duration_seconds": 0,\n  "failures": [],', 1),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-overhead-zero-duration.log" >"$tmp_dir/protocol-gate-overhead-zero-duration.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject overhead summary without positive duration" >&2
+  exit 1
+fi
+grep -Fq "overhead duration_seconds is not positive" "$tmp_dir/protocol-gate-overhead-zero-duration.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-empty-overhead-traffic.log" <<'PY'
 import sys
 from pathlib import Path
