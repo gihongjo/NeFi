@@ -246,6 +246,7 @@ tree = ast.parse(text[start:end], filename="scripts/k8s-smoke-test.sh:embedded-p
 wanted = {
     "method_has_status_count",
     "has_latency_summary",
+    "is_sql_latency_detail",
     "kafka_topic_matches",
     "is_kafka_latency_detail",
     "is_amqp_detail",
@@ -279,6 +280,52 @@ def detail(methods):
 
 
 status_counts = [{"status": 0, "count": 1}]
+postgres_valid = detail([
+    {
+        "protocol": "postgresql",
+        "method": "SELECT",
+        "path": "query:fingerprint",
+        "total": 1,
+        "avg_latency_ms": 1.0,
+        "attributes": {
+            "operation": "SELECT",
+            "command": "QUERY",
+            "table": "demo_items",
+            "status": "OK",
+        },
+        "status_counts": status_counts,
+    },
+])
+if not namespace["is_sql_latency_detail"](postgres_valid, "postgresql"):
+    raise SystemExit("valid PostgreSQL detail with operation/command attributes should pass")
+postgres_missing_operation = copy.deepcopy(postgres_valid)
+postgres_missing_operation["methods"][0]["attributes"].pop("operation")
+if namespace["is_sql_latency_detail"](postgres_missing_operation, "postgresql"):
+    raise SystemExit("PostgreSQL detail without operation attribute should fail")
+
+mysql_valid = detail([
+    {
+        "protocol": "mysql",
+        "method": "SELECT",
+        "path": "query:fingerprint",
+        "total": 1,
+        "avg_latency_ms": 1.0,
+        "attributes": {
+            "operation": "SELECT",
+            "command": "COM_QUERY",
+            "table": "demo_items",
+            "status": "OK",
+        },
+        "status_counts": status_counts,
+    },
+])
+if not namespace["is_sql_latency_detail"](mysql_valid, "mysql"):
+    raise SystemExit("valid MySQL detail with operation/command attributes should pass")
+mysql_missing_command = copy.deepcopy(mysql_valid)
+mysql_missing_command["methods"][0]["attributes"].pop("command")
+if namespace["is_sql_latency_detail"](mysql_missing_command, "mysql"):
+    raise SystemExit("MySQL detail without command attribute should fail")
+
 kafka_valid = detail([
     {
         "protocol": "kafka",
