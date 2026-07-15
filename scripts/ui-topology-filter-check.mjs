@@ -360,6 +360,7 @@ assert.equal(protocolStatusCountsText('kafka', [{ status: 3, count: 1 }], { stat
 assert.equal(protocolStatusCountsText('postgresql', [{ status: 1, count: 1 }], { status: '23505' }), '23505 x1');
 assert.equal(protocolStatusCountsText('grpc', [{ status: 14, count: 1 }]), 'UNAVAILABLE x1');
 assert.equal(protocolStatusCountsText('redis', [{ status: 0, count: 3 }, { status: 1, count: 1 }], { status: '(multiple)' }), 'OK x3 · ERR x1');
+assert.equal(protocolStatusCountsText('kafka', [{ status: 0, count: 1 }, { status: 3, count: 1 }], { status: '(multiple)' }), 'OK x1 · ERROR_3 x1');
 const longKafkaTopic = 'orders-'.repeat(40);
 assert.equal(
   protocolAttributesText('kafka', { api: 'PRODUCE', topic: longKafkaTopic }),
