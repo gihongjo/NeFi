@@ -221,6 +221,9 @@ gated 검증은 기본적으로 smoke topology와 edge-latency 판정 window를 
 맞춘다. 이전 protocol 검증의 optional edge가 topology window에 오래 남아 stale evidence를
 만들면 `NEFI_PROTOCOL_GATE_SMOKE_WINDOW_SECONDS=60`처럼 줄이고, 더 긴 관찰이 필요하면
 최대 300초까지 늘린다.
+smoke summary의 `topology_window_sec`와 `edge_latency_window_sec`는 해당 로그가
+어떤 window로 판정됐는지 보여야 하며, protocol-filtered latency detail의
+`window_sec`는 `edge_latency_window_sec`와 일치해야 한다.
 optional protocol을 enable하기 전에는 `make demo-latency-schema-check`와 같은
 live server latency schema preflight를 먼저 실행한다. 이 preflight는 현재 배포된
 `nefi-server`의 `/api/v1/topology/edge/latency`가 edge-level `avg_latency_ms`,
@@ -240,11 +243,11 @@ smoke summary의 `unexpected_edges`와
 `semantic_status_codes_consistent=true`와 `semantic_status_code_violations=[]`를
 통과해야 하며, Kafka 검증은 추가로 `kafka_status_codes_sane=true`와
 `kafka_status_code_violations=[]`를 요구한다. protocol별 latency detail은
-`sample_count`, `sample_limit`, `total_latency_samples`, `matched_events`,
-`scanned_events`, `scan_limit`, `method_summary_count`, `method_summary_limit`,
-edge-level `avg_latency_ms`, `p50_ms`, `p95_ms`, `p99_ms`가 양수여야 하고,
-`samples_truncated`, `scan_limited`, `method_summaries_truncated`는 bool 값으로
-존재해야 한다.
+`window_sec`, `sample_count`, `sample_limit`, `total_latency_samples`,
+`matched_events`, `scanned_events`, `scan_limit`, `method_summary_count`,
+`method_summary_limit`, edge-level `avg_latency_ms`, `p50_ms`, `p95_ms`, `p99_ms`가
+양수여야 하고, `samples_truncated`, `scan_limited`, `method_summaries_truncated`는
+bool 값으로 존재해야 한다.
 대상 protocol의 `methods[].status_counts`에 성공 status code `0` count가 있어야
 하며, `methods[].attributes`에는 protocol-specific metadata가 있어야 한다.
 smoke summary의 `event_semantic_operation_counts`에는 protocol별 필수 operation
@@ -263,10 +266,10 @@ count가 있어야 smoke가 통과한다.
 `matched_events`, `scanned_events`, `scan_limit`, `scan_limited`,
 `avg_latency_ms`, `p50_ms`, `p95_ms`, `p99_ms`, `method_summary_count`,
 `method_summary_limit`, `method_summaries_truncated`, `status_counts`, `attributes`가,
-smoke summary에는
-`event_semantic_operation_counts`가 포함돼야 한다. 필드가 빠진 오래된 로그는 현재 gate 기준을
-충족하지 않는 stale evidence로 보고, 같은 image/tag에서 gated 검증을 다시
-캡처한다.
+smoke summary에는 `topology_window_sec`, `edge_latency_window_sec`,
+`event_semantic_operation_counts`가 포함돼야 한다. 필드가 빠진 오래된 로그는
+현재 gate 기준을 충족하지 않는 stale evidence로 보고, 같은 image/tag에서
+gated 검증을 다시 캡처한다.
 
 실제 MySQL server/client 조합만 별도로 확인하려면 같은 SQL flag를 켠 뒤
 `demo-mysql-live-*` target을 사용한다. 이 target은 digest-pinned MySQL 8.x

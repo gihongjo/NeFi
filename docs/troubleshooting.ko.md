@@ -411,6 +411,9 @@ protocol-filtered latency detail의 `sample_count`, `sample_limit`,
 `method_summary_count`, `method_summary_limit`, edge-level `avg_latency_ms`,
 `p50_ms`, `p95_ms`, `p99_ms`가 없거나 양수가 아니면 latency sample 집계가
 비어 있거나 오래된 evidence 포맷을 재판정한 것이다.
+smoke summary의 `topology_window_sec`, `edge_latency_window_sec`가 없거나
+latency detail의 `window_sec`가 없거나 `edge_latency_window_sec`와 일치하지 않아도
+같은 stale evidence로 본다.
 `samples_truncated`, `scan_limited`, `method_summaries_truncated`가 bool로
 없어도 같은 stale evidence로 본다. 같은 image/tag에서 gated 검증 로그를 다시
 캡처하고, 재현되면 `/api/v1/topology/edge/latency` aggregation과 smoke summary
