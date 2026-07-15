@@ -434,7 +434,16 @@ def latency_detail_has_summary_evidence(detail: Any) -> bool:
     if not isinstance(detail, dict):
         return False
     counts: dict[str, int] = {}
-    for key in ("sample_count", "total_latency_samples", "matched_events"):
+    for key in (
+        "sample_count",
+        "sample_limit",
+        "total_latency_samples",
+        "matched_events",
+        "scanned_events",
+        "scan_limit",
+        "method_summary_count",
+        "method_summary_limit",
+    ):
         try:
             parsed = int(detail.get(key) or 0)
             if parsed <= 0:
@@ -442,7 +451,21 @@ def latency_detail_has_summary_evidence(detail: Any) -> bool:
         except (TypeError, ValueError):
             return False
         counts[key] = parsed
+    for key in ("samples_truncated", "scan_limited", "method_summaries_truncated"):
+        if not isinstance(detail.get(key), bool):
+            return False
+    methods = detail.get("methods")
+    if not isinstance(methods, list):
+        return False
+    if counts["sample_count"] > counts["sample_limit"]:
+        return False
     if counts["total_latency_samples"] < counts["sample_count"]:
+        return False
+    if counts["matched_events"] > counts["scanned_events"]:
+        return False
+    if counts["scanned_events"] > counts["scan_limit"]:
+        return False
+    if len(methods) > counts["method_summary_count"] or len(methods) > counts["method_summary_limit"]:
         return False
     for key in ("avg_latency_ms", "p50_ms", "p95_ms", "p99_ms"):
         try:

@@ -139,12 +139,20 @@ def valid_smoke(spec):
         operation = required_operations[0]
         smoke[detail_key] = {
             "sample_count": 1,
+            "sample_limit": 1000,
             "total_latency_samples": 1,
+            "samples_truncated": False,
             "matched_events": 1,
+            "scanned_events": 1,
+            "scan_limit": 5000,
+            "scan_limited": False,
             "avg_latency_ms": 1.0,
             "p50_ms": 1.0,
             "p95_ms": 1.0,
             "p99_ms": 1.0,
+            "method_summary_count": 1,
+            "method_summary_limit": 8,
+            "method_summaries_truncated": False,
             "methods": [
                 {
                     "protocol": detail_protocol,
@@ -401,12 +409,20 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 detail_key, _ = gate.LATENCY_DETAIL_BY_CHECK[latency_check]
                 for field in (
                     "sample_count",
+                    "sample_limit",
                     "total_latency_samples",
+                    "samples_truncated",
                     "matched_events",
+                    "scanned_events",
+                    "scan_limit",
+                    "scan_limited",
                     "avg_latency_ms",
                     "p50_ms",
                     "p95_ms",
                     "p99_ms",
+                    "method_summary_count",
+                    "method_summary_limit",
+                    "method_summaries_truncated",
                 ):
                     smoke = valid_smoke(spec)
                     smoke[detail_key].pop(field)
@@ -426,6 +442,31 @@ class ProtocolGateCheckTest(unittest.TestCase):
             "smoke kafka_latency lacks edge latency summary evidence",
             gate.validate_smoke(smoke, spec),
         )
+
+    def test_latency_detail_limit_metadata_must_be_consistent(self):
+        spec = gate.PROTOCOLS["kafka"]
+        cases = (
+            ("sample_count_exceeds_limit", lambda detail: detail.update({"sample_count": 2, "sample_limit": 1})),
+            (
+                "matched_events_exceeds_scanned",
+                lambda detail: detail.update({"matched_events": 2, "scanned_events": 1}),
+            ),
+            (
+                "scanned_events_exceeds_scan_limit",
+                lambda detail: detail.update({"scanned_events": 2, "scan_limit": 1}),
+            ),
+            ("method_count_below_returned_methods", lambda detail: detail.update({"method_summary_count": 0})),
+            ("method_limit_below_returned_methods", lambda detail: detail.update({"method_summary_limit": 0})),
+            ("truncation_flag_not_bool", lambda detail: detail.update({"samples_truncated": "false"})),
+        )
+        for name, mutate in cases:
+            smoke = valid_smoke(spec)
+            mutate(smoke["kafka_latency"])
+            with self.subTest(case=name):
+                self.assertIn(
+                    "smoke kafka_latency lacks edge latency summary evidence",
+                    gate.validate_smoke(smoke, spec),
+                )
 
     def test_cassandra_keyspace_attribute_is_required(self):
         spec = gate.PROTOCOLS["cassandra"]

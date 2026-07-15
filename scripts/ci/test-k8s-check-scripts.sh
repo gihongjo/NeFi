@@ -1318,12 +1318,20 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   "stale_optional_topology_edges": {},
   "kafka_latency": {
     "sample_count": 3,
+    "sample_limit": 1000,
     "total_latency_samples": 3,
+    "samples_truncated": false,
     "matched_events": 6,
+    "scanned_events": 12,
+    "scan_limit": 5000,
+    "scan_limited": false,
     "avg_latency_ms": 3.5,
     "p50_ms": 3.0,
     "p95_ms": 5.0,
     "p99_ms": 5.5,
+    "method_summary_count": 1,
+    "method_summary_limit": 8,
+    "method_summaries_truncated": false,
     "methods": [
       {
         "protocol": "kafka",
@@ -1913,12 +1921,20 @@ def protocol_log(protocol_name):
         operation = operation_for_protocol(spec, protocol)
         smoke[detail_key] = {
             "sample_count": 2,
+            "sample_limit": 1000,
             "total_latency_samples": 2,
+            "samples_truncated": False,
             "matched_events": 2,
+            "scanned_events": 2,
+            "scan_limit": 5000,
+            "scan_limited": False,
             "avg_latency_ms": 1.5,
             "p50_ms": 1.0,
             "p95_ms": 2.0,
             "p99_ms": 2.5,
+            "method_summary_count": 1,
+            "method_summary_limit": 8,
+            "method_summaries_truncated": False,
             "methods": [
                 {
                     "protocol": protocol,
@@ -2029,11 +2045,20 @@ require_text scripts/protocol-gate-check.py "kafka_status_codes_sane"
 require_text scripts/protocol-gate-check.py "kafka_status_code_violations"
 require_text scripts/protocol-gate-check.py "event_semantic_operation_counts"
 require_text scripts/protocol-gate-check.py "sample_count"
+require_text scripts/protocol-gate-check.py "sample_limit"
 require_text scripts/protocol-gate-check.py "total_latency_samples"
+require_text scripts/protocol-gate-check.py "samples_truncated"
 require_text scripts/protocol-gate-check.py "matched_events"
+require_text scripts/protocol-gate-check.py "scanned_events"
+require_text scripts/protocol-gate-check.py "scan_limit"
+require_text scripts/protocol-gate-check.py "scan_limited"
+require_text scripts/protocol-gate-check.py "method_summary_count"
+require_text scripts/protocol-gate-check.py "method_summary_limit"
+require_text scripts/protocol-gate-check.py "method_summaries_truncated"
 require_text scripts/protocol-gate-check.py "unexpected_edges"
 require_text scripts/protocol-gate-check.py "unexpected_nodes"
 require_text scripts/k8s-smoke-test.sh "total_latency_samples"
+require_text scripts/k8s-smoke-test.sh "method_summary_count"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"
 require_text docs/user-guide.ko.md "cleanup summary"
 require_text docs/user-guide.ko.md "CPU/memory threshold가 모두 필수"
@@ -2045,8 +2070,16 @@ require_text docs/troubleshooting.ko.md "demo-protocol-validate-gated PROTOCOL=m
 require_text docs/troubleshooting.ko.md "protocol_cleanup"
 require_text docs/troubleshooting.ko.md "semantic_status_code_violations"
 require_text docs/troubleshooting.ko.md "sample_count"
+require_text docs/troubleshooting.ko.md "sample_limit"
 require_text docs/troubleshooting.ko.md "total_latency_samples"
+require_text docs/troubleshooting.ko.md "samples_truncated"
 require_text docs/troubleshooting.ko.md "matched_events"
+require_text docs/troubleshooting.ko.md "scanned_events"
+require_text docs/troubleshooting.ko.md "scan_limit"
+require_text docs/troubleshooting.ko.md "scan_limited"
+require_text docs/troubleshooting.ko.md "method_summary_count"
+require_text docs/troubleshooting.ko.md "method_summary_limit"
+require_text docs/troubleshooting.ko.md "method_summaries_truncated"
 require_text docs/troubleshooting.ko.md "evidence 포맷이 낡은"
 require_text docs/troubleshooting.ko.md "demo-latency-schema-check"
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-gate-check.py"
