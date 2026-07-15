@@ -123,6 +123,9 @@ func parsePublish(channel uint16, args []byte, truncated bool) *Message {
 		return nil
 	}
 	if next >= len(args) {
+		if t {
+			return newMessage(operationPublish, channel, exchange, routingKey, true)
+		}
 		return nil
 	}
 	return newMessage(operationPublish, channel, exchange, routingKey, t)

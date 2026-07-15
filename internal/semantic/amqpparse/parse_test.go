@@ -344,3 +344,22 @@ func TestParseTruncatedFrame(t *testing.T) {
 		t.Fatal("Truncated = false, want true")
 	}
 }
+
+func TestParseTruncatedPublishKeepsRoutingMetadata(t *testing.T) {
+	payload := publishFrame("events", "tenant.order.created")
+	payload = payload[:len(payload)-2] // drop publish flags and frame-end byte.
+	msg := Parse(payload)
+	if msg == nil {
+		t.Fatal("Parse() = nil")
+	}
+	if msg.Operation != operationPublish || msg.Resource != "routing:tenant.order.created" ||
+		msg.Exchange != "events" || msg.RoutingKey != "tenant.order.created" ||
+		msg.Channel != 1 || !msg.Truncated {
+		t.Fatalf("message = %+v", msg)
+	}
+	attrs := Attributes(msg)
+	if attrs["routing_key"] != "tenant.order.created" || attrs["truncated"] != "true" {
+		t.Fatalf("attributes = %+v", attrs)
+	}
+	assertNoAMQPInternalAttributes(t, attrs)
+}
