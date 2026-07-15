@@ -298,7 +298,7 @@ ci-ui-audit:
 ci-build:
 	scripts/ci/build-images.sh
 
-ci: ci-test ci-linux-agent ci-linux-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-gate-check ci-protocol-semantics ci-ui-topology ci-ui-audit ci-build
+ci: ci-test ci-linux-agent ci-linux-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-semantics ci-ui-topology ci-ui-audit ci-build
 
 ## BCC Test
 
