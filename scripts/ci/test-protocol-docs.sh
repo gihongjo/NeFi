@@ -251,6 +251,8 @@ require("user_guide", "protocol allowlist 밖의 raw성 key", "unsafe latency de
 require("user_guide", "metadata-only 정책 위반", "metadata-only promotion policy")
 require("troubleshooting", "protocol allowlist 밖의 raw성 key", "unsafe latency detail attribute gate troubleshooting")
 require("troubleshooting", "metadata-only allowlist를 우회", "metadata-only allowlist troubleshooting")
+require("troubleshooting", "field-level", "protocol gate field-level failure troubleshooting")
+require("troubleshooting", "total_latency_samples=3 exceeds matched_events=2", "protocol gate count failure example")
 
 if errors:
     for error in errors:

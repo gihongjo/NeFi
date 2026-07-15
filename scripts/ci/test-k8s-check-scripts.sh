@@ -2615,6 +2615,7 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   exit 1
 fi
 grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-missing-p50.out"
+grep -Fq "smoke kafka_latency.p50_ms is missing or not positive" "$tmp_dir/protocol-gate-missing-p50.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-nonmonotonic-percentiles.log" <<'PY'
 import sys
@@ -2631,6 +2632,7 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   exit 1
 fi
 grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-nonmonotonic-percentiles.out"
+grep -Fq "smoke kafka_latency.p50_ms=6 exceeds p95_ms=5" "$tmp_dir/protocol-gate-nonmonotonic-percentiles.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-total-samples.log" <<'PY'
 import sys
@@ -2679,6 +2681,7 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   exit 1
 fi
 grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-total-samples-exceed-matched.out"
+grep -Fq "smoke kafka_latency.total_latency_samples=3 exceeds matched_events=2" "$tmp_dir/protocol-gate-total-samples-exceed-matched.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-operation-count.log" <<'PY'
 import sys

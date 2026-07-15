@@ -633,9 +633,11 @@ def method_has_status_count(method: Any, status_code: int) -> bool:
     return False
 
 
-def latency_detail_has_summary_evidence(detail: Any) -> bool:
+def latency_detail_summary_failures(detail: Any, detail_key: str) -> list[str]:
+    prefix = f"smoke {detail_key}"
+    failures: list[str] = []
     if not isinstance(detail, dict):
-        return False
+        return [f"{prefix} is missing or not an object"]
     counts: dict[str, int] = {}
     for key in (
         "sample_count",
@@ -650,42 +652,70 @@ def latency_detail_has_summary_evidence(detail: Any) -> bool:
     ):
         parsed = required_int_for(detail, key)
         if parsed is None or parsed <= 0:
-            return False
+            failures.append(f"{prefix}.{key} is missing or not positive")
+            continue
         counts[key] = parsed
     for key in ("samples_truncated", "scan_limited", "method_summaries_truncated"):
         if not isinstance(detail.get(key), bool):
-            return False
+            failures.append(f"{prefix}.{key} is missing or not bool")
     methods = detail.get("methods")
     if not isinstance(methods, list):
-        return False
-    if counts["sample_count"] > counts["sample_limit"]:
-        return False
-    if counts["total_latency_samples"] < counts["sample_count"]:
-        return False
-    if counts["total_latency_samples"] > counts["sample_count"] and not detail["samples_truncated"]:
-        return False
-    if counts["total_latency_samples"] > counts["matched_events"]:
-        return False
-    if counts["matched_events"] > counts["scanned_events"]:
-        return False
-    if counts["scanned_events"] > counts["scan_limit"]:
-        return False
-    if len(methods) > counts["method_summary_count"] or len(methods) > counts["method_summary_limit"]:
-        return False
-    if counts["method_summary_count"] > counts["method_summary_limit"] and not detail["method_summaries_truncated"]:
-        return False
+        failures.append(f"{prefix}.methods is missing or not an array")
+        methods = []
+    if len(counts) == 9:
+        if counts["sample_count"] > counts["sample_limit"]:
+            failures.append(
+                f"{prefix}.sample_count={counts['sample_count']} exceeds sample_limit={counts['sample_limit']}",
+            )
+        if counts["total_latency_samples"] < counts["sample_count"]:
+            failures.append(
+                f"{prefix}.total_latency_samples={counts['total_latency_samples']} below sample_count={counts['sample_count']}",
+            )
+        if counts["total_latency_samples"] > counts["sample_count"] and detail.get("samples_truncated") is not True:
+            failures.append(
+                f"{prefix}.samples_truncated={detail.get('samples_truncated')!r} with total_latency_samples={counts['total_latency_samples']} above sample_count={counts['sample_count']}",
+            )
+        if counts["total_latency_samples"] > counts["matched_events"]:
+            failures.append(
+                f"{prefix}.total_latency_samples={counts['total_latency_samples']} exceeds matched_events={counts['matched_events']}",
+            )
+        if counts["matched_events"] > counts["scanned_events"]:
+            failures.append(
+                f"{prefix}.matched_events={counts['matched_events']} exceeds scanned_events={counts['scanned_events']}",
+            )
+        if counts["scanned_events"] > counts["scan_limit"]:
+            failures.append(
+                f"{prefix}.scanned_events={counts['scanned_events']} exceeds scan_limit={counts['scan_limit']}",
+            )
+        if len(methods) > counts["method_summary_count"]:
+            failures.append(
+                f"{prefix}.methods length={len(methods)} exceeds method_summary_count={counts['method_summary_count']}",
+            )
+        if len(methods) > counts["method_summary_limit"]:
+            failures.append(
+                f"{prefix}.methods length={len(methods)} exceeds method_summary_limit={counts['method_summary_limit']}",
+            )
+        if counts["method_summary_count"] > counts["method_summary_limit"] and detail.get("method_summaries_truncated") is not True:
+            failures.append(
+                f"{prefix}.method_summaries_truncated={detail.get('method_summaries_truncated')!r} with method_summary_count={counts['method_summary_count']} above method_summary_limit={counts['method_summary_limit']}",
+            )
     latency_metrics: dict[str, float] = {}
     for key in ("avg_latency_ms", "p50_ms", "p95_ms", "p99_ms"):
         parsed = required_numeric_for(detail, key)
         if parsed is None or parsed <= 0:
-            return False
+            failures.append(f"{prefix}.{key} is missing or not positive")
+            continue
         latency_metrics[key] = parsed
-    if latency_metrics["p50_ms"] > latency_metrics["p95_ms"]:
-        return False
-    if latency_metrics["p95_ms"] > latency_metrics["p99_ms"]:
-        return False
-    return True
-
+    if len(latency_metrics) == 4:
+        if latency_metrics["p50_ms"] > latency_metrics["p95_ms"]:
+            failures.append(
+                f"{prefix}.p50_ms={format_latency_metric(latency_metrics['p50_ms'])} exceeds p95_ms={format_latency_metric(latency_metrics['p95_ms'])}",
+            )
+        if latency_metrics["p95_ms"] > latency_metrics["p99_ms"]:
+            failures.append(
+                f"{prefix}.p95_ms={format_latency_metric(latency_metrics['p95_ms'])} exceeds p99_ms={format_latency_metric(latency_metrics['p99_ms'])}",
+            )
+    return failures
 
 def format_latency_metric(value: Any) -> str:
     try:
@@ -844,7 +874,9 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
             detail_key, detail_protocol = detail_requirement
             detail = smoke.get(detail_key)
             required_operations = required_operations_for_protocol(spec, detail_protocol)
-            if not latency_detail_has_summary_evidence(detail):
+            detail_summary_failures = latency_detail_summary_failures(detail, detail_key)
+            if detail_summary_failures:
+                failures.extend(detail_summary_failures)
                 failures.append(f"smoke {detail_key} lacks edge latency summary evidence")
             edge_window = window_seconds_value(smoke.get("edge_latency_window_sec"))
             detail_window = window_seconds_value(detail.get("window_sec") if isinstance(detail, dict) else None)

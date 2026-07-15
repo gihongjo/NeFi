@@ -658,10 +658,13 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     smoke = valid_smoke(spec)
                     smoke[detail_key].pop(field)
                     with self.subTest(protocol=protocol, latency_check=latency_check, field=field):
+                        failures = gate.validate_smoke(smoke, spec)
                         self.assertIn(
                             f"smoke {detail_key} lacks edge latency summary evidence",
-                            gate.validate_smoke(smoke, spec),
+                            failures,
                         )
+                        if field == "p50_ms":
+                            self.assertIn(f"smoke {detail_key}.p50_ms is missing or not positive", failures)
 
     def test_latency_detail_window_must_match_smoke_window(self):
         spec = gate.PROTOCOLS["nats"]
@@ -716,10 +719,16 @@ class ProtocolGateCheckTest(unittest.TestCase):
             smoke = valid_smoke(spec)
             mutate(smoke["kafka_latency"])
             with self.subTest(case=name):
+                failures = gate.validate_smoke(smoke, spec)
                 self.assertIn(
                     "smoke kafka_latency lacks edge latency summary evidence",
-                    gate.validate_smoke(smoke, spec),
+                    failures,
                 )
+                if name == "total_latency_samples_exceeds_sample_without_truncated_flag":
+                    self.assertIn(
+                        "smoke kafka_latency.samples_truncated=False with total_latency_samples=2 above sample_count=1",
+                        failures,
+                    )
 
     def test_latency_detail_truncated_counts_are_valid_with_flags(self):
         spec = gate.PROTOCOLS["kafka"]
@@ -752,10 +761,15 @@ class ProtocolGateCheckTest(unittest.TestCase):
             smoke = valid_smoke(spec)
             smoke["kafka_latency"].update(values)
             with self.subTest(case=name):
+                failures = gate.validate_smoke(smoke, spec)
                 self.assertIn(
                     "smoke kafka_latency lacks edge latency summary evidence",
-                    gate.validate_smoke(smoke, spec),
+                    failures,
                 )
+                if name == "p50_exceeds_p95":
+                    self.assertIn("smoke kafka_latency.p50_ms=6 exceeds p95_ms=5", failures)
+                if name == "p95_exceeds_p99":
+                    self.assertIn("smoke kafka_latency.p95_ms=8 exceeds p99_ms=7", failures)
 
     def test_cassandra_keyspace_attribute_is_required(self):
         spec = gate.PROTOCOLS["cassandra"]

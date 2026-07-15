@@ -476,6 +476,10 @@ protocol-filtered latency detail의 `sample_count`, `sample_limit`,
 재판정한 것이다. `sample_count < total_latency_samples`인데 `samples_truncated=false`이거나
 `method_summary_count > method_summary_limit`인데 `method_summaries_truncated=false`여도
 같은 계열의 stale/invalid evidence로 본다.
+gate checker는 이 경우 `smoke <detail>.p50_ms is missing or not positive`,
+`smoke <detail>.p50_ms=6 exceeds p95_ms=5`,
+`smoke <detail>.total_latency_samples=3 exceeds matched_events=2`처럼 field-level
+원인을 함께 출력한다.
 smoke summary의 `topology_window_sec`, `edge_latency_window_sec`가 없거나
 latency detail의 `window_sec`가 없거나 `edge_latency_window_sec`와 일치하지 않아도
 같은 stale evidence로 본다.
