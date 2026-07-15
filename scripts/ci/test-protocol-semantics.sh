@@ -67,6 +67,85 @@ require_text internal/server/api/handler_test.go "TestGetEdgeLatencyIncludesExpa
 require_text internal/server/api/handler_test.go "TestGetEdgeLatencyFiltersByProtocol"
 require_text internal/server/hub/hub_test.go "TestMarshalStatsPreservesProtocolSeparatedEndpointStats"
 
+echo "[ci] agent semantic attribute coverage guards"
+python3 - <<'PY'
+from pathlib import Path
+
+text = Path("cmd/nefi-agent/semantic_enricher_test.go").read_text(encoding="utf-8")
+required = {
+    "postgresql": (
+        "TestSemanticEnricherPostgreSQLResponseLatency",
+        'respMD.SemanticAttributes["operation"] != "SELECT"',
+        'respMD.SemanticAttributes["command"] != "QUERY"',
+        'respMD.SemanticAttributes["table"] != "accounts"',
+        'respMD.SemanticAttributes["status"] != "OK"',
+    ),
+    "mysql": (
+        "TestSemanticEnricherMySQLResponseLatency",
+        'respMD.SemanticAttributes["operation"] != "SELECT"',
+        'respMD.SemanticAttributes["command"] != "COM_QUERY"',
+        'respMD.SemanticAttributes["table"] != "accounts"',
+        'respMD.SemanticAttributes["status"] != "OK"',
+    ),
+    "kafka-produce": (
+        "TestSemanticEnricherKafkaResponseLatency",
+        'respMD.SemanticAttributes["api"] != "PRODUCE"',
+        'respMD.SemanticAttributes["direction"] != "producer"',
+        'respMD.SemanticAttributes["topic"] != "orders.secret-tenant"',
+        'respMD.SemanticAttributes["status"] != "OK"',
+    ),
+    "kafka-fetch": (
+        "TestSemanticEnricherKafkaFetchResponseLatency",
+        'respMD.SemanticAttributes["api"] != "FETCH"',
+        'respMD.SemanticAttributes["direction"] != "consumer"',
+        'respMD.SemanticAttributes["topic"] != "orders.secret-tenant"',
+        'respMD.SemanticAttributes["status"] != "OK"',
+    ),
+    "amqp": (
+        "TestSemanticEnricherAMQPConfirmAckLatency",
+        'respMD.SemanticAttributes["method"] != "PUBLISH"',
+        'respMD.SemanticAttributes["direction"] != "producer"',
+        'respMD.SemanticAttributes["exchange"] != "events"',
+        'respMD.SemanticAttributes["routing_key"] != "tenant.order.created"',
+        'respMD.SemanticAttributes["status"] != "ACK"',
+    ),
+    "nats": (
+        "TestSemanticEnricherNATSRequestReplyLatency",
+        'respMD.SemanticAttributes["command"] != "REQUEST"',
+        'respMD.SemanticAttributes["direction"] != "producer"',
+        'respMD.SemanticAttributes["subject"] != "svc.lookup"',
+        'respMD.SemanticAttributes["reply_to"] != "_INBOX.reply.1"',
+        'respMD.SemanticAttributes["status"] != "OK"',
+    ),
+    "mongodb": (
+        "TestSemanticEnricherMongoOPMsgResponseLatency",
+        'respMD.SemanticAttributes["command"] != "FIND"',
+        'respMD.SemanticAttributes["database"] != "nefi"',
+        'respMD.SemanticAttributes["collection"] != "orders"',
+        'respMD.SemanticAttributes["status"] != "OK"',
+    ),
+    "cassandra": (
+        "TestSemanticEnricherCQLResponseLatency",
+        'respMD.SemanticAttributes["operation"] != "SELECT"',
+        'respMD.SemanticAttributes["keyspace"] != "nefi_demo"',
+        'respMD.SemanticAttributes["table"] != "accounts"',
+        'respMD.SemanticAttributes["status"] != "OK"',
+    ),
+}
+
+missing = []
+for protocol, markers in required.items():
+    for marker in markers:
+        if marker not in text:
+            missing.append(f"{protocol}: missing {marker!r}")
+
+if missing:
+    raise SystemExit(
+        "cmd/nefi-agent semantic enricher tests must preserve current protocol-specific attribute evidence:\n"
+        + "\n".join(missing)
+    )
+PY
+
 echo "[ci] protocol parser unit coverage guards"
 python3 - <<'PY'
 from pathlib import Path

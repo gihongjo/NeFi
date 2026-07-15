@@ -1353,8 +1353,10 @@ func TestSemanticEnricherPostgreSQLResponseLatency(t *testing.T) {
 	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
 		respMD.SemanticOperation != "SELECT" ||
 		reqMD.SemanticResource != respMD.SemanticResource ||
+		respMD.SemanticAttributes["operation"] != "SELECT" ||
 		respMD.SemanticAttributes["command"] != "QUERY" ||
 		respMD.SemanticAttributes["table"] != "accounts" ||
+		respMD.SemanticAttributes["status"] != "OK" ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
@@ -1798,7 +1800,10 @@ func TestSemanticEnricherMySQLResponseLatency(t *testing.T) {
 	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
 		respMD.SemanticOperation != "SELECT" ||
 		respMD.SemanticResource != reqMD.SemanticResource ||
+		respMD.SemanticAttributes["operation"] != "SELECT" ||
+		respMD.SemanticAttributes["command"] != "COM_QUERY" ||
 		respMD.SemanticAttributes["table"] != "accounts" ||
+		respMD.SemanticAttributes["status"] != "OK" ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
@@ -2313,7 +2318,10 @@ func TestSemanticEnricherKafkaResponseLatency(t *testing.T) {
 		respMD.SemanticOperation != "PRODUCE" ||
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticAttributes["api"] != "PRODUCE" ||
 		respMD.SemanticAttributes["direction"] != "producer" ||
+		respMD.SemanticAttributes["topic"] != "orders.secret-tenant" ||
+		respMD.SemanticAttributes["status"] != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
 	}
@@ -2438,7 +2446,10 @@ func TestSemanticEnricherKafkaFetchResponseLatency(t *testing.T) {
 		respMD.SemanticOperation != "FETCH" ||
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticAttributes["api"] != "FETCH" ||
 		respMD.SemanticAttributes["direction"] != "consumer" ||
+		respMD.SemanticAttributes["topic"] != "orders.secret-tenant" ||
+		respMD.SemanticAttributes["status"] != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
 	}
@@ -2750,7 +2761,9 @@ func TestSemanticEnricherAMQPConfirmAckLatency(t *testing.T) {
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "ACK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["method"] != "PUBLISH" ||
 		respMD.SemanticAttributes["direction"] != "producer" ||
+		respMD.SemanticAttributes["exchange"] != "events" ||
 		respMD.SemanticAttributes["status"] != "ACK" ||
 		respMD.SemanticAttributes["routing_key"] != "tenant.order.created" {
 		t.Fatalf("response metadata = %+v", respMD)
@@ -2990,7 +3003,9 @@ func TestSemanticEnricherNATSRequestReplyLatency(t *testing.T) {
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["command"] != "REQUEST" ||
 		respMD.SemanticAttributes["direction"] != "producer" ||
+		respMD.SemanticAttributes["subject"] != "svc.lookup" ||
 		respMD.SemanticAttributes["status"] != "OK" ||
 		respMD.SemanticAttributes["reply_to"] != "_INBOX.reply.1" {
 		t.Fatalf("response metadata = %+v", respMD)
@@ -3139,6 +3154,7 @@ func TestSemanticEnricherMongoOPMsgResponseLatency(t *testing.T) {
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticAttributes["command"] != "FIND" ||
 		respMD.SemanticAttributes["database"] != "nefi" ||
 		respMD.SemanticAttributes["collection"] != "orders" ||
 		respMD.SemanticAttributes["status"] != "OK" {
@@ -3371,8 +3387,10 @@ func TestSemanticEnricherCQLResponseLatency(t *testing.T) {
 		respMD.SemanticOperation != "SELECT" ||
 		respMD.SemanticResource != reqMD.SemanticResource ||
 		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticAttributes["operation"] != "SELECT" ||
 		respMD.SemanticAttributes["keyspace"] != "nefi_demo" ||
 		respMD.SemanticAttributes["table"] != "accounts" ||
+		respMD.SemanticAttributes["status"] != "OK" ||
 		respMD.SemanticResult != model.SemanticResultSuccess {
 		t.Fatalf("response metadata = %+v", respMD)
 	}
