@@ -8,6 +8,7 @@
 - 기본 배포는 HTTP/API/UI/WebSocket용 `nefi-server` Service와 gRPC collector용 `nefi-collector` Service를 분리한다. 두 Service 모두 `ClusterIP`이며 외부 공개 endpoint로 직접 노출하지 않는다.
 - 운영 기본 접근 방식은 권한 있는 운영자의 `kubectl port-forward` 또는 내부망 전용 접근이다.
 - cross-origin UI/API 배포는 `--allowed-origins`로 허용 origin을 좁힌 경우에만 사용한다.
+- 외부 노출이나 다중 운영자 접속이 예상되면 `--websocket-max-clients`로 `/ws` 장기 연결 상한을 설정하고 canary에서 먼저 검증한다.
 - 인터넷 공개 ingress는 nefi 자체 기능만으로는 허용하지 않는다. TLS, 인증, 인가, 감사 로그가 있는 외부 인증 프록시 뒤에서만 검토한다.
 - gRPC collector `9090`은 agent가 event와 telemetry를 쓰는 경로다. 운영에서는 `nefi-agent` Pod만 접근하도록 NetworkPolicy 또는 동등한 네트워크 통제를 검토한다.
 - agent는 `privileged`, `hostPID`, `hostNetwork`가 필요하므로 system/CNI namespace 제외와 gRPC uprobe opt-in 정책을 완화하지 않는다.
@@ -190,6 +191,7 @@ API/WebSocket 확인:
 - 누가 `nefi-collector:9090` collector에 연결할 수 있는가.
 - 접근 로그는 어디에 남는가.
 - 외부 노출 경로에 TLS와 인증/인가가 있는가.
+- WebSocket 장기 연결 수 상한을 둘 필요가 있는가.
 - topology metadata가 조직 내부 구조로 간주될 때 공유 범위가 적절한가.
 - path/method/status/latency가 개인정보나 tenant 정보를 포함할 가능성이 있는가.
 - `--send-payload`, `--log-payload`, TLS uprobe가 운영에서 꺼져 있는가.

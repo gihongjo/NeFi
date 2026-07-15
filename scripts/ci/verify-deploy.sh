@@ -100,6 +100,16 @@ require_positive_int() {
   fi
 }
 
+require_nonnegative_int() {
+  local value="$1"
+  local reason="$2"
+
+  if [[ ! "$value" =~ ^[0-9]+$ ]]; then
+    echo "[ci] ${reason} must be a non-negative integer, got: ${value:-<empty>}" >&2
+    return 1
+  fi
+}
+
 require_duration() {
   local value="$1"
   local reason="$2"
@@ -320,17 +330,22 @@ require_server_settings() {
   local file="$1"
   local store_capacity
   local conn_hint_ttl
+  local websocket_max_clients
 
   require_text "$file" "name: nefi-server-config" "server settings ConfigMap"
   require_text "$file" "store_capacity:" "server store capacity setting"
   require_text "$file" "conn_hint_ttl:" "server connection hint TTL setting"
+  require_text "$file" "websocket_max_clients:" "server WebSocket max clients setting"
   require_text "$file" '--capacity=$(NEFI_STORE_CAPACITY)' "server store capacity arg"
   require_text "$file" '--conn-hint-ttl=$(NEFI_CONN_HINT_TTL)' "server connection hint TTL arg"
+  require_text "$file" '--websocket-max-clients=$(NEFI_WEBSOCKET_MAX_CLIENTS)' "server WebSocket max clients arg"
 
   store_capacity="$(extract_config_value "$file" store_capacity)"
   conn_hint_ttl="$(extract_config_value "$file" conn_hint_ttl)"
+  websocket_max_clients="$(extract_config_value "$file" websocket_max_clients)"
   require_positive_int "$store_capacity" "store_capacity"
   require_duration "$conn_hint_ttl" "conn_hint_ttl"
+  require_nonnegative_int "$websocket_max_clients" "websocket_max_clients"
 }
 
 require_collector_service_split() {

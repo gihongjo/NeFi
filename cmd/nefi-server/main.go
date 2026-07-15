@@ -27,6 +27,7 @@ func main() {
 	flag.StringVar(&cfg.HTTPAddr, "http-addr", ":8080", "HTTP listen address (WebSocket /ws, API /api/...)")
 	flag.IntVar(&cfg.Capacity, "capacity", 10000, "in-memory ring buffer capacity")
 	flag.DurationVar(&cfg.ConnHintTTL, "conn-hint-ttl", 90*time.Second, "TTL for TCP connection hint topology edges")
+	flag.IntVar(&cfg.WSMaxClients, "websocket-max-clients", 0, "maximum concurrent WebSocket clients; 0 = unlimited")
 	flag.StringVar(&allowedOrigins, "allowed-origins", "", "comma-separated browser origins allowed for cross-origin API/WebSocket access; empty = same-origin only")
 	flag.Parse()
 	if err := validateServerConfig(cfg); err != nil {
@@ -40,8 +41,8 @@ func main() {
 	fmt.Println("============================================================")
 	fmt.Println("  Nefi Server — gRPC Collector + WebSocket Hub")
 	fmt.Println("============================================================")
-	fmt.Printf("[+] gRPC: %s  HTTP: %s  capacity: %d  conn_hint_ttl: %s\n",
-		cfg.GRPCAddr, cfg.HTTPAddr, cfg.Capacity, cfg.ConnHintTTL)
+	fmt.Printf("[+] gRPC: %s  HTTP: %s  capacity: %d  conn_hint_ttl: %s  websocket_max_clients: %d\n",
+		cfg.GRPCAddr, cfg.HTTPAddr, cfg.Capacity, cfg.ConnHintTTL, cfg.WSMaxClients)
 
 	srv, err := app.New(cfg)
 	if err != nil {
@@ -63,6 +64,9 @@ func validateServerConfig(cfg app.Config) error {
 	}
 	if cfg.ConnHintTTL <= 0 {
 		return fmt.Errorf("--conn-hint-ttl must be > 0")
+	}
+	if cfg.WSMaxClients < 0 {
+		return fmt.Errorf("--websocket-max-clients must be >= 0")
 	}
 	return nil
 }

@@ -69,6 +69,12 @@ mutate_render() {
     server-missing-conn-ttl-arg)
       sed '/--conn-hint-ttl=$(NEFI_CONN_HINT_TTL)/d'
       ;;
+    server-websocket-negative)
+      sed 's/websocket_max_clients: "0"/websocket_max_clients: "-1"/g'
+      ;;
+    server-missing-websocket-arg)
+      sed '/--websocket-max-clients=$(NEFI_WEBSOCKET_MAX_CLIENTS)/d'
+      ;;
     collector-missing-service)
       sed 's/name: nefi-collector/name: nefi-collector-renamed/g'
       ;;
@@ -310,6 +316,12 @@ expect_failure "server-capacity-zero" "store_capacity must be a positive integer
 
 echo "[ci] deploy verifier rejects missing server connection hint TTL arg"
 expect_failure "server-missing-conn-ttl-arg" "missing server connection hint TTL arg"
+
+echo "[ci] deploy verifier rejects invalid server WebSocket client limit"
+expect_failure "server-websocket-negative" "websocket_max_clients must be a non-negative integer"
+
+echo "[ci] deploy verifier rejects missing server WebSocket client limit arg"
+expect_failure "server-missing-websocket-arg" "missing server WebSocket max clients arg"
 
 echo "[ci] deploy verifier rejects missing collector service split"
 expect_failure "collector-missing-service" "missing nefi-collector gRPC collector service"

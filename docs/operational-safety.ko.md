@@ -112,6 +112,10 @@ server subscriber/client drop counter는 운영 metrics가 연결된 경로에�
 하고, test/embedding처럼 metrics가 없는 경로에서는 drop 발생 시에도 panic이
 나지 않아야 한다. 이 조건은 `go test ./internal/server/hub
 ./internal/server/store/memory`에서 고정한다.
+UI/API를 외부 노출하거나 여러 운영자가 동시에 접속하는 환경에서는
+`websocket_max_clients`를 0이 아닌 값으로 canary에서 먼저 설정한다. 상한에
+도달한 새 `/ws` 연결은 503으로 거절되며, 이미 연결된 느린 client로 인한
+broadcast drop은 계속 `hub_client_drops`로 판단한다.
 
 `make demo-soak`는 기본 30분 동안 같은 overhead delta 기준을 적용하고, 시작/종료 시점의 container restart count를 비교한다. 또한 soak 전후에 `make demo-test`와 같은 topology smoke 기준을 실행해 HTTP/gRPC/DNS/Redis/node/external/service edge가 유지되는지 확인한다. 짧은 검증은 다음처럼 실행한다.
 

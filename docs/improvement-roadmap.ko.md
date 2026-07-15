@@ -290,6 +290,19 @@
 | 완료 기준 | base, canary, prod render에서 `nefi-server`는 `ClusterIP`로 유지되고 HTTP/API/UI `8080`만 노출한다. `nefi-collector`는 `ClusterIP`로 유지되고 collector `9090`만 노출한다. NetworkPolicy를 쓰는 환경에서는 `nefi-agent`에서 collector `9090`으로 가는 traffic만 허용하는 예제 또는 검증 기준이 있다. collector를 더 넓은 네트워크 경계에 노출해야 하는 경우 TokenReview 또는 mTLS 중 어떤 agent identity 검증을 도입해야 하는지 판단할 설계 기준이 있다. |
 | 검증 방법 | `scripts/ci/test-deploy-verifier.sh`, `scripts/ci/verify-deploy.sh`, `make ci-security-privacy`, `kubectl kustomize deploy`, `kubectl kustomize deploy/overlays/canary`, `kubectl kustomize deploy/overlays/prod` render review, NetworkPolicy e2e smoke 또는 future TokenReview/mTLS negative test, `make demo-overhead`. |
 
+### IR-013: WebSocket 장기 연결 상한 설정
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | 완료 |
+| 우선순위 | P1 |
+| 관련 축 | 보안, 오버헤드, 운영 안정성, 재현성 |
+| 문제 | `/ws`는 origin 검증을 수행하지만 동시 WebSocket client 수 상한이 없어 외부 노출이나 다중 운영자 접속 환경에서 장기 연결 수를 운영자가 제한하기 어렵다. 느린 client는 `hub_client_drops`로 드러나지만, 새 연결 자체를 제한하는 제어점이 없었다. |
+| 목표 동작 | 기본 배포는 기존과 동일하게 무제한으로 유지하되, 운영자는 `websocket_max_clients` / `--websocket-max-clients`로 동시 `/ws` client 상한을 설정할 수 있다. 상한에 도달한 새 연결은 WebSocket upgrade 전에 503으로 거절된다. |
+| 작업 방향 | hub에 optional client limit을 추가하고 server ConfigMap/flag/manifest/deploy verifier를 같은 설정으로 맞춘다. 보안 문서와 운영 문서에는 외부 노출 또는 다중 사용자 환경에서 canary 검증 후 양수 상한을 적용한다는 기준을 남긴다. |
+| 완료 기준 | 기본값 `0`은 기존 무제한 동작을 유지한다. 음수 설정은 server startup validation과 deploy verifier에서 거부된다. 상한에 도달한 `/ws` 연결은 503을 반환한다. |
+| 검증 방법 | `go test ./internal/server/hub ./cmd/nefi-server`, `scripts/ci/test-deploy-verifier.sh`, `make ci-security-privacy`, `git diff --check`. |
+
 ## 다음 작업 선택 기준
 
 다음 작업은 아래 순서로 고른다.
@@ -304,5 +317,5 @@
 
 현재 권장 순서:
 
-1. 초기 개선 항목 12개는 완료 상태다.
+1. 초기 개선 항목 13개는 완료 상태다.
 2. 다음 작업은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md)의 protocol별 운영 승격 검증 또는 새로 발견한 P0/P1 항목을 우선한다.

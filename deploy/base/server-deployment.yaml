@@ -11,6 +11,7 @@ metadata:
 data:
   store_capacity: "10000"
   conn_hint_ttl: 90s
+  websocket_max_clients: "0"
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -95,6 +96,7 @@ spec:
             - --http-addr=:8080
             - --capacity=$(NEFI_STORE_CAPACITY)
             - --conn-hint-ttl=$(NEFI_CONN_HINT_TTL)
+            - --websocket-max-clients=$(NEFI_WEBSOCKET_MAX_CLIENTS)
           ports:
             - containerPort: 9090
               name: grpc
@@ -124,3 +126,8 @@ spec:
                 configMapKeyRef:
                   name: nefi-server-config
                   key: conn_hint_ttl
+            - name: NEFI_WEBSOCKET_MAX_CLIENTS
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-server-config
+                  key: websocket_max_clients

@@ -36,6 +36,7 @@ type Config struct {
 	Capacity       int
 	ConnHintTTL    time.Duration
 	AllowedOrigins []string
+	WSMaxClients   int
 }
 
 // Server는 nefi-server의 모든 컴포넌트를 소유한다.
@@ -67,7 +68,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	cs := connstore.NewWithResolver(cfg.ConnHintTTL, workloadResolver)
 	agg := aggregator.NewWithResolver(s, workloadResolver)
-	h := hub.New(s, agg, cfg.AllowedOrigins, metrics)
+	h := hub.NewWithLimit(s, agg, cfg.AllowedOrigins, cfg.WSMaxClients, metrics)
 
 	grpcLis, err := net.Listen("tcp", cfg.GRPCAddr)
 	if err != nil {

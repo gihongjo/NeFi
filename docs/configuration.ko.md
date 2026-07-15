@@ -151,6 +151,7 @@ server ConfigMap:
 | --- | --- | --- | --- |
 | `store_capacity` | `--capacity` | `10000` | 최근 event history를 더 오래 유지하려면 늘린다. 늘리면 server memory 사용량이 증가한다. |
 | `conn_hint_ttl` | `--conn-hint-ttl` | `90s` | TCP-only edge를 더 오래 유지하려면 늘린다. 너무 길면 사라진 연결이 topology에 오래 남는다. |
+| `websocket_max_clients` | `--websocket-max-clients` | `0` | 동시 WebSocket UI client 수 상한이다. `0`은 기존처럼 무제한이며, 외부 노출이나 다중 사용자 환경에서는 canary에서 양수 상한을 검증한 뒤 적용한다. |
 
 고정값:
 
@@ -165,6 +166,7 @@ server ConfigMap:
 - 변경 후 `make demo-overhead`로 drop/reserve failure와 CPU/memory budget을 확인한다.
 - 운영 규모 변경이면 `make demo-soak` 또는 같은 기준의 운영 soak를 수행한다.
 - 값은 양수 duration 또는 양수 integer여야 한다. binary startup validation과 deploy verifier가 잘못된 값을 거부한다.
+- `websocket_max_clients`만 예외적으로 `0`을 허용한다. `0`은 제한 없음이고 음수는 거부된다.
 
 ## Resource 설정
 

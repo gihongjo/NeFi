@@ -38,6 +38,12 @@ func TestValidateServerConfigRejectsInvalidOperationalTuning(t *testing.T) {
 				cfg.ConnHintTTL = 0
 			},
 		},
+		{
+			name: "websocket max clients",
+			mutate: func(cfg *app.Config) {
+				cfg.WSMaxClients = -1
+			},
+		},
 	}
 
 	if err := validateServerConfig(valid); err != nil {

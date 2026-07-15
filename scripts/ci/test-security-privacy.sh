@@ -15,7 +15,7 @@ require_text() {
   local file="$1"
   local expected="$2"
 
-  if ! grep -Fq "$expected" "$file"; then
+  if ! grep -Fq -- "$expected" "$file"; then
     echo "[ci] expected ${file} to contain: ${expected}" >&2
     exit 1
   fi
@@ -25,7 +25,7 @@ reject_text() {
   local file="$1"
   local unexpected="$2"
 
-  if grep -Fq "$unexpected" "$file"; then
+  if grep -Fq -- "$unexpected" "$file"; then
     echo "[ci] expected ${file} not to contain: ${unexpected}" >&2
     exit 1
   fi
@@ -105,6 +105,11 @@ require_text scripts/ci/verify-deploy.sh 'reject_text "$file" '\''--send-payload
 require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--log-payload=false'\'''
 require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--enable-openssl-uprobe=false'\'''
 require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--dangerously-enable-gotls-uprobe=false'\'''
+require_text scripts/ci/verify-deploy.sh "websocket_max_clients"
+require_text scripts/ci/verify-deploy.sh "require_nonnegative_int"
+require_text scripts/ci/test-deploy-verifier.sh "server-websocket-negative"
+require_text deploy/base/server-deployment.yaml "--websocket-max-clients=\$(NEFI_WEBSOCKET_MAX_CLIENTS)"
+require_text docs/security-privacy.ko.md "--websocket-max-clients"
 require_text scripts/ci/verify-deploy.sh "require_collector_service_split"
 require_text scripts/ci/verify-deploy.sh "nefi-collector.nefi.svc.cluster.local:9090"
 require_text scripts/ci/test-deploy-verifier.sh "deploy verifier rejects raw payload forwarding"

@@ -90,6 +90,7 @@ type Hub struct {
 	done            chan struct{}
 	origins         map[string]struct{}
 	allowAllOrigins bool
+	maxClients      int
 	metrics         *servermetrics.Counters
 }
 
@@ -100,19 +101,28 @@ type client struct {
 
 // New는 Hub를 생성하고 Store/Aggregator 구독을 시작한다.
 func New(s store.Store, agg *aggregator.Aggregator, allowedOrigins []string, metrics ...*servermetrics.Counters) *Hub {
+	return NewWithLimit(s, agg, allowedOrigins, 0, metrics...)
+}
+
+// NewWithLimit는 WebSocket client 상한을 포함해 Hub를 생성한다. maxClients <= 0은 무제한이다.
+func NewWithLimit(s store.Store, agg *aggregator.Aggregator, allowedOrigins []string, maxClients int, metrics ...*servermetrics.Counters) *Hub {
 	var m *servermetrics.Counters
 	if len(metrics) > 0 {
 		m = metrics[0]
 	}
+	if maxClients < 0 {
+		maxClients = 0
+	}
 	h := &Hub{
-		store:   s,
-		agg:     agg,
-		sub:     s.Subscribe(),
-		aggSub:  agg.Subscribe(),
-		clients: make(map[*client]struct{}),
-		done:    make(chan struct{}),
-		origins: make(map[string]struct{}),
-		metrics: m,
+		store:      s,
+		agg:        agg,
+		sub:        s.Subscribe(),
+		aggSub:     agg.Subscribe(),
+		clients:    make(map[*client]struct{}),
+		done:       make(chan struct{}),
+		origins:    make(map[string]struct{}),
+		maxClients: maxClients,
+		metrics:    m,
 	}
 	for _, origin := range allowedOrigins {
 		origin = strings.TrimRight(strings.TrimSpace(origin), "/")
@@ -132,6 +142,11 @@ func New(s store.Store, agg *aggregator.Aggregator, allowedOrigins []string, met
 // ServeHTTP는 WebSocket 업그레이드 핸들러다.
 // GET /ws 로 마운트하면 된다.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !h.canAcceptClient() {
+		http.Error(w, "websocket client limit reached", http.StatusServiceUnavailable)
+		return
+	}
+
 	upgrader := websocket.Upgrader{
 		CheckOrigin: h.checkOrigin,
 	}
@@ -143,6 +158,14 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	c := &client{conn: conn, send: make(chan []byte, 256)}
 	h.mu.Lock()
+	if h.clients == nil {
+		h.clients = make(map[*client]struct{})
+	}
+	if h.maxClients > 0 && len(h.clients) >= h.maxClients {
+		h.mu.Unlock()
+		conn.Close()
+		return
+	}
 	h.clients[c] = struct{}{}
 	h.mu.Unlock()
 
@@ -160,6 +183,12 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 		close(c.send)
 	})
+}
+
+func (h *Hub) canAcceptClient() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.maxClients <= 0 || len(h.clients) < h.maxClients
 }
 
 func (h *Hub) checkOrigin(r *http.Request) bool {

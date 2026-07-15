@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -39,6 +40,25 @@ func TestCheckOriginAllowsConfiguredOrigin(t *testing.T) {
 
 	if !h.checkOrigin(r) {
 		t.Fatal("configured cross-origin request was rejected")
+	}
+}
+
+func TestServeHTTPRejectsWhenClientLimitReached(t *testing.T) {
+	h := &Hub{
+		clients:    map[*client]struct{}{&client{}: {}},
+		origins:    map[string]struct{}{},
+		maxClients: 1,
+	}
+	req := httptest.NewRequest("GET", "http://nefi.example/ws", nil)
+	w := httptest.NewRecorder()
+
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusServiceUnavailable)
+	}
+	if !strings.Contains(w.Body.String(), "websocket client limit reached") {
+		t.Fatalf("body = %q, want client limit message", w.Body.String())
 	}
 }
 

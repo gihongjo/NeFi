@@ -371,6 +371,7 @@ semantic edge와 같은 src/dst의 hint가 동시에 있으면 topology 응답�
 - 연결 직후 최근 100개 event history를 먼저 전송한다.
 - 이후 store event를 실시간 전송한다.
 - aggregator 60초 window stats를 1초마다 전송한다.
+- `websocket_max_clients` / `--websocket-max-clients`가 0보다 크면 동시 client 수가 상한에 도달한 새 연결은 upgrade 전에 503으로 거절한다. 기본값 0은 기존처럼 무제한이다.
 - 느린 client는 hub queue에서 drop되며 `hub_client_drops`가 증가한다.
 
 Dashboard는 `window=60`일 때 WebSocket stats를 사용하고, 다른 window에서는 REST polling을 사용한다.
