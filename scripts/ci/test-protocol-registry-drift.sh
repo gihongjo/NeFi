@@ -13,6 +13,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/gihongjo/nefi/internal/model"
 )
@@ -27,6 +28,7 @@ type driftPayload struct {
 	Protocols                 []protocolOption    `json:"protocols"`
 	AttributeKeys             map[string][]string `json:"attribute_keys"`
 	EnableGroups              []string            `json:"enable_groups"`
+	DefaultBPFProtocolFilter   string              `json:"default_bpf_protocol_filter"`
 	OperationResourceKeyLimit int                 `json:"operation_resource_key_limit"`
 	AttributeValueLimit       int                 `json:"attribute_value_limit"`
 }
@@ -68,6 +70,7 @@ func main() {
 		Protocols:                 options,
 		AttributeKeys:             attributeKeys,
 		EnableGroups:              enableGroups,
+		DefaultBPFProtocolFilter:   protocolFilter(model.MainTracepointProtocols(nil)),
 		OperationResourceKeyLimit: model.SemanticOperationResourceKeyLimit,
 		AttributeValueLimit:       model.SemanticAttributeValueLimit,
 	})
@@ -75,6 +78,14 @@ func main() {
 		panic(err)
 	}
 	fmt.Println(string(payload))
+}
+
+func protocolFilter(protocols []model.Protocol) string {
+	names := make([]string, 0, len(protocols))
+	for _, protocol := range protocols {
+		names = append(names, protocol.String())
+	}
+	return strings.Join(names, ",")
 }
 GO
 
@@ -137,7 +148,15 @@ const fileText = Object.fromEntries(
     'deploy/overlays/prod/agent-config-patch.yaml',
     'scripts/ci/verify-deploy.sh',
     'scripts/k8s-demo-protocol-toggle.sh',
+    'scripts/protocol-gate-check.py',
   ].map(path => [path, readFileSync(path, 'utf8')]),
+);
+
+assert.ok(
+  fileText['scripts/protocol-gate-check.py'].includes(
+    `DEFAULT_BPF_PROTOCOL_FILTER = "${goRegistry.default_bpf_protocol_filter}"`,
+  ),
+  'protocol-gate-check default BPF protocol filter drifted from Go registry',
 );
 
 for (const group of goEnableGroups) {
@@ -166,6 +185,7 @@ for (const group of goEnableGroups) {
   assert.ok(fileText['scripts/k8s-demo-protocol-toggle.sh'].includes(`config_key="${configKey}"`), `protocol toggle missing ${configKey}`);
   assert.ok(fileText['scripts/k8s-demo-protocol-toggle.sh'].includes(`env_name="${envName}"`), `protocol toggle missing ${envName}`);
   assert.ok(fileText['scripts/k8s-demo-protocol-toggle.sh'].includes(`arg_name='${argName}'`), `protocol toggle missing ${argName}`);
+  assert.ok(fileText['scripts/protocol-gate-check.py'].includes(`cleanup_config_key="${configKey}"`), `protocol gate check missing cleanup ${configKey}`);
 }
 
 console.log('[protocol-registry-drift] PASS');
