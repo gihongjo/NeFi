@@ -307,7 +307,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--require-resource-thresholds",
         action="store_true",
-        help="Fail when overhead and soak summaries do not include CPU/memory resource thresholds.",
+        help="Fail when overhead/soak summaries do not include CPU/memory budgets and overhead resource samples.",
     )
     parser.add_argument(
         "--max-drop-delta",
