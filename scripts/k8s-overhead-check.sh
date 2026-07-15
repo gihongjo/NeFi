@@ -27,6 +27,26 @@ if [[ ! "$PROTOCOL_CONTEXT" =~ ^[A-Za-z0-9_.-]+$ ]]; then
   exit 2
 fi
 
+validate_positive_integer() {
+  local name="$1"
+  local value="$2"
+
+  if [[ ! "$value" =~ ^[1-9][0-9]*$ ]]; then
+    echo "[overhead] ${name} must be a positive integer, got: ${value}" >&2
+    exit 2
+  fi
+}
+
+validate_nonnegative_integer() {
+  local name="$1"
+  local value="$2"
+
+  if [[ ! "$value" =~ ^[0-9]+$ ]]; then
+    echo "[overhead] ${name} must be a non-negative integer, got: ${value}" >&2
+    exit 2
+  fi
+}
+
 validate_optional_nonnegative_number() {
   local name="$1"
   local value="$2"
@@ -40,6 +60,8 @@ validate_optional_nonnegative_number() {
   fi
 }
 
+validate_positive_integer "NEFI_OVERHEAD_DURATION_SECONDS" "$DURATION_SECONDS"
+validate_nonnegative_integer "NEFI_OVERHEAD_MAX_DROP_DELTA" "$MAX_DROP_DELTA"
 validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_CPU_MILLICORES"
 validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB" "$MAX_AGENT_MEMORY_MIB"
 validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_CPU_MILLICORES"

@@ -1278,11 +1278,23 @@ require_invalid_output_mode \
   env NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES=bad scripts/k8s-overhead-check.sh
 
 require_invalid_output_mode \
+  overhead-duration \
+  "NEFI_OVERHEAD_DURATION_SECONDS must be a positive integer" \
+  env NEFI_OVERHEAD_DURATION_SECONDS=0 scripts/k8s-overhead-check.sh
+
+require_invalid_output_mode \
+  overhead-drop-threshold \
+  "NEFI_OVERHEAD_MAX_DROP_DELTA must be a non-negative integer" \
+  env NEFI_OVERHEAD_MAX_DROP_DELTA=-1 scripts/k8s-overhead-check.sh
+
+require_invalid_output_mode \
   overhead-protocol-context \
   "NEFI_OVERHEAD_PROTOCOL must be a safe label" \
   env NEFI_OVERHEAD_PROTOCOL='bad/protocol' scripts/k8s-overhead-check.sh
 
 echo "[ci] overhead script exposes protocol gate telemetry"
+require_text scripts/k8s-overhead-check.sh 'validate_positive_integer "NEFI_OVERHEAD_DURATION_SECONDS"'
+require_text scripts/k8s-overhead-check.sh 'validate_nonnegative_integer "NEFI_OVERHEAD_MAX_DROP_DELTA"'
 require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_PROTOCOL'
 require_text scripts/k8s-overhead-check.sh '"protocol": protocol_context'
 require_text scripts/k8s-overhead-check.sh '"protocol": summary["protocol"]'
@@ -1735,11 +1747,23 @@ require_invalid_output_mode \
   env NEFI_SOAK_OVERHEAD_PROTOCOL='bad/protocol' scripts/k8s-soak-test.sh
 
 require_invalid_output_mode \
+  soak-duration \
+  "NEFI_SOAK_DURATION_SECONDS must be a positive integer" \
+  env NEFI_SOAK_DURATION_SECONDS=bad scripts/k8s-soak-test.sh
+
+require_invalid_output_mode \
+  soak-drop-threshold \
+  "NEFI_SOAK_MAX_DROP_DELTA must be a non-negative integer" \
+  env NEFI_SOAK_MAX_DROP_DELTA=-1 scripts/k8s-soak-test.sh
+
+require_invalid_output_mode \
   soak-overhead-resource-threshold \
   "NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB must be a non-negative number" \
   env NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB=bad scripts/k8s-soak-test.sh
 
 echo "[ci] soak script forwards protocol overhead context"
+require_text scripts/k8s-soak-test.sh 'validate_positive_integer "NEFI_SOAK_DURATION_SECONDS"'
+require_text scripts/k8s-soak-test.sh 'validate_nonnegative_integer "NEFI_SOAK_MAX_DROP_DELTA"'
 require_text scripts/k8s-soak-test.sh 'NEFI_SOAK_OVERHEAD_PROTOCOL'
 require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL"'
 require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES="$MAX_AGENT_CPU_MILLICORES"'
