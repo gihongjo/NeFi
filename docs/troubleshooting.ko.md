@@ -492,6 +492,12 @@ server latency aggregation 또는 agent `semantic_status_code` 생성 경로를 
 `methods[].attributes`에 protocol-specific metadata가 없으면 UI detail과 gated
 evidence가 protocol 내용을 설명할 수 없으므로 server latency aggregation의
 attribute allowlist와 API serialization 경로를 확인한다.
+반대로 `methods[].attributes`에 `payload`, `body`, `query`, `document`,
+`headers`, `key`, `value`처럼 protocol allowlist 밖의 raw성 key가 섞이면 gate
+checker가 같은 실패 메시지로 거부한다. 이 경우 traffic 증거가 부족한 문제가
+아니라 agent/server/UI 중 하나가 metadata-only allowlist를 우회한 것이므로
+`internal/model/protocol.go`, sender, collector, API/WebSocket serialization,
+`scripts/k8s-smoke-test.sh`의 semantic attribute allowlist를 함께 확인한다.
 smoke summary의 `event_semantic_operation_counts`에서 protocol별 필수 operation이
 빠지거나 count가 0이면 parser/enricher가 semantic operation을 만들지 못했거나
 오래된 evidence 포맷을 재판정한 것이다. 같은 image/tag에서 gated 검증 로그를
