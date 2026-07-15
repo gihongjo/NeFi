@@ -1447,6 +1447,8 @@ grep -Fq '"conn_hints_sent_per_sec"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"telemetry_sent_per_sec"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"conn_hints_dropped"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"telemetry_dropped"' "$tmp_dir/overhead-compare-pass.out"
+grep -Fq '"max_drop_delta"' "$tmp_dir/overhead-compare-pass.out"
+grep -Fq '"hub_client_drops"' "$tmp_dir/overhead-compare-pass.out"
 
 python3 - "$tmp_dir/overhead-base.log" "$tmp_dir/overhead-base-empty-traffic.log" <<'PY'
 from pathlib import Path
@@ -1497,6 +1499,44 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "candidate aggregate delta.events_enqueued is not positive" "$tmp_dir/overhead-compare-empty-candidate.out"
 grep -Fq "candidate aggregate rates.bpf_main_events_submitted_per_sec is not positive" "$tmp_dir/overhead-compare-empty-candidate.out"
+
+python3 - "$tmp_dir/overhead-base.log" "$tmp_dir/overhead-base-missing-schema.log" <<'PY'
+from pathlib import Path
+import sys
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('  "max_drop_delta": 0,\n', '', 1)
+    .replace('          "conn_hints_sent_per_sec": 0.05,\n', '', 1),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base-missing-schema.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-missing-baseline-schema.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject baseline without full schema evidence" >&2
+  exit 1
+fi
+grep -Fq "baseline max_drop_delta is missing or not numeric" "$tmp_dir/overhead-compare-missing-baseline-schema.out"
+grep -Fq "baseline agent node-a rates.conn_hints_sent_per_sec is missing or not numeric" "$tmp_dir/overhead-compare-missing-baseline-schema.out"
+
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-missing-server-delta.log" <<'PY'
+from pathlib import Path
+import sys
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace(
+        '  "server_delta": {"hub_client_drops": 0, "store_subscriber_drops": 0},\n',
+        '  "server_delta": {"hub_client_drops": 0},\n',
+        1,
+    ),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-missing-server-delta.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-missing-candidate-server-delta.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject candidate without server drop evidence" >&2
+  exit 1
+fi
+grep -Fq "candidate server_delta.store_subscriber_drops is missing or not numeric" "$tmp_dir/overhead-compare-missing-candidate-server-delta.out"
 
 if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol amqp >"$tmp_dir/overhead-compare-protocol.out" 2>&1; then
   echo "[ci] expected overhead compare to reject candidate protocol mismatch" >&2

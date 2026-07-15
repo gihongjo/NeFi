@@ -54,6 +54,11 @@ POSITIVE_RATE_KEYS = (
     "bpf_main_events_submitted_per_sec",
 )
 
+SERVER_DELTA_KEYS = (
+    "hub_client_drops",
+    "store_subscriber_drops",
+)
+
 RESOURCE_METRICS = (
     ("agent_cpu_millicores", "agent", "cpu_millicores"),
     ("agent_memory_mib", "agent", "memory_mib"),
@@ -142,6 +147,12 @@ def number(value: Any) -> float | None:
         return None
 
 
+def required_mapping_number(mapping: Any, key: str) -> float | None:
+    if not isinstance(mapping, dict) or key not in mapping:
+        return None
+    return number(mapping.get(key))
+
+
 def verdict_status(summary: dict[str, Any]) -> str:
     verdict = summary.get("verdict")
     if isinstance(verdict, dict):
@@ -190,6 +201,14 @@ def summed_agent_values(summary: dict[str, Any], section: str, keys: tuple[str, 
     return out
 
 
+def server_delta_values(summary: dict[str, Any]) -> dict[str, float]:
+    server_delta = summary.get("server_delta") or {}
+    return {
+        key: required_mapping_number(server_delta, key) or 0.0
+        for key in SERVER_DELTA_KEYS
+    }
+
+
 def compared_values(baseline: dict[str, float], candidate: dict[str, float]) -> dict[str, dict[str, float]]:
     keys = sorted(set(baseline) | set(candidate))
     return {
@@ -220,6 +239,46 @@ def add_verdict_failures(label: str, summary: dict[str, Any], failures: list[str
         failures.append(f"{label} verdict.status={verdict_status(summary)!r}, want 'pass'")
     if summary.get("failures"):
         failures.append(f"{label} failures={summary.get('failures')!r}")
+
+
+def add_summary_schema_failures(label: str, summary: dict[str, Any], failures: list[str]) -> None:
+    max_drop_delta = required_mapping_number(summary, "max_drop_delta")
+    if max_drop_delta is None:
+        failures.append(f"{label} max_drop_delta is missing or not numeric")
+    elif max_drop_delta < 0:
+        failures.append(f"{label} max_drop_delta={summary.get('max_drop_delta')}, want >= 0")
+
+    agents = summary.get("agents") or {}
+    by_node = agents.get("by_node") if isinstance(agents, dict) else None
+    if not isinstance(by_node, dict) or not by_node:
+        failures.append(f"{label} agents.by_node is empty")
+    else:
+        for node, detail in by_node.items():
+            if not isinstance(detail, dict):
+                failures.append(f"{label} agent {node} detail is not an object")
+                continue
+            for section, keys in (("delta", DELTA_KEYS), ("rates", RATE_KEYS)):
+                values = detail.get(section)
+                if not isinstance(values, dict):
+                    failures.append(f"{label} agent {node} {section} is not an object")
+                    continue
+                for key in keys:
+                    value = required_mapping_number(values, key)
+                    if value is None:
+                        failures.append(f"{label} agent {node} {section}.{key} is missing or not numeric")
+                    elif value < 0:
+                        failures.append(f"{label} agent {node} {section}.{key}={values.get(key)}, want >= 0")
+
+    server_delta = summary.get("server_delta")
+    if not isinstance(server_delta, dict):
+        failures.append(f"{label} server_delta is missing")
+        server_delta = {}
+    for key in SERVER_DELTA_KEYS:
+        value = required_mapping_number(server_delta, key)
+        if value is None:
+            failures.append(f"{label} server_delta.{key} is missing or not numeric")
+        elif value < 0:
+            failures.append(f"{label} server_delta.{key}={server_delta.get(key)}, want >= 0")
 
 
 def check_resource_threshold(
@@ -256,6 +315,8 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
     failures: list[str] = []
     add_verdict_failures("baseline", baseline, failures)
     add_verdict_failures("candidate", candidate, failures)
+    add_summary_schema_failures("baseline", baseline, failures)
+    add_summary_schema_failures("candidate", candidate, failures)
 
     if args.baseline_protocol and baseline.get("protocol") != args.baseline_protocol:
         failures.append(
@@ -295,13 +356,14 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
         "candidate_protocol": candidate.get("protocol"),
         "baseline_duration_seconds": baseline_duration,
         "candidate_duration_seconds": candidate_duration,
+        "max_drop_delta": compared_values(
+            {"max_drop_delta": number(baseline.get("max_drop_delta")) or 0.0},
+            {"max_drop_delta": number(candidate.get("max_drop_delta")) or 0.0},
+        ),
         "resources": resources,
         "agent_rates_per_sec": compared_values(baseline_rates, candidate_rates),
         "agent_counter_deltas": compared_values(baseline_deltas, candidate_deltas),
-        "server_delta": compared_values(
-            {key: float(value or 0) for key, value in (baseline.get("server_delta") or {}).items()},
-            {key: float(value or 0) for key, value in (candidate.get("server_delta") or {}).items()},
-        ),
+        "server_delta": compared_values(server_delta_values(baseline), server_delta_values(candidate)),
         "baseline_verdict": baseline.get("verdict"),
         "candidate_verdict": candidate.get("verdict"),
         "failures": failures,

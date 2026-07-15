@@ -423,6 +423,12 @@ base log와 canary log를 아래처럼 비교한다. `protocol-overhead-compare`
 baseline 또는 candidate의 `events_read`, `events_enqueued`, `events_sent`,
 `bpf_main_events_submitted`와 대응 rate가 0이면 traffic 없는 evidence로 보고
 비교를 거부한다.
+또한 compare는 baseline과 candidate 양쪽의 `max_drop_delta`, agent `delta`/`rates`
+전체 telemetry key, server `hub_client_drops`, `store_subscriber_drops`가 모두
+숫자로 존재해야 한다. `baseline max_drop_delta is missing or not numeric` 또는
+`candidate server_delta.store_subscriber_drops is missing or not numeric` 같은
+실패는 overhead 차이가 0이라는 뜻이 아니라 오래된/incomplete evidence를 비교한
+것이므로 두 로그를 같은 image/tag 기준으로 다시 캡처한다.
 
 ```bash
 make protocol-overhead-compare \

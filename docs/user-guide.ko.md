@@ -252,7 +252,9 @@ duration으로 캡처한 base log와 canary log를 `protocol-overhead-compare`�
 이 비교는 baseline `protocol=base`, candidate `protocol=<protocol>`, 동일한
 양수 `duration_seconds`를 요구한다. baseline과 candidate 모두 agent 전체 합산
 `events_read`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted`와
-대응 rate가 양수여야 한다.
+대응 rate가 양수여야 하며, `max_drop_delta`, agent `delta`/`rates` 전체 schema,
+server `hub_client_drops`, `store_subscriber_drops`가 양쪽 로그에 모두 있어야
+한다.
 
 ```bash
 make protocol-overhead-compare \
