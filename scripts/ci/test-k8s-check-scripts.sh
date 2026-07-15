@@ -1808,7 +1808,7 @@ thresholds = {
     "server_memory_mib": 512,
 }
 
-cases = ("sql", "mysql-live", "kafka", "amqp", "nats", "mongo", "cassandra", "cassandra-live")
+cases = tuple(sorted(gate.PROTOCOLS))
 
 expected_attrs = {
     "postgresql": ("operation", "command", "table", "status"),
@@ -1952,32 +1952,38 @@ def protocol_log(protocol_name):
     }
     return [smoke, overhead, soak, cleanup]
 
+case_lines = []
 for protocol in cases:
     objects = protocol_log(protocol)
     valid_path = tmp_dir / f"protocol-gate-{protocol}-detail-attrs-valid.log"
     valid_path.write_text("\n".join(json.dumps(obj, sort_keys=True) for obj in objects), encoding="utf-8")
 
-    invalid_objects = deepcopy(objects)
-    detail_key, detail_protocol = gate.LATENCY_DETAIL_BY_CHECK[gate.PROTOCOLS[protocol].latency_checks[0]]
-    missing_key = expected_attrs[detail_protocol][0]
-    del invalid_objects[0][detail_key]["methods"][0]["attributes"][missing_key]
-    invalid_path = tmp_dir / f"protocol-gate-{protocol}-detail-attrs-missing.log"
-    invalid_path.write_text("\n".join(json.dumps(obj, sort_keys=True) for obj in invalid_objects), encoding="utf-8")
-    print(f"{protocol} {detail_protocol} {missing_key}")
+    for check in gate.PROTOCOLS[protocol].latency_checks:
+        invalid_objects = deepcopy(objects)
+        detail_key, detail_protocol = gate.LATENCY_DETAIL_BY_CHECK[check]
+        missing_key = expected_attrs[detail_protocol][0]
+        del invalid_objects[0][detail_key]["methods"][0]["attributes"][missing_key]
+        invalid_path = tmp_dir / f"protocol-gate-{protocol}-{detail_protocol}-detail-attrs-missing.log"
+        invalid_path.write_text("\n".join(json.dumps(obj, sort_keys=True) for obj in invalid_objects), encoding="utf-8")
+        case_lines.append(f"{protocol} {detail_protocol} {missing_key}")
+        print(f"{protocol} {detail_protocol} {missing_key}")
+
+(tmp_dir / "protocol-gate-detail-attr-cases.txt").write_text("\n".join(case_lines) + "\n", encoding="utf-8")
 PY
 
-for protocol in sql mysql-live kafka amqp nats mongo cassandra cassandra-live; do
+while read -r protocol detail_protocol missing_key; do
+  test -n "$protocol" || continue
   if ! python3 scripts/protocol-gate-check.py --protocol "$protocol" --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-${protocol}-detail-attrs-valid.log" >"$tmp_dir/protocol-gate-${protocol}-detail-attrs-valid.out" 2>&1; then
     echo "[ci] expected protocol gate checker to accept valid ${protocol} detail attributes" >&2
     cat "$tmp_dir/protocol-gate-${protocol}-detail-attrs-valid.out" >&2
     exit 1
   fi
-  if python3 scripts/protocol-gate-check.py --protocol "$protocol" --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-${protocol}-detail-attrs-missing.log" >"$tmp_dir/protocol-gate-${protocol}-detail-attrs-missing.out" 2>&1; then
-    echo "[ci] expected protocol gate checker to reject missing ${protocol} detail attributes" >&2
+  if python3 scripts/protocol-gate-check.py --protocol "$protocol" --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-${protocol}-${detail_protocol}-detail-attrs-missing.log" >"$tmp_dir/protocol-gate-${protocol}-${detail_protocol}-detail-attrs-missing.out" 2>&1; then
+    echo "[ci] expected protocol gate checker to reject missing ${protocol}/${detail_protocol} detail attribute ${missing_key}" >&2
     exit 1
   fi
-  grep -Fq "required operation/status/attributes evidence" "$tmp_dir/protocol-gate-${protocol}-detail-attrs-missing.out"
-done
+  grep -Fq "required operation/status/attributes evidence" "$tmp_dir/protocol-gate-${protocol}-${detail_protocol}-detail-attrs-missing.out"
+done <"$tmp_dir/protocol-gate-detail-attr-cases.txt"
 
 require_text Makefile "protocol-gate-check:"
 require_text Makefile "demo-protocol-validate-gated:"
