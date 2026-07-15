@@ -935,6 +935,45 @@ class ProtocolGateCheckTest(unittest.TestCase):
         self.assertIn("overhead agent node-a delta.events_read is missing", failures)
         self.assertIn("overhead agent node-a rates.events_read_per_sec is missing", failures)
 
+    def test_overhead_requires_agent_connection_count_schema(self):
+        spec = gate.PROTOCOLS["kafka"]
+        cases = (
+            (
+                "missing_before_connected",
+                lambda overhead: overhead["agents"].pop("before_connected"),
+                "overhead agents.before_connected is missing or not a non-negative integer",
+            ),
+            (
+                "zero_before_total",
+                lambda overhead: overhead["agents"].update({"before_total": 0, "before_connected": 0}),
+                "overhead agents.before_total is not positive",
+            ),
+            (
+                "before_mismatch",
+                lambda overhead: overhead["agents"].update({"before_connected": 1, "before_total": 2}),
+                "overhead before_connected does not match before_total",
+            ),
+            (
+                "after_total_bool",
+                lambda overhead: overhead["agents"].update({"after_total": True}),
+                "overhead agents.after_total is missing or not a non-negative integer",
+            ),
+        )
+        for name, mutate, expected in cases:
+            overhead = valid_overhead(spec)
+            mutate(overhead)
+            with self.subTest(case=name):
+                self.assertIn(
+                    expected,
+                    gate.validate_overhead(
+                        overhead,
+                        spec,
+                        max_drop_delta=0,
+                        allow_ssl_events=False,
+                        require_resource_thresholds=True,
+                    ),
+                )
+
     def test_overhead_rejects_boolean_numeric_telemetry(self):
         spec = gate.PROTOCOLS["kafka"]
         overhead = valid_overhead(spec)

@@ -1499,6 +1499,10 @@ cat >"$tmp_dir/overhead-base.log" <<'JSON'
     "action": "continue"
   },
   "agents": {
+    "before_connected": 2,
+    "before_total": 2,
+    "after_connected": 2,
+    "after_total": 2,
     "by_node": {
       "node-a": {
         "connected": true,
@@ -1562,6 +1566,10 @@ cat >"$tmp_dir/overhead-kafka.log" <<'JSON'
     "action": "continue"
   },
   "agents": {
+    "before_connected": 2,
+    "before_total": 2,
+    "after_connected": 2,
+    "after_total": 2,
     "by_node": {
       "node-a": {
         "connected": true,
@@ -1732,6 +1740,25 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "baseline max_drop_delta is missing or not numeric" "$tmp_dir/overhead-compare-missing-baseline-schema.out"
 grep -Fq "baseline agent node-a rates.conn_hints_sent_per_sec is missing or not numeric" "$tmp_dir/overhead-compare-missing-baseline-schema.out"
+
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-missing-agent-counts.log" <<'PY'
+from pathlib import Path
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+dst.write_text(
+    src.read_text(encoding="utf-8")
+    .replace('    "after_connected": 2,\n', '', 1)
+    .replace('    "after_total": 2,\n', '    "after_total": 0,\n', 1),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-missing-agent-counts.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-missing-agent-counts.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject candidate without agent connection count schema" >&2
+  exit 1
+fi
+grep -Fq "candidate agents.after_connected is missing or not a non-negative integer" "$tmp_dir/overhead-compare-missing-agent-counts.out"
+grep -Fq "candidate agents.after_total is not positive" "$tmp_dir/overhead-compare-missing-agent-counts.out"
 
 python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-missing-server-delta.log" <<'PY'
 from pathlib import Path

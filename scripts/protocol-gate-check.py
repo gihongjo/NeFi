@@ -886,10 +886,33 @@ def validate_overhead(
             if not verdict.get(key):
                 failures.append(f"overhead verdict.{key} is missing")
 
-    agents = overhead.get("agents") or {}
-    if agents.get("before_connected") != agents.get("before_total"):
+    agents = overhead.get("agents")
+    if not isinstance(agents, dict):
+        failures.append("overhead agents is missing")
+        agents = {}
+
+    agent_counts: dict[str, int | None] = {}
+    for key in ("before_connected", "before_total", "after_connected", "after_total"):
+        value = required_int_for(agents, key)
+        agent_counts[key] = value
+        if value is None or value < 0:
+            failures.append(f"overhead agents.{key} is missing or not a non-negative integer")
+    for key in ("before_total", "after_total"):
+        value = agent_counts.get(key)
+        if value is not None and value <= 0:
+            failures.append(f"overhead agents.{key} is not positive")
+
+    if (
+        agent_counts.get("before_connected") is not None
+        and agent_counts.get("before_total") is not None
+        and agent_counts.get("before_connected") != agent_counts.get("before_total")
+    ):
         failures.append("overhead before_connected does not match before_total")
-    if agents.get("after_connected") != agents.get("after_total"):
+    if (
+        agent_counts.get("after_connected") is not None
+        and agent_counts.get("after_total") is not None
+        and agent_counts.get("after_connected") != agent_counts.get("after_total")
+    ):
         failures.append("overhead after_connected does not match after_total")
 
     by_node = agents.get("by_node") or {}

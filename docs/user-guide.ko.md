@@ -233,6 +233,7 @@ live server latency schema preflight를 먼저 실행한다. 이 preflight는 �
 디버깅 중 이미 schema를 별도로 확인한 경우에만
 `NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT=0`으로 건너뛴다.
 overhead summary는 양수 `duration_seconds`, `max_drop_delta`, agent별
+`before_connected/before_total`, `after_connected/after_total`,
 `events_filtered`, `events_sent`, `bpf_main_events_submitted` 같은 `delta`와
 `*_per_sec` `rates` telemetry, server `hub_client_drops`,
 `store_subscriber_drops` delta를 포함해야 하며, soak summary는
@@ -244,7 +245,7 @@ expectation, `restart_check.checked_containers`, 빈 `restart_check.failures`를
 overhead summary의 `verdict.status=pass`, `primary_cause`, `action`도 승격
 evidence의 일부다. 이 필드가 없으면 drop이 없다는 뜻이 아니라 오래된
 overhead evidence 포맷이므로 같은 image/tag에서 다시 캡처한다.
-`max_drop_delta`, `hub_client_drops`, `store_subscriber_drops`가 없거나 숫자가
+`max_drop_delta`, agent 연결 count, `hub_client_drops`, `store_subscriber_drops`가 없거나 숫자가
 아니면 drop이 0이라는 뜻이 아니라 drop summary schema가 부족한 stale
 evidence로 보고 같은 image/tag에서 다시 캡처한다.
 soak summary의 `max_drop_delta`와 `restart_check`도 같은 필수 evidence다.
