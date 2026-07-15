@@ -217,6 +217,50 @@ func TestParseTruncatedSimpleQuery(t *testing.T) {
 	}
 }
 
+func TestParseTruncatedBindKeepsPortalStatementMetadata(t *testing.T) {
+	payload := pgMessage('B', pgBindBody("portal-secret-name", "stmt-secret-name"))
+	payload = payload[:len(payload)-2]
+	msg := Parse(payload)
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Command != "BIND" || !req.Control ||
+		!req.HasStatementKey || req.StatementKey == 0 ||
+		!req.HasPortalKey || req.PortalKey == 0 || !req.Truncated {
+		t.Fatalf("request = %+v", req)
+	}
+	for _, forbidden := range []string{"portal-secret-name", "stmt-secret-name", "secret"} {
+		if strings.Contains(req.Command, forbidden) ||
+			strings.Contains(req.Resource, forbidden) ||
+			strings.Contains(req.Table, forbidden) {
+			t.Fatalf("request leaked %q: %+v", forbidden, req)
+		}
+	}
+}
+
+func TestParseTruncatedExecuteKeepsPortalMetadata(t *testing.T) {
+	payload := pgMessage('E', pgExecuteBody("portal-secret-name"))
+	payload = payload[:len(payload)-4]
+	msg := Parse(payload)
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Command != "EXECUTE" || req.Operation != "EXECUTE" ||
+		req.Resource != "prepared" || !req.HasPortalKey || req.PortalKey == 0 ||
+		req.Control || !req.Truncated {
+		t.Fatalf("request = %+v", req)
+	}
+	for _, forbidden := range []string{"portal-secret-name", "secret"} {
+		if strings.Contains(req.Command, forbidden) ||
+			strings.Contains(req.Resource, forbidden) ||
+			strings.Contains(req.Table, forbidden) {
+			t.Fatalf("request leaked %q: %+v", forbidden, req)
+		}
+	}
+}
+
 func TestParseSimpleQueryCapsTableMetadata(t *testing.T) {
 	longTable := strings.Repeat("tenant_", 30)
 	msg := Parse(pgMessage('Q', []byte("SELECT * FROM "+longTable+" WHERE token = 'secret'\x00")))

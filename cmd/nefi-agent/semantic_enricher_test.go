@@ -1545,6 +1545,60 @@ func TestSemanticEnricherPostgreSQLBindExecuteUsesParsedMetadata(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherPostgreSQLTruncatedBindCreatesPortal(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "postgres-client-abc12-def34"
+
+	parseReq := dataEventWithPayload(
+		model.ProtoPgSQL,
+		609,
+		40,
+		20_000,
+		pgSemanticMessage('P', pgSemanticParseBody("stmt-secret-name", "INSERT INTO accounts VALUES (1, 'secret-token')")),
+	)
+	parseReqMD := enricher.enrich(parseReq, pod)
+	if parseReqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		parseReqMD.SemanticOperation != "INSERT" {
+		t.Fatalf("parse request metadata = %+v", parseReqMD)
+	}
+
+	parseResp := dataEventWithPayload(model.ProtoPgSQL, 609, 40, 21_000, pgSemanticMessage('1', nil))
+	parseResp.Direction = 1
+	_ = enricher.enrich(parseResp, pod)
+
+	truncatedBindPayload := pgSemanticMessage('B', pgSemanticBindBody("portal-secret-name", "stmt-secret-name"))
+	truncatedBindPayload = truncatedBindPayload[:len(truncatedBindPayload)-2]
+	bindReq := dataEventWithPayload(model.ProtoPgSQL, 609, 40, 22_000, truncatedBindPayload)
+	bindMD := enricher.enrich(bindReq, pod)
+	if bindMD.SemanticProtocol != "" || bindMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("bind metadata = %+v, want empty", bindMD)
+	}
+
+	bindResp := dataEventWithPayload(model.ProtoPgSQL, 609, 40, 23_000, pgSemanticMessage('2', nil))
+	bindResp.Direction = 1
+	_ = enricher.enrich(bindResp, pod)
+	if len(enricher.pgPortals) != 1 {
+		t.Fatalf("postgres portal cache len = %d, want 1", len(enricher.pgPortals))
+	}
+
+	execReq := dataEventWithPayload(
+		model.ProtoPgSQL,
+		609,
+		40,
+		24_000,
+		pgSemanticMessage('E', pgSemanticExecuteBody("portal-secret-name")),
+	)
+	execReqMD := enricher.enrich(execReq, pod)
+	if execReqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		execReqMD.SemanticOperation != "INSERT" ||
+		execReqMD.SemanticResource != parseReqMD.SemanticResource ||
+		execReqMD.SemanticAttributes["command"] != "EXECUTE" ||
+		execReqMD.SemanticAttributes["table"] != "accounts" ||
+		execReqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("execute request metadata = %+v", execReqMD)
+	}
+}
+
 func TestSemanticEnricherPostgreSQLExecuteFallsBackWithoutPortal(t *testing.T) {
 	enricher := newSemanticEnricher()
 	pod := "postgres-client-abc12-def34"
@@ -1562,6 +1616,24 @@ func TestSemanticEnricherPostgreSQLExecuteFallsBackWithoutPortal(t *testing.T) {
 		execMD.SemanticResource != "prepared" ||
 		execMD.SemanticAttributes["command"] != "EXECUTE" {
 		t.Fatalf("execute metadata without portal = %+v", execMD)
+	}
+}
+
+func TestSemanticEnricherPostgreSQLTruncatedExecuteFallsBack(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "postgres-client-abc12-def34"
+
+	payload := pgSemanticMessage('E', pgSemanticExecuteBody("portal-secret-name"))
+	payload = payload[:len(payload)-4]
+	execReq := dataEventWithPayload(model.ProtoPgSQL, 610, 41, 40_000, payload)
+	execMD := enricher.enrich(execReq, pod)
+	if execMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		execMD.SemanticOperation != "EXECUTE" ||
+		execMD.SemanticResource != "prepared" ||
+		execMD.SemanticAttributes["command"] != "EXECUTE" ||
+		execMD.SemanticAttributes["truncated"] != "true" ||
+		!execMD.SemanticTruncated {
+		t.Fatalf("truncated execute metadata = %+v", execMD)
 	}
 }
 

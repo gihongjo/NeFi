@@ -98,7 +98,7 @@ func parseRequest(payload []byte) *Request {
 		command = "PARSE"
 		hasStatementKey = true
 	case 'B':
-		portalKey, statementKey, ok := parseBindBody(body)
+		portalKey, statementKey, ok := parseBindBody(body, truncated)
 		if !ok {
 			return nil
 		}
@@ -113,7 +113,7 @@ func parseRequest(payload []byte) *Request {
 		}
 	case 'E':
 		var ok bool
-		portalKey, ok = parseExecuteBody(body)
+		portalKey, ok = parseExecuteBody(body, truncated)
 		if !ok {
 			return nil
 		}
@@ -153,24 +153,33 @@ func parseParseBody(body []byte) ([]byte, uint64, bool) {
 	return query, stableKey(statementName), ok
 }
 
-func parseBindBody(body []byte) (uint64, uint64, bool) {
+func parseBindBody(body []byte, truncated bool) (uint64, uint64, bool) {
 	portalName, next, ok := readNullString(body, 0)
 	if !ok {
 		return 0, 0, false
 	}
 	statementName, next, ok := readNullString(body, next)
 	if !ok || next+2 > len(body) {
+		if truncated && ok {
+			return stableKey(portalName), stableKey(statementName), true
+		}
 		return 0, 0, false
 	}
 	return stableKey(portalName), stableKey(statementName), true
 }
 
-func parseExecuteBody(body []byte) (uint64, bool) {
+func parseExecuteBody(body []byte, truncated bool) (uint64, bool) {
 	portalName, next, ok := readNullString(body, 0)
-	if !ok || next+4 != len(body) {
+	if !ok {
 		return 0, false
 	}
-	return stableKey(portalName), true
+	if next+4 == len(body) {
+		return stableKey(portalName), true
+	}
+	if truncated && next+4 > len(body) {
+		return stableKey(portalName), true
+	}
+	return 0, false
 }
 
 func stableKey(value []byte) uint64 {
