@@ -169,6 +169,7 @@ wanted_constants = {
     "FORBIDDEN_PAYLOAD_FRAGMENTS",
     "FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS",
     "FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS",
+    "SEMANTIC_ATTRIBUTE_ALLOWLIST",
     "MAX_SEMANTIC_FIELD_VALUE_LEN",
 }
 wanted_functions = {
@@ -188,13 +189,17 @@ namespace = {}
 exec(compile(module, "scripts/k8s-smoke-test.sh:semantic-attribute-clean-test", "exec"), namespace)
 
 semantic_attributes_clean = namespace["semantic_attributes_clean"]
-if semantic_attributes_clean({"semantic_attributes": {"key": "raw-key"}}):
+if semantic_attributes_clean({"semantic_protocol": "redis", "semantic_attributes": {"key": "raw-key"}}):
     raise SystemExit("semantic attribute helper accepted raw key attribute")
-if semantic_attributes_clean({"semantic_attributes": {"KEY": "raw-key"}}):
+if semantic_attributes_clean({"semantic_protocol": "redis", "semantic_attributes": {"KEY": "raw-key"}}):
     raise SystemExit("semantic attribute helper accepted uppercase raw key attribute")
-if not semantic_attributes_clean({"semantic_attributes": {"key_shape": "key:len<=16"}}):
+if semantic_attributes_clean({"semantic_protocol": "amqp", "semantic_attributes": {"channel": "1"}}):
+    raise SystemExit("semantic attribute helper accepted non-allowlisted channel attribute")
+if semantic_attributes_clean({"semantic_attributes": {"key_shape": "key:len<=16"}}):
+    raise SystemExit("semantic attribute helper accepted attributes without semantic protocol")
+if not semantic_attributes_clean({"semantic_protocol": "redis", "semantic_attributes": {"key_shape": "key:len<=16"}}):
     raise SystemExit("semantic attribute helper rejected redacted Redis key_shape")
-if not semantic_attributes_clean({"semantic_attributes": {"keyspace": "nefi_demo"}}):
+if not semantic_attributes_clean({"semantic_protocol": "cassandra", "semantic_attributes": {"keyspace": "nefi_demo"}}):
     raise SystemExit("semantic attribute helper rejected Cassandra keyspace")
 PY
 
@@ -578,6 +583,7 @@ require_text scripts/k8s-smoke-test.sh "events_semantic_attributes_clean"
 require_text scripts/k8s-smoke-test.sh "events_semantic_fields_clean"
 require_text scripts/k8s-smoke-test.sh "events_path_fields_clean"
 require_text scripts/k8s-smoke-test.sh "contains_forbidden_fragment"
+require_text scripts/k8s-smoke-test.sh "SEMANTIC_ATTRIBUTE_ALLOWLIST"
 require_text scripts/k8s-smoke-test.sh "MAX_SEMANTIC_FIELD_VALUE_LEN"
 require_text scripts/k8s-smoke-test.sh "websocket_payload_clean"
 require_text scripts/k8s-smoke-test.sh "path-only"

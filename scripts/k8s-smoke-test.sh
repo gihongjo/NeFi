@@ -1151,6 +1151,17 @@ FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS = {
     "record_payload",
     "value",
 }
+SEMANTIC_ATTRIBUTE_ALLOWLIST = {
+    "dns": {"qtype", "rcode", "truncated"},
+    "redis": {"command", "key_shape", "key_count", "status", "truncated"},
+    "postgresql": {"operation", "command", "table", "status", "truncated"},
+    "mysql": {"operation", "command", "table", "status", "truncated"},
+    "kafka": {"api", "direction", "topic", "status", "truncated"},
+    "amqp": {"method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"},
+    "nats": {"command", "direction", "subject", "reply_to", "queue", "status", "truncated"},
+    "mongodb": {"command", "database", "collection", "status", "truncated"},
+    "cassandra": {"operation", "keyspace", "table", "status", "truncated"},
+}
 MAX_SEMANTIC_FIELD_VALUE_LEN = 259
 
 
@@ -1165,8 +1176,14 @@ def semantic_attributes_clean(message):
         return True
     if not isinstance(attrs, dict):
         return False
+    protocol = str(message.get("semantic_protocol") or "").strip().lower()
+    allowed_keys = SEMANTIC_ATTRIBUTE_ALLOWLIST.get(protocol)
+    if not allowed_keys:
+        return False
     for key, value in attrs.items():
         normalized_key = str(key).strip().lower()
+        if normalized_key not in allowed_keys:
+            return False
         if normalized_key in FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS:
             return False
         text = str(value)
