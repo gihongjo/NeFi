@@ -231,16 +231,21 @@ live server latency schema preflight를 먼저 실행한다. 이 preflight는 �
 오래된 server image는 protocol canary workload를 띄우기 전에 거부된다.
 디버깅 중 이미 schema를 별도로 확인한 경우에만
 `NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT=0`으로 건너뛴다.
-overhead summary는 양수 `duration_seconds`와 agent별 `events_filtered`, `events_sent`,
-`bpf_main_events_submitted` 같은 `delta`와 `*_per_sec` `rates` telemetry를
-포함해야 하며, soak summary는 `duration_seconds`와 `smoke.enabled=true`, 대상
-protocol expectation을 포함해야 한다.
+overhead summary는 양수 `duration_seconds`, `max_drop_delta`, agent별
+`events_filtered`, `events_sent`, `bpf_main_events_submitted` 같은 `delta`와
+`*_per_sec` `rates` telemetry, server `hub_client_drops`,
+`store_subscriber_drops` delta를 포함해야 하며, soak summary는
+`duration_seconds`와 `smoke.enabled=true`, 대상 protocol expectation을 포함해야
+한다.
 또한 overhead 구간이 실제 traffic을 관측했다는 증거로 agent 전체 합산
 `events_read`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted`와
 대응 `*_per_sec` rate가 모두 양수여야 한다.
 overhead summary의 `verdict.status=pass`, `primary_cause`, `action`도 승격
 evidence의 일부다. 이 필드가 없으면 drop이 없다는 뜻이 아니라 오래된
 overhead evidence 포맷이므로 같은 image/tag에서 다시 캡처한다.
+`max_drop_delta`, `hub_client_drops`, `store_subscriber_drops`가 없거나 숫자가
+아니면 drop이 0이라는 뜻이 아니라 drop summary schema가 부족한 stale
+evidence로 보고 같은 image/tag에서 다시 캡처한다.
 base와 optional protocol canary의 overhead를 직접 비교해야 할 때는 같은
 duration으로 캡처한 base log와 canary log를 `protocol-overhead-compare`에 넣는다.
 이 비교는 baseline `protocol=base`, candidate `protocol=<protocol>`, 동일한

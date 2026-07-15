@@ -395,6 +395,12 @@ overhead summary는 양수 `duration_seconds`와 agent별 `delta`, `rates` telem
 schema도 포함해야 한다.
 `overhead duration_seconds is not positive`가 나오면 overhead summary가 잘렸거나
 오래된 evidence 포맷이므로 같은 image/tag에서 gated 검증 로그를 다시 캡처한다.
+`overhead max_drop_delta is missing or not numeric` 또는
+`overhead server_delta.hub_client_drops is missing or not numeric`,
+`overhead server_delta.store_subscriber_drops is missing or not numeric`이 나오면
+drop이 없다는 뜻이 아니라 drop summary schema가 부족한 stale evidence다. 같은
+image/tag에서 `make demo-protocol-validate-gated`를 다시 실행해 현재 overhead
+summary를 캡처한다.
 `events_read`, `events_filtered`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted` 또는
 각 `*_per_sec` rate field가 빠졌다는 실패는 drop이 없다는 뜻이 아니라 현재
 overhead evidence schema가 부족하다는 뜻이다. 같은 image/tag에서

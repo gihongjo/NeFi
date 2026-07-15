@@ -719,6 +719,40 @@ class ProtocolGateCheckTest(unittest.TestCase):
         self.assertIn("overhead aggregate rates.events_sent_per_sec is not positive", failures)
         self.assertIn("overhead aggregate rates.bpf_main_events_submitted_per_sec is not positive", failures)
 
+    def test_overhead_requires_drop_summary_schema(self):
+        spec = gate.PROTOCOLS["kafka"]
+        overhead = valid_overhead(spec)
+        overhead.pop("max_drop_delta")
+        overhead["server_delta"].pop("hub_client_drops")
+
+        failures = gate.validate_overhead(
+            overhead,
+            spec,
+            max_drop_delta=0,
+            allow_ssl_events=False,
+            require_resource_thresholds=True,
+        )
+        self.assertIn("overhead max_drop_delta is missing or not numeric", failures)
+        self.assertIn("overhead server_delta.hub_client_drops is missing or not numeric", failures)
+
+    def test_overhead_rejects_invalid_drop_summary_values(self):
+        spec = gate.PROTOCOLS["kafka"]
+        overhead = valid_overhead(spec)
+        overhead["max_drop_delta"] = "bad"
+        overhead["server_delta"]["hub_client_drops"] = -1
+        overhead["server_delta"]["store_subscriber_drops"] = "bad"
+
+        failures = gate.validate_overhead(
+            overhead,
+            spec,
+            max_drop_delta=0,
+            allow_ssl_events=False,
+            require_resource_thresholds=True,
+        )
+        self.assertIn("overhead max_drop_delta is missing or not numeric", failures)
+        self.assertIn("overhead server_delta.hub_client_drops=-1, want >= 0", failures)
+        self.assertIn("overhead server_delta.store_subscriber_drops is missing or not numeric", failures)
+
     def test_overhead_requires_pass_verdict(self):
         spec = gate.PROTOCOLS["kafka"]
         overhead = valid_overhead(spec)

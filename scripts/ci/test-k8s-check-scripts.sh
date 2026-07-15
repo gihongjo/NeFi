@@ -1784,6 +1784,24 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "overhead duration_seconds is not positive" "$tmp_dir/protocol-gate-overhead-zero-duration.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-overhead-drop-schema.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('  "max_drop_delta": 0,\n  "verdict": {', '  "verdict": {', 1)
+    .replace('  "server_delta": {"hub_client_drops": 0, "store_subscriber_drops": 0},\n', '  "server_delta": {"store_subscriber_drops": 0},\n', 1),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-missing-overhead-drop-schema.log" >"$tmp_dir/protocol-gate-missing-overhead-drop-schema.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject overhead summary without drop summary schema evidence" >&2
+  exit 1
+fi
+grep -Fq "overhead max_drop_delta is missing or not numeric" "$tmp_dir/protocol-gate-missing-overhead-drop-schema.out"
+grep -Fq "overhead server_delta.hub_client_drops is missing or not numeric" "$tmp_dir/protocol-gate-missing-overhead-drop-schema.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-empty-overhead-traffic.log" <<'PY'
 import sys
 from pathlib import Path

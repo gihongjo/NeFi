@@ -445,6 +445,18 @@ def numeric_for(mapping: Any, key: str) -> float:
         return 0.0
 
 
+def required_numeric_for(mapping: Any, key: str) -> float | None:
+    if not isinstance(mapping, dict) or key not in mapping:
+        return None
+    value = mapping.get(key)
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def summed_agent_section_values(by_node: Any, section: str, keys: tuple[str, ...]) -> dict[str, float]:
     totals = {key: 0.0 for key in keys}
     if not isinstance(by_node, dict):
@@ -772,7 +784,12 @@ def validate_overhead(
         )
     if overhead.get("failures"):
         failures.append(f"overhead failures={overhead.get('failures')!r}")
-    if count_for(overhead, "max_drop_delta") > max_drop_delta:
+    observed_max_drop_delta = required_numeric_for(overhead, "max_drop_delta")
+    if observed_max_drop_delta is None:
+        failures.append("overhead max_drop_delta is missing or not numeric")
+    elif observed_max_drop_delta < 0:
+        failures.append(f"overhead max_drop_delta={overhead.get('max_drop_delta')}, want >= 0")
+    elif observed_max_drop_delta > max_drop_delta:
         failures.append(f"overhead max_drop_delta={overhead.get('max_drop_delta')}, want <= {max_drop_delta}")
     if numeric_for(overhead, "duration_seconds") <= 0:
         failures.append("overhead duration_seconds is not positive")
@@ -830,9 +847,17 @@ def validate_overhead(
         if total <= 0:
             failures.append(f"overhead aggregate rates.{key} is not positive")
 
-    server_delta = overhead.get("server_delta") or {}
+    server_delta = overhead.get("server_delta")
+    if not isinstance(server_delta, dict):
+        failures.append("overhead server_delta is missing")
+        server_delta = {}
     for key in SERVER_DROP_KEYS:
-        if count_for(server_delta, key) > max_drop_delta:
+        value = required_numeric_for(server_delta, key)
+        if value is None:
+            failures.append(f"overhead server_delta.{key} is missing or not numeric")
+        elif value < 0:
+            failures.append(f"overhead server_delta.{key}={server_delta.get(key)}, want >= 0")
+        elif value > max_drop_delta:
             failures.append(f"overhead server_delta.{key}={server_delta.get(key)}, want <= {max_drop_delta}")
 
     resources = overhead.get("resources") or {}
