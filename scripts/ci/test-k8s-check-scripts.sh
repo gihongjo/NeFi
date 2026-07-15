@@ -1801,6 +1801,13 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   },
   "server_delta": {"hub_client_drops": 0, "store_subscriber_drops": 0},
   "resources": {
+    "after": {
+      "available": true,
+      "pods": {
+        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89},
+        "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}
+      }
+    },
     "failures": [],
     "thresholds": {
       "agent_cpu_millicores": 250,
@@ -2195,6 +2202,29 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "smoke check unexpected_edges is missing" "$tmp_dir/protocol-gate-missing-unexpected-check.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-no-resource-samples.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+old = '''    "after": {
+      "available": true,
+      "pods": {
+        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89},
+        "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}
+      }
+    },'''
+new = '''    "after": {"available": false},'''
+if old not in src:
+    raise SystemExit("valid overhead resource sample block not found")
+Path(sys.argv[2]).write_text(src.replace(old, new, 1), encoding="utf-8")
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-no-resource-samples.log" >"$tmp_dir/protocol-gate-no-resource-samples.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to require overhead resource samples" >&2
+  exit 1
+fi
+grep -Fq "overhead resources.after is unavailable" "$tmp_dir/protocol-gate-no-resource-samples.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-no-thresholds.log" <<'PY'
 import sys
 from pathlib import Path
@@ -2202,19 +2232,14 @@ from pathlib import Path
 src = Path(sys.argv[1]).read_text(encoding="utf-8")
 Path(sys.argv[2]).write_text(
     src.replace(
-        '''  "resources": {
-    "failures": [],
-    "thresholds": {
+        '''    "thresholds": {
       "agent_cpu_millicores": 250,
       "agent_memory_mib": 256,
       "server_cpu_millicores": 500,
       "server_memory_mib": 512
-    }
-  }''',
-        '''  "resources": {
-    "failures": [],
-    "thresholds": {}
-  }''',
+    }''',
+        '''    "thresholds": {}''',
+        1,
     ).replace(
         '''  "overhead": {
     "protocol": "kafka",
@@ -2459,7 +2484,25 @@ def protocol_log(protocol_name):
             },
         },
         "server_delta": {"hub_client_drops": 0, "store_subscriber_drops": 0},
-        "resources": {"failures": [], "thresholds": thresholds},
+        "resources": {
+            "after": {
+                "available": True,
+                "pods": {
+                    "nefi-agent-a": {
+                        "role": "agent",
+                        "cpu_millicores": 40,
+                        "memory_mib": 89,
+                    },
+                    "nefi-server-a": {
+                        "role": "server",
+                        "cpu_millicores": 16,
+                        "memory_mib": 56,
+                    },
+                },
+            },
+            "failures": [],
+            "thresholds": thresholds,
+        },
     }
     overhead["agents"]["by_node"]["node-a"]["delta"]["events_read"] = 100
     overhead["agents"]["by_node"]["node-a"]["delta"]["events_enqueued"] = 90
@@ -2563,7 +2606,8 @@ require_text scripts/k8s-smoke-test.sh "total_latency_samples"
 require_text scripts/k8s-smoke-test.sh "method_summary_count"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"
 require_text docs/user-guide.ko.md "cleanup summary"
-require_text docs/user-guide.ko.md "CPU/memory threshold가 모두 필수"
+require_text docs/user-guide.ko.md "CPU/memory threshold, overhead summary의"
+require_text docs/user-guide.ko.md "agent/server CPU/memory resource sample이 모두 필수"
 require_text docs/user-guide.ko.md "semantic_status_code_violations=[]"
 require_text docs/user-guide.ko.md "stale evidence"
 require_text docs/user-guide.ko.md "demo-latency-schema-check"

@@ -227,6 +227,21 @@ def valid_overhead(spec):
             "store_subscriber_drops": 0,
         },
         "resources": {
+            "after": {
+                "available": True,
+                "pods": {
+                    "nefi-agent-a": {
+                        "role": "agent",
+                        "cpu_millicores": 40,
+                        "memory_mib": 89,
+                    },
+                    "nefi-server-a": {
+                        "role": "server",
+                        "cpu_millicores": 16,
+                        "memory_mib": 56,
+                    },
+                },
+            },
             "failures": [],
             "thresholds": dict(RESOURCE_THRESHOLDS),
         },
@@ -665,6 +680,60 @@ class ProtocolGateCheckTest(unittest.TestCase):
         negative = dict(RESOURCE_THRESHOLDS)
         negative["server_cpu_millicores"] = -1
         self.assertFalse(gate.has_resource_thresholds(negative))
+
+    def test_overhead_requires_resource_samples_for_gated_evidence(self):
+        spec = gate.PROTOCOLS["kafka"]
+
+        malformed = valid_overhead(spec)
+        malformed["resources"] = "bad"
+        failures = gate.validate_overhead(
+            malformed,
+            spec,
+            max_drop_delta=0,
+            allow_ssl_events=False,
+            require_resource_thresholds=True,
+        )
+        self.assertIn("overhead resources.thresholds missing required CPU/memory budget", failures)
+        self.assertIn("overhead resources is missing", failures)
+
+        unavailable = valid_overhead(spec)
+        unavailable["resources"]["after"] = {"available": False}
+        self.assertIn(
+            "overhead resources.after is unavailable",
+            gate.validate_overhead(
+                unavailable,
+                spec,
+                max_drop_delta=0,
+                allow_ssl_events=False,
+                require_resource_thresholds=True,
+            ),
+        )
+
+        no_server = valid_overhead(spec)
+        no_server["resources"]["after"]["pods"].pop("nefi-server-a")
+        self.assertIn(
+            "overhead resources.after.pods has no server sample",
+            gate.validate_overhead(
+                no_server,
+                spec,
+                max_drop_delta=0,
+                allow_ssl_events=False,
+                require_resource_thresholds=True,
+            ),
+        )
+
+        invalid_cpu = valid_overhead(spec)
+        invalid_cpu["resources"]["after"]["pods"]["nefi-agent-a"]["cpu_millicores"] = True
+        self.assertIn(
+            "overhead resources.after.pods.nefi-agent-a.cpu_millicores is missing or not numeric",
+            gate.validate_overhead(
+                invalid_cpu,
+                spec,
+                max_drop_delta=0,
+                allow_ssl_events=False,
+                require_resource_thresholds=True,
+            ),
+        )
 
     def test_cleanup_rejects_non_default_bpf_filter_after_disable(self):
         spec = gate.PROTOCOLS["kafka-live"]

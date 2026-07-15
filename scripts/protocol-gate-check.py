@@ -423,6 +423,41 @@ def has_resource_thresholds(value: Any) -> bool:
     return True
 
 
+def validate_resource_samples(value: Any, prefix: str) -> list[str]:
+    if not isinstance(value, dict):
+        return [f"{prefix} resources is missing"]
+
+    after = value.get("after")
+    if not isinstance(after, dict) or after.get("available") is not True:
+        return [f"{prefix} resources.after is unavailable"]
+
+    pods = after.get("pods")
+    if not isinstance(pods, dict) or not pods:
+        return [f"{prefix} resources.after.pods is empty"]
+
+    failures: list[str] = []
+    seen_roles: set[str] = set()
+    for pod_name, pod in pods.items():
+        if not isinstance(pod, dict):
+            failures.append(f"{prefix} resources.after.pods.{pod_name} is not an object")
+            continue
+        role = pod.get("role")
+        if role not in ("agent", "server"):
+            continue
+        seen_roles.add(role)
+        for metric in ("cpu_millicores", "memory_mib"):
+            value = required_numeric_value(pod.get(metric))
+            if value is None:
+                failures.append(f"{prefix} resources.after.pods.{pod_name}.{metric} is missing or not numeric")
+            elif value < 0:
+                failures.append(f"{prefix} resources.after.pods.{pod_name}.{metric}={pod.get(metric)}, want >= 0")
+
+    for role in ("agent", "server"):
+        if role not in seen_roles:
+            failures.append(f"{prefix} resources.after.pods has no {role} sample")
+    return failures
+
+
 def count_for(mapping: Any, key: str) -> int:
     if not isinstance(mapping, dict):
         return 0
@@ -892,10 +927,13 @@ def validate_overhead(
         elif value > max_drop_delta:
             failures.append(f"overhead server_delta.{key}={server_delta.get(key)}, want <= {max_drop_delta}")
 
-    resources = overhead.get("resources") or {}
+    raw_resources = overhead.get("resources")
+    resources = raw_resources if isinstance(raw_resources, dict) else {}
     thresholds = resources.get("thresholds") or {}
     if require_resource_thresholds and not has_resource_thresholds(thresholds):
         failures.append("overhead resources.thresholds missing required CPU/memory budget")
+    if require_resource_thresholds:
+        failures.extend(validate_resource_samples(raw_resources, "overhead"))
     if resources.get("failures"):
         failures.append(f"overhead resource failures={resources.get('failures')!r}")
 

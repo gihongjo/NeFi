@@ -215,7 +215,8 @@ make demo-protocol-validate-gated PROTOCOL=cassandra-live LOG=/tmp/nefi-cassandr
 down -> disable` 순서를 실행하고, 출력 전체를 `LOG`에 저장한 뒤 smoke/overhead/soak
 summary와 cleanup summary를 gate checker로 판정한다. 실패해도 demo workload 제거와
 semantic flag disable을 시도한다. 승격 evidence용 경로라서 soak summary, cleanup
-summary, soak smoke expectation, CPU/memory threshold가 모두 필수다. cleanup summary는
+summary, soak smoke expectation, CPU/memory threshold, overhead summary의
+agent/server CPU/memory resource sample이 모두 필수다. cleanup summary는
 `config_disabled=true`와 `agent_bpf_protocol_filter_default=true`를 포함해야 한다.
 gated 검증은 기본적으로 smoke topology와 edge-latency 판정 window를 120초로
 맞춘다. 이전 protocol 검증의 optional edge가 topology window에 오래 남아 stale evidence를
