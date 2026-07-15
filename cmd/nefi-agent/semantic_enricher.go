@@ -1326,21 +1326,31 @@ func (e *semanticEnricher) popAMQPPublish(channelKey semanticAMQPChannelKey, del
 		seq:     deliveryTag,
 	}
 	entry, ok := e.amqpCache[key]
-	if !ok || entry.direction == responseDirection {
+	if !ok {
+		if multiple {
+			e.deleteAMQPMultiplePublishes(channelKey, deliveryTag, responseDirection)
+		}
+		return semanticAMQPPublishEntry{}, false
+	}
+	if entry.direction == responseDirection {
 		return semanticAMQPPublishEntry{}, false
 	}
 	if multiple {
-		for k := range e.amqpCache {
-			if k.podName == channelKey.podName && k.pid == channelKey.pid &&
-				k.fd == channelKey.fd && k.channel == channelKey.channel &&
-				k.seq <= deliveryTag && e.amqpCache[k].direction != responseDirection {
-				delete(e.amqpCache, k)
-			}
-		}
+		e.deleteAMQPMultiplePublishes(channelKey, deliveryTag, responseDirection)
 		return entry, ok
 	}
 	delete(e.amqpCache, key)
 	return entry, true
+}
+
+func (e *semanticEnricher) deleteAMQPMultiplePublishes(channelKey semanticAMQPChannelKey, deliveryTag uint64, responseDirection uint8) {
+	for k, entry := range e.amqpCache {
+		if k.podName == channelKey.podName && k.pid == channelKey.pid &&
+			k.fd == channelKey.fd && k.channel == channelKey.channel &&
+			k.seq <= deliveryTag && entry.direction != responseDirection {
+			delete(e.amqpCache, k)
+		}
+	}
 }
 
 func (e *semanticEnricher) enrichNATS(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {

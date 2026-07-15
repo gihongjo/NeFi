@@ -3263,6 +3263,32 @@ func TestSemanticEnricherAMQPUnmatchedAckIsIgnored(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherAMQPMultipleAckCleansEarlierPublishesWithoutExactMatch(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "amqp-client-abc12-def34"
+
+	_ = enricher.enrich(dataEventWithPayload(model.ProtoAMQP, 636, 67, 9_000, amqpSemanticConfirmSelectFrame(1)), pod)
+	pubOne := dataEventWithPayload(model.ProtoAMQP, 636, 67, 10_000, amqpSemanticPublishFrame("events", "tenant.one"))
+	pubOne.Direction = 0
+	_ = enricher.enrich(pubOne, pod)
+	pubTwo := dataEventWithPayload(model.ProtoAMQP, 636, 67, 11_000, amqpSemanticPublishFrame("events", "tenant.two"))
+	pubTwo.Direction = 0
+	_ = enricher.enrich(pubTwo, pod)
+	if len(enricher.amqpCache) != 2 {
+		t.Fatalf("amqp cache len before ack = %d, want 2", len(enricher.amqpCache))
+	}
+
+	ack := dataEventWithPayload(model.ProtoAMQP, 636, 67, 15_000, amqpSemanticAckFrame(1, 3, true))
+	ack.Direction = 1
+	ackMD := enricher.enrich(ack, pod)
+	if ackMD.SemanticProtocol != "" || ackMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("multiple ack without exact match metadata = %+v, want empty", ackMD)
+	}
+	if len(enricher.amqpCache) != 0 {
+		t.Fatalf("amqp cache len after multiple ack = %d, want 0", len(enricher.amqpCache))
+	}
+}
+
 func TestSemanticEnricherNATSPublishAndError(t *testing.T) {
 	enricher := newSemanticEnricher()
 
