@@ -1067,6 +1067,9 @@ func (e *semanticEnricher) enrichKafka(ev *model.DataEvent, podName string) agen
 				delete(e.kafkaCache, key)
 				return kafkaResponseMetadata(entry, resp, ev.TimestampNs)
 			}
+			if entry.direction != ev.Direction {
+				return agentgrpc.EventMetadata{}
+			}
 		}
 	}
 	return e.enrichKafkaRequest(ev, podName)

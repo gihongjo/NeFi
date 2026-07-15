@@ -2847,6 +2847,64 @@ func TestSemanticEnricherKafkaUnknownMsgTypeKeepsRequestCorrelation(t *testing.T
 	}
 }
 
+func TestSemanticEnricherKafkaUnknownMsgTypeMalformedResponseDoesNotCreateRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "kafka-client-abc12-def34"
+
+	pending := dataEventWithPayload(
+		model.ProtoKafka,
+		628,
+		59,
+		1_000,
+		kafkaSemanticProduceRequest(2, "old-topic"),
+	)
+	pending.Direction = 0
+	pendingMD := enricher.enrich(pending, pod)
+	if pendingMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		pendingMD.SemanticResource != "topic:old-topic" ||
+		pendingMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("pending request metadata = %+v", pendingMD)
+	}
+
+	malformed := dataEventWithPayload(
+		model.ProtoKafka,
+		628,
+		59,
+		2_000,
+		kafkaSemanticProduceRequest(100, "new-topic"),
+	)
+	malformed.Direction = 1
+	malformedMD := enricher.enrich(malformed, pod)
+	if malformedMD.SemanticProtocol != "" || malformedMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("malformed kafka response metadata = %+v, want empty", malformedMD)
+	}
+	oldKey := semanticKafkaKey{podName: pod, pid: 628, fd: 59, correlationID: 2}
+	if _, ok := enricher.kafkaCache[oldKey]; !ok {
+		t.Fatal("old pending kafka request was dropped")
+	}
+	newKey := semanticKafkaKey{podName: pod, pid: 628, fd: 59, correlationID: 100}
+	if _, ok := enricher.kafkaCache[newKey]; ok {
+		t.Fatal("malformed kafka response created a new request cache entry")
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoKafka,
+		628,
+		59,
+		3_000,
+		kafkaSemanticProduceResponse(2, "old-topic", 0),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolKafka ||
+		respMD.SemanticResource != "topic:old-topic" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 2_000 {
+		t.Fatalf("old response metadata = %+v", respMD)
+	}
+}
+
 func TestSemanticEnricherKafkaSkipsUnsupportedSemanticAPI(t *testing.T) {
 	enricher := newSemanticEnricher()
 
