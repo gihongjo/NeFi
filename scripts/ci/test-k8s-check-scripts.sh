@@ -226,6 +226,155 @@ wrong_keyspace = copy.deepcopy(valid_detail)
 wrong_keyspace["methods"][0]["attributes"]["keyspace"] = "other"
 if is_cassandra_latency_detail(wrong_keyspace):
     raise SystemExit("Cassandra detail with wrong keyspace should fail")
+
+missing_operation = copy.deepcopy(valid_detail)
+missing_operation["methods"][0]["attributes"].pop("operation")
+if is_cassandra_latency_detail(missing_operation):
+    raise SystemExit("Cassandra detail without operation attribute should fail")
+PY
+
+echo "[ci] k8s smoke optional detail helpers require semantic operation attributes"
+python3 - <<'PY'
+import ast
+import copy
+from pathlib import Path
+
+text = Path("scripts/k8s-smoke-test.sh").read_text(encoding="utf-8")
+start = text.index("<<'PY'\n") + len("<<'PY'\n")
+end = text.index("\nPY\n", start)
+tree = ast.parse(text[start:end], filename="scripts/k8s-smoke-test.sh:embedded-python")
+wanted = {
+    "method_has_status_count",
+    "has_latency_summary",
+    "kafka_topic_matches",
+    "is_kafka_latency_detail",
+    "is_amqp_detail",
+    "is_nats_detail",
+    "is_cassandra_latency_detail",
+}
+nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
+found = {node.name for node in nodes}
+missing = wanted - found
+if missing:
+    raise SystemExit(f"missing helper function(s): {sorted(missing)}")
+
+module = ast.Module(body=nodes, type_ignores=[])
+ast.fix_missing_locations(module)
+namespace = {"kafka_topic": "orders"}
+exec(compile(module, "scripts/k8s-smoke-test.sh:optional-detail-operation-test", "exec"), namespace)
+
+
+def detail(methods):
+    return {
+        "sample_count": 2,
+        "matched_events": 2,
+        "total_latency_samples": 2,
+        "avg_latency_ms": 1.0,
+        "p50_ms": 1.0,
+        "p95_ms": 1.0,
+        "p99_ms": 1.0,
+        "methods": methods,
+    }
+
+
+status_counts = [{"status": 0, "count": 1}]
+kafka_valid = detail([
+    {
+        "protocol": "kafka",
+        "method": "PRODUCE",
+        "path": "topic:orders",
+        "total": 1,
+        "attributes": {"api": "PRODUCE", "direction": "producer", "topic": "orders", "status": "OK"},
+        "status_counts": status_counts,
+    },
+    {
+        "protocol": "kafka",
+        "method": "FETCH",
+        "path": "topic:orders",
+        "total": 1,
+        "attributes": {"api": "FETCH", "direction": "consumer", "topic": "orders", "status": "OK"},
+        "status_counts": status_counts,
+    },
+])
+if not namespace["is_kafka_latency_detail"](kafka_valid):
+    raise SystemExit("valid Kafka detail with api attributes should pass")
+kafka_missing_api = copy.deepcopy(kafka_valid)
+kafka_missing_api["methods"][0]["attributes"].pop("api")
+if namespace["is_kafka_latency_detail"](kafka_missing_api):
+    raise SystemExit("Kafka detail without api attribute should fail")
+
+amqp_valid = detail([
+    {
+        "protocol": "amqp",
+        "method": "PUBLISH",
+        "path": "routing:nefi.demo",
+        "total": 1,
+        "avg_latency_ms": 1.0,
+        "attributes": {
+            "method": "PUBLISH",
+            "direction": "producer",
+            "exchange": "amq.topic",
+            "routing_key": "nefi.demo",
+            "status": "ACK",
+        },
+        "status_counts": status_counts,
+    },
+])
+if not namespace["is_amqp_detail"](amqp_valid):
+    raise SystemExit("valid AMQP detail with method attribute should pass")
+amqp_missing_method = copy.deepcopy(amqp_valid)
+amqp_missing_method["methods"][0]["attributes"].pop("method")
+if namespace["is_amqp_detail"](amqp_missing_method):
+    raise SystemExit("AMQP detail without method attribute should fail")
+
+nats_valid = detail([
+    {
+        "protocol": "nats",
+        "method": "REQUEST",
+        "path": "subject:svc.lookup",
+        "total": 1,
+        "avg_latency_ms": 1.0,
+        "attributes": {
+            "command": "REQUEST",
+            "direction": "producer",
+            "subject": "svc.lookup",
+            "reply_to": "_INBOX.nefi",
+            "status": "OK",
+        },
+        "status_counts": status_counts,
+    },
+])
+if not namespace["is_nats_detail"](nats_valid):
+    raise SystemExit("valid NATS detail with command attribute should pass")
+nats_missing_command = copy.deepcopy(nats_valid)
+nats_missing_command["methods"][0]["attributes"].pop("command")
+if namespace["is_nats_detail"](nats_missing_command):
+    raise SystemExit("NATS detail without command attribute should fail")
+
+cassandra_valid = detail([
+    {
+        "protocol": "cassandra",
+        "method": "SELECT",
+        "path": "query:select-fingerprint",
+        "total": 1,
+        "attributes": {"operation": "SELECT", "keyspace": "nefi_demo", "table": "demo_items", "status": "OK"},
+        "status_counts": status_counts,
+    },
+    {
+        "protocol": "cassandra",
+        "method": "INSERT",
+        "path": "query:insert-fingerprint",
+        "total": 1,
+        "attributes": {"operation": "INSERT", "keyspace": "nefi_demo", "table": "demo_items", "status": "OK"},
+        "status_counts": status_counts,
+    },
+])
+if not namespace["is_cassandra_latency_detail"](cassandra_valid):
+    raise SystemExit("valid Cassandra detail with operation attributes should pass")
+cassandra_missing_operation = copy.deepcopy(cassandra_valid)
+cassandra_missing_operation["methods"][0]["attributes"].pop("operation")
+if namespace["is_cassandra_latency_detail"](cassandra_missing_operation):
+    raise SystemExit("Cassandra detail without operation attribute should fail")
 PY
 
 require_text() {
@@ -339,6 +488,7 @@ require_text scripts/k8s-smoke-test.sh "kafka_status_codes_sane"
 require_text scripts/k8s-smoke-test.sh "kafka_status_code_violations"
 require_text scripts/k8s-smoke-test.sh "kafka_topic_matches"
 require_text scripts/k8s-smoke-test.sh "topic.startswith(\"id:\")"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("api") == operation'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("direction") == want_direction'
 require_text_count_at_least scripts/k8s-smoke-test.sh "fetch_matching_edge_latency(" 7
 
@@ -346,6 +496,7 @@ echo "[ci] k8s smoke script supports optional AMQP semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_AMQP"
 require_text scripts/k8s-smoke-test.sh "AMQP semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "amqp-trafficgen"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("method") == method.get("method")'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("exchange") == "amq.topic"'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("routing_key") == "nefi.demo"'
 require_text scripts/k8s-smoke-test.sh "is_amqp_detail,"
@@ -354,6 +505,7 @@ echo "[ci] k8s smoke script supports optional NATS semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_NATS"
 require_text scripts/k8s-smoke-test.sh "NATS semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "nats-trafficgen"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("command") == method.get("method")'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("subject") == "svc.lookup"'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("reply_to")'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("status") == "OK"'
@@ -373,6 +525,7 @@ require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_CASSANDRA_SRC"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_CASSANDRA_DST_CONTAINS"
 require_text scripts/k8s-smoke-test.sh "Cassandra semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "cassandra-trafficgen"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("operation") == method.get("method")'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("table") == "demo_items"'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("keyspace") == "nefi_demo"'
 require_text scripts/k8s-smoke-test.sh "is_cassandra_latency_detail,"

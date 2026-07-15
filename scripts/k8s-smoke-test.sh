@@ -855,6 +855,7 @@ def is_kafka_latency_detail(detail):
             method.get("protocol") == "kafka"
             and operation in ("PRODUCE", "FETCH")
             and kafka_topic_matches(path, attrs)
+            and attrs.get("api") == operation
             and attrs.get("direction") == want_direction
             and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
@@ -891,6 +892,7 @@ def is_amqp_detail(detail):
             method.get("protocol") == "amqp"
             and method.get("method") == "PUBLISH"
             and "nefi.demo" in path
+            and attrs.get("method") == method.get("method")
             and attrs.get("direction") == "producer"
             and attrs.get("exchange") == "amq.topic"
             and attrs.get("routing_key") == "nefi.demo"
@@ -930,6 +932,7 @@ def is_nats_detail(detail):
             method.get("protocol") == "nats"
             and method.get("method") == "REQUEST"
             and "svc.lookup" in path
+            and attrs.get("command") == method.get("method")
             and attrs.get("direction") == "producer"
             and attrs.get("subject") == "svc.lookup"
             and attrs.get("reply_to")
@@ -1005,6 +1008,7 @@ def is_cassandra_latency_detail(detail):
             method.get("protocol") == "cassandra"
             and path.startswith("query:")
             and "demo_items" not in path
+            and attrs.get("operation") == method.get("method")
             and attrs.get("table") == "demo_items"
             and attrs.get("keyspace") == "nefi_demo"
             and attrs.get("status") == "OK"
