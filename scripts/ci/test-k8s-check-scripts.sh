@@ -1327,8 +1327,13 @@ cat >"$tmp_dir/overhead-base.log" <<'JSON'
         "delta": {
           "events_read": 80,
           "events_filtered": 8,
+          "events_enqueued": 72,
           "events_sent": 72,
+          "conn_hints_sent": 3,
+          "telemetry_sent": 2,
           "events_dropped": 0,
+          "conn_hints_dropped": 0,
+          "telemetry_dropped": 0,
           "bpf_main_events_submitted": 80,
           "bpf_main_ringbuf_reserve_failed": 0,
           "bpf_grpc_events_submitted": 0,
@@ -1339,7 +1344,10 @@ cat >"$tmp_dir/overhead-base.log" <<'JSON'
         "rates": {
           "events_read_per_sec": 1.333,
           "events_filtered_per_sec": 0.133,
+          "events_enqueued_per_sec": 1.2,
           "events_sent_per_sec": 1.2,
+          "conn_hints_sent_per_sec": 0.05,
+          "telemetry_sent_per_sec": 0.033,
           "bpf_main_events_submitted_per_sec": 1.333,
           "bpf_grpc_events_submitted_per_sec": 0,
           "bpf_ssl_events_submitted_per_sec": 0
@@ -1382,8 +1390,13 @@ cat >"$tmp_dir/overhead-kafka.log" <<'JSON'
         "delta": {
           "events_read": 100,
           "events_filtered": 10,
+          "events_enqueued": 90,
           "events_sent": 90,
+          "conn_hints_sent": 4,
+          "telemetry_sent": 2,
           "events_dropped": 0,
+          "conn_hints_dropped": 0,
+          "telemetry_dropped": 0,
           "bpf_main_events_submitted": 100,
           "bpf_main_ringbuf_reserve_failed": 0,
           "bpf_grpc_events_submitted": 0,
@@ -1394,7 +1407,10 @@ cat >"$tmp_dir/overhead-kafka.log" <<'JSON'
         "rates": {
           "events_read_per_sec": 1.667,
           "events_filtered_per_sec": 0.167,
+          "events_enqueued_per_sec": 1.5,
           "events_sent_per_sec": 1.5,
+          "conn_hints_sent_per_sec": 0.067,
+          "telemetry_sent_per_sec": 0.033,
           "bpf_main_events_submitted_per_sec": 1.667,
           "bpf_grpc_events_submitted_per_sec": 0,
           "bpf_ssl_events_submitted_per_sec": 0
@@ -1426,6 +1442,11 @@ python3 scripts/protocol-overhead-compare.py \
   --max-server-memory-delta-mib 4 >"$tmp_dir/overhead-compare-pass.out"
 grep -Fq "[overhead-compare] PASS" "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"delta": 5.0' "$tmp_dir/overhead-compare-pass.out"
+grep -Fq '"events_enqueued_per_sec"' "$tmp_dir/overhead-compare-pass.out"
+grep -Fq '"conn_hints_sent_per_sec"' "$tmp_dir/overhead-compare-pass.out"
+grep -Fq '"telemetry_sent_per_sec"' "$tmp_dir/overhead-compare-pass.out"
+grep -Fq '"conn_hints_dropped"' "$tmp_dir/overhead-compare-pass.out"
+grep -Fq '"telemetry_dropped"' "$tmp_dir/overhead-compare-pass.out"
 
 if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol amqp >"$tmp_dir/overhead-compare-protocol.out" 2>&1; then
   echo "[ci] expected overhead compare to reject candidate protocol mismatch" >&2
