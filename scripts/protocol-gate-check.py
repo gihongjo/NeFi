@@ -427,34 +427,57 @@ def count_for(mapping: Any, key: str) -> int:
     if not isinstance(mapping, dict):
         return 0
     value = mapping.get(key) or 0
+    if isinstance(value, bool):
+        return 0
     try:
         return int(value)
     except (TypeError, ValueError):
         return 0
 
 
-def numeric_for(mapping: Any, key: str) -> float:
-    if not isinstance(mapping, dict):
-        return 0.0
-    value = mapping.get(key) or 0
-    if isinstance(value, bool):
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def required_numeric_for(mapping: Any, key: str) -> float | None:
-    if not isinstance(mapping, dict) or key not in mapping:
-        return None
-    value = mapping.get(key)
+def required_numeric_value(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
     try:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def required_int_value(value: Any) -> int | None:
+    parsed = required_numeric_value(value)
+    if parsed is None or not parsed.is_integer():
+        return None
+    return int(parsed)
+
+
+def numeric_for(mapping: Any, key: str) -> float:
+    if not isinstance(mapping, dict):
+        return 0.0
+    value = mapping.get(key) or 0
+    parsed = required_numeric_value(value)
+    if parsed is None:
+        return 0.0
+    return parsed
+
+
+def required_numeric_for(mapping: Any, key: str) -> float | None:
+    if not isinstance(mapping, dict) or key not in mapping:
+        return None
+    return required_numeric_value(mapping.get(key))
+
+
+def required_int_for(mapping: Any, key: str) -> int | None:
+    if not isinstance(mapping, dict) or key not in mapping:
+        return None
+    return required_int_value(mapping.get(key))
+
+
+def positive_int_for(mapping: Any, key: str) -> int | None:
+    value = required_int_for(mapping, key)
+    if value is None or value <= 0:
+        return None
+    return value
 
 
 def summed_agent_section_values(by_node: Any, section: str, keys: tuple[str, ...]) -> dict[str, float]:
@@ -502,10 +525,9 @@ def method_has_status_count(method: Any, status_code: int) -> bool:
     for item in method.get("status_counts") or []:
         if not isinstance(item, dict):
             continue
-        try:
-            status = int(item.get("status"))
-            count = int(item.get("count") or 0)
-        except (TypeError, ValueError):
+        status = required_int_value(item.get("status"))
+        count = required_int_value(item.get("count"))
+        if status is None or count is None:
             continue
         if status == status_code and count > 0:
             return True
@@ -527,11 +549,8 @@ def latency_detail_has_summary_evidence(detail: Any) -> bool:
         "method_summary_count",
         "method_summary_limit",
     ):
-        try:
-            parsed = int(detail.get(key) or 0)
-            if parsed <= 0:
-                return False
-        except (TypeError, ValueError):
+        parsed = required_int_for(detail, key)
+        if parsed is None or parsed <= 0:
             return False
         counts[key] = parsed
     for key in ("samples_truncated", "scan_limited", "method_summaries_truncated"):
@@ -551,10 +570,8 @@ def latency_detail_has_summary_evidence(detail: Any) -> bool:
     if len(methods) > counts["method_summary_count"] or len(methods) > counts["method_summary_limit"]:
         return False
     for key in ("avg_latency_ms", "p50_ms", "p95_ms", "p99_ms"):
-        try:
-            if float(detail.get(key) or 0) <= 0:
-                return False
-        except (TypeError, ValueError):
+        parsed = required_numeric_for(detail, key)
+        if parsed is None or parsed <= 0:
             return False
     return True
 
@@ -618,7 +635,7 @@ def matching_latency_detail_method(detail: Any, protocol: str, operations: tuple
             continue
         if method.get("method") not in required_operations:
             continue
-        if count_for(method, "total") <= 0:
+        if positive_int_for(method, "total") is None:
             continue
         if not method_has_required_attributes(method, protocol):
             continue
@@ -643,7 +660,7 @@ def validate_operation_counts(smoke: dict[str, Any], spec: ProtocolSpec) -> list
             failures.append(f"smoke event_semantic_operation_counts.{protocol} is missing")
             continue
         for operation in operations:
-            if count_for(protocol_counts, operation) <= 0:
+            if positive_int_for(protocol_counts, operation) is None:
                 failures.append(f"smoke event_semantic_operation_counts.{protocol}.{operation} is not positive")
     return failures
 
@@ -699,7 +716,8 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
         if key not in checks:
             failures.append(f"smoke check {key} is missing")
             continue
-        if count_for(checks, key) != 0:
+        value = required_int_for(checks, key)
+        if value is None or value != 0:
             failures.append(f"smoke check {key}={checks.get(key)!r}, want 0")
     for key in spec.latency_checks:
         if checks.get(key) is not True:
@@ -732,17 +750,17 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
     optional_expectations = smoke.get("optional_protocol_expectations") or {}
 
     for label in spec.semantic_labels:
-        if count_for(topology_counts, label) <= 0:
+        if positive_int_for(topology_counts, label) is None:
             failures.append(f"smoke topology_protocol_counts.{label} is not positive")
-        if count_for(semantic_counts, label) <= 0:
+        if positive_int_for(semantic_counts, label) is None:
             failures.append(f"smoke event_semantic_protocol_counts.{label} is not positive")
         window = optional_window.get(label) if isinstance(optional_window, dict) else None
         if isinstance(window, dict):
             if window.get("state") != "expected_semantic_events":
                 failures.append(f"smoke optional_protocol_window.{label}.state={window.get('state')!r}")
-            if count_for(window, "semantic_event_count") <= 0:
+            if positive_int_for(window, "semantic_event_count") is None:
                 failures.append(f"smoke optional_protocol_window.{label}.semantic_event_count is not positive")
-            if count_for(window, "topology_edge_count") <= 0:
+            if positive_int_for(window, "topology_edge_count") is None:
                 failures.append(f"smoke optional_protocol_window.{label}.topology_edge_count is not positive")
 
     for label in spec.smoke_expectations:
@@ -825,10 +843,18 @@ def validate_overhead(
         for key in AGENT_DELTA_KEYS:
             if key not in delta:
                 failures.append(f"overhead agent {node} delta.{key} is missing")
+                continue
+            value = required_numeric_for(delta, key)
+            if value is None:
+                failures.append(f"overhead agent {node} delta.{key} is not numeric")
+            elif value < 0:
+                failures.append(f"overhead agent {node} delta.{key}={delta.get(key)}, want >= 0")
         for key in DROP_DELTA_KEYS:
-            if count_for(delta, key) > max_drop_delta:
+            value = required_numeric_for(delta, key)
+            if value is not None and value > max_drop_delta:
                 failures.append(f"overhead agent {node} delta.{key}={delta.get(key)}, want <= {max_drop_delta}")
-        if not allow_ssl_events and count_for(delta, "bpf_ssl_events_submitted") != 0:
+        ssl_events = required_numeric_for(delta, "bpf_ssl_events_submitted")
+        if not allow_ssl_events and ssl_events is not None and ssl_events != 0:
             failures.append(f"overhead agent {node} delta.bpf_ssl_events_submitted={delta.get('bpf_ssl_events_submitted')}, want 0")
         rates = detail.get("rates") or {}
         if not isinstance(rates, dict):
@@ -837,6 +863,12 @@ def validate_overhead(
         for key in AGENT_RATE_KEYS:
             if key not in rates:
                 failures.append(f"overhead agent {node} rates.{key} is missing")
+                continue
+            value = required_numeric_for(rates, key)
+            if value is None:
+                failures.append(f"overhead agent {node} rates.{key} is not numeric")
+            elif value < 0:
+                failures.append(f"overhead agent {node} rates.{key}={rates.get(key)}, want >= 0")
 
     delta_totals = summed_agent_section_values(by_node, "delta", POSITIVE_OVERHEAD_DELTA_KEYS)
     for key, total in delta_totals.items():
@@ -889,7 +921,8 @@ def validate_soak(
         failures.append(f"soak protocol={soak.get('protocol')!r}, want {spec.overhead_protocol!r}")
     if soak.get("failures"):
         failures.append(f"soak failures={soak.get('failures')!r}")
-    if count_for(soak, "duration_seconds") <= 0:
+    duration = required_numeric_for(soak, "duration_seconds")
+    if duration is None or duration <= 0:
         failures.append("soak duration_seconds is not positive")
     observed_max_drop_delta = required_numeric_for(soak, "max_drop_delta")
     if observed_max_drop_delta is None:

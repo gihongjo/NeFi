@@ -323,6 +323,13 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     "soak duration_seconds is not positive",
                     gate.validate_soak(soak, spec, 0, True, True),
                 )
+            with self.subTest(protocol=protocol, field="duration_bool"):
+                soak = valid_soak(spec)
+                soak["duration_seconds"] = True
+                self.assertIn(
+                    "soak duration_seconds is not positive",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
             with self.subTest(protocol=protocol, field="max_drop_delta_missing"):
                 soak = valid_soak(spec)
                 soak.pop("max_drop_delta")
@@ -385,6 +392,46 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     "smoke kafka_status_code_violations is not a list",
                     gate.validate_smoke(smoke, spec),
                 )
+
+    def test_smoke_rejects_boolean_numeric_evidence(self):
+        spec = gate.PROTOCOLS["kafka"]
+        cases = (
+            (
+                "zero_check_bool",
+                lambda smoke: smoke["checks"].update({"unexpected_edges": False}),
+                "smoke check unexpected_edges=False, want 0",
+            ),
+            (
+                "topology_count_bool",
+                lambda smoke: smoke["topology_protocol_counts"].update({"kafka": True}),
+                "smoke topology_protocol_counts.kafka is not positive",
+            ),
+            (
+                "operation_count_bool",
+                lambda smoke: smoke["event_semantic_operation_counts"]["kafka"].update({"FETCH": True}),
+                "smoke event_semantic_operation_counts.kafka.FETCH is not positive",
+            ),
+            (
+                "latency_sample_count_bool",
+                lambda smoke: smoke["kafka_latency"].update({"sample_count": True}),
+                "smoke kafka_latency lacks edge latency summary evidence",
+            ),
+            (
+                "method_total_bool",
+                lambda smoke: smoke["kafka_latency"]["methods"][0].update({"total": True}),
+                "smoke kafka_latency.methods[] lacks kafka required operation/status/attributes evidence",
+            ),
+            (
+                "status_count_bool",
+                lambda smoke: smoke["kafka_latency"]["methods"][0]["status_counts"][0].update({"count": True}),
+                "smoke kafka_latency.methods[] lacks kafka required operation/status/attributes evidence",
+            ),
+        )
+        for name, mutate, expected in cases:
+            smoke = valid_smoke(spec)
+            mutate(smoke)
+            with self.subTest(case=name):
+                self.assertIn(expected, gate.validate_smoke(smoke, spec))
 
     def test_smoke_window_evidence_is_required(self):
         for protocol, spec in sorted(gate.PROTOCOLS.items()):
@@ -696,6 +743,26 @@ class ProtocolGateCheckTest(unittest.TestCase):
         )
         self.assertIn("overhead agent node-a delta.events_read is missing", failures)
         self.assertIn("overhead agent node-a rates.events_read_per_sec is missing", failures)
+
+    def test_overhead_rejects_boolean_numeric_telemetry(self):
+        spec = gate.PROTOCOLS["kafka"]
+        overhead = valid_overhead(spec)
+        delta = overhead["agents"]["by_node"]["node-a"]["delta"]
+        rates = overhead["agents"]["by_node"]["node-a"]["rates"]
+        delta["events_read"] = True
+        delta["events_dropped"] = False
+        rates["events_read_per_sec"] = True
+
+        failures = gate.validate_overhead(
+            overhead,
+            spec,
+            max_drop_delta=0,
+            allow_ssl_events=False,
+            require_resource_thresholds=True,
+        )
+        self.assertIn("overhead agent node-a delta.events_read is not numeric", failures)
+        self.assertIn("overhead agent node-a delta.events_dropped is not numeric", failures)
+        self.assertIn("overhead agent node-a rates.events_read_per_sec is not numeric", failures)
 
     def test_overhead_requires_positive_duration(self):
         spec = gate.PROTOCOLS["kafka"]
