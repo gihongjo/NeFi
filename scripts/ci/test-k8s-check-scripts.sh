@@ -1786,6 +1786,199 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "missing soak summary" "$tmp_dir/protocol-gate-no-soak.out"
 
+echo "[ci] protocol gate checker requires protocol-specific detail attributes across optional protocols"
+python3 - "$tmp_dir" <<'PY'
+import importlib.util
+import json
+import sys
+from copy import deepcopy
+from pathlib import Path
+
+tmp_dir = Path(sys.argv[1])
+sys.dont_write_bytecode = True
+module_spec = importlib.util.spec_from_file_location("protocol_gate_check", "scripts/protocol-gate-check.py")
+gate = importlib.util.module_from_spec(module_spec)
+sys.modules[module_spec.name] = gate
+module_spec.loader.exec_module(gate)
+
+thresholds = {
+    "agent_cpu_millicores": 250,
+    "agent_memory_mib": 256,
+    "server_cpu_millicores": 500,
+    "server_memory_mib": 512,
+}
+
+cases = ("sql", "mysql-live", "kafka", "amqp", "nats", "mongo", "cassandra", "cassandra-live")
+
+expected_attrs = {
+    "postgresql": ("operation", "command", "table", "status"),
+    "mysql": ("operation", "command", "table", "status"),
+    "kafka": ("api", "direction", "topic", "status"),
+    "amqp": ("method", "direction", "exchange", "routing_key", "status"),
+    "nats": ("command", "direction", "subject", "reply_to", "status"),
+    "mongodb": ("command", "database", "collection", "status"),
+    "cassandra": ("operation", "keyspace", "table", "status"),
+}
+
+base_attrs = {
+    "postgresql": {"command": "QUERY", "table": "demo_items", "status": "OK"},
+    "mysql": {"command": "COM_QUERY", "table": "demo_items", "status": "OK"},
+    "kafka": {"direction": "producer", "topic": "nefi-demo", "status": "OK"},
+    "amqp": {"direction": "producer", "exchange": "amq.topic", "routing_key": "orders", "status": "OK"},
+    "nats": {"direction": "producer", "subject": "orders.lookup", "reply_to": "_INBOX.1", "status": "OK"},
+    "mongodb": {"database": "nefi_demo", "collection": "demo_items", "status": "OK"},
+    "cassandra": {"keyspace": "nefi_demo", "table": "demo_items", "status": "OK"},
+}
+
+def operation_for_protocol(spec, protocol):
+    for required_protocol, operations in spec.required_operations:
+        if required_protocol == protocol:
+            return operations[0]
+    raise SystemExit(f"missing required operation fixture for {protocol}")
+
+def attributes_for(protocol, operation):
+    attrs = dict(base_attrs[protocol])
+    if protocol in {"postgresql", "mysql", "cassandra"}:
+        attrs["operation"] = operation
+    elif protocol == "kafka":
+        attrs["api"] = operation
+    elif protocol == "amqp":
+        attrs["method"] = operation
+    elif protocol in {"nats", "mongodb"}:
+        attrs["command"] = operation
+    if tuple(attrs.get(key, "") and key for key in expected_attrs[protocol]) != expected_attrs[protocol]:
+        raise SystemExit(f"incomplete fixture attributes for {protocol}: {attrs}")
+    return attrs
+
+def protocol_log(protocol_name):
+    spec = gate.PROTOCOLS[protocol_name]
+    checks = {key: True for key in gate.CLEAN_CHECKS}
+    checks.update({key: 0 for key in gate.ZERO_CHECKS})
+    for check in spec.latency_checks:
+        checks[check] = True
+    smoke = {
+        "checks": checks,
+        "event_semantic_protocol_counts": {label: 12 for label in spec.semantic_labels},
+        "event_semantic_operation_counts": {
+            protocol: {operation: 4 for operation in operations}
+            for protocol, operations in spec.required_operations
+        },
+        "topology_protocol_counts": {label: 1 for label in spec.semantic_labels},
+        "optional_protocol_expectations": {label: True for label in spec.smoke_expectations},
+        "optional_protocol_window": {
+            label: {
+                "state": "expected_semantic_events",
+                "semantic_event_count": 12,
+                "topology_edge_count": 1,
+            }
+            for label in spec.semantic_labels
+        },
+        "missing_expected_optional_protocols": {},
+        "unexpected_optional_api_events": {},
+        "stale_optional_topology_edges": {},
+        "semantic_status_code_violations": [],
+        "kafka_status_code_violations": [],
+    }
+    for check in spec.latency_checks:
+        detail_key, protocol = gate.LATENCY_DETAIL_BY_CHECK[check]
+        operation = operation_for_protocol(spec, protocol)
+        smoke[detail_key] = {
+            "sample_count": 2,
+            "matched_events": 2,
+            "avg_latency_ms": 1.5,
+            "p50_ms": 1.0,
+            "p95_ms": 2.0,
+            "p99_ms": 2.5,
+            "methods": [
+                {
+                    "protocol": protocol,
+                    "method": operation,
+                    "path": "resource:demo",
+                    "attributes": attributes_for(protocol, operation),
+                    "total": 2,
+                    "status_counts": [{"status": 0, "count": 2}],
+                }
+            ],
+        }
+    overhead = {
+        "protocol": spec.overhead_protocol,
+        "duration_seconds": 60,
+        "failures": [],
+        "max_drop_delta": 0,
+        "agents": {
+            "before_connected": 1,
+            "before_total": 1,
+            "after_connected": 1,
+            "after_total": 1,
+            "by_node": {
+                "node-a": {
+                    "connected": True,
+                    "delta": {key: 0 for key in gate.AGENT_DELTA_KEYS},
+                    "rates": {key: 0 for key in gate.AGENT_RATE_KEYS},
+                }
+            },
+        },
+        "server_delta": {"hub_client_drops": 0, "store_subscriber_drops": 0},
+        "resources": {"failures": [], "thresholds": thresholds},
+    }
+    overhead["agents"]["by_node"]["node-a"]["delta"]["events_read"] = 100
+    overhead["agents"]["by_node"]["node-a"]["delta"]["events_sent"] = 90
+    overhead["agents"]["by_node"]["node-a"]["delta"]["bpf_main_events_submitted"] = 100
+    overhead["agents"]["by_node"]["node-a"]["rates"]["events_read_per_sec"] = 1.667
+    overhead["agents"]["by_node"]["node-a"]["rates"]["events_sent_per_sec"] = 1.5
+    overhead["agents"]["by_node"]["node-a"]["rates"]["bpf_main_events_submitted_per_sec"] = 1.667
+    soak = {
+        "status": "pass",
+        "protocol": spec.overhead_protocol,
+        "duration_seconds": 60,
+        "failures": [],
+        "max_drop_delta": 0,
+        "overhead": {"protocol": spec.overhead_protocol, "resource_thresholds": thresholds},
+        "restart_check": {"failures": []},
+        "smoke": {"enabled": True, "expectations": {key: True for key in spec.soak_expectations}},
+    }
+    cleanup = {
+        "kind": "protocol_cleanup",
+        "protocol": spec.cleanup_protocol,
+        "config_key": spec.cleanup_config_key,
+        "config_value": "false",
+        "config_disabled": True,
+        "agent_bpf_protocol_filter_checked": True,
+        "agent_bpf_protocol_filter_expected": gate.DEFAULT_BPF_PROTOCOL_FILTER,
+        "agent_bpf_protocol_filter_default": True,
+        "agent_bpf_protocol_filters": {"nefi-agent-a": gate.DEFAULT_BPF_PROTOCOL_FILTER},
+        "agent_bpf_protocol_filter_errors": [],
+        "failures": [],
+    }
+    return [smoke, overhead, soak, cleanup]
+
+for protocol in cases:
+    objects = protocol_log(protocol)
+    valid_path = tmp_dir / f"protocol-gate-{protocol}-detail-attrs-valid.log"
+    valid_path.write_text("\n".join(json.dumps(obj, sort_keys=True) for obj in objects), encoding="utf-8")
+
+    invalid_objects = deepcopy(objects)
+    detail_key, detail_protocol = gate.LATENCY_DETAIL_BY_CHECK[gate.PROTOCOLS[protocol].latency_checks[0]]
+    missing_key = expected_attrs[detail_protocol][0]
+    del invalid_objects[0][detail_key]["methods"][0]["attributes"][missing_key]
+    invalid_path = tmp_dir / f"protocol-gate-{protocol}-detail-attrs-missing.log"
+    invalid_path.write_text("\n".join(json.dumps(obj, sort_keys=True) for obj in invalid_objects), encoding="utf-8")
+    print(f"{protocol} {detail_protocol} {missing_key}")
+PY
+
+for protocol in sql mysql-live kafka amqp nats mongo cassandra cassandra-live; do
+  if ! python3 scripts/protocol-gate-check.py --protocol "$protocol" --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-${protocol}-detail-attrs-valid.log" >"$tmp_dir/protocol-gate-${protocol}-detail-attrs-valid.out" 2>&1; then
+    echo "[ci] expected protocol gate checker to accept valid ${protocol} detail attributes" >&2
+    cat "$tmp_dir/protocol-gate-${protocol}-detail-attrs-valid.out" >&2
+    exit 1
+  fi
+  if python3 scripts/protocol-gate-check.py --protocol "$protocol" --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-${protocol}-detail-attrs-missing.log" >"$tmp_dir/protocol-gate-${protocol}-detail-attrs-missing.out" 2>&1; then
+    echo "[ci] expected protocol gate checker to reject missing ${protocol} detail attributes" >&2
+    exit 1
+  fi
+  grep -Fq "required operation/status/attributes evidence" "$tmp_dir/protocol-gate-${protocol}-detail-attrs-missing.out"
+done
+
 require_text Makefile "protocol-gate-check:"
 require_text Makefile "demo-protocol-validate-gated:"
 require_text Makefile "scripts/protocol-gate-check.py --protocol"

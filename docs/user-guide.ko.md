@@ -196,6 +196,8 @@ make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
 
 같은 gated 경로는 선택형 protocol 전체에 적용한다. 아래 예시도 위의
 `NEFI_*` resource budget과 `RUN_SOAK=1` 환경변수를 유지한 상태에서 실행한다.
+각 gated 검증은 smoke, overhead, 60초 short soak와 gate checker를 통과해야
+운영 승격 evidence로 본다.
 
 ```bash
 make demo-protocol-validate-gated PROTOCOL=sql LOG=/tmp/nefi-sql.log
