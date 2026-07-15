@@ -2,6 +2,8 @@ package http2parse
 
 import (
 	"bytes"
+	"fmt"
+	"strings"
 	"testing"
 
 	"golang.org/x/net/http2/hpack"
@@ -59,6 +61,30 @@ func TestParse_GRPCRequest(t *testing.T) {
 	}
 	if r.GRPCStatus != grpcStatusUnknown {
 		t.Errorf("GRPCStatus: got %d, want %d", r.GRPCStatus, grpcStatusUnknown)
+	}
+}
+
+func TestParse_GRPCRequestIgnoresSensitiveHeaders(t *testing.T) {
+	payload := buildHeadersFrame(1, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":method", Value: "POST"},
+		{Name: ":path", Value: "/pkg.Service/Call?token=secret-query"},
+		{Name: "content-type", Value: "application/grpc"},
+		{Name: "authorization", Value: "Bearer secret-token"},
+		{Name: "cookie", Value: "session=secret-cookie"},
+		{Name: "grpc-message", Value: "secret-message"},
+	})
+
+	results, _ := Parse(payload, newDecoder())
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result, got %d", len(results))
+	}
+	if results[0].Path != "/pkg.Service/Call" {
+		t.Fatalf("Path = %q, want /pkg.Service/Call", results[0].Path)
+	}
+	for _, forbidden := range []string{"secret", "authorization", "cookie", "grpc-message"} {
+		if strings.Contains(fmt.Sprintf("%+v", results[0]), forbidden) {
+			t.Fatalf("result leaked %q: %+v", forbidden, results[0])
+		}
 	}
 }
 

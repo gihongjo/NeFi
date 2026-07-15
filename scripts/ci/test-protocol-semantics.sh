@@ -217,6 +217,7 @@ coverage = {
         "truncated": ("Truncated",),
         "malformed": ("Invalid", "Ignored"),
         "redaction": ("InvalidGRPCPathIgnored",),
+        "sensitive-headers": ("TestParse_GRPCRequestIgnoresSensitiveHeaders",),
     },
     "grpcparse": {
         "normal": ("TestParseHeader",),
