@@ -234,7 +234,7 @@ make demo-overhead
 - workload -> service edge와 service -> backend edge가 보인다.
 - DNS server remote endpoint를 제외한 unexpected namespace endpoint가 demo topology에 섞이지 않는다.
 - drop/reserve failure delta가 0이다.
-- overhead summary의 `verdict.status=pass`이고 `primary_cause`, `action`이 있다.
+- overhead summary의 `verdict.status=pass`이고 `primary_cause`, `reason`, `action`이 있다.
 
 ## 8. 선택형 Protocol Demo 확인
 
@@ -411,11 +411,11 @@ overhead evidence schema가 부족하다는 뜻이다. 같은 image/tag에서
 측정 구간에 실제 event/read/enqueue/send/BPF submit 흐름이 없었다는 뜻이다.
 traffic generator, protocol flag, canary workload 상태를 확인한 뒤 같은 image/tag에서
 다시 캡처한다.
-overhead summary의 `verdict.status=pass`, `primary_cause`, `action`,
+overhead summary의 `verdict.status=pass`, `primary_cause`, `reason`, `action`,
 `agents.before_connected/before_total`, `agents.after_connected/after_total`이 없거나
 `agents.by_node` 항목 수가 `agents.after_total`과 다르면
 원인 분리 또는 agent 연결 evidence가 부족한 stale log다. `verdict.status=fail`이면
-`primary_cause`와 `action`을 먼저 보고 BPF ring buffer, agent sender,
+`primary_cause`, `reason`, `action`을 먼저 보고 BPF ring buffer, agent sender,
 server backpressure, resource budget, gRPC uprobe attach 중 어느 경로를 줄일지
 정한 뒤 재검증한다.
 base와 optional protocol canary overhead를 비교할 때는 같은 duration으로 캡처한

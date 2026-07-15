@@ -1659,6 +1659,24 @@ grep -Fq '"telemetry_dropped"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"max_drop_delta"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"hub_client_drops"' "$tmp_dir/overhead-compare-pass.out"
 
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-missing-verdict-action.log" <<'PY'
+from pathlib import Path
+import json
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+text = src.read_text(encoding="utf-8")
+json_start = text.index("{")
+data = json.loads(text[json_start:])
+data["verdict"].pop("action")
+dst.write_text(text[:json_start] + json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-missing-verdict-action.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-missing-verdict-action.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject candidate without verdict action evidence" >&2
+  exit 1
+fi
+grep -Fq "candidate verdict.action is missing" "$tmp_dir/overhead-compare-missing-verdict-action.out"
+
 if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" >"$tmp_dir/overhead-compare-missing-candidate-protocol.out" 2>&1; then
   echo "[ci] expected overhead compare to require explicit candidate protocol" >&2
   exit 1

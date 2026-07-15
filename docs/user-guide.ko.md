@@ -242,7 +242,7 @@ expectation, `restart_check.checked_containers`, 빈 `restart_check.failures`를
 또한 overhead 구간이 실제 traffic을 관측했다는 증거로 agent 전체 합산
 `events_read`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted`와
 대응 `*_per_sec` rate가 모두 양수여야 한다.
-overhead summary의 `verdict.status=pass`, `primary_cause`, `action`도 승격
+overhead summary의 `verdict.status=pass`, `primary_cause`, `reason`, `action`도 승격
 evidence의 일부다. 이 필드가 없으면 drop이 없다는 뜻이 아니라 오래된
 overhead evidence 포맷이므로 같은 image/tag에서 다시 캡처한다.
 `max_drop_delta`, agent 연결 count, `agents.by_node` coverage,
@@ -469,7 +469,7 @@ make demo-overhead
 - `bpf_main_ringbuf_reserve_failed`, `bpf_grpc_ringbuf_reserve_failed`, `bpf_ssl_ringbuf_reserve_failed` delta가 0이다.
 - `store_subscriber_drops`, `hub_client_drops` delta가 0이다.
 - `grpc_uprobe_failed`, `grpc_uprobe_retry_pending`이 steady state에서 0이다.
-- summary의 `verdict.status=pass`이고 `primary_cause`, `action`이 있다.
+- summary의 `verdict.status=pass`이고 `primary_cause`, `reason`, `action`이 있다.
 
 짧은 soak:
 

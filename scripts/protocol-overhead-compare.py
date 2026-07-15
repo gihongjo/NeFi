@@ -371,8 +371,15 @@ def resource_comparison(baseline: dict[str, Any], candidate: dict[str, Any]) -> 
 
 
 def add_verdict_failures(label: str, summary: dict[str, Any], failures: list[str]) -> None:
-    if verdict_status(summary) != "pass":
-        failures.append(f"{label} verdict.status={verdict_status(summary)!r}, want 'pass'")
+    verdict = summary.get("verdict")
+    if not isinstance(verdict, dict):
+        failures.append(f"{label} verdict is missing")
+    else:
+        if verdict.get("status") != "pass":
+            failures.append(f"{label} verdict.status={verdict.get('status')!r}, want 'pass'")
+        for key in ("primary_cause", "reason", "action"):
+            if not verdict.get(key):
+                failures.append(f"{label} verdict.{key} is missing")
     if summary.get("failures"):
         failures.append(f"{label} failures={summary.get('failures')!r}")
 
