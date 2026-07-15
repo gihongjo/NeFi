@@ -2270,6 +2270,107 @@ func TestGetEdgeLatencyIncludesExpandedGenericProtocols(t *testing.T) {
 	}
 }
 
+func TestGetEdgeLatencyMergesSemanticAttributesSafely(t *testing.T) {
+	s := &fakeStore{events: []*nefiv1.TraceEvent{
+		{
+			Protocol:           uint32(model.ProtoKafka),
+			Namespace:          "ns",
+			PodName:            "client-abcdef123-abcde",
+			RemoteNs:           "ns",
+			RemotePod:          "server-abcdef123-abcde",
+			RemoteKind:         model.EndpointKindWorkload,
+			Direction:          1,
+			SemanticProtocol:   model.SemanticProtocolKafka,
+			SemanticOperation:  "PRODUCE",
+			SemanticResource:   "topic:orders",
+			SemanticStatusCode: 0,
+			SemanticStatus:     "OK",
+			SemanticAttributes: map[string]string{
+				"api":       "PRODUCE",
+				"direction": "producer",
+				"topic":     "orders",
+				"status":    "OK",
+				"payload":   "secret-payload",
+				"key":       "raw-key",
+			},
+			SemanticResult: uint32(model.SemanticResultSuccess),
+			LatencyNs:      10_000_000,
+		},
+		{
+			Protocol:           uint32(model.ProtoKafka),
+			Namespace:          "ns",
+			PodName:            "client-abcdef123-abcde",
+			RemoteNs:           "ns",
+			RemotePod:          "server-abcdef123-abcde",
+			RemoteKind:         model.EndpointKindWorkload,
+			Direction:          1,
+			SemanticProtocol:   model.SemanticProtocolKafka,
+			SemanticOperation:  "PRODUCE",
+			SemanticResource:   "topic:orders",
+			SemanticStatusCode: 3,
+			SemanticStatus:     "ERROR_3",
+			SemanticAttributes: map[string]string{
+				"api":       "PRODUCE",
+				"direction": "producer",
+				"topic":     "orders",
+				"status":    "ERROR_3",
+				"headers":   "authorization=secret",
+				"payload":   "secret-payload",
+			},
+			SemanticResult: uint32(model.SemanticResultError),
+			LatencyNs:      20_000_000,
+		},
+	}}
+
+	r := newRouter(s)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("GET", "/api/v1/topology/edge/latency?src=ns/client&dst=ns/server&protocol=kafka", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", w.Code)
+	}
+	var resp edgeLatencyResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.MatchedEvents != 2 || resp.SampleCount != 2 || resp.AvgLatencyMs != 15 {
+		t.Fatalf("latency summary = matched:%d samples:%d avg:%.1f, want 2/2/15", resp.MatchedEvents, resp.SampleCount, resp.AvgLatencyMs)
+	}
+	if len(resp.Methods) != 1 {
+		t.Fatalf("methods = %+v, want one merged kafka summary", resp.Methods)
+	}
+	got := resp.Methods[0]
+	if got.Protocol != model.SemanticProtocolKafka || got.Method != "PRODUCE" || got.Path != "topic:orders" {
+		t.Fatalf("method identity = %+v", got)
+	}
+	if got.Total != 2 || got.Success != 1 || got.Error != 1 {
+		t.Fatalf("method counts = %+v, want total=2 success=1 error=1", got)
+	}
+	if len(got.StatusCounts) != 2 ||
+		got.StatusCounts[0].Status != 0 || got.StatusCounts[0].Count != 1 ||
+		got.StatusCounts[1].Status != 3 || got.StatusCounts[1].Count != 1 {
+		t.Fatalf("status counts = %+v, want 0x1 and 3x1", got.StatusCounts)
+	}
+	wantAttrs := map[string]string{
+		"api":       "PRODUCE",
+		"direction": "producer",
+		"topic":     "orders",
+		"status":    "(multiple)",
+	}
+	if !reflect.DeepEqual(got.Attributes, wantAttrs) {
+		t.Fatalf("attributes = %+v, want %+v", got.Attributes, wantAttrs)
+	}
+	for _, forbidden := range []string{"headers", "key", "payload"} {
+		if got.Attributes[forbidden] != "" {
+			t.Fatalf("forbidden attribute %s leaked in %+v", forbidden, got.Attributes)
+		}
+	}
+	if strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), "raw-key") {
+		t.Fatalf("latency detail leaked sensitive fragment: %s", w.Body.String())
+	}
+}
+
 func TestGetEdgeLatencyFiltersByProtocol(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
 		{
