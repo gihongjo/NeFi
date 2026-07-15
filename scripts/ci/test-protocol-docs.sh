@@ -184,6 +184,7 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
     require(doc, "demo-latency-schema-check", "live latency schema preflight command")
     require(doc, "live server latency schema preflight", "live latency schema preflight policy")
     require(doc, "sample_count", "edge latency sample count evidence requirement")
+    require(doc, "total_latency_samples", "edge latency total sample evidence requirement")
     require(doc, "matched_events", "edge latency matched event evidence requirement")
     require(doc, "avg_latency_ms", "edge latency average evidence requirement")
     require(doc, "p50_ms", "edge latency P50 evidence requirement")

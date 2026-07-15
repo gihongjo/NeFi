@@ -1318,6 +1318,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   "stale_optional_topology_edges": {},
   "kafka_latency": {
     "sample_count": 3,
+    "total_latency_samples": 3,
     "matched_events": 6,
     "avg_latency_ms": 3.5,
     "p50_ms": 3.0,
@@ -1526,6 +1527,22 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
   exit 1
 fi
 grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-missing-p50.out"
+
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-total-samples.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('    "total_latency_samples": 3,\n', ''),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-missing-total-samples.log" >"$tmp_dir/protocol-gate-missing-total-samples.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject latency detail without total sample evidence" >&2
+  exit 1
+fi
+grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-missing-total-samples.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-matched-events.log" <<'PY'
 import sys
@@ -1896,6 +1913,7 @@ def protocol_log(protocol_name):
         operation = operation_for_protocol(spec, protocol)
         smoke[detail_key] = {
             "sample_count": 2,
+            "total_latency_samples": 2,
             "matched_events": 2,
             "avg_latency_ms": 1.5,
             "p50_ms": 1.0,
@@ -2011,9 +2029,11 @@ require_text scripts/protocol-gate-check.py "kafka_status_codes_sane"
 require_text scripts/protocol-gate-check.py "kafka_status_code_violations"
 require_text scripts/protocol-gate-check.py "event_semantic_operation_counts"
 require_text scripts/protocol-gate-check.py "sample_count"
+require_text scripts/protocol-gate-check.py "total_latency_samples"
 require_text scripts/protocol-gate-check.py "matched_events"
 require_text scripts/protocol-gate-check.py "unexpected_edges"
 require_text scripts/protocol-gate-check.py "unexpected_nodes"
+require_text scripts/k8s-smoke-test.sh "total_latency_samples"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"
 require_text docs/user-guide.ko.md "cleanup summary"
 require_text docs/user-guide.ko.md "CPU/memory threshold가 모두 필수"
@@ -2025,6 +2045,7 @@ require_text docs/troubleshooting.ko.md "demo-protocol-validate-gated PROTOCOL=m
 require_text docs/troubleshooting.ko.md "protocol_cleanup"
 require_text docs/troubleshooting.ko.md "semantic_status_code_violations"
 require_text docs/troubleshooting.ko.md "sample_count"
+require_text docs/troubleshooting.ko.md "total_latency_samples"
 require_text docs/troubleshooting.ko.md "matched_events"
 require_text docs/troubleshooting.ko.md "evidence 포맷이 낡은"
 require_text docs/troubleshooting.ko.md "demo-latency-schema-check"

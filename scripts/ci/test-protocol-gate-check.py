@@ -139,6 +139,7 @@ def valid_smoke(spec):
         operation = required_operations[0]
         smoke[detail_key] = {
             "sample_count": 1,
+            "total_latency_samples": 1,
             "matched_events": 1,
             "avg_latency_ms": 1.0,
             "p50_ms": 1.0,
@@ -400,6 +401,7 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 detail_key, _ = gate.LATENCY_DETAIL_BY_CHECK[latency_check]
                 for field in (
                     "sample_count",
+                    "total_latency_samples",
                     "matched_events",
                     "avg_latency_ms",
                     "p50_ms",
@@ -413,6 +415,17 @@ class ProtocolGateCheckTest(unittest.TestCase):
                             f"smoke {detail_key} lacks edge latency summary evidence",
                             gate.validate_smoke(smoke, spec),
                         )
+
+    def test_latency_detail_total_samples_must_cover_returned_samples(self):
+        spec = gate.PROTOCOLS["kafka"]
+        smoke = valid_smoke(spec)
+        smoke["kafka_latency"]["sample_count"] = 2
+        smoke["kafka_latency"]["total_latency_samples"] = 1
+
+        self.assertIn(
+            "smoke kafka_latency lacks edge latency summary evidence",
+            gate.validate_smoke(smoke, spec),
+        )
 
     def test_cassandra_keyspace_attribute_is_required(self):
         spec = gate.PROTOCOLS["cassandra"]

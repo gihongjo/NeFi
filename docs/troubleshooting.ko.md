@@ -396,11 +396,12 @@ soak summary는 `duration_seconds`가 양수이고 `smoke.enabled=true`이며 �
 protocol expectation이 true여야 한다. 이 값이 없거나 false면 short soak 중
 protocol smoke를 실제로 재확인했다는 증거가 부족하므로 승격 evidence로 보지
 않는다.
-protocol-filtered latency detail의 `sample_count`, `matched_events`,
-edge-level `avg_latency_ms`, `p50_ms`, `p95_ms`, `p99_ms`가 없거나 양수가
-아니면 latency sample 집계가 비어 있거나 오래된 evidence 포맷을 재판정한
-것이다. 같은 image/tag에서 gated 검증 로그를 다시 캡처하고, 재현되면
-`/api/v1/topology/edge/latency` aggregation과 smoke summary 생성 경로를 확인한다.
+protocol-filtered latency detail의 `sample_count`, `total_latency_samples`,
+`matched_events`, edge-level `avg_latency_ms`, `p50_ms`, `p95_ms`, `p99_ms`가
+없거나 양수가 아니면 latency sample 집계가 비어 있거나 오래된 evidence
+포맷을 재판정한 것이다. 같은 image/tag에서 gated 검증 로그를 다시 캡처하고,
+재현되면 `/api/v1/topology/edge/latency` aggregation과 smoke summary 생성 경로를
+확인한다.
 `demo-protocol-validate-gated`가 optional protocol enable 전에
 `[latency-schema] FAIL`로 중단되고 `p50_ms=missing` 또는 `p50_ms=null` 계열
 오류를 출력하면 parser 문제가 아니라 현재 배포된 `nefi-server` image가 edge
