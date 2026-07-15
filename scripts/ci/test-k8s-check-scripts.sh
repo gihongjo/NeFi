@@ -2446,6 +2446,20 @@ grep -Fq "[protocol-gate] PASS protocol=kafka" "$tmp_dir/protocol-gate-valid.out
 grep -Fq "operations={kafka:{FETCH:108, PRODUCE:108}}" "$tmp_dir/protocol-gate-valid.out"
 grep -Fq "details={kafka:PRODUCE[api,direction,topic,status] latency(avg:3.5,p50:3,p95:5,p99:5.5)}" "$tmp_dir/protocol-gate-valid.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-truncated-detail-valid.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('    "total_latency_samples": 3,\n    "samples_truncated": false,\n', '    "total_latency_samples": 4,\n    "samples_truncated": true,\n')
+    .replace('    "method_summary_count": 1,\n    "method_summary_limit": 8,\n    "method_summaries_truncated": false,\n', '    "method_summary_count": 9,\n    "method_summary_limit": 8,\n    "method_summaries_truncated": true,\n'),
+    encoding="utf-8",
+)
+PY
+python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-truncated-detail-valid.log" >"$tmp_dir/protocol-gate-truncated-detail-valid.out"
+grep -Fq "[protocol-gate] PASS protocol=kafka" "$tmp_dir/protocol-gate-truncated-detail-valid.out"
+
 if python3 scripts/protocol-gate-check.py --protocol kafka --max-drop-delta -1 --log "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-negative-drop-threshold.out" 2>&1; then
   echo "[ci] expected protocol gate checker to reject negative drop threshold" >&2
   exit 1

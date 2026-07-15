@@ -662,15 +662,17 @@ def latency_detail_has_summary_evidence(detail: Any) -> bool:
         return False
     if counts["total_latency_samples"] < counts["sample_count"]:
         return False
+    if counts["total_latency_samples"] > counts["sample_count"] and not detail["samples_truncated"]:
+        return False
     if counts["total_latency_samples"] > counts["matched_events"]:
         return False
     if counts["matched_events"] > counts["scanned_events"]:
         return False
     if counts["scanned_events"] > counts["scan_limit"]:
         return False
-    if counts["method_summary_count"] > counts["method_summary_limit"]:
-        return False
     if len(methods) > counts["method_summary_count"] or len(methods) > counts["method_summary_limit"]:
+        return False
+    if counts["method_summary_count"] > counts["method_summary_limit"] and not detail["method_summaries_truncated"]:
         return False
     latency_metrics: dict[str, float] = {}
     for key in ("avg_latency_ms", "p50_ms", "p95_ms", "p99_ms"):

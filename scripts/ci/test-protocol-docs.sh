@@ -200,6 +200,8 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
     require(doc, "p99_ms", "edge latency P99 evidence requirement")
     require(doc, "p50_ms <= p95_ms <= p99_ms", "edge latency percentile order requirement")
     require(doc, "sample_count <= total_latency_samples <= matched_events <= scanned_events <= scan_limit", "edge latency count order requirement")
+    require(doc, "sample_count < total_latency_samples", "edge latency sample truncation relationship")
+    require(doc, "method_summary_count > method_summary_limit", "edge latency method summary truncation relationship")
     require(doc, "method_summary_count", "edge latency method summary count evidence requirement")
     require(doc, "method_summary_limit", "edge latency method summary limit evidence requirement")
     require(doc, "method_summaries_truncated", "edge latency method summary truncation evidence requirement")

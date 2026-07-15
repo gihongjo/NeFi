@@ -288,7 +288,8 @@ smoke summary의 `unexpected_edges`와
 count 계열은 `sample_count <= total_latency_samples <= matched_events <= scanned_events <= scan_limit`
 관계를 만족해야 한다.
 `samples_truncated`, `scan_limited`, `method_summaries_truncated`는 bool 값으로
-존재해야 한다.
+존재해야 한다. `sample_count < total_latency_samples`이면 `samples_truncated=true`,
+`method_summary_count > method_summary_limit`이면 `method_summaries_truncated=true`여야 한다.
 대상 protocol의 `methods[].status_counts`에 성공 status code `0` count가 있어야
 하며, `methods[].attributes`에는 protocol-specific metadata가 있어야 한다.
 `methods[].attributes`에는 protocol allowlist 밖의 raw성 key가 없어야 하며,

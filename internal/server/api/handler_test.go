@@ -2065,8 +2065,12 @@ func TestGetEdgeLatencyIncludesMethodSummaries(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+	assertEdgeLatencyResponseInvariants(t, resp)
 	if resp.MatchedEvents != 4 {
 		t.Fatalf("matched_events = %d, want 4", resp.MatchedEvents)
+	}
+	if resp.TotalLatencySamples != 3 {
+		t.Fatalf("total_latency_samples = %d, want 3", resp.TotalLatencySamples)
 	}
 	if resp.SampleCount != 3 {
 		t.Fatalf("sample_count = %d, want 3", resp.SampleCount)
@@ -2624,6 +2628,7 @@ func TestGetEdgeLatencyHighCardinalityCapsDetailButKeepsCounts(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+	assertEdgeLatencyResponseInvariants(t, resp)
 	if resp.MatchedEvents != totalEvents {
 		t.Fatalf("matched_events = %d, want %d", resp.MatchedEvents, totalEvents)
 	}
@@ -2647,6 +2652,40 @@ func TestGetEdgeLatencyHighCardinalityCapsDetailButKeepsCounts(t *testing.T) {
 	}
 	if len(resp.Methods) != edgeLatencyMethodSummaryLimit {
 		t.Fatalf("methods returned = %d, want %d", len(resp.Methods), edgeLatencyMethodSummaryLimit)
+	}
+}
+
+func assertEdgeLatencyResponseInvariants(t *testing.T, resp edgeLatencyResponse) {
+	t.Helper()
+	if resp.SampleCount > resp.SampleLimit {
+		t.Fatalf("sample_count %d exceeds sample_limit %d", resp.SampleCount, resp.SampleLimit)
+	}
+	if resp.SampleCount > resp.TotalLatencySamples {
+		t.Fatalf("sample_count %d exceeds total_latency_samples %d", resp.SampleCount, resp.TotalLatencySamples)
+	}
+	if resp.TotalLatencySamples > resp.MatchedEvents {
+		t.Fatalf("total_latency_samples %d exceeds matched_events %d", resp.TotalLatencySamples, resp.MatchedEvents)
+	}
+	if resp.MatchedEvents > resp.ScannedEvents {
+		t.Fatalf("matched_events %d exceeds scanned_events %d", resp.MatchedEvents, resp.ScannedEvents)
+	}
+	if resp.ScannedEvents > resp.ScanLimit {
+		t.Fatalf("scanned_events %d exceeds scan_limit %d", resp.ScannedEvents, resp.ScanLimit)
+	}
+	if resp.TotalLatencySamples > resp.SampleCount && !resp.SamplesTruncated {
+		t.Fatalf("samples_truncated=false with total_latency_samples %d above sample_count %d", resp.TotalLatencySamples, resp.SampleCount)
+	}
+	if len(resp.Methods) > resp.MethodSummaryLimit {
+		t.Fatalf("returned methods %d exceeds method_summary_limit %d", len(resp.Methods), resp.MethodSummaryLimit)
+	}
+	if len(resp.Methods) > resp.MethodSummaryCount {
+		t.Fatalf("returned methods %d exceeds method_summary_count %d", len(resp.Methods), resp.MethodSummaryCount)
+	}
+	if resp.MethodSummaryCount > resp.MethodSummaryLimit && !resp.MethodSummariesTruncated {
+		t.Fatalf("method_summaries_truncated=false with method_summary_count %d above limit %d", resp.MethodSummaryCount, resp.MethodSummaryLimit)
+	}
+	if resp.P50Ms > resp.P95Ms || resp.P95Ms > resp.P99Ms {
+		t.Fatalf("latency percentiles are not monotonic: p50=%.3f p95=%.3f p99=%.3f", resp.P50Ms, resp.P95Ms, resp.P99Ms)
 	}
 }
 

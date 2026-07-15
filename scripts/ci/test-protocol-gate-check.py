@@ -697,11 +697,15 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 lambda detail: detail.update({"total_latency_samples": 2, "matched_events": 1}),
             ),
             (
+                "total_latency_samples_exceeds_sample_without_truncated_flag",
+                lambda detail: detail.update({"total_latency_samples": 2, "matched_events": 2}),
+            ),
+            (
                 "scanned_events_exceeds_scan_limit",
                 lambda detail: detail.update({"scanned_events": 2, "scan_limit": 1}),
             ),
             (
-                "method_count_exceeds_method_limit",
+                "method_count_exceeds_method_limit_without_truncated_flag",
                 lambda detail: detail.update({"method_summary_count": 9, "method_summary_limit": 8}),
             ),
             ("method_count_below_returned_methods", lambda detail: detail.update({"method_summary_count": 0})),
@@ -716,6 +720,27 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     "smoke kafka_latency lacks edge latency summary evidence",
                     gate.validate_smoke(smoke, spec),
                 )
+
+    def test_latency_detail_truncated_counts_are_valid_with_flags(self):
+        spec = gate.PROTOCOLS["kafka"]
+        smoke = valid_smoke(spec)
+        smoke["kafka_latency"].update(
+            {
+                "sample_count": 1,
+                "total_latency_samples": 2,
+                "samples_truncated": True,
+                "matched_events": 2,
+                "scanned_events": 2,
+                "method_summary_count": 9,
+                "method_summary_limit": 8,
+                "method_summaries_truncated": True,
+            },
+        )
+
+        self.assertNotIn(
+            "smoke kafka_latency lacks edge latency summary evidence",
+            gate.validate_smoke(smoke, spec),
+        )
 
     def test_latency_detail_percentiles_must_be_monotonic(self):
         spec = gate.PROTOCOLS["kafka"]
