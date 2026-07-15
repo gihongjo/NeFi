@@ -306,6 +306,15 @@ disable을 시도한다. 성공한 gated run은 cleanup summary에서 ConfigMap 
 topology window에 섞이면 승격 evidence로 보지 않는다. `cassandra-live`는 같은
 runner에서 `PROTOCOL=cassandra-live`로
 선택하며 toggle flag는 Cassandra CQL과 같은 `enable_cassandra_semantic`을 사용한다.
+연속으로 다른 optional protocol gated validation을 실행할 때는 직전 protocol의
+topology edge가 server API window에 남아 gate checker의
+`stale_optional_topology_edges={}` 조건을 깨뜨릴 수 있다. gated runner는 기본적으로
+canary enable 전에 `NEFI_PROTOCOL_GATE_STALE_ATTEMPTS`와
+`NEFI_PROTOCOL_GATE_STALE_DELAY_SECONDS` 범위 안에서 base smoke summary를 반복 조회해
+`missing_expected_optional_protocols`, `unexpected_optional_api_events`,
+`stale_optional_topology_edges`가 모두 비워질 때까지 기다린다. 이 preflight를 끄려면
+`NEFI_PROTOCOL_GATE_STALE_PREFLIGHT=0`을 명시해야 하며, 이 경우 stale edge가 남은
+로그는 승격 evidence로 보지 않는다.
 cleanup 직후 agent rollout은 끝났지만 새 pod의 startup log가 아직 조회되지 않는
 경우가 있으므로, cleanup BPF filter 검증은
 `NEFI_PROTOCOL_CLEANUP_LOG_ATTEMPTS`와
