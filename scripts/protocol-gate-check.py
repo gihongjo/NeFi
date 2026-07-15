@@ -284,6 +284,16 @@ REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL = {
     "cassandra": ("operation", "keyspace", "table", "status"),
 }
 
+ALLOWED_DETAIL_ATTRIBUTES_BY_PROTOCOL = {
+    "postgresql": ("operation", "command", "table", "status", "truncated"),
+    "mysql": ("operation", "command", "table", "status", "truncated"),
+    "kafka": ("api", "direction", "topic", "status", "truncated"),
+    "amqp": ("method", "direction", "exchange", "routing_key", "status", "status_code", "truncated"),
+    "nats": ("command", "direction", "subject", "reply_to", "queue", "status", "truncated"),
+    "mongodb": ("command", "database", "collection", "status", "truncated"),
+    "cassandra": ("operation", "keyspace", "table", "status", "truncated"),
+}
+
 
 def nonnegative_int(value: str) -> int:
     try:
@@ -698,10 +708,14 @@ def method_has_required_attributes(method: Any, protocol: str) -> bool:
     if not isinstance(method, dict):
         return False
     required_attributes = REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL.get(protocol)
-    if not required_attributes:
+    allowed_attributes = ALLOWED_DETAIL_ATTRIBUTES_BY_PROTOCOL.get(protocol)
+    if not required_attributes or not allowed_attributes:
         return False
     attributes = method.get("attributes")
     if not isinstance(attributes, dict):
+        return False
+    allowed = set(allowed_attributes)
+    if any(key not in allowed for key in attributes):
         return False
     for key in required_attributes:
         value = attributes.get(key)

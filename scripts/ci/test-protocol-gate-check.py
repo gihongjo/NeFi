@@ -603,6 +603,9 @@ class ProtocolGateCheckTest(unittest.TestCase):
             required_attr = gate.REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL[detail_protocol][0]
             smoke[detail_key]["methods"][0]["attributes"].pop(required_attr, None)
 
+        def add_unsafe_attribute(smoke, detail_key, _detail_protocol):
+            smoke[detail_key]["methods"][0]["attributes"]["payload"] = "secret-payload"
+
         def zero_total(smoke, detail_key, _detail_protocol):
             smoke[detail_key]["methods"][0]["total"] = 0
 
@@ -614,6 +617,7 @@ class ProtocolGateCheckTest(unittest.TestCase):
             ("wrong_operation", set_wrong_operation),
             ("attributes_missing", remove_attributes),
             ("required_attribute_missing", remove_required_attribute),
+            ("unsafe_attribute_present", add_unsafe_attribute),
             ("zero_total", zero_total),
         )
 
