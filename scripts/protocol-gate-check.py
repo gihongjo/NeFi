@@ -537,6 +537,17 @@ def required_int_for(mapping: Any, key: str) -> int | None:
     return required_int_value(mapping.get(key))
 
 
+def required_string_list_for(mapping: Any, key: str) -> list[str] | None:
+    if not isinstance(mapping, dict):
+        return None
+    value = mapping.get(key)
+    if not isinstance(value, list) or not value:
+        return None
+    if any(not isinstance(item, str) or not item for item in value):
+        return None
+    return value
+
+
 def positive_int_for(mapping: Any, key: str) -> int | None:
     value = required_int_for(mapping, key)
     if value is None or value <= 0:
@@ -932,12 +943,44 @@ def validate_overhead(
         and agent_counts.get("before_total") != agent_counts.get("after_total")
     ):
         failures.append("overhead before_total does not match after_total")
+    before_nodes = required_string_list_for(agents, "before_nodes")
+    after_nodes = required_string_list_for(agents, "after_nodes")
+    if before_nodes is None:
+        failures.append("overhead agents.before_nodes is missing or not a non-empty string list")
+    if after_nodes is None:
+        failures.append("overhead agents.after_nodes is missing or not a non-empty string list")
+    if before_nodes is not None and len(set(before_nodes)) != len(before_nodes):
+        failures.append("overhead agents.before_nodes contains duplicate nodes")
+    if after_nodes is not None and len(set(after_nodes)) != len(after_nodes):
+        failures.append("overhead agents.after_nodes contains duplicate nodes")
+    if (
+        before_nodes is not None
+        and agent_counts.get("before_total") is not None
+        and len(before_nodes) != agent_counts["before_total"]
+    ):
+        failures.append(f"overhead agents.before_nodes count={len(before_nodes)}, want before_total={agent_counts['before_total']}")
+    if (
+        after_nodes is not None
+        and agent_counts.get("after_total") is not None
+        and len(after_nodes) != agent_counts["after_total"]
+    ):
+        failures.append(f"overhead agents.after_nodes count={len(after_nodes)}, want after_total={agent_counts['after_total']}")
+    if before_nodes is not None and after_nodes is not None and set(before_nodes) != set(after_nodes):
+        failures.append(
+            "overhead agent node set changed during overhead window: "
+            f"before={sorted(before_nodes)!r}, after={sorted(after_nodes)!r}",
+        )
 
     by_node = agents.get("by_node") or {}
     if not isinstance(by_node, dict) or not by_node:
         failures.append("overhead agents.by_node is empty")
     elif agent_counts.get("after_total") is not None and len(by_node) != agent_counts["after_total"]:
         failures.append(f"overhead agents.by_node count={len(by_node)}, want after_total={agent_counts['after_total']}")
+    if isinstance(by_node, dict) and by_node and after_nodes is not None and set(by_node) != set(after_nodes):
+        failures.append(
+            "overhead agents.by_node nodes do not match after_nodes: "
+            f"by_node={sorted(by_node)!r}, after_nodes={sorted(after_nodes)!r}",
+        )
     for node, detail in by_node.items():
         if not isinstance(detail, dict):
             failures.append(f"overhead agent {node} detail is not an object")

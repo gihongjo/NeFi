@@ -433,8 +433,10 @@ def summarize_overhead(summary):
         "agents": {
             "before_connected": summary["before"]["connected"],
             "before_total": summary["before"]["total"],
+            "before_nodes": sorted(summary["before"]["agents"]),
             "after_connected": summary["after"]["connected"],
             "after_total": summary["after"]["total"],
+            "after_nodes": sorted(summary["after"]["agents"]),
             "by_node": {
                 node: {
                     "connected": after_agents.get(node, {}).get("connected", False),

@@ -1501,8 +1501,10 @@ cat >"$tmp_dir/overhead-base.log" <<'JSON'
   "agents": {
     "before_connected": 1,
     "before_total": 1,
+    "before_nodes": ["node-a"],
     "after_connected": 1,
     "after_total": 1,
+    "after_nodes": ["node-a"],
     "by_node": {
       "node-a": {
         "connected": true,
@@ -1568,8 +1570,10 @@ cat >"$tmp_dir/overhead-kafka.log" <<'JSON'
   "agents": {
     "before_connected": 1,
     "before_total": 1,
+    "before_nodes": ["node-a"],
     "after_connected": 1,
     "after_total": 1,
+    "after_nodes": ["node-a"],
     "by_node": {
       "node-a": {
         "connected": true,
@@ -1892,8 +1896,10 @@ json_start = text.index("{")
 data = json.loads(text[json_start:])
 data["agents"]["before_connected"] = 2
 data["agents"]["before_total"] = 2
+data["agents"]["before_nodes"] = ["node-a", "node-b"]
 data["agents"]["after_connected"] = 2
 data["agents"]["after_total"] = 2
+data["agents"]["after_nodes"] = ["node-a", "node-b"]
 data["agents"]["by_node"]["node-b"] = copy.deepcopy(data["agents"]["by_node"]["node-a"])
 data["resources"]["after"]["pods"]["nefi-agent-b"] = {
     "role": "agent",
@@ -1917,6 +1923,8 @@ src, dst = map(Path, sys.argv[1:])
 text = src.read_text(encoding="utf-8")
 json_start = text.index("{")
 data = json.loads(text[json_start:])
+data["agents"]["before_nodes"] = ["node-b"]
+data["agents"]["after_nodes"] = ["node-b"]
 data["agents"]["by_node"]["node-b"] = data["agents"]["by_node"].pop("node-a")
 dst.write_text(text[:json_start] + json.dumps(data, indent=2) + "\n", encoding="utf-8")
 PY
@@ -1970,8 +1978,10 @@ json_start = text.index("{")
 data = json.loads(text[json_start:])
 data["agents"]["before_connected"] = 2
 data["agents"]["before_total"] = 2
+data["agents"]["before_nodes"] = ["node-a", "node-b"]
 data["agents"]["after_connected"] = 2
 data["agents"]["after_total"] = 2
+data["agents"]["after_nodes"] = ["node-a", "node-b"]
 data["agents"]["by_node"]["node-b"] = copy.deepcopy(data["agents"]["by_node"]["node-a"])
 dst.write_text(text[:json_start] + json.dumps(data, indent=2) + "\n", encoding="utf-8")
 PY
@@ -2153,8 +2163,10 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   "agents": {
     "before_connected": 1,
     "before_total": 1,
+    "before_nodes": ["node-a"],
     "after_connected": 1,
     "after_total": 1,
+    "after_nodes": ["node-a"],
     "by_node": {
       "node-a": {
         "connected": true,
@@ -2885,8 +2897,10 @@ def protocol_log(protocol_name):
         "agents": {
             "before_connected": 1,
             "before_total": 1,
+            "before_nodes": ["node-a"],
             "after_connected": 1,
             "after_total": 1,
+            "after_nodes": ["node-a"],
             "by_node": {
                 "node-a": {
                     "connected": True,

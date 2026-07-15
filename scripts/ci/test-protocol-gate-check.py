@@ -186,8 +186,10 @@ def valid_overhead(spec):
         "agents": {
             "before_connected": 1,
             "before_total": 1,
+            "before_nodes": ["node-a"],
             "after_connected": 1,
             "after_total": 1,
+            "after_nodes": ["node-a"],
             "by_node": {
                 "node-a": {
                     "connected": True,
@@ -861,8 +863,10 @@ class ProtocolGateCheckTest(unittest.TestCase):
         missing_agent_resource["agents"].update({
             "before_connected": 2,
             "before_total": 2,
+            "before_nodes": ["node-a", "node-b"],
             "after_connected": 2,
             "after_total": 2,
+            "after_nodes": ["node-a", "node-b"],
         })
         missing_agent_resource["agents"]["by_node"]["node-b"] = copy.deepcopy(
             missing_agent_resource["agents"]["by_node"]["node-a"],
@@ -978,6 +982,16 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 "after_total_bool",
                 lambda overhead: overhead["agents"].update({"after_total": True}),
                 "overhead agents.after_total is missing or not a non-negative integer",
+            ),
+            (
+                "missing_before_nodes",
+                lambda overhead: overhead["agents"].pop("before_nodes"),
+                "overhead agents.before_nodes is missing or not a non-empty string list",
+            ),
+            (
+                "node_set_changed",
+                lambda overhead: overhead["agents"].update({"after_nodes": ["node-b"]}),
+                "overhead agent node set changed during overhead window: before=['node-a'], after=['node-b']",
             ),
             (
                 "agent_total_changed",
