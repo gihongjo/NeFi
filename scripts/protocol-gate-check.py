@@ -244,6 +244,11 @@ DROP_DELTA_KEYS = (
 
 SERVER_DROP_KEYS = ("hub_client_drops", "store_subscriber_drops")
 
+SMOKE_WINDOW_KEYS = (
+    "topology_window_sec",
+    "edge_latency_window_sec",
+)
+
 LATENCY_DETAIL_BY_CHECK = {
     "postgres_latency_ok": ("postgres_latency", "postgresql"),
     "mysql_latency_ok": ("mysql_latency", "mysql"),
@@ -414,6 +419,30 @@ def count_for(mapping: Any, key: str) -> int:
         return 0
 
 
+def positive_window_seconds(value: Any) -> bool:
+    return window_seconds_value(value) is not None
+
+
+def window_seconds_value(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= parsed <= 300:
+        return None
+    return parsed
+
+
+def validate_smoke_window_evidence(smoke: dict[str, Any]) -> list[str]:
+    failures: list[str] = []
+    for key in SMOKE_WINDOW_KEYS:
+        if not positive_window_seconds(smoke.get(key)):
+            failures.append(f"smoke {key} is missing or out of range")
+    return failures
+
+
 def method_has_status_count(method: Any, status_code: int) -> bool:
     if not isinstance(method, dict):
         return False
@@ -441,6 +470,7 @@ def latency_detail_has_summary_evidence(detail: Any) -> bool:
         "matched_events",
         "scanned_events",
         "scan_limit",
+        "window_sec",
         "method_summary_count",
         "method_summary_limit",
     ):
@@ -626,13 +656,21 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
             failures.append(f"smoke check {key} has no latency detail mapping")
         else:
             detail_key, detail_protocol = detail_requirement
+            detail = smoke.get(detail_key)
             required_operations = required_operations_for_protocol(spec, detail_protocol)
-            if not latency_detail_has_summary_evidence(smoke.get(detail_key)):
+            if not latency_detail_has_summary_evidence(detail):
                 failures.append(f"smoke {detail_key} lacks edge latency summary evidence")
-            if not latency_detail_has_required_evidence(smoke.get(detail_key), detail_protocol, required_operations):
+            edge_window = window_seconds_value(smoke.get("edge_latency_window_sec"))
+            detail_window = window_seconds_value(detail.get("window_sec") if isinstance(detail, dict) else None)
+            if edge_window is not None and detail_window is not None and detail_window != edge_window:
+                failures.append(
+                    f"smoke {detail_key}.window_sec={detail_window}, want edge_latency_window_sec={edge_window}",
+                )
+            if not latency_detail_has_required_evidence(detail, detail_protocol, required_operations):
                 failures.append(
                     f"smoke {detail_key}.methods[] lacks {detail_protocol} required operation/status/attributes evidence",
                 )
+    failures.extend(validate_smoke_window_evidence(smoke))
     failures.extend(validate_operation_counts(smoke, spec))
 
     topology_counts = smoke.get("topology_protocol_counts") or {}

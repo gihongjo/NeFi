@@ -103,6 +103,8 @@ def valid_smoke(spec):
 
     smoke = {
         "checks": checks,
+        "topology_window_sec": 120,
+        "edge_latency_window_sec": 120,
         "event_semantic_protocol_counts": {
             label: 10 for label in spec.semantic_labels
         },
@@ -146,6 +148,7 @@ def valid_smoke(spec):
             "scanned_events": 1,
             "scan_limit": 5000,
             "scan_limited": False,
+            "window_sec": 120,
             "avg_latency_ms": 1.0,
             "p50_ms": 1.0,
             "p95_ms": 1.0,
@@ -361,6 +364,25 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     gate.validate_smoke(smoke, spec),
                 )
 
+    def test_smoke_window_evidence_is_required(self):
+        for protocol, spec in sorted(gate.PROTOCOLS.items()):
+            for field in gate.SMOKE_WINDOW_KEYS:
+                with self.subTest(protocol=protocol, field=field):
+                    smoke = valid_smoke(spec)
+                    smoke.pop(field)
+                    self.assertIn(
+                        f"smoke {field} is missing or out of range",
+                        gate.validate_smoke(smoke, spec),
+                    )
+
+            with self.subTest(protocol=protocol, field="window_out_of_range"):
+                smoke = valid_smoke(spec)
+                smoke["topology_window_sec"] = 301
+                self.assertIn(
+                    "smoke topology_window_sec is missing or out of range",
+                    gate.validate_smoke(smoke, spec),
+                )
+
     def test_latency_detail_status_counts_are_required(self):
         def remove_detail(smoke, detail_key, _detail_protocol):
             smoke.pop(detail_key)
@@ -423,6 +445,7 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     "scanned_events",
                     "scan_limit",
                     "scan_limited",
+                    "window_sec",
                     "avg_latency_ms",
                     "p50_ms",
                     "p95_ms",
@@ -438,6 +461,16 @@ class ProtocolGateCheckTest(unittest.TestCase):
                             f"smoke {detail_key} lacks edge latency summary evidence",
                             gate.validate_smoke(smoke, spec),
                         )
+
+    def test_latency_detail_window_must_match_smoke_window(self):
+        spec = gate.PROTOCOLS["nats"]
+        smoke = valid_smoke(spec)
+        smoke["nats_detail"]["window_sec"] = 60
+
+        self.assertIn(
+            "smoke nats_detail.window_sec=60, want edge_latency_window_sec=120",
+            gate.validate_smoke(smoke, spec),
+        )
 
     def test_latency_detail_total_samples_must_cover_returned_samples(self):
         spec = gate.PROTOCOLS["kafka"]

@@ -1352,6 +1352,8 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     "unexpected_edges": 0,
     "unexpected_nodes": 0
   },
+  "topology_window_sec": 120,
+  "edge_latency_window_sec": 120,
   "event_semantic_protocol_counts": {"kafka": 216},
   "event_semantic_operation_counts": {
     "kafka": {"FETCH": 108, "PRODUCE": 108}
@@ -1377,6 +1379,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     "scanned_events": 12,
     "scan_limit": 5000,
     "scan_limited": false,
+    "window_sec": 120,
     "avg_latency_ms": 3.5,
     "p50_ms": 3.0,
     "p95_ms": 5.0,
@@ -1954,6 +1957,8 @@ def protocol_log(protocol_name):
         checks[check] = True
     smoke = {
         "checks": checks,
+        "topology_window_sec": 120,
+        "edge_latency_window_sec": 120,
         "event_semantic_protocol_counts": {label: 12 for label in spec.semantic_labels},
         "event_semantic_operation_counts": {
             protocol: {operation: 4 for operation in operations}
@@ -1987,6 +1992,7 @@ def protocol_log(protocol_name):
             "scanned_events": 2,
             "scan_limit": 5000,
             "scan_limited": False,
+            "window_sec": 120,
             "avg_latency_ms": 1.5,
             "p50_ms": 1.0,
             "p95_ms": 2.0,
@@ -2110,6 +2116,9 @@ require_text scripts/protocol-gate-check.py "semantic_status_code_violations"
 require_text scripts/protocol-gate-check.py "kafka_status_codes_sane"
 require_text scripts/protocol-gate-check.py "kafka_status_code_violations"
 require_text scripts/protocol-gate-check.py "event_semantic_operation_counts"
+require_text scripts/protocol-gate-check.py "topology_window_sec"
+require_text scripts/protocol-gate-check.py "edge_latency_window_sec"
+require_text scripts/protocol-gate-check.py "window_sec"
 require_text scripts/protocol-gate-check.py "sample_count"
 require_text scripts/protocol-gate-check.py "sample_limit"
 require_text scripts/protocol-gate-check.py "total_latency_samples"
