@@ -445,6 +445,156 @@ func TestGetEvents_GenericSemanticFields(t *testing.T) {
 	}
 }
 
+func TestGetEventsFiltersExpandedSemanticAttributes(t *testing.T) {
+	cases := []struct {
+		name     string
+		proto    model.Protocol
+		semantic string
+		op       string
+		resource string
+		status   string
+		attrs    map[string]string
+		want     map[string]string
+	}{
+		{
+			name:     "redis",
+			proto:    model.ProtoRedis,
+			semantic: model.SemanticProtocolRedis,
+			op:       "GET",
+			resource: "key:*",
+			status:   "OK",
+			attrs:    map[string]string{"command": "GET", "key_shape": "key:*", "key_count": "1", "status": "OK", "key": "raw-key", "value": "secret-value"},
+			want:     map[string]string{"command": "GET", "key_shape": "key:*", "key_count": "1", "status": "OK"},
+		},
+		{
+			name:     "postgresql",
+			proto:    model.ProtoPgSQL,
+			semantic: model.SemanticProtocolPostgreSQL,
+			op:       "SELECT",
+			resource: "query:pg-fingerprint",
+			status:   "OK",
+			attrs:    map[string]string{"operation": "SELECT", "table": "orders", "status": "OK", "query": "SELECT secret FROM orders"},
+			want:     map[string]string{"operation": "SELECT", "table": "orders", "status": "OK"},
+		},
+		{
+			name:     "mysql",
+			proto:    model.ProtoMySQL,
+			semantic: model.SemanticProtocolMySQL,
+			op:       "SELECT",
+			resource: "query:mysql-fingerprint",
+			status:   "OK",
+			attrs:    map[string]string{"command": "COM_QUERY", "table": "orders", "status": "OK", "query": "SELECT secret FROM orders"},
+			want:     map[string]string{"command": "COM_QUERY", "table": "orders", "status": "OK"},
+		},
+		{
+			name:     "kafka",
+			proto:    model.ProtoKafka,
+			semantic: model.SemanticProtocolKafka,
+			op:       "PRODUCE",
+			resource: "topic:orders",
+			status:   "OK",
+			attrs:    map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders", "status": "OK", "payload": "secret-payload", "key": "raw-key"},
+			want:     map[string]string{"api": "PRODUCE", "direction": "producer", "topic": "orders", "status": "OK"},
+		},
+		{
+			name:     "amqp",
+			proto:    model.ProtoAMQP,
+			semantic: model.SemanticProtocolAMQP,
+			op:       "PUBLISH",
+			resource: "routing:orders.created",
+			status:   "ACK",
+			attrs:    map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created", "status": "ACK", "status_code": "0", "body": "secret-body", "headers": "token", "channel": "1"},
+			want:     map[string]string{"method": "PUBLISH", "direction": "producer", "exchange": "events", "routing_key": "orders.created", "status": "ACK", "status_code": "0"},
+		},
+		{
+			name:     "nats",
+			proto:    model.ProtoNATS,
+			semantic: model.SemanticProtocolNATS,
+			op:       "REQUEST",
+			resource: "subject:svc.lookup",
+			status:   "OK",
+			attrs:    map[string]string{"command": "REQUEST", "direction": "producer", "subject": "svc.lookup", "reply_to": "_INBOX.reply.1", "status": "OK", "body": "secret-body"},
+			want:     map[string]string{"command": "REQUEST", "direction": "producer", "subject": "svc.lookup", "reply_to": "_INBOX.reply.1", "status": "OK"},
+		},
+		{
+			name:     "mongodb",
+			proto:    model.ProtoMongo,
+			semantic: model.SemanticProtocolMongoDB,
+			op:       "FIND",
+			resource: "collection:orders",
+			status:   "OK",
+			attrs:    map[string]string{"command": "FIND", "database": "shop", "collection": "orders", "status": "OK", "document": "secret-document", "filter": "token"},
+			want:     map[string]string{"command": "FIND", "database": "shop", "collection": "orders", "status": "OK"},
+		},
+		{
+			name:     "cassandra",
+			proto:    model.ProtoCQL,
+			semantic: model.SemanticProtocolCassandra,
+			op:       "SELECT",
+			resource: "query:cql-fingerprint",
+			status:   "OK",
+			attrs:    map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders", "status": "OK", "query": "SELECT secret FROM orders"},
+			want:     map[string]string{"operation": "SELECT", "keyspace": "shop", "table": "orders", "status": "OK"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &fakeStore{events: []*nefiv1.TraceEvent{
+				{
+					Protocol:           uint32(tc.proto),
+					Namespace:          "default",
+					PodName:            "client-abc12-def34",
+					SemanticProtocol:   tc.semantic,
+					SemanticOperation:  tc.op,
+					SemanticResource:   tc.resource,
+					SemanticStatus:     tc.status,
+					SemanticResult:     uint32(model.SemanticResultSuccess),
+					SemanticAttributes: tc.attrs,
+					Payload:            []byte("secret raw payload"),
+				},
+			}}
+			r := newRouter(s)
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest("GET", "/api/v1/events?limit=10", nil)
+			r.ServeHTTP(w, req)
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status: got %d, want 200", w.Code)
+			}
+
+			var resp eventsResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if len(resp.Events) != 1 {
+				t.Fatalf("events = %+v, want 1", resp.Events)
+			}
+			ev := resp.Events[0]
+			if ev.SemanticProtocol != tc.semantic || ev.SemanticOperation != tc.op || ev.SemanticResource != tc.resource {
+				t.Fatalf("semantic metadata = %+v, want %s/%s/%s", ev, tc.semantic, tc.op, tc.resource)
+			}
+			if len(ev.SemanticAttributes) != len(tc.want) {
+				t.Fatalf("semantic attributes = %+v, want %+v", ev.SemanticAttributes, tc.want)
+			}
+			for key, want := range tc.want {
+				if ev.SemanticAttributes[key] != want {
+					t.Fatalf("semantic attributes[%s] = %q, want %q in %+v", key, ev.SemanticAttributes[key], want, ev.SemanticAttributes)
+				}
+			}
+			for _, forbidden := range []string{"payload", "body", "document", "filter", "headers", "channel", "key", "value", "query"} {
+				if ev.SemanticAttributes[forbidden] != "" {
+					t.Fatalf("unsafe semantic attribute %s leaked in %+v", forbidden, ev.SemanticAttributes)
+				}
+			}
+			body := w.Body.String()
+			if strings.Contains(body, "secret") || strings.Contains(body, "raw-key") || strings.Contains(body, "token") {
+				t.Fatalf("unsafe semantic content leaked in event response: %s", body)
+			}
+		})
+	}
+}
+
 func TestGetEventsDoesNotExposePayload(t *testing.T) {
 	s := &fakeStore{events: []*nefiv1.TraceEvent{
 		{

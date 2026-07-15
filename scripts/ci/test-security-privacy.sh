@@ -41,6 +41,7 @@ reject_text README.ko.md "TLS 암호화 트래픽을 포함"
 
 echo "[ci] security/privacy tests cover payload-free API and WebSocket output"
 require_text internal/server/api/handler_test.go "TestGetEventsDoesNotExposePayload"
+require_text internal/server/api/handler_test.go "TestGetEventsFiltersExpandedSemanticAttributes"
 require_text internal/server/hub/hub_test.go "TestMarshalEventDoesNotExposePayload"
 require_text internal/server/hub/hub_test.go "TestMarshalEventFiltersExpandedSemanticAttributes"
 require_text internal/agent/grpc/sender_test.go "TestSenderSendsMetadataWithoutPayloadByDefault"
