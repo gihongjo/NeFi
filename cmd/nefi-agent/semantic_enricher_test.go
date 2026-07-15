@@ -1142,6 +1142,27 @@ func TestSemanticEnricherRedisSkipsUnmatchedResponse(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherRedisRejectsKeyCommandWithoutKey(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "redis-client-abc12-def34"
+
+	for name, payload := range map[string][]byte{
+		"array":  []byte("*1\r\n$3\r\nGET\r\n"),
+		"inline": []byte("GET\r\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			ev := dataEventWithPayload(model.ProtoRedis, 502, 23, 2_000, payload)
+			md := enricher.enrich(ev, pod)
+			if md.SemanticProtocol != "" || md.SemanticResult != model.SemanticResultUnknown {
+				t.Fatalf("metadata = %+v, want empty", md)
+			}
+		})
+	}
+	if len(enricher.redisCache) != 0 {
+		t.Fatalf("redis cache len = %d, want 0", len(enricher.redisCache))
+	}
+}
+
 func TestSemanticEnricherRedisResponseRequiresOppositeDirection(t *testing.T) {
 	enricher := newSemanticEnricher()
 	pod := "redis-client-abc12-def34"

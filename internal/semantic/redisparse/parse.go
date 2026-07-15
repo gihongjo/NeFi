@@ -105,7 +105,10 @@ func parseArray(payload []byte) *Message {
 		return nil
 	}
 
-	resource, keyCount, resourceTruncated := commandResource(command, items[1:], declared-1)
+	resource, keyCount, resourceTruncated, resourceOK := commandResource(command, items[1:], declared-1)
+	if !resourceOK {
+		return nil
+	}
 	return &Message{Request: &Request{
 		Command:   command,
 		Resource:  resource,
@@ -153,7 +156,10 @@ func parseInlineRequest(payload []byte) *Request {
 	if isDisallowedCommand(command) || !isKnownCommand(command) {
 		return nil
 	}
-	resource, keyCount, truncated := commandResource(command, fields[1:], len(fields)-1)
+	resource, keyCount, truncated, resourceOK := commandResource(command, fields[1:], len(fields)-1)
+	if !resourceOK {
+		return nil
+	}
 	return &Request{
 		Command:   command,
 		Resource:  resource,
@@ -222,9 +228,12 @@ func simpleStatus(payload []byte, fallback string) string {
 	return status
 }
 
-func commandResource(command string, args [][]byte, declaredArgCount int) (string, int, bool) {
-	if declaredArgCount <= 0 || len(args) == 0 || !commandHasKey(command) {
-		return "(no-key)", 0, false
+func commandResource(command string, args [][]byte, declaredArgCount int) (string, int, bool, bool) {
+	if !commandHasKey(command) {
+		return "(no-key)", 0, false, true
+	}
+	if declaredArgCount <= 0 || len(args) == 0 {
+		return "", 0, false, false
 	}
 
 	switch command {
@@ -234,18 +243,18 @@ func commandResource(command string, args [][]byte, declaredArgCount int) (strin
 		if count < 0 {
 			count = len(args)
 		}
-		return "keys:" + strconv.Itoa(count), count, truncated
+		return "keys:" + strconv.Itoa(count), count, truncated, true
 	case "EVAL", "EVALSHA":
 		if len(args) < 2 {
-			return "keys:unknown", 0, true
+			return "keys:unknown", 0, true, true
 		}
 		keyCount, err := strconv.Atoi(string(args[1]))
 		if err != nil || keyCount < 0 {
-			return "keys:unknown", 0, true
+			return "keys:unknown", 0, true, true
 		}
-		return "keys:" + strconv.Itoa(keyCount), keyCount, len(args) < keyCount+2
+		return "keys:" + strconv.Itoa(keyCount), keyCount, len(args) < keyCount+2, true
 	default:
-		return "key:" + keyShape(args[0]), 1, false
+		return "key:" + keyShape(args[0]), 1, false, true
 	}
 }
 

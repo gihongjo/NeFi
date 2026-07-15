@@ -37,6 +37,30 @@ func TestParseInlineRequest(t *testing.T) {
 	}
 }
 
+func TestParseKeylessCommand(t *testing.T) {
+	msg := Parse([]byte("PING\r\n"))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	if msg.Request.Command != "PING" || msg.Request.Resource != "(no-key)" || msg.Request.KeyCount != 0 {
+		t.Fatalf("request = %+v", msg.Request)
+	}
+}
+
+func TestParseRejectsKeyCommandWithoutKey(t *testing.T) {
+	tests := map[string][]byte{
+		"array":  []byte("*1\r\n$3\r\nGET\r\n"),
+		"inline": []byte("GET\r\n"),
+	}
+	for name, input := range tests {
+		t.Run(name, func(t *testing.T) {
+			if msg := Parse(input); msg != nil {
+				t.Fatalf("Parse(%q) = %+v, want nil", input, msg)
+			}
+		})
+	}
+}
+
 func TestParseMultiKeyRequestUsesCountOnly(t *testing.T) {
 	msg := Parse([]byte("*4\r\n$3\r\nDEL\r\n$5\r\nalpha\r\n$4\r\nbeta\r\n$5\r\ngamma\r\n"))
 	if msg == nil || msg.Request == nil {
