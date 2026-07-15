@@ -84,6 +84,7 @@ curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
 python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" "$KUBECTL" "$NEFI_NAMESPACE" "$PROTOCOL_CONTEXT" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" <<'PY'
 import json
+import math
 import subprocess
 import sys
 import time
@@ -112,7 +113,7 @@ def optional_nonnegative_float(name, value):
     except ValueError:
         print(f"[overhead] FAIL: {name} must be a number, got {value!r}", file=sys.stderr)
         sys.exit(2)
-    if parsed < 0:
+    if not math.isfinite(parsed) or parsed < 0:
         print(f"[overhead] FAIL: {name} must be non-negative, got {value!r}", file=sys.stderr)
         sys.exit(2)
     return parsed
@@ -167,12 +168,16 @@ def fetch_agents():
 def parse_cpu_millicores(raw):
     raw = (raw or "").strip()
     if raw.endswith("n"):
-        return float(raw[:-1]) / 1_000_000
+        value = float(raw[:-1]) / 1_000_000
+        return value if math.isfinite(value) else None
     if raw.endswith("u"):
-        return float(raw[:-1]) / 1_000
+        value = float(raw[:-1]) / 1_000
+        return value if math.isfinite(value) else None
     if raw.endswith("m"):
-        return float(raw[:-1])
-    return float(raw) * 1000
+        value = float(raw[:-1])
+        return value if math.isfinite(value) else None
+    value = float(raw) * 1000
+    return value if math.isfinite(value) else None
 
 
 def parse_memory_mib(raw):
@@ -188,8 +193,10 @@ def parse_memory_mib(raw):
     }
     for suffix, multiplier in units.items():
         if raw.endswith(suffix):
-            return float(raw[: -len(suffix)]) * multiplier
-    return float(raw) / (1024 * 1024)
+            value = float(raw[: -len(suffix)]) * multiplier
+            return value if math.isfinite(value) else None
+    value = float(raw) / (1024 * 1024)
+    return value if math.isfinite(value) else None
 
 
 def pod_role(name):
@@ -225,7 +232,9 @@ def fetch_resources():
                 "cpu_millicores": parse_cpu_millicores(cpu_raw),
                 "memory_mib": parse_memory_mib(memory_raw),
             }
-        except ValueError:
+            if pods[name]["cpu_millicores"] is None or pods[name]["memory_mib"] is None:
+                pods[name]["parse_error"] = True
+        except (TypeError, ValueError):
             pods[name] = {
                 "role": pod_role(name),
                 "cpu": cpu_raw,
@@ -247,6 +256,7 @@ def resource_failures(resources):
         return ["resources:metrics_unavailable"]
 
     failures = []
+    seen_roles = set()
     for pod, values in sorted((resources.get("pods") or {}).items()):
         role = values.get("role")
         if role == "agent":
@@ -258,6 +268,7 @@ def resource_failures(resources):
         else:
             continue
 
+        seen_roles.add(role)
         if values.get("parse_error"):
             failures.append(f"{pod}:resource_parse_error")
             continue
@@ -265,6 +276,10 @@ def resource_failures(resources):
             failures.append(f"{pod}:cpu_millicores={values['cpu_millicores']:.3f}>{cpu_limit:.3f}")
         if memory_limit is not None and values.get("memory_mib", 0) > memory_limit:
             failures.append(f"{pod}:memory_mib={values['memory_mib']:.3f}>{memory_limit:.3f}")
+    if "agent" not in seen_roles:
+        failures.append("resources:agent_sample_missing")
+    if "server" not in seen_roles:
+        failures.append("resources:server_sample_missing")
     return failures
 
 

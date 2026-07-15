@@ -435,6 +435,10 @@ baseline 또는 candidate의 `events_read`, `events_enqueued`, `events_sent`,
 threshold를 생략했더라도 비교 가능한 CPU/memory evidence가 부족한 상태다.
 metrics-server 또는 resource snapshot 수집 경로를 복구한 뒤 baseline과 canary를
 같은 조건으로 다시 캡처한다.
+standalone overhead 실행에서 `resources:agent_sample_missing` 또는
+`resources:server_sample_missing`이 나오면 `kubectl top pods -n nefi` 결과에
+nefi-agent 또는 nefi-server pod sample이 빠진 것이다. metrics-server 상태,
+namespace, pod label/이름, rollout 진행 중 여부를 먼저 확인한다.
 
 ```bash
 make protocol-overhead-compare \

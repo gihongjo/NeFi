@@ -1292,6 +1292,9 @@ require_text scripts/k8s-overhead-check.sh '"bpf_main_events_submitted"'
 require_text scripts/k8s-overhead-check.sh '"bpf_grpc_events_submitted"'
 require_text scripts/k8s-overhead-check.sh '"bpf_ssl_events_submitted"'
 require_text scripts/k8s-overhead-check.sh 'key + "_per_sec"'
+require_text scripts/k8s-overhead-check.sh 'resources:agent_sample_missing'
+require_text scripts/k8s-overhead-check.sh 'resources:server_sample_missing'
+require_text scripts/k8s-overhead-check.sh 'math.isfinite'
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=base"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=sql"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=mysql-live"
@@ -1304,6 +1307,65 @@ require_text Makefile "NEFI_OVERHEAD_PROTOCOL=cassandra"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=cassandra-live"
 require_text Makefile "protocol-overhead-compare"
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-overhead-compare"
+
+echo "[ci] overhead resource helpers require finite agent/server samples"
+python3 - <<'PY'
+import ast
+import math
+from pathlib import Path
+
+text = Path("scripts/k8s-overhead-check.sh").read_text(encoding="utf-8")
+start = text.index("<<'PY'\n") + len("<<'PY'\n")
+end = text.index("\nPY\n", start)
+tree = ast.parse(text[start:end], filename="scripts/k8s-overhead-check.sh:embedded-python")
+wanted = {
+    "parse_cpu_millicores",
+    "parse_memory_mib",
+    "compact_thresholds",
+    "resource_failures",
+}
+nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
+found = {node.name for node in nodes}
+missing = wanted - found
+if missing:
+    raise SystemExit(f"missing overhead helper functions: {sorted(missing)}")
+module = ast.Module(body=nodes, type_ignores=[])
+ast.fix_missing_locations(module)
+namespace = {
+    "math": math,
+    "resource_thresholds": {
+        "agent_cpu_millicores": 250,
+        "agent_memory_mib": 256,
+        "server_cpu_millicores": 500,
+        "server_memory_mib": 512,
+    },
+}
+exec(compile(module, "scripts/k8s-overhead-check.sh:helpers", "exec"), namespace)
+
+if namespace["parse_cpu_millicores"]("NaNm") is not None:
+    raise SystemExit("NaN CPU sample should be rejected")
+if namespace["parse_memory_mib"]("InfinityMi") is not None:
+    raise SystemExit("Infinity memory sample should be rejected")
+
+missing_both = namespace["resource_failures"]({"available": True, "pods": {}})
+if "resources:agent_sample_missing" not in missing_both:
+    raise SystemExit("missing agent sample was not reported")
+if "resources:server_sample_missing" not in missing_both:
+    raise SystemExit("missing server sample was not reported")
+
+missing_server = namespace["resource_failures"]({
+    "available": True,
+    "pods": {
+        "nefi-agent-a": {
+            "role": "agent",
+            "cpu_millicores": 40,
+            "memory_mib": 89,
+        },
+    },
+})
+if "resources:server_sample_missing" not in missing_server:
+    raise SystemExit("missing server sample was not reported")
+PY
 
 echo "[ci] protocol overhead compare validates base/canary deltas"
 cat >"$tmp_dir/overhead-base.log" <<'JSON'
