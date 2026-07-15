@@ -433,6 +433,12 @@ def method_has_status_count(method: Any, status_code: int) -> bool:
 def latency_detail_has_summary_evidence(detail: Any) -> bool:
     if not isinstance(detail, dict):
         return False
+    for key in ("sample_count", "matched_events"):
+        try:
+            if int(detail.get(key) or 0) <= 0:
+                return False
+        except (TypeError, ValueError):
+            return False
     for key in ("avg_latency_ms", "p50_ms", "p95_ms", "p99_ms"):
         try:
             if float(detail.get(key) or 0) <= 0:
