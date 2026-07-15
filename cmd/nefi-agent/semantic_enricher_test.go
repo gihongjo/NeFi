@@ -2431,6 +2431,59 @@ func TestSemanticEnricherMySQLMalformedResponseDoesNotPopPending(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherMySQLNonZeroSequenceRequestLikeResponseDoesNotCreateRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mysql-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoMySQL,
+		619,
+		51,
+		5_000,
+		mysqlSemanticPacket(append([]byte{0x03}, []byte("SELECT * FROM accounts WHERE id = 1")...)),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		reqMD.SemanticOperation != "SELECT" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	requestLikeResponse := dataEventWithPayload(
+		model.ProtoMySQL,
+		619,
+		51,
+		6_000,
+		mysqlSemanticPacketWithSeq(1, append([]byte{0x03}, []byte("INSERT INTO accounts VALUES (1)")...)),
+	)
+	requestLikeResponse.Direction = 1
+	requestLikeMD := enricher.enrich(requestLikeResponse, pod)
+	if requestLikeMD.SemanticProtocol != "" || requestLikeMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request-like mysql response metadata = %+v, want empty", requestLikeMD)
+	}
+	key := semanticSQLKey{podName: pod, pid: 619, fd: 51, protocol: model.ProtoMySQL}
+	if pending := len(enricher.sqlCache[key]); pending != 1 {
+		t.Fatalf("pending mysql requests = %d, want 1", pending)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoMySQL,
+		619,
+		51,
+		9_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 4_000 {
+		t.Fatalf("mysql response metadata = %+v", respMD)
+	}
+}
+
 func TestSemanticEnricherMySQLSameDirectionResponseDoesNotPopPending(t *testing.T) {
 	enricher := newSemanticEnricher()
 	pod := "mysql-client-abc12-def34"

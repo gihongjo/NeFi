@@ -838,6 +838,9 @@ func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agen
 
 	key := semanticSQLKey{podName: podName, pid: ev.PID, fd: ev.FD, protocol: ev.Protocol}
 	if parsed.Request != nil {
+		if e.sqlHasPendingOppositeDirection(key, ev.Direction) && mysqlFullPacketHasNonZeroSequence(ev.Payload()) {
+			return agentgrpc.EventMetadata{}
+		}
 		if parsed.Request.Control {
 			if parsed.Request.HasStatementID {
 				e.forgetMySQLPrepared(key, parsed.Request.StatementID)
@@ -875,6 +878,14 @@ func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agen
 		e.rememberMySQLPrepared(key, parsed.Response.StatementID, entry)
 	}
 	return sqlResponseMetadata(entry, parsed.Response.Status, parsed.Response.StatusCode, parsed.Response.Error, parsed.Response.Truncated, ev.TimestampNs)
+}
+
+func mysqlFullPacketHasNonZeroSequence(payload []byte) bool {
+	if len(payload) < 4 {
+		return false
+	}
+	declared := int(payload[0]) | int(payload[1])<<8 | int(payload[2])<<16
+	return declared > 0 && payload[3] != 0
 }
 
 func sqlRequestMetadata(entry semanticSQLEntry) agentgrpc.EventMetadata {
