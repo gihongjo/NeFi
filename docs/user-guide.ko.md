@@ -238,6 +238,20 @@ protocol expectation을 포함해야 한다.
 overhead summary의 `verdict.status=pass`, `primary_cause`, `action`도 승격
 evidence의 일부다. 이 필드가 없으면 drop이 없다는 뜻이 아니라 오래된
 overhead evidence 포맷이므로 같은 image/tag에서 다시 캡처한다.
+base와 optional protocol canary의 overhead를 직접 비교해야 할 때는 같은
+duration으로 캡처한 base log와 canary log를 `protocol-overhead-compare`에 넣는다.
+이 비교는 baseline `protocol=base`, candidate `protocol=<protocol>`, 동일한
+양수 `duration_seconds`를 요구한다.
+
+```bash
+make protocol-overhead-compare \
+  BASELINE_LOG=/tmp/nefi-base.log \
+  CANDIDATE_LOG=/tmp/nefi-kafka.log \
+  PROTOCOL=kafka \
+  MAX_AGENT_CPU_DELTA_MILLICORES=10 \
+  MAX_AGENT_MEMORY_DELTA_MIB=8
+```
+
 smoke summary의 `unexpected_edges`와
 `unexpected_nodes`도 0이어야 한다. 모든 semantic event는
 `semantic_status_codes_consistent=true`와 `semantic_status_code_violations=[]`를

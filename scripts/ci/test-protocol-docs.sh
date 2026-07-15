@@ -211,6 +211,8 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
     require(doc, "verdict.status=pass", "overhead verdict pass evidence requirement")
     require(doc, "primary_cause", "overhead primary cause evidence requirement")
     require(doc, "action", "overhead action hint evidence requirement")
+    require(doc, "protocol-overhead-compare", "base/canary overhead comparison command")
+    require(doc, "protocol=base", "base overhead comparison protocol requirement")
 
 for doc, needle, context in current_evidence:
     require(doc, needle, context)

@@ -402,6 +402,20 @@ overhead summary의 `verdict.status=pass`, `primary_cause`, `action`이 없으�
 `primary_cause`와 `action`을 먼저 보고 BPF ring buffer, agent sender,
 server backpressure, resource budget, gRPC uprobe attach 중 어느 경로를 줄일지
 정한 뒤 재검증한다.
+base와 optional protocol canary overhead를 비교할 때는 같은 duration으로 캡처한
+base log와 canary log를 아래처럼 비교한다. `protocol-overhead-compare`가 baseline
+`protocol=base`, candidate `protocol=<protocol>`, 동일한 양수 `duration_seconds`를
+요구하므로 30초 base와 60초 canary 같은 evidence mismatch를 먼저 걸러낸다.
+
+```bash
+make protocol-overhead-compare \
+  BASELINE_LOG=/tmp/nefi-base.log \
+  CANDIDATE_LOG=/tmp/nefi-kafka.log \
+  PROTOCOL=kafka \
+  MAX_AGENT_CPU_DELTA_MILLICORES=10 \
+  MAX_AGENT_MEMORY_DELTA_MIB=8
+```
+
 soak summary는 `duration_seconds`가 양수이고 `smoke.enabled=true`이며 대상
 protocol expectation이 true여야 한다. 이 값이 없거나 false면 short soak 중
 protocol smoke를 실제로 재확인했다는 증거가 부족하므로 승격 evidence로 보지
