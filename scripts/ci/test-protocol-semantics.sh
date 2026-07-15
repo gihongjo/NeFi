@@ -162,6 +162,7 @@ coverage = {
         "truncated": ("Truncated",),
         "malformed": ("Malformed", "Rejects"),
         "redaction": ("Redacts", "secret", "leaked"),
+        "inline-redaction": ("TestParseInlineRequestRedactsKeyAndValue",),
     },
     "pgsqlparse": {
         "normal": ("TestParseSimpleQueryRequest",),

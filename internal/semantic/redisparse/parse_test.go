@@ -37,6 +37,25 @@ func TestParseInlineRequest(t *testing.T) {
 	}
 }
 
+func TestParseInlineRequestRedactsKeyAndValue(t *testing.T) {
+	msg := Parse([]byte("SET customer:tenant-12345 secret-token-value\r\n"))
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Command != "SET" {
+		t.Fatalf("Command = %q, want SET", req.Command)
+	}
+	if req.Resource != "key:len<=32" || req.KeyCount != 1 || req.Truncated {
+		t.Fatalf("request = %+v", req)
+	}
+	for _, forbidden := range []string{"customer", "tenant", "12345", "secret", "token", "value"} {
+		if strings.Contains(req.Resource, forbidden) {
+			t.Fatalf("resource leaked %q: %q", forbidden, req.Resource)
+		}
+	}
+}
+
 func TestParseKeylessCommand(t *testing.T) {
 	msg := Parse([]byte("PING\r\n"))
 	if msg == nil || msg.Request == nil {
