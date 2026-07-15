@@ -139,6 +139,17 @@ assert.deepEqual(uiAttributeKeys, goRegistry.attribute_keys || {});
 assert.equal(SEMANTIC_OPERATION_RESOURCE_KEY_LIMIT, goRegistry.operation_resource_key_limit);
 assert.equal(SEMANTIC_ATTRIBUTE_VALUE_LIMIT, goRegistry.attribute_value_limit);
 
+const smokeText = readFileSync('scripts/k8s-smoke-test.sh', 'utf8');
+const smokeAllowlistMatch = smokeText.match(/SEMANTIC_ATTRIBUTE_ALLOWLIST = \{([\s\S]*?)\n\}/);
+assert.ok(smokeAllowlistMatch, 'k8s smoke test missing SEMANTIC_ATTRIBUTE_ALLOWLIST');
+const smokeAttributeKeys = {};
+for (const line of smokeAllowlistMatch[1].split('\n')) {
+  const match = line.match(/^\s*"([^"]+)":\s*\{([^}]*)\},?\s*$/);
+  if (!match) continue;
+  smokeAttributeKeys[match[1]] = [...match[2].matchAll(/"([^"]+)"/g)].map(([, key]) => key);
+}
+assert.deepEqual(smokeAttributeKeys, goRegistry.attribute_keys || {});
+
 const fileText = Object.fromEntries(
   [
     'cmd/nefi-agent/main.go',
