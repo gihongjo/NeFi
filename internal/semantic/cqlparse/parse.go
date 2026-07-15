@@ -72,7 +72,7 @@ func Parse(payload []byte) *Message {
 	if version < 3 || version > 5 {
 		return nil
 	}
-	if payload[1]&0xf0 != 0 {
+	if payload[1] != 0 {
 		return nil
 	}
 	streamID := int16(binary.BigEndian.Uint16(payload[2:4]))

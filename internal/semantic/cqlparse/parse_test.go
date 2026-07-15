@@ -272,6 +272,19 @@ func TestParseRejectsMalformedHeaders(t *testing.T) {
 		t.Fatalf("invalid flags Parse() = %+v, want nil", msg)
 	}
 
+	for name, flag := range map[string]byte{
+		"compression":    0x01,
+		"tracing":        0x02,
+		"custom payload": 0x04,
+		"warning":        0x08,
+	} {
+		payload = cqlFrame(false, 12, opQuery, cqlLongString("SELECT * FROM accounts"))
+		payload[1] = flag
+		if msg := Parse(payload); msg != nil {
+			t.Fatalf("%s flag Parse() = %+v, want nil", name, msg)
+		}
+	}
+
 	payload = cqlFrame(false, 12, opQuery, cqlLongString("SELECT * FROM accounts"))
 	binary.BigEndian.PutUint32(payload[5:9], 0xffffffff)
 	if msg := Parse(payload); msg != nil {

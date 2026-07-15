@@ -3972,6 +3972,56 @@ func TestSemanticEnricherCQLSameDirectionResponseDoesNotPopRequest(t *testing.T)
 	}
 }
 
+func TestSemanticEnricherCQLFlaggedResponseDoesNotPopRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "cql-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoCQL,
+		665,
+		96,
+		20_000,
+		cqlSemanticFrame(false, 12, 0x07, cqlSemanticLongString("SELECT * FROM nefi_demo.accounts")),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, pod)
+	if reqMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		reqMD.SemanticOperation != "SELECT" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("request metadata = %+v", reqMD)
+	}
+
+	flaggedRespPayload := cqlSemanticFrame(true, 12, 0x08, []byte{0, 0, 0, 1})
+	flaggedRespPayload[1] = 0x01 // compression flag changes the body layout.
+	flaggedResp := dataEventWithPayload(model.ProtoCQL, 665, 96, 21_000, flaggedRespPayload)
+	flaggedResp.Direction = 1
+	flaggedMD := enricher.enrich(flaggedResp, pod)
+	if flaggedMD.SemanticProtocol != "" || flaggedMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("flagged cql response metadata = %+v, want empty", flaggedMD)
+	}
+	key := semanticCQLKey{podName: pod, pid: 665, fd: 96, streamID: 12}
+	if _, ok := enricher.cqlCache[key]; !ok {
+		t.Fatal("flagged CQL response closed pending request")
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoCQL,
+		665,
+		96,
+		29_000,
+		cqlSemanticFrame(true, 12, 0x08, []byte{0, 0, 0, 1}),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, pod)
+	if respMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		respMD.SemanticOperation != "SELECT" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.LatencyNs != 9_000 {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
 func TestSemanticEnricherCQLErrorResponse(t *testing.T) {
 	enricher := newSemanticEnricher()
 
