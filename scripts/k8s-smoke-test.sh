@@ -1001,13 +1001,12 @@ def is_cassandra_latency_detail(detail):
     for method in detail.get("methods") or []:
         path = method.get("path") or ""
         attrs = method.get("attributes") or {}
-        keyspace_ok = attrs.get("keyspace", "") in ("", "nefi_demo")
         if (
             method.get("protocol") == "cassandra"
             and path.startswith("query:")
             and "demo_items" not in path
             and attrs.get("table") == "demo_items"
-            and keyspace_ok
+            and attrs.get("keyspace") == "nefi_demo"
             and attrs.get("status") == "OK"
             and (method.get("total") or 0) > 0
             and method_has_status_count(method, 0)

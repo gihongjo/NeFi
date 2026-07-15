@@ -150,6 +150,84 @@ if method_has_status_count({"status_counts": [{"status": "bad", "count": 2}]}, 0
     raise SystemExit("method status count helper accepted malformed status")
 PY
 
+echo "[ci] k8s smoke Cassandra detail requires keyspace evidence"
+python3 - <<'PY'
+import ast
+import copy
+from pathlib import Path
+
+text = Path("scripts/k8s-smoke-test.sh").read_text(encoding="utf-8")
+start = text.index("<<'PY'\n") + len("<<'PY'\n")
+end = text.index("\nPY\n", start)
+tree = ast.parse(text[start:end], filename="scripts/k8s-smoke-test.sh:embedded-python")
+wanted = {
+    "method_has_status_count",
+    "has_latency_summary",
+    "is_cassandra_latency_detail",
+}
+nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
+found = {node.name for node in nodes}
+missing = wanted - found
+if missing:
+    raise SystemExit(f"missing helper function(s): {sorted(missing)}")
+
+module = ast.Module(body=nodes, type_ignores=[])
+ast.fix_missing_locations(module)
+namespace = {}
+exec(compile(module, "scripts/k8s-smoke-test.sh:cassandra-detail-test", "exec"), namespace)
+
+valid_detail = {
+    "sample_count": 1,
+    "avg_latency_ms": 1.0,
+    "p50_ms": 1.0,
+    "p95_ms": 1.0,
+    "p99_ms": 1.0,
+    "methods": [
+        {
+            "protocol": "cassandra",
+            "method": "SELECT",
+            "path": "query:select-fingerprint",
+            "total": 1,
+            "attributes": {
+                "operation": "SELECT",
+                "keyspace": "nefi_demo",
+                "table": "demo_items",
+                "status": "OK",
+            },
+            "status_counts": [{"status": 0, "count": 1}],
+        },
+        {
+            "protocol": "cassandra",
+            "method": "INSERT",
+            "path": "query:insert-fingerprint",
+            "total": 1,
+            "attributes": {
+                "operation": "INSERT",
+                "keyspace": "nefi_demo",
+                "table": "demo_items",
+                "status": "OK",
+            },
+            "status_counts": [{"status": 0, "count": 1}],
+        },
+    ],
+}
+
+is_cassandra_latency_detail = namespace["is_cassandra_latency_detail"]
+if not is_cassandra_latency_detail(valid_detail):
+    raise SystemExit("valid Cassandra detail with keyspace should pass")
+
+missing_keyspace = copy.deepcopy(valid_detail)
+for method in missing_keyspace["methods"]:
+    method["attributes"].pop("keyspace")
+if is_cassandra_latency_detail(missing_keyspace):
+    raise SystemExit("Cassandra detail without keyspace should fail")
+
+wrong_keyspace = copy.deepcopy(valid_detail)
+wrong_keyspace["methods"][0]["attributes"]["keyspace"] = "other"
+if is_cassandra_latency_detail(wrong_keyspace):
+    raise SystemExit("Cassandra detail with wrong keyspace should fail")
+PY
+
 require_text() {
   local file="$1"
   local expected="$2"
@@ -296,6 +374,7 @@ require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_CASSANDRA_DST_CONTAINS"
 require_text scripts/k8s-smoke-test.sh "Cassandra semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "cassandra-trafficgen"
 require_text scripts/k8s-smoke-test.sh 'attrs.get("table") == "demo_items"'
+require_text scripts/k8s-smoke-test.sh 'attrs.get("keyspace") == "nefi_demo"'
 require_text scripts/k8s-smoke-test.sh "is_cassandra_latency_detail,"
 require_text_count_at_least scripts/k8s-smoke-test.sh 'and attrs.get("status") == "OK"' 5
 
