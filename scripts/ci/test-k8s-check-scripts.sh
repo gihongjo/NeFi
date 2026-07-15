@@ -878,6 +878,99 @@ require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_MONGO"
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_EXPECT_CASSANDRA"
 require_text scripts/k8s-soak-test.sh "NEFI_SMOKE_CASSANDRA_SRC"
 
+echo "[ci] optional protocol label sets stay aligned"
+python3 - <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+
+
+sys.dont_write_bytecode = True
+
+
+def load_module(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    if spec.loader is None:
+        raise SystemExit(f"missing loader for {path}")
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def shell_case_labels(path, marker):
+    text = Path(path).read_text(encoding="utf-8")
+    start = text.index(marker)
+    case_lines = []
+    for line in text[start:].splitlines():
+        if line.strip() == "esac":
+            break
+        case_lines.append(line)
+    else:
+        raise SystemExit(f"{path}: missing esac for marker {marker!r}")
+
+    labels = set()
+    for line in case_lines:
+        stripped = line.strip()
+        if not stripped.endswith(")") or stripped.startswith("case "):
+            continue
+        pattern = stripped[:-1]
+        if pattern in {'*', '""'}:
+            continue
+        for part in pattern.split("|"):
+            label = part.strip().strip('"')
+            if label and label != "*" and "$" not in label:
+                labels.add(label)
+    return labels
+
+
+gate = load_module("scripts/protocol-gate-check.py", "protocol_gate_check_for_label_drift")
+compare = load_module("scripts/protocol-overhead-compare.py", "protocol_overhead_compare_for_label_drift")
+
+validate_labels = shell_case_labels("scripts/k8s-demo-protocol-validate.sh", 'case "$PROTOCOL" in')
+gated_labels = shell_case_labels("scripts/k8s-demo-protocol-gated-validate.sh", 'case "$PROTOCOL" in')
+toggle_labels = shell_case_labels("scripts/k8s-demo-protocol-toggle.sh", 'case "$protocol" in')
+gate_labels = set(gate.PROTOCOLS)
+canonical_gate_labels = {spec.name for spec in gate.PROTOCOLS.values()}
+overhead_labels = set(compare.SUPPORTED_PROTOCOLS) - {"base"}
+overhead_aliases = set(compare.PROTOCOL_ALIASES)
+
+expected_validate_labels = {
+    "sql",
+    "postgresql",
+    "mysql",
+    "mysql-live",
+    "kafka",
+    "kafka-live",
+    "amqp",
+    "nats",
+    "mongo",
+    "mongodb",
+    "cassandra",
+    "cql",
+    "cassandra-live",
+    "cql-live",
+}
+expected_toggle_gap = {"mysql-live", "kafka-live", "cassandra-live", "cql-live"}
+
+checks = [
+    (validate_labels, expected_validate_labels, "protocol validate labels"),
+    (gated_labels, expected_validate_labels, "gated protocol labels"),
+    (validate_labels - toggle_labels, expected_toggle_gap, "live-only protocol labels"),
+    (canonical_gate_labels, overhead_labels, "canonical gate/overhead labels"),
+]
+for got, want, label in checks:
+    if got != want:
+        raise SystemExit(f"{label} drift: got {sorted(got)!r}, want {sorted(want)!r}")
+
+if not validate_labels <= gate_labels:
+    raise SystemExit(f"gate checker missing labels: {sorted(validate_labels - gate_labels)!r}")
+if not toggle_labels <= validate_labels:
+    raise SystemExit(f"validate runner missing toggle labels: {sorted(toggle_labels - validate_labels)!r}")
+if not overhead_aliases <= gate_labels:
+    raise SystemExit(f"gate checker missing overhead aliases: {sorted(overhead_aliases - gate_labels)!r}")
+PY
+
 echo "[ci] k8s check scripts reject invalid output modes"
 require_invalid_output_mode \
   smoke-output \
