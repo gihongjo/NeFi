@@ -8,7 +8,7 @@
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-gate-check ci-protocol-registry-drift ci-protocol-semantics \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
-        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-wait-log demo-latency-schema-check demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate demo-protocol-validate-gated protocol-gate-check \
+        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-wait-log demo-latency-schema-check demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate demo-protocol-validate-gated protocol-gate-check protocol-overhead-compare \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
         demo-mysql-live-up demo-mysql-live-test demo-mysql-live-overhead demo-mysql-live-soak demo-mysql-live-down \
         demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
@@ -399,6 +399,11 @@ protocol-gate-check:
 	@test -n "$(LOG)" || { echo "LOG is required; capture demo-protocol-validate output with tee and pass LOG=<file>"; exit 1; }
 	python3 scripts/protocol-gate-check.py --protocol "$(PROTOCOL)" --log "$(LOG)" --require-soak --require-resource-thresholds
 
+protocol-overhead-compare:
+	@test -n "$(BASELINE_LOG)" || { echo "BASELINE_LOG is required"; exit 1; }
+	@test -n "$(CANDIDATE_LOG)" || { echo "CANDIDATE_LOG is required"; exit 1; }
+	python3 scripts/protocol-overhead-compare.py --baseline "$(BASELINE_LOG)" --candidate "$(CANDIDATE_LOG)" $(if $(PROTOCOL),--candidate-protocol "$(PROTOCOL)",) $(if $(MAX_AGENT_CPU_DELTA_MILLICORES),--max-agent-cpu-delta-millicores "$(MAX_AGENT_CPU_DELTA_MILLICORES)",) $(if $(MAX_AGENT_MEMORY_DELTA_MIB),--max-agent-memory-delta-mib "$(MAX_AGENT_MEMORY_DELTA_MIB)",) $(if $(MAX_SERVER_CPU_DELTA_MILLICORES),--max-server-cpu-delta-millicores "$(MAX_SERVER_CPU_DELTA_MILLICORES)",) $(if $(MAX_SERVER_MEMORY_DELTA_MIB),--max-server-memory-delta-mib "$(MAX_SERVER_MEMORY_DELTA_MIB)",)
+
 demo-sql-up:
 	$(KUBECTL) apply -f deploy/demo-sql-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/postgres --timeout=180s
@@ -720,6 +725,7 @@ help:
 	@echo "  make demo-protocol-validate PROTOCOL=kafka RUN_SOAK=0  Run enable/up/test/overhead/optional soak/down/disable"
 	@echo "  make demo-protocol-validate-gated PROTOCOL=kafka RUN_SOAK=1 LOG=/tmp/nefi-kafka.log  Run validate, capture soak/cleanup evidence, and gate-check"
 	@echo "  make protocol-gate-check PROTOCOL=kafka LOG=/tmp/nefi-kafka.log  Validate captured canary smoke/overhead/soak/resource/cleanup evidence"
+	@echo "  make protocol-overhead-compare BASELINE_LOG=/tmp/nefi-base.log CANDIDATE_LOG=/tmp/nefi-kafka.log PROTOCOL=kafka  Compare base vs protocol overhead summaries"
 	@echo "  make demo-sql-up                 Apply optional PostgreSQL/MySQL protocol demo workloads"
 	@echo "  make demo-sql-test               Smoke-test base demo plus PostgreSQL/MySQL; requires demo-up and enable_sql_semantic=true"
 	@echo "  make demo-sql-overhead           Check overhead after PostgreSQL/MySQL protocol demo traffic"

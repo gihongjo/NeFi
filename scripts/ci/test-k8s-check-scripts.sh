@@ -64,6 +64,16 @@ for script in scripts:
         pos = end + len("\nPY\n")
 PY
 
+python3 - <<'PY'
+from pathlib import Path
+
+compile(
+    Path("scripts/protocol-overhead-compare.py").read_text(encoding="utf-8"),
+    "scripts/protocol-overhead-compare.py",
+    "exec",
+)
+PY
+
 echo "[ci] k8s smoke status-code helpers reject malformed evidence"
 python3 - <<'PY'
 import ast
@@ -1292,6 +1302,142 @@ require_text Makefile "NEFI_OVERHEAD_PROTOCOL=nats"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=mongo"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=cassandra"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=cassandra-live"
+require_text Makefile "protocol-overhead-compare"
+require_text docs/protocol-expansion-roadmap.ko.md "protocol-overhead-compare"
+
+echo "[ci] protocol overhead compare validates base/canary deltas"
+cat >"$tmp_dir/overhead-base.log" <<'JSON'
+[overhead] PASS
+{
+  "protocol": "base",
+  "duration_seconds": 60,
+  "failures": [],
+  "max_drop_delta": 0,
+  "verdict": {
+    "status": "pass",
+    "primary_cause": "none",
+    "causes": [],
+    "reason": "baseline ok",
+    "action": "continue"
+  },
+  "agents": {
+    "by_node": {
+      "node-a": {
+        "connected": true,
+        "delta": {
+          "events_read": 80,
+          "events_filtered": 8,
+          "events_sent": 72,
+          "events_dropped": 0,
+          "bpf_main_events_submitted": 80,
+          "bpf_main_ringbuf_reserve_failed": 0,
+          "bpf_grpc_events_submitted": 0,
+          "bpf_grpc_ringbuf_reserve_failed": 0,
+          "bpf_ssl_events_submitted": 0,
+          "bpf_ssl_ringbuf_reserve_failed": 0
+        },
+        "rates": {
+          "events_read_per_sec": 1.333,
+          "events_filtered_per_sec": 0.133,
+          "events_sent_per_sec": 1.2,
+          "bpf_main_events_submitted_per_sec": 1.333,
+          "bpf_grpc_events_submitted_per_sec": 0,
+          "bpf_ssl_events_submitted_per_sec": 0
+        }
+      }
+    }
+  },
+  "server_delta": {"hub_client_drops": 0, "store_subscriber_drops": 0},
+  "resources": {
+    "after": {
+      "available": true,
+      "pods": {
+        "nefi-agent-a": {"role": "agent", "cpu_millicores": 35, "memory_mib": 88},
+        "nefi-server-a": {"role": "server", "cpu_millicores": 15, "memory_mib": 55}
+      }
+    },
+    "failures": [],
+    "thresholds": {}
+  }
+}
+JSON
+cat >"$tmp_dir/overhead-kafka.log" <<'JSON'
+[overhead] PASS
+{
+  "protocol": "kafka",
+  "duration_seconds": 60,
+  "failures": [],
+  "max_drop_delta": 0,
+  "verdict": {
+    "status": "pass",
+    "primary_cause": "none",
+    "causes": [],
+    "reason": "candidate ok",
+    "action": "continue"
+  },
+  "agents": {
+    "by_node": {
+      "node-a": {
+        "connected": true,
+        "delta": {
+          "events_read": 100,
+          "events_filtered": 10,
+          "events_sent": 90,
+          "events_dropped": 0,
+          "bpf_main_events_submitted": 100,
+          "bpf_main_ringbuf_reserve_failed": 0,
+          "bpf_grpc_events_submitted": 0,
+          "bpf_grpc_ringbuf_reserve_failed": 0,
+          "bpf_ssl_events_submitted": 0,
+          "bpf_ssl_ringbuf_reserve_failed": 0
+        },
+        "rates": {
+          "events_read_per_sec": 1.667,
+          "events_filtered_per_sec": 0.167,
+          "events_sent_per_sec": 1.5,
+          "bpf_main_events_submitted_per_sec": 1.667,
+          "bpf_grpc_events_submitted_per_sec": 0,
+          "bpf_ssl_events_submitted_per_sec": 0
+        }
+      }
+    }
+  },
+  "server_delta": {"hub_client_drops": 0, "store_subscriber_drops": 0},
+  "resources": {
+    "after": {
+      "available": true,
+      "pods": {
+        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89},
+        "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}
+      }
+    },
+    "failures": [],
+    "thresholds": {}
+  }
+}
+JSON
+python3 scripts/protocol-overhead-compare.py \
+  --baseline "$tmp_dir/overhead-base.log" \
+  --candidate "$tmp_dir/overhead-kafka.log" \
+  --candidate-protocol kafka \
+  --max-agent-cpu-delta-millicores 10 \
+  --max-agent-memory-delta-mib 4 \
+  --max-server-cpu-delta-millicores 4 \
+  --max-server-memory-delta-mib 4 >"$tmp_dir/overhead-compare-pass.out"
+grep -Fq "[overhead-compare] PASS" "$tmp_dir/overhead-compare-pass.out"
+grep -Fq '"delta": 5.0' "$tmp_dir/overhead-compare-pass.out"
+
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol amqp >"$tmp_dir/overhead-compare-protocol.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject candidate protocol mismatch" >&2
+  exit 1
+fi
+grep -Fq "candidate protocol='kafka', want 'amqp'" "$tmp_dir/overhead-compare-protocol.out"
+
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --max-agent-cpu-delta-millicores 4 >"$tmp_dir/overhead-compare-cpu.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject CPU delta over budget" >&2
+  exit 1
+fi
+grep -Fq "resource agent_cpu_millicores.delta=5.000" "$tmp_dir/overhead-compare-cpu.out"
 
 require_invalid_output_mode \
   soak-smoke-output \

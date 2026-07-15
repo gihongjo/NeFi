@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Compare baseline and protocol canary overhead summaries."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+
+RATE_KEYS = (
+    "events_read_per_sec",
+    "events_filtered_per_sec",
+    "events_sent_per_sec",
+    "bpf_main_events_submitted_per_sec",
+    "bpf_grpc_events_submitted_per_sec",
+    "bpf_ssl_events_submitted_per_sec",
+)
+
+DELTA_KEYS = (
+    "events_read",
+    "events_filtered",
+    "events_sent",
+    "events_dropped",
+    "bpf_main_events_submitted",
+    "bpf_main_ringbuf_reserve_failed",
+    "bpf_grpc_events_submitted",
+    "bpf_grpc_ringbuf_reserve_failed",
+    "bpf_ssl_events_submitted",
+    "bpf_ssl_ringbuf_reserve_failed",
+)
+
+RESOURCE_METRICS = (
+    ("agent_cpu_millicores", "agent", "cpu_millicores"),
+    ("agent_memory_mib", "agent", "memory_mib"),
+    ("server_cpu_millicores", "server", "cpu_millicores"),
+    ("server_memory_mib", "server", "memory_mib"),
+)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Compare base and optional protocol overhead evidence summaries.",
+    )
+    parser.add_argument("--baseline", required=True, help="Baseline overhead log or JSON summary.")
+    parser.add_argument("--candidate", required=True, help="Protocol canary overhead log or JSON summary.")
+    parser.add_argument("--candidate-protocol", help="Expected candidate overhead protocol label.")
+    parser.add_argument(
+        "--max-agent-cpu-delta-millicores",
+        type=float,
+        help="Maximum candidate-baseline max agent CPU delta.",
+    )
+    parser.add_argument(
+        "--max-agent-memory-delta-mib",
+        type=float,
+        help="Maximum candidate-baseline max agent memory delta.",
+    )
+    parser.add_argument(
+        "--max-server-cpu-delta-millicores",
+        type=float,
+        help="Maximum candidate-baseline max server CPU delta.",
+    )
+    parser.add_argument(
+        "--max-server-memory-delta-mib",
+        type=float,
+        help="Maximum candidate-baseline max server memory delta.",
+    )
+    return parser.parse_args()
+
+
+def extract_json_objects(text: str) -> list[dict[str, Any]]:
+    decoder = json.JSONDecoder()
+    objects: list[dict[str, Any]] = []
+    pos = 0
+    while True:
+        start = text.find("{", pos)
+        if start < 0:
+            return objects
+        try:
+            obj, end = decoder.raw_decode(text[start:])
+        except json.JSONDecodeError:
+            pos = start + 1
+            continue
+        if isinstance(obj, dict):
+            objects.append(obj)
+        pos = start + end
+
+
+def is_overhead_summary(obj: dict[str, Any]) -> bool:
+    return (
+        isinstance(obj.get("protocol"), str)
+        and isinstance(obj.get("agents"), dict)
+        and isinstance(obj.get("server_delta"), dict)
+    )
+
+
+def read_overhead_summary(path: str) -> dict[str, Any]:
+    objects = extract_json_objects(Path(path).read_text(encoding="utf-8"))
+    for obj in reversed(objects):
+        if is_overhead_summary(obj):
+            return obj
+    raise SystemExit(f"[overhead-compare] no overhead summary found in {path}")
+
+
+def number(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return float(str(value))
+    except ValueError:
+        return None
+
+
+def verdict_status(summary: dict[str, Any]) -> str:
+    verdict = summary.get("verdict")
+    if isinstance(verdict, dict):
+        status = verdict.get("status")
+        if isinstance(status, str):
+            return status
+    return ""
+
+
+def role_resource_max(summary: dict[str, Any], role: str, metric: str) -> float | None:
+    resources = summary.get("resources") or {}
+    after = resources.get("after") if isinstance(resources, dict) else None
+    if not isinstance(after, dict) or after.get("available") is not True:
+        return None
+    pods = after.get("pods") or {}
+    values: list[float] = []
+    for pod in pods.values():
+        if not isinstance(pod, dict) or pod.get("role") != role:
+            continue
+        value = number(pod.get(metric))
+        if value is not None:
+            values.append(value)
+    if not values:
+        return None
+    return max(values)
+
+
+def summed_agent_values(summary: dict[str, Any], section: str, keys: tuple[str, ...]) -> dict[str, float]:
+    agents = (summary.get("agents") or {}).get("by_node") or {}
+    out = {key: 0.0 for key in keys}
+    for detail in agents.values():
+        if not isinstance(detail, dict):
+            continue
+        values = detail.get(section) or {}
+        if not isinstance(values, dict):
+            continue
+        for key in keys:
+            out[key] += number(values.get(key)) or 0.0
+    return out
+
+
+def compared_values(baseline: dict[str, float], candidate: dict[str, float]) -> dict[str, dict[str, float]]:
+    keys = sorted(set(baseline) | set(candidate))
+    return {
+        key: {
+            "baseline": baseline.get(key, 0.0),
+            "candidate": candidate.get(key, 0.0),
+            "delta": candidate.get(key, 0.0) - baseline.get(key, 0.0),
+        }
+        for key in keys
+    }
+
+
+def resource_comparison(baseline: dict[str, Any], candidate: dict[str, Any]) -> dict[str, dict[str, float | None]]:
+    out: dict[str, dict[str, float | None]] = {}
+    for label, role, metric in RESOURCE_METRICS:
+        before = role_resource_max(baseline, role, metric)
+        after = role_resource_max(candidate, role, metric)
+        out[label] = {
+            "baseline": before,
+            "candidate": after,
+            "delta": None if before is None or after is None else after - before,
+        }
+    return out
+
+
+def add_verdict_failures(label: str, summary: dict[str, Any], failures: list[str]) -> None:
+    if verdict_status(summary) != "pass":
+        failures.append(f"{label} verdict.status={verdict_status(summary)!r}, want 'pass'")
+    if summary.get("failures"):
+        failures.append(f"{label} failures={summary.get('failures')!r}")
+
+
+def check_resource_threshold(
+    resources: dict[str, dict[str, float | None]],
+    key: str,
+    limit: float | None,
+    failures: list[str],
+) -> None:
+    if limit is None:
+        return
+    delta = resources.get(key, {}).get("delta")
+    if delta is None:
+        failures.append(f"resource {key}.delta is unavailable")
+        return
+    if delta > limit:
+        failures.append(f"resource {key}.delta={delta:.3f}, want <= {limit:.3f}")
+
+
+def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
+    failures: list[str] = []
+    add_verdict_failures("baseline", baseline, failures)
+    add_verdict_failures("candidate", candidate, failures)
+
+    if args.candidate_protocol and candidate.get("protocol") != args.candidate_protocol:
+        failures.append(
+            f"candidate protocol={candidate.get('protocol')!r}, want {args.candidate_protocol!r}",
+        )
+
+    resources = resource_comparison(baseline, candidate)
+    check_resource_threshold(resources, "agent_cpu_millicores", args.max_agent_cpu_delta_millicores, failures)
+    check_resource_threshold(resources, "agent_memory_mib", args.max_agent_memory_delta_mib, failures)
+    check_resource_threshold(resources, "server_cpu_millicores", args.max_server_cpu_delta_millicores, failures)
+    check_resource_threshold(resources, "server_memory_mib", args.max_server_memory_delta_mib, failures)
+
+    baseline_rates = summed_agent_values(baseline, "rates", RATE_KEYS)
+    candidate_rates = summed_agent_values(candidate, "rates", RATE_KEYS)
+    baseline_deltas = summed_agent_values(baseline, "delta", DELTA_KEYS)
+    candidate_deltas = summed_agent_values(candidate, "delta", DELTA_KEYS)
+
+    return {
+        "baseline_protocol": baseline.get("protocol"),
+        "candidate_protocol": candidate.get("protocol"),
+        "baseline_duration_seconds": baseline.get("duration_seconds"),
+        "candidate_duration_seconds": candidate.get("duration_seconds"),
+        "resources": resources,
+        "agent_rates_per_sec": compared_values(baseline_rates, candidate_rates),
+        "agent_counter_deltas": compared_values(baseline_deltas, candidate_deltas),
+        "server_delta": compared_values(
+            {key: float(value or 0) for key, value in (baseline.get("server_delta") or {}).items()},
+            {key: float(value or 0) for key, value in (candidate.get("server_delta") or {}).items()},
+        ),
+        "baseline_verdict": baseline.get("verdict"),
+        "candidate_verdict": candidate.get("verdict"),
+        "failures": failures,
+    }
+
+
+def main() -> int:
+    args = parse_args()
+    baseline = read_overhead_summary(args.baseline)
+    candidate = read_overhead_summary(args.candidate)
+    report = build_report(args, baseline, candidate)
+
+    if report["failures"]:
+        print("[overhead-compare] FAIL", file=sys.stderr)
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 1
+
+    print("[overhead-compare] PASS")
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
