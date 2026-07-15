@@ -726,12 +726,12 @@ func (e *semanticEnricher) redisHasPendingOppositeDirection(key semanticConnKey,
 }
 
 func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
-	parsed := parsePostgreSQLEvent(ev)
+	key := semanticSQLKey{podName: podName, pid: ev.PID, fd: ev.FD, protocol: ev.Protocol}
+	parsed := parsePostgreSQLEvent(ev, e.sqlHasPendingOppositeDirection(key, ev.Direction))
 	if parsed == nil {
 		return agentgrpc.EventMetadata{}
 	}
 
-	key := semanticSQLKey{podName: podName, pid: ev.PID, fd: ev.FD, protocol: ev.Protocol}
 	if parsed.Request != nil {
 		if parsed.Request.Control {
 			if parsed.Request.Command == "BIND" && parsed.Request.HasStatementKey && parsed.Request.HasPortalKey {
@@ -793,7 +793,7 @@ func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string)
 	return sqlResponseMetadata(entry, parsed.Response.Status, parsed.Response.StatusCode, parsed.Response.Error, parsed.Response.Truncated, ev.TimestampNs)
 }
 
-func parsePostgreSQLEvent(ev *model.DataEvent) *pgsqlparse.Message {
+func parsePostgreSQLEvent(ev *model.DataEvent, preferResponse bool) *pgsqlparse.Message {
 	switch ev.MsgType {
 	case model.MsgRequest:
 		if req := pgsqlparse.ParseRequest(ev.Payload()); req != nil {
@@ -806,7 +806,27 @@ func parsePostgreSQLEvent(ev *model.DataEvent) *pgsqlparse.Message {
 		}
 		return nil
 	default:
+		if preferResponse {
+			if resp := pgsqlparse.ParseResponse(ev.Payload()); resp != nil {
+				return &pgsqlparse.Message{Response: resp}
+			}
+			if postgreSQLResponseCandidate(ev.Payload()) {
+				return nil
+			}
+		}
 		return pgsqlparse.Parse(ev.Payload())
+	}
+}
+
+func postgreSQLResponseCandidate(payload []byte) bool {
+	if len(payload) == 0 {
+		return false
+	}
+	switch payload[0] {
+	case '1', '2', 'C', 'E':
+		return true
+	default:
+		return false
 	}
 }
 
@@ -939,6 +959,11 @@ func (e *semanticEnricher) popSQLResponse(key semanticSQLKey, responseDirection 
 		e.sqlCache[key] = pending
 	}
 	return entry, true
+}
+
+func (e *semanticEnricher) sqlHasPendingOppositeDirection(key semanticSQLKey, direction uint8) bool {
+	pending := e.sqlCache[key]
+	return len(pending) > 0 && pending[0].direction != direction
 }
 
 func postgreSQLPreparedExecuteEntry(prepared semanticSQLEntry, req *pgsqlparse.Request, timestamp uint64, expiresAt time.Time) semanticSQLEntry {
