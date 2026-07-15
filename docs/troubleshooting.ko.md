@@ -411,6 +411,9 @@ base와 optional protocol canary overhead를 비교할 때는 같은 duration으
 base log와 canary log를 아래처럼 비교한다. `protocol-overhead-compare`가 baseline
 `protocol=base`, candidate `protocol=<protocol>`, 동일한 양수 `duration_seconds`를
 요구하므로 30초 base와 60초 canary 같은 evidence mismatch를 먼저 걸러낸다.
+baseline 또는 candidate의 `events_read`, `events_enqueued`, `events_sent`,
+`bpf_main_events_submitted`와 대응 rate가 0이면 traffic 없는 evidence로 보고
+비교를 거부한다.
 
 ```bash
 make protocol-overhead-compare \

@@ -40,6 +40,20 @@ DELTA_KEYS = (
     "bpf_ssl_ringbuf_reserve_failed",
 )
 
+POSITIVE_DELTA_KEYS = (
+    "events_read",
+    "events_enqueued",
+    "events_sent",
+    "bpf_main_events_submitted",
+)
+
+POSITIVE_RATE_KEYS = (
+    "events_read_per_sec",
+    "events_enqueued_per_sec",
+    "events_sent_per_sec",
+    "bpf_main_events_submitted_per_sec",
+)
+
 RESOURCE_METRICS = (
     ("agent_cpu_millicores", "agent", "cpu_millicores"),
     ("agent_memory_mib", "agent", "memory_mib"),
@@ -224,6 +238,20 @@ def check_resource_threshold(
         failures.append(f"resource {key}.delta={delta:.3f}, want <= {limit:.3f}")
 
 
+def add_positive_traffic_failures(
+    label: str,
+    deltas: dict[str, float],
+    rates: dict[str, float],
+    failures: list[str],
+) -> None:
+    for key in POSITIVE_DELTA_KEYS:
+        if deltas.get(key, 0.0) <= 0:
+            failures.append(f"{label} aggregate delta.{key} is not positive")
+    for key in POSITIVE_RATE_KEYS:
+        if rates.get(key, 0.0) <= 0:
+            failures.append(f"{label} aggregate rates.{key} is not positive")
+
+
 def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
     failures: list[str] = []
     add_verdict_failures("baseline", baseline, failures)
@@ -259,6 +287,8 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
     candidate_rates = summed_agent_values(candidate, "rates", RATE_KEYS)
     baseline_deltas = summed_agent_values(baseline, "delta", DELTA_KEYS)
     candidate_deltas = summed_agent_values(candidate, "delta", DELTA_KEYS)
+    add_positive_traffic_failures("baseline", baseline_deltas, baseline_rates, failures)
+    add_positive_traffic_failures("candidate", candidate_deltas, candidate_rates, failures)
 
     return {
         "baseline_protocol": baseline.get("protocol"),

@@ -1448,6 +1448,56 @@ grep -Fq '"telemetry_sent_per_sec"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"conn_hints_dropped"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"telemetry_dropped"' "$tmp_dir/overhead-compare-pass.out"
 
+python3 - "$tmp_dir/overhead-base.log" "$tmp_dir/overhead-base-empty-traffic.log" <<'PY'
+from pathlib import Path
+import sys
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+for before, after in (
+    ('          "events_read": 80,', '          "events_read": 0,'),
+    ('          "events_enqueued": 72,', '          "events_enqueued": 0,'),
+    ('          "events_sent": 72,', '          "events_sent": 0,'),
+    ('          "bpf_main_events_submitted": 80,', '          "bpf_main_events_submitted": 0,'),
+    ('          "events_read_per_sec": 1.333,', '          "events_read_per_sec": 0,'),
+    ('          "events_enqueued_per_sec": 1.2,', '          "events_enqueued_per_sec": 0,'),
+    ('          "events_sent_per_sec": 1.2,', '          "events_sent_per_sec": 0,'),
+    ('          "bpf_main_events_submitted_per_sec": 1.333,', '          "bpf_main_events_submitted_per_sec": 0,'),
+):
+    src = src.replace(before, after)
+Path(sys.argv[2]).write_text(src, encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base-empty-traffic.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-empty-baseline.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject baseline without positive traffic evidence" >&2
+  exit 1
+fi
+grep -Fq "baseline aggregate delta.events_read is not positive" "$tmp_dir/overhead-compare-empty-baseline.out"
+grep -Fq "baseline aggregate rates.events_sent_per_sec is not positive" "$tmp_dir/overhead-compare-empty-baseline.out"
+
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-empty-traffic.log" <<'PY'
+from pathlib import Path
+import sys
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+for before, after in (
+    ('          "events_read": 100,', '          "events_read": 0,'),
+    ('          "events_enqueued": 90,', '          "events_enqueued": 0,'),
+    ('          "events_sent": 90,', '          "events_sent": 0,'),
+    ('          "bpf_main_events_submitted": 100,', '          "bpf_main_events_submitted": 0,'),
+    ('          "events_read_per_sec": 1.667,', '          "events_read_per_sec": 0,'),
+    ('          "events_enqueued_per_sec": 1.5,', '          "events_enqueued_per_sec": 0,'),
+    ('          "events_sent_per_sec": 1.5,', '          "events_sent_per_sec": 0,'),
+    ('          "bpf_main_events_submitted_per_sec": 1.667,', '          "bpf_main_events_submitted_per_sec": 0,'),
+):
+    src = src.replace(before, after)
+Path(sys.argv[2]).write_text(src, encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-empty-traffic.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-empty-candidate.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject candidate without positive traffic evidence" >&2
+  exit 1
+fi
+grep -Fq "candidate aggregate delta.events_enqueued is not positive" "$tmp_dir/overhead-compare-empty-candidate.out"
+grep -Fq "candidate aggregate rates.bpf_main_events_submitted_per_sec is not positive" "$tmp_dir/overhead-compare-empty-candidate.out"
+
 if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol amqp >"$tmp_dir/overhead-compare-protocol.out" 2>&1; then
   echo "[ci] expected overhead compare to reject candidate protocol mismatch" >&2
   exit 1
