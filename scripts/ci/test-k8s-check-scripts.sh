@@ -1628,6 +1628,12 @@ grep -Fq '"telemetry_dropped"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"max_drop_delta"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"hub_client_drops"' "$tmp_dir/overhead-compare-pass.out"
 
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" >"$tmp_dir/overhead-compare-missing-candidate-protocol.out" 2>&1; then
+  echo "[ci] expected overhead compare to require explicit candidate protocol" >&2
+  exit 1
+fi
+grep -Fq "the following arguments are required: --candidate-protocol" "$tmp_dir/overhead-compare-missing-candidate-protocol.out"
+
 python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-sql.log" "$tmp_dir/overhead-mongo.log" "$tmp_dir/overhead-cassandra.log" "$tmp_dir/overhead-cassandra-live.log" <<'PY'
 from pathlib import Path
 import sys
@@ -1784,7 +1790,7 @@ import sys
 src, dst = map(Path, sys.argv[1:])
 dst.write_text(src.read_text(encoding="utf-8").replace('"protocol": "kafka"', '"protocol": "unknown"', 1), encoding="utf-8")
 PY
-if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-unknown.log" >"$tmp_dir/overhead-compare-unsupported-summary.out" 2>&1; then
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-unknown.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-unsupported-summary.out" 2>&1; then
   echo "[ci] expected overhead compare to reject unsupported summary protocol" >&2
   exit 1
 fi
@@ -1879,19 +1885,19 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "candidate resources.after.pods has no server sample" "$tmp_dir/overhead-compare-no-server-resource.out"
 
-if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --max-agent-cpu-delta-millicores 4 >"$tmp_dir/overhead-compare-cpu.out" 2>&1; then
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol kafka --max-agent-cpu-delta-millicores 4 >"$tmp_dir/overhead-compare-cpu.out" 2>&1; then
   echo "[ci] expected overhead compare to reject CPU delta over budget" >&2
   exit 1
 fi
 grep -Fq "resource agent_cpu_millicores.delta=5.000" "$tmp_dir/overhead-compare-cpu.out"
 
-if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --max-agent-cpu-delta-millicores -1 >"$tmp_dir/overhead-compare-negative-threshold.out" 2>&1; then
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol kafka --max-agent-cpu-delta-millicores -1 >"$tmp_dir/overhead-compare-negative-threshold.out" 2>&1; then
   echo "[ci] expected overhead compare to reject negative resource threshold" >&2
   exit 1
 fi
 grep -Fq "argument --max-agent-cpu-delta-millicores: must be a non-negative finite number" "$tmp_dir/overhead-compare-negative-threshold.out"
 
-if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --max-agent-memory-delta-mib NaN >"$tmp_dir/overhead-compare-nan-threshold.out" 2>&1; then
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol kafka --max-agent-memory-delta-mib NaN >"$tmp_dir/overhead-compare-nan-threshold.out" 2>&1; then
   echo "[ci] expected overhead compare to reject non-finite resource threshold" >&2
   exit 1
 fi

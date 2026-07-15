@@ -143,7 +143,11 @@ def parse_args() -> argparse.Namespace:
         default="base",
         help="Expected baseline overhead protocol label. Default: base.",
     )
-    parser.add_argument("--candidate-protocol", help="Expected candidate overhead protocol label.")
+    parser.add_argument(
+        "--candidate-protocol",
+        required=True,
+        help="Expected candidate overhead protocol label.",
+    )
     parser.add_argument(
         "--max-agent-cpu-delta-millicores",
         type=nonnegative_finite_float,
