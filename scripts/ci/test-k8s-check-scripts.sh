@@ -1421,6 +1421,7 @@ require_text Makefile "NEFI_OVERHEAD_PROTOCOL=mongo"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=cassandra"
 require_text Makefile "NEFI_OVERHEAD_PROTOCOL=cassandra-live"
 require_text Makefile "protocol-overhead-compare"
+require_text_count_at_least Makefile "PROTOCOL is required" 2
 require_text docs/protocol-expansion-roadmap.ko.md "protocol-overhead-compare"
 
 echo "[ci] overhead resource helpers require finite agent/server samples"

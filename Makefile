@@ -402,7 +402,8 @@ protocol-gate-check:
 protocol-overhead-compare:
 	@test -n "$(BASELINE_LOG)" || { echo "BASELINE_LOG is required"; exit 1; }
 	@test -n "$(CANDIDATE_LOG)" || { echo "CANDIDATE_LOG is required"; exit 1; }
-	python3 scripts/protocol-overhead-compare.py --baseline "$(BASELINE_LOG)" --candidate "$(CANDIDATE_LOG)" $(if $(PROTOCOL),--candidate-protocol "$(PROTOCOL)",) $(if $(MAX_AGENT_CPU_DELTA_MILLICORES),--max-agent-cpu-delta-millicores "$(MAX_AGENT_CPU_DELTA_MILLICORES)",) $(if $(MAX_AGENT_MEMORY_DELTA_MIB),--max-agent-memory-delta-mib "$(MAX_AGENT_MEMORY_DELTA_MIB)",) $(if $(MAX_SERVER_CPU_DELTA_MILLICORES),--max-server-cpu-delta-millicores "$(MAX_SERVER_CPU_DELTA_MILLICORES)",) $(if $(MAX_SERVER_MEMORY_DELTA_MIB),--max-server-memory-delta-mib "$(MAX_SERVER_MEMORY_DELTA_MIB)",)
+	@test -n "$(PROTOCOL)" || { echo "PROTOCOL is required"; exit 1; }
+	python3 scripts/protocol-overhead-compare.py --baseline "$(BASELINE_LOG)" --candidate "$(CANDIDATE_LOG)" --candidate-protocol "$(PROTOCOL)" $(if $(MAX_AGENT_CPU_DELTA_MILLICORES),--max-agent-cpu-delta-millicores "$(MAX_AGENT_CPU_DELTA_MILLICORES)",) $(if $(MAX_AGENT_MEMORY_DELTA_MIB),--max-agent-memory-delta-mib "$(MAX_AGENT_MEMORY_DELTA_MIB)",) $(if $(MAX_SERVER_CPU_DELTA_MILLICORES),--max-server-cpu-delta-millicores "$(MAX_SERVER_CPU_DELTA_MILLICORES)",) $(if $(MAX_SERVER_MEMORY_DELTA_MIB),--max-server-memory-delta-mib "$(MAX_SERVER_MEMORY_DELTA_MIB)",)
 
 demo-sql-up:
 	$(KUBECTL) apply -f deploy/demo-sql-workloads.yaml
