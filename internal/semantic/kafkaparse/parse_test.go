@@ -459,6 +459,47 @@ func TestParseResponseCorrelationID(t *testing.T) {
 	}
 }
 
+func TestParseResponseCapsTopic(t *testing.T) {
+	longTopic := strings.Repeat("tenant-", 30)
+	cases := map[string]*Response{
+		"legacy produce":   ParseResponse(produceResponse(77, longTopic, 0), APIProduce),
+		"flexible produce": ParseResponseWithVersion(flexibleProduceResponse(77, longTopic, 0), APIProduce, 9),
+	}
+	for name, msg := range cases {
+		if msg == nil {
+			t.Fatalf("%s: ParseResponse() = nil", name)
+		}
+		if !msg.Truncated || !strings.HasSuffix(msg.Topic, "...") || len(msg.Topic) > maxKafkaTopicLen+3 {
+			t.Fatalf("%s: topic/truncated = %q/%v", name, msg.Topic, msg.Truncated)
+		}
+		if strings.Contains(msg.Topic, longTopic) {
+			t.Fatalf("%s: topic kept uncapped value: %q", name, msg.Topic)
+		}
+	}
+}
+
+func TestParseResponseSanitizesTopicMetadata(t *testing.T) {
+	rawTopic := "orders tenant/secret\npayload"
+	wantTopic := "orders_tenant_secret_payload"
+	cases := map[string]*Response{
+		"legacy produce":   ParseResponse(produceResponse(77, rawTopic, 0), APIProduce),
+		"flexible produce": ParseResponseWithVersion(flexibleProduceResponse(77, rawTopic, 0), APIProduce, 9),
+	}
+	for name, msg := range cases {
+		if msg == nil {
+			t.Fatalf("%s: ParseResponse() = nil", name)
+		}
+		if msg.Topic != wantTopic {
+			t.Fatalf("%s: topic = %q, want %q", name, msg.Topic, wantTopic)
+		}
+		for _, forbidden := range []string{"record-payload", "client-a", " ", "/", "\n"} {
+			if strings.Contains(msg.Topic, forbidden) || strings.Contains(msg.Status, forbidden) {
+				t.Fatalf("%s: response metadata kept forbidden %q: %+v", name, forbidden, msg)
+			}
+		}
+	}
+}
+
 func TestParseRequestCapsTopic(t *testing.T) {
 	longTopic := strings.Repeat("tenant-", 30)
 	msg := ParseRequest(produceRequest(42, longTopic))

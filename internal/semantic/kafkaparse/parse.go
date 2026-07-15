@@ -379,7 +379,7 @@ func firstTopicPartitionError(body []byte) (string, int16, bool, bool) {
 		return topic, 0, false, true
 	}
 	off += 4 // partition INT32
-	return topic, int16(binary.BigEndian.Uint16(body[off : off+2])), true, false
+	return topic, int16(binary.BigEndian.Uint16(body[off : off+2])), true, truncated
 }
 
 func firstFlexibleTopicPartitionError(body []byte) (string, int16, bool, bool) {
