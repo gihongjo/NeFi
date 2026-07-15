@@ -249,6 +249,7 @@ wanted = {
     "is_nats_detail",
     "is_mongo_detail",
     "is_cassandra_latency_detail",
+    "summarize_latency_detail",
 }
 nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
 found = {node.name for node in nodes}
@@ -442,6 +443,48 @@ cassandra_missing_operation = copy.deepcopy(cassandra_valid)
 cassandra_missing_operation["methods"][0]["attributes"].pop("operation")
 if namespace["is_cassandra_latency_detail"](cassandra_missing_operation):
     raise SystemExit("Cassandra detail without operation attribute should fail")
+
+summary_input = detail([
+    {
+        "protocol": "nats",
+        "method": "REQUEST",
+        "path": "subject:svc.lookup",
+        "total": 1,
+        "avg_latency_ms": 1.0,
+        "attributes": {
+            "command": "REQUEST",
+            "direction": "producer",
+            "subject": "svc.lookup",
+            "status": "OK",
+        },
+        "status_counts": status_counts,
+    },
+])
+summary_input.update({
+    "sample_limit": 1000,
+    "total_latency_samples": 2,
+    "samples_truncated": False,
+    "scanned_events": 42,
+    "scan_limit": 10000,
+    "scan_limited": False,
+    "method_summary_count": 1,
+    "method_summary_limit": 8,
+    "method_summaries_truncated": False,
+})
+summary = namespace["summarize_latency_detail"](summary_input)
+for key in (
+    "sample_limit",
+    "total_latency_samples",
+    "samples_truncated",
+    "scanned_events",
+    "scan_limit",
+    "scan_limited",
+    "method_summary_count",
+    "method_summary_limit",
+    "method_summaries_truncated",
+):
+    if key not in summary:
+        raise SystemExit(f"summarize_latency_detail dropped {key}")
 PY
 
 require_text() {
