@@ -156,6 +156,48 @@ if method_has_status_count({"status_counts": [{"status": "bad", "count": 2}]}, 0
     raise SystemExit("method status count helper accepted malformed status")
 PY
 
+echo "[ci] k8s smoke semantic attribute helper rejects raw key evidence"
+python3 - <<'PY'
+import ast
+from pathlib import Path
+
+text = Path("scripts/k8s-smoke-test.sh").read_text(encoding="utf-8")
+start = text.index("<<'PY'\n") + len("<<'PY'\n")
+end = text.index("\nPY\n", start)
+tree = ast.parse(text[start:end], filename="scripts/k8s-smoke-test.sh:embedded-python")
+wanted_constants = {
+    "FORBIDDEN_PAYLOAD_FRAGMENTS",
+    "FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS",
+    "FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS",
+    "MAX_SEMANTIC_FIELD_VALUE_LEN",
+}
+wanted_functions = {
+    "contains_forbidden_fragment",
+    "semantic_attributes_clean",
+}
+nodes = []
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id in wanted_constants for target in node.targets):
+        nodes.append(node)
+    if isinstance(node, ast.FunctionDef) and node.name in wanted_functions:
+        nodes.append(node)
+
+module = ast.Module(body=nodes, type_ignores=[])
+ast.fix_missing_locations(module)
+namespace = {}
+exec(compile(module, "scripts/k8s-smoke-test.sh:semantic-attribute-clean-test", "exec"), namespace)
+
+semantic_attributes_clean = namespace["semantic_attributes_clean"]
+if semantic_attributes_clean({"semantic_attributes": {"key": "raw-key"}}):
+    raise SystemExit("semantic attribute helper accepted raw key attribute")
+if semantic_attributes_clean({"semantic_attributes": {"KEY": "raw-key"}}):
+    raise SystemExit("semantic attribute helper accepted uppercase raw key attribute")
+if not semantic_attributes_clean({"semantic_attributes": {"key_shape": "key:len<=16"}}):
+    raise SystemExit("semantic attribute helper rejected redacted Redis key_shape")
+if not semantic_attributes_clean({"semantic_attributes": {"keyspace": "nefi_demo"}}):
+    raise SystemExit("semantic attribute helper rejected Cassandra keyspace")
+PY
+
 echo "[ci] k8s smoke Cassandra detail requires keyspace evidence"
 python3 - <<'PY'
 import ast

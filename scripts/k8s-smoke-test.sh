@@ -1146,6 +1146,7 @@ FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS = {
     "query",
     "headers",
     "filter",
+    "key",
     "raw_packet",
     "record_payload",
     "value",
