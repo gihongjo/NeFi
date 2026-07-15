@@ -106,6 +106,38 @@ func TestParseExecuteDoesNotExposePreparedIDOrBindValues(t *testing.T) {
 	}
 }
 
+func TestParseExecuteRejectsMalformedPreparedID(t *testing.T) {
+	cases := map[string][]byte{
+		"empty":           nil,
+		"missing id":      {0, 9},
+		"missing id byte": {0, 9, 'p', 'r', 'e'},
+	}
+	for name, body := range cases {
+		if msg := Parse(cqlFrame(false, 14, opExecute, body)); msg != nil {
+			t.Fatalf("%s: Parse() = %+v, want nil", name, msg)
+		}
+	}
+}
+
+func TestParseTruncatedExecuteKeepsPreparedMetadata(t *testing.T) {
+	body := []byte{
+		0, 9,
+		'p', 'r', 'e', 'p', 'a', 'r', 'e', 'd', '1',
+		0, 1, // consistency ONE
+	}
+	payload := cqlFrame(false, 14, opExecute, body)
+	payload = payload[:len(payload)-1]
+	msg := Parse(payload)
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Operation != "EXECUTE" || req.Resource != "prepared" ||
+		!req.HasPreparedKey || req.PreparedKey == 0 || !req.Truncated {
+		t.Fatalf("request = %+v", req)
+	}
+}
+
 func TestParseCreateTableTarget(t *testing.T) {
 	msg := Parse(cqlFrame(false, 9, opQuery, cqlLongString("CREATE TABLE IF NOT EXISTS nefi_demo.demo_items (id int PRIMARY KEY, note text)")))
 	if msg == nil || msg.Request == nil {

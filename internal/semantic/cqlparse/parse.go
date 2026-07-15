@@ -132,11 +132,24 @@ func parseRequest(streamID int16, opcode byte, body []byte, truncated bool) *Req
 			Truncated:         summary.Truncated || t,
 		}
 	case opExecute:
-		req := &Request{StreamID: streamID, Operation: "EXECUTE", Resource: "prepared", Truncated: truncated}
 		preparedKey, next, ok := shortBytesKey(body, 0)
-		if ok && next+2 <= len(body) {
-			req.PreparedKey = preparedKey
-			req.HasPreparedKey = true
+		if !ok {
+			return nil
+		}
+		req := &Request{
+			StreamID:       streamID,
+			Operation:      "EXECUTE",
+			Resource:       "prepared",
+			PreparedKey:    preparedKey,
+			HasPreparedKey: true,
+			Truncated:      truncated,
+		}
+		if next+2 > len(body) {
+			if truncated {
+				req.Truncated = true
+				return req
+			}
+			return nil
 		}
 		return req
 	case opBatch:

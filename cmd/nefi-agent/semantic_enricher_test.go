@@ -3593,6 +3593,24 @@ func TestSemanticEnricherCQLExecuteRedactsPreparedIDAndBindValues(t *testing.T) 
 	}
 }
 
+func TestSemanticEnricherCQLMalformedExecuteIsIgnored(t *testing.T) {
+	enricher := newSemanticEnricher()
+
+	md := enricher.enrich(
+		dataEventWithPayload(
+			model.ProtoCQL,
+			662,
+			93,
+			30_000,
+			cqlSemanticFrame(false, 9, 0x0a, []byte{0, 9, 'p', 'r', 'e'}),
+		),
+		"cql-client-abc12-def34",
+	)
+	if md.SemanticProtocol != "" || md.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("malformed execute metadata = %+v, want empty", md)
+	}
+}
+
 func TestSemanticEnricherCQLPrepareExecuteUsesPreparedMetadata(t *testing.T) {
 	enricher := newSemanticEnricher()
 	podName := "cql-client-abc12-def34"
