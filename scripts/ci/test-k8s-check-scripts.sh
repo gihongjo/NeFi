@@ -250,6 +250,7 @@ wanted = {
     "is_kafka_latency_detail",
     "is_amqp_detail",
     "is_nats_detail",
+    "is_mongo_detail",
     "is_cassandra_latency_detail",
 }
 nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
@@ -350,6 +351,29 @@ nats_missing_command = copy.deepcopy(nats_valid)
 nats_missing_command["methods"][0]["attributes"].pop("command")
 if namespace["is_nats_detail"](nats_missing_command):
     raise SystemExit("NATS detail without command attribute should fail")
+
+mongo_valid = detail([
+    {
+        "protocol": "mongodb",
+        "method": "FIND",
+        "path": "collection:demo_items",
+        "total": 1,
+        "avg_latency_ms": 1.0,
+        "attributes": {
+            "command": "FIND",
+            "database": "nefi",
+            "collection": "demo_items",
+            "status": "OK",
+        },
+        "status_counts": status_counts,
+    },
+])
+if not namespace["is_mongo_detail"](mongo_valid):
+    raise SystemExit("valid MongoDB detail with command attribute should pass")
+mongo_missing_command = copy.deepcopy(mongo_valid)
+mongo_missing_command["methods"][0]["attributes"].pop("command")
+if namespace["is_mongo_detail"](mongo_missing_command):
+    raise SystemExit("MongoDB detail without command attribute should fail")
 
 cassandra_valid = detail([
     {
@@ -515,6 +539,7 @@ echo "[ci] k8s smoke script supports optional MongoDB semantic checks"
 require_text scripts/k8s-smoke-test.sh "NEFI_SMOKE_EXPECT_MONGO"
 require_text scripts/k8s-smoke-test.sh "MongoDB semantic edge and latency detail"
 require_text scripts/k8s-smoke-test.sh "mongodb-trafficgen"
+require_text scripts/k8s-smoke-test.sh 'attrs.get("command") == method.get("method")'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("database") == "nefi"'
 require_text scripts/k8s-smoke-test.sh 'attrs.get("collection") == "demo_items"'
 require_text scripts/k8s-smoke-test.sh "is_mongo_detail,"
