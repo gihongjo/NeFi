@@ -412,7 +412,8 @@ overhead evidence schema가 부족하다는 뜻이다. 같은 image/tag에서
 traffic generator, protocol flag, canary workload 상태를 확인한 뒤 같은 image/tag에서
 다시 캡처한다.
 overhead summary의 `verdict.status=pass`, `primary_cause`, `action`,
-`agents.before_connected/before_total`, `agents.after_connected/after_total`이 없으면
+`agents.before_connected/before_total`, `agents.after_connected/after_total`이 없거나
+`agents.by_node` 항목 수가 `agents.after_total`과 다르면
 원인 분리 또는 agent 연결 evidence가 부족한 stale log다. `verdict.status=fail`이면
 `primary_cause`와 `action`을 먼저 보고 BPF ring buffer, agent sender,
 server backpressure, resource budget, gRPC uprobe attach 중 어느 경로를 줄일지

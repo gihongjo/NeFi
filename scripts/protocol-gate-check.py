@@ -918,6 +918,8 @@ def validate_overhead(
     by_node = agents.get("by_node") or {}
     if not isinstance(by_node, dict) or not by_node:
         failures.append("overhead agents.by_node is empty")
+    elif agent_counts.get("after_total") is not None and len(by_node) != agent_counts["after_total"]:
+        failures.append(f"overhead agents.by_node count={len(by_node)}, want after_total={agent_counts['after_total']}")
     for node, detail in by_node.items():
         if not isinstance(detail, dict):
             failures.append(f"overhead agent {node} detail is not an object")

@@ -358,6 +358,8 @@ def add_summary_schema_failures(label: str, summary: dict[str, Any], failures: l
     if not isinstance(by_node, dict) or not by_node:
         failures.append(f"{label} agents.by_node is empty")
     else:
+        if agent_counts.get("after_total") is not None and len(by_node) != agent_counts["after_total"]:
+            failures.append(f"{label} agents.by_node count={len(by_node)}, want after_total={agent_counts['after_total']}")
         for node, detail in by_node.items():
             if not isinstance(detail, dict):
                 failures.append(f"{label} agent {node} detail is not an object")

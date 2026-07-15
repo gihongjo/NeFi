@@ -245,7 +245,8 @@ expectation, `restart_check.checked_containers`, 빈 `restart_check.failures`를
 overhead summary의 `verdict.status=pass`, `primary_cause`, `action`도 승격
 evidence의 일부다. 이 필드가 없으면 drop이 없다는 뜻이 아니라 오래된
 overhead evidence 포맷이므로 같은 image/tag에서 다시 캡처한다.
-`max_drop_delta`, agent 연결 count, `hub_client_drops`, `store_subscriber_drops`가 없거나 숫자가
+`max_drop_delta`, agent 연결 count, `agents.by_node` coverage,
+`hub_client_drops`, `store_subscriber_drops`가 없거나 숫자가
 아니면 drop이 0이라는 뜻이 아니라 drop summary schema가 부족한 stale
 evidence로 보고 같은 image/tag에서 다시 캡처한다.
 soak summary의 `max_drop_delta`와 `restart_check`도 같은 필수 evidence다.

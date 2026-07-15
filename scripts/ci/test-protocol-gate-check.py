@@ -184,10 +184,10 @@ def valid_overhead(spec):
             "action": "Continue canary or promotion validation for this protocol context.",
         },
         "agents": {
-            "before_connected": 2,
-            "before_total": 2,
-            "after_connected": 2,
-            "after_total": 2,
+            "before_connected": 1,
+            "before_total": 1,
+            "after_connected": 1,
+            "after_total": 1,
             "by_node": {
                 "node-a": {
                     "connected": True,
@@ -957,6 +957,11 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 "after_total_bool",
                 lambda overhead: overhead["agents"].update({"after_total": True}),
                 "overhead agents.after_total is missing or not a non-negative integer",
+            ),
+            (
+                "by_node_count_mismatch",
+                lambda overhead: overhead["agents"].update({"after_connected": 2, "after_total": 2}),
+                "overhead agents.by_node count=1, want after_total=2",
             ),
         )
         for name, mutate, expected in cases:

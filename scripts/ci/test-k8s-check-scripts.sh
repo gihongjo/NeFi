@@ -1499,10 +1499,10 @@ cat >"$tmp_dir/overhead-base.log" <<'JSON'
     "action": "continue"
   },
   "agents": {
-    "before_connected": 2,
-    "before_total": 2,
-    "after_connected": 2,
-    "after_total": 2,
+    "before_connected": 1,
+    "before_total": 1,
+    "after_connected": 1,
+    "after_total": 1,
     "by_node": {
       "node-a": {
         "connected": true,
@@ -1566,10 +1566,10 @@ cat >"$tmp_dir/overhead-kafka.log" <<'JSON'
     "action": "continue"
   },
   "agents": {
-    "before_connected": 2,
-    "before_total": 2,
-    "after_connected": 2,
-    "after_total": 2,
+    "before_connected": 1,
+    "before_total": 1,
+    "after_connected": 1,
+    "after_total": 1,
     "by_node": {
       "node-a": {
         "connected": true,
@@ -1748,8 +1748,8 @@ import sys
 src, dst = map(Path, sys.argv[1:])
 dst.write_text(
     src.read_text(encoding="utf-8")
-    .replace('    "after_connected": 2,\n', '', 1)
-    .replace('    "after_total": 2,\n', '    "after_total": 0,\n', 1),
+    .replace('    "after_connected": 1,\n', '', 1)
+    .replace('    "after_total": 1,\n', '    "after_total": 0,\n', 1),
     encoding="utf-8",
 )
 PY
@@ -1759,6 +1759,24 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "candidate agents.after_connected is missing or not a non-negative integer" "$tmp_dir/overhead-compare-missing-agent-counts.out"
 grep -Fq "candidate agents.after_total is not positive" "$tmp_dir/overhead-compare-missing-agent-counts.out"
+
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-agent-node-count-mismatch.log" <<'PY'
+from pathlib import Path
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+dst.write_text(
+    src.read_text(encoding="utf-8")
+    .replace('    "after_connected": 1,\n', '    "after_connected": 2,\n', 1)
+    .replace('    "after_total": 1,\n', '    "after_total": 2,\n', 1),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-agent-node-count-mismatch.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-agent-node-count-mismatch.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject candidate without full agent node coverage" >&2
+  exit 1
+fi
+grep -Fq "candidate agents.by_node count=1, want after_total=2" "$tmp_dir/overhead-compare-agent-node-count-mismatch.out"
 
 python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-missing-server-delta.log" <<'PY'
 from pathlib import Path
@@ -2064,10 +2082,10 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     "action": "Continue canary or promotion validation for this protocol context."
   },
   "agents": {
-    "before_connected": 2,
-    "before_total": 2,
-    "after_connected": 2,
-    "after_total": 2,
+    "before_connected": 1,
+    "before_total": 1,
+    "after_connected": 1,
+    "after_total": 1,
     "by_node": {
       "node-a": {
         "connected": true,
