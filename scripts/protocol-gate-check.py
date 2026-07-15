@@ -396,12 +396,14 @@ def last_matching(objects: list[dict[str, Any]], predicate) -> dict[str, Any] | 
     return None
 
 
-def nonempty_mapping(value: Any) -> bool:
-    return isinstance(value, dict) and len(value) > 0
-
-
-def nonempty_collection(value: Any) -> bool:
-    return isinstance(value, (dict, list, tuple, set)) and len(value) > 0
+def validate_empty_mapping(value: Any, key: str) -> list[str]:
+    if value is None:
+        return [f"smoke {key} is missing"]
+    if not isinstance(value, dict):
+        return [f"smoke {key} is not an object"]
+    if value:
+        return [f"smoke {key} is not empty"]
+    return []
 
 
 def validate_empty_list(value: Any, key: str) -> list[str]:
@@ -797,35 +799,49 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
 
     topology_counts = smoke.get("topology_protocol_counts") or {}
     semantic_counts = smoke.get("event_semantic_protocol_counts") or {}
-    optional_window = smoke.get("optional_protocol_window") or {}
-    optional_expectations = smoke.get("optional_protocol_expectations") or {}
+    optional_window = smoke.get("optional_protocol_window")
+    optional_expectations = smoke.get("optional_protocol_expectations")
 
     for label in spec.semantic_labels:
         if positive_int_for(topology_counts, label) is None:
             failures.append(f"smoke topology_protocol_counts.{label} is not positive")
         if positive_int_for(semantic_counts, label) is None:
             failures.append(f"smoke event_semantic_protocol_counts.{label} is not positive")
-        window = optional_window.get(label) if isinstance(optional_window, dict) else None
-        if isinstance(window, dict):
-            if window.get("state") != "expected_semantic_events":
-                failures.append(f"smoke optional_protocol_window.{label}.state={window.get('state')!r}")
-            if positive_int_for(window, "semantic_event_count") is None:
-                failures.append(f"smoke optional_protocol_window.{label}.semantic_event_count is not positive")
-            if positive_int_for(window, "topology_edge_count") is None:
-                failures.append(f"smoke optional_protocol_window.{label}.topology_edge_count is not positive")
+        if optional_window is None:
+            failures.append("smoke optional_protocol_window is missing")
+            break
+        if not isinstance(optional_window, dict):
+            failures.append("smoke optional_protocol_window is not an object")
+            break
+        window = optional_window.get(label)
+        if not isinstance(window, dict):
+            failures.append(f"smoke optional_protocol_window.{label} is missing")
+            continue
+        if window.get("state") != "expected_semantic_events":
+            failures.append(f"smoke optional_protocol_window.{label}.state={window.get('state')!r}")
+        if positive_int_for(window, "semantic_event_count") is None:
+            failures.append(f"smoke optional_protocol_window.{label}.semantic_event_count is not positive")
+        if positive_int_for(window, "topology_edge_count") is None:
+            failures.append(f"smoke optional_protocol_window.{label}.topology_edge_count is not positive")
 
     for label in spec.smoke_expectations:
-        if isinstance(optional_expectations, dict) and label in optional_expectations:
-            if optional_expectations.get(label) is not True:
-                failures.append(f"smoke optional_protocol_expectations.{label} is not true")
+        if optional_expectations is None:
+            failures.append("smoke optional_protocol_expectations is missing")
+            break
+        if not isinstance(optional_expectations, dict):
+            failures.append("smoke optional_protocol_expectations is not an object")
+            break
+        if label not in optional_expectations:
+            failures.append(f"smoke optional_protocol_expectations.{label} is missing")
+        elif optional_expectations.get(label) is not True:
+            failures.append(f"smoke optional_protocol_expectations.{label} is not true")
 
     for key in (
         "missing_expected_optional_protocols",
         "unexpected_optional_api_events",
         "stale_optional_topology_edges",
     ):
-        if nonempty_mapping(smoke.get(key)):
-            failures.append(f"smoke {key} is not empty")
+        failures.extend(validate_empty_mapping(smoke.get(key), key))
     failures.extend(
         validate_empty_list(smoke.get("semantic_status_code_violations"), "semantic_status_code_violations"),
     )

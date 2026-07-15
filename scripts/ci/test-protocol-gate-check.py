@@ -314,6 +314,74 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 )
                 self.assertEqual(gate.validate_cleanup(valid_cleanup(spec), spec), [])
 
+    def test_smoke_requires_optional_window_and_expectation_evidence(self):
+        for protocol, spec in sorted(gate.PROTOCOLS.items()):
+            first_label = spec.semantic_labels[0]
+            first_expectation = spec.smoke_expectations[0]
+            with self.subTest(protocol=protocol, field="expectations_missing"):
+                smoke = valid_smoke(spec)
+                smoke.pop("optional_protocol_expectations")
+                self.assertIn(
+                    "smoke optional_protocol_expectations is missing",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="expectation_label_missing"):
+                smoke = valid_smoke(spec)
+                smoke["optional_protocol_expectations"].pop(first_expectation)
+                self.assertIn(
+                    f"smoke optional_protocol_expectations.{first_expectation} is missing",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="expectation_false"):
+                smoke = valid_smoke(spec)
+                smoke["optional_protocol_expectations"][first_expectation] = False
+                self.assertIn(
+                    f"smoke optional_protocol_expectations.{first_expectation} is not true",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="window_missing"):
+                smoke = valid_smoke(spec)
+                smoke.pop("optional_protocol_window")
+                self.assertIn(
+                    "smoke optional_protocol_window is missing",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="window_not_object"):
+                smoke = valid_smoke(spec)
+                smoke["optional_protocol_window"] = []
+                self.assertIn(
+                    "smoke optional_protocol_window is not an object",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="window_label_missing"):
+                smoke = valid_smoke(spec)
+                smoke["optional_protocol_window"].pop(first_label)
+                self.assertIn(
+                    f"smoke optional_protocol_window.{first_label} is missing",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="window_wrong_state"):
+                smoke = valid_smoke(spec)
+                smoke["optional_protocol_window"][first_label]["state"] = "stale_topology_window"
+                self.assertIn(
+                    f"smoke optional_protocol_window.{first_label}.state='stale_topology_window'",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="window_zero_events"):
+                smoke = valid_smoke(spec)
+                smoke["optional_protocol_window"][first_label]["semantic_event_count"] = 0
+                self.assertIn(
+                    f"smoke optional_protocol_window.{first_label}.semantic_event_count is not positive",
+                    gate.validate_smoke(smoke, spec),
+                )
+            with self.subTest(protocol=protocol, field="stale_map_missing"):
+                smoke = valid_smoke(spec)
+                smoke.pop("stale_optional_topology_edges")
+                self.assertIn(
+                    "smoke stale_optional_topology_edges is missing",
+                    gate.validate_smoke(smoke, spec),
+                )
+
     def test_soak_requires_enabled_smoke_and_expectations(self):
         for protocol, spec in sorted(gate.PROTOCOLS.items()):
             first_expectation = spec.soak_expectations[0]
