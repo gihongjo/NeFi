@@ -81,6 +81,9 @@ func ParseRequest(payload []byte) *Request {
 	}
 
 	topic, topicTruncated := firstRequestTopic(apiKey, apiVersion, frame, off)
+	if topic == "" {
+		return nil
+	}
 	truncated = truncated || topicTruncated
 	return &Request{
 		APIKey:        apiKey,

@@ -539,6 +539,56 @@ func TestParseTruncatedRequest(t *testing.T) {
 	}
 }
 
+func TestParseRejectsProduceAndFetchRequestsWithoutTopic(t *testing.T) {
+	produceBody := make([]byte, 0, 32)
+	produceBody = binary.BigEndian.AppendUint16(produceBody, uint16(APIProduce))
+	produceBody = binary.BigEndian.AppendUint16(produceBody, 2)
+	produceBody = binary.BigEndian.AppendUint32(produceBody, 42)
+	produceBody = append(produceBody, kafkaNullableString("client-a")...)
+	produceBody = binary.BigEndian.AppendUint16(produceBody, 1)
+	produceBody = binary.BigEndian.AppendUint32(produceBody, 1000)
+	produceBody = binary.BigEndian.AppendUint32(produceBody, 0) // topic_data count
+
+	fetchBody := make([]byte, 0, 40)
+	fetchBody = binary.BigEndian.AppendUint16(fetchBody, uint16(APIFetch))
+	fetchBody = binary.BigEndian.AppendUint16(fetchBody, 2)
+	fetchBody = binary.BigEndian.AppendUint32(fetchBody, 43)
+	fetchBody = append(fetchBody, kafkaNullableString("client-a")...)
+	fetchBody = binary.BigEndian.AppendUint32(fetchBody, 0xffffffff) // replica_id
+	fetchBody = binary.BigEndian.AppendUint32(fetchBody, 1000)       // max_wait_ms
+	fetchBody = binary.BigEndian.AppendUint32(fetchBody, 1)          // min_bytes
+	fetchBody = binary.BigEndian.AppendUint32(fetchBody, 0)          // topics count
+
+	truncatedBeforeTopic := produceRequest(44, "orders")
+	truncatedBeforeTopic = truncatedBeforeTopic[:22] // after header/client_id, before topic array.
+
+	cases := map[string][]byte{
+		"produce no topic":       kafkaFrame(produceBody),
+		"fetch no topic":         kafkaFrame(fetchBody),
+		"truncated before topic": truncatedBeforeTopic,
+		"flexible produce no topic": func() []byte {
+			body := make([]byte, 0, 32)
+			body = binary.BigEndian.AppendUint16(body, uint16(APIProduce))
+			body = binary.BigEndian.AppendUint16(body, 9)
+			body = binary.BigEndian.AppendUint32(body, 45)
+			body = append(body, kafkaCompactNullableString("client-a")...)
+			body = append(body, 0) // request header tagged fields
+			body = append(body, kafkaCompactNullableString("")...)
+			body = binary.BigEndian.AppendUint16(body, 1)
+			body = binary.BigEndian.AppendUint32(body, 1000)
+			body = append(body, kafkaCompactArrayLen(0)...)
+			return kafkaFrame(body)
+		}(),
+	}
+	for name, payload := range cases {
+		t.Run(name, func(t *testing.T) {
+			if msg := ParseRequest(payload); msg != nil {
+				t.Fatalf("ParseRequest() = %+v, want nil", msg)
+			}
+		})
+	}
+}
+
 func TestParseRejectsMalformedRequestFrames(t *testing.T) {
 	cases := map[string][]byte{
 		"empty frame":           {0, 0, 0, 0},

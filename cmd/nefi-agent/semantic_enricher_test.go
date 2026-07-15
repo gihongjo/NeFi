@@ -2633,6 +2633,30 @@ func TestSemanticEnricherKafkaSkipsUnmatchedResponse(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherKafkaRejectsRequestWithoutTopic(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "kafka-client-abc12-def34"
+
+	body := make([]byte, 0, 32)
+	body = binary.BigEndian.AppendUint16(body, uint16(kafkaparse.APIProduce))
+	body = binary.BigEndian.AppendUint16(body, 2)
+	body = binary.BigEndian.AppendUint32(body, 81)
+	body = append(body, kafkaSemanticString("client-a")...)
+	body = binary.BigEndian.AppendUint16(body, 1)
+	body = binary.BigEndian.AppendUint32(body, 1000)
+	body = binary.BigEndian.AppendUint32(body, 0) // topic_data count
+	req := dataEventWithPayload(model.ProtoKafka, 622, 53, 7_000, kafkaSemanticFrame(body))
+
+	md := enricher.enrich(req, pod)
+	if md.SemanticProtocol != "" || md.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("topicless request metadata = %+v, want empty", md)
+	}
+	key := semanticKafkaKey{podName: pod, pid: 622, fd: 53, correlationID: 81}
+	if _, ok := enricher.kafkaCache[key]; ok {
+		t.Fatal("topicless kafka request created pending cache entry")
+	}
+}
+
 func TestSemanticEnricherKafkaMatchesTopiclessResponseByDirection(t *testing.T) {
 	enricher := newSemanticEnricher()
 	pod := "kafka-client-abc12-def34"
