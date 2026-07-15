@@ -1731,6 +1731,18 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "resource agent_cpu_millicores.delta=5.000" "$tmp_dir/overhead-compare-cpu.out"
 
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --max-agent-cpu-delta-millicores -1 >"$tmp_dir/overhead-compare-negative-threshold.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject negative resource threshold" >&2
+  exit 1
+fi
+grep -Fq "argument --max-agent-cpu-delta-millicores: must be a non-negative finite number" "$tmp_dir/overhead-compare-negative-threshold.out"
+
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --max-agent-memory-delta-mib NaN >"$tmp_dir/overhead-compare-nan-threshold.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject non-finite resource threshold" >&2
+  exit 1
+fi
+grep -Fq "argument --max-agent-memory-delta-mib: must be a non-negative finite number" "$tmp_dir/overhead-compare-nan-threshold.out"
+
 require_invalid_output_mode \
   soak-smoke-output \
   "NEFI_SOAK_SMOKE_OUTPUT must be full or summary" \
@@ -1964,6 +1976,12 @@ python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require
 grep -Fq "[protocol-gate] PASS protocol=kafka" "$tmp_dir/protocol-gate-valid.out"
 grep -Fq "operations={kafka:{FETCH:108, PRODUCE:108}}" "$tmp_dir/protocol-gate-valid.out"
 grep -Fq "details={kafka:PRODUCE[api,direction,topic,status] latency(avg:3.5,p50:3,p95:5,p99:5.5)}" "$tmp_dir/protocol-gate-valid.out"
+
+if python3 scripts/protocol-gate-check.py --protocol kafka --max-drop-delta -1 --log "$tmp_dir/protocol-gate-valid.log" >"$tmp_dir/protocol-gate-negative-drop-threshold.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject negative drop threshold" >&2
+  exit 1
+fi
+grep -Fq "argument --max-drop-delta: must be a non-negative integer" "$tmp_dir/protocol-gate-negative-drop-threshold.out"
 
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-overhead-telemetry.log" <<'PY'
 import sys

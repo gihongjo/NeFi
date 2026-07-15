@@ -285,6 +285,20 @@ REQUIRED_DETAIL_ATTRIBUTES_BY_PROTOCOL = {
 }
 
 
+def nonnegative_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"must be a non-negative integer, got {value!r}",
+        ) from exc
+    if parsed < 0:
+        raise argparse.ArgumentTypeError(
+            f"must be a non-negative integer, got {value!r}",
+        )
+    return parsed
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Validate protocol canary smoke/overhead/soak/cleanup JSON summaries.",
@@ -311,7 +325,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--max-drop-delta",
-        type=int,
+        type=nonnegative_int,
         default=0,
         help="Maximum accepted drop/reserve-failure delta. Default: 0.",
     )

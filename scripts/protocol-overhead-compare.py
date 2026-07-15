@@ -68,6 +68,20 @@ RESOURCE_METRICS = (
 )
 
 
+def nonnegative_finite_float(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"must be a non-negative finite number, got {value!r}",
+        ) from exc
+    if not math.isfinite(parsed) or parsed < 0:
+        raise argparse.ArgumentTypeError(
+            f"must be a non-negative finite number, got {value!r}",
+        )
+    return parsed
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Compare base and optional protocol overhead evidence summaries.",
@@ -82,22 +96,22 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--candidate-protocol", help="Expected candidate overhead protocol label.")
     parser.add_argument(
         "--max-agent-cpu-delta-millicores",
-        type=float,
+        type=nonnegative_finite_float,
         help="Maximum candidate-baseline max agent CPU delta.",
     )
     parser.add_argument(
         "--max-agent-memory-delta-mib",
-        type=float,
+        type=nonnegative_finite_float,
         help="Maximum candidate-baseline max agent memory delta.",
     )
     parser.add_argument(
         "--max-server-cpu-delta-millicores",
-        type=float,
+        type=nonnegative_finite_float,
         help="Maximum candidate-baseline max server CPU delta.",
     )
     parser.add_argument(
         "--max-server-memory-delta-mib",
-        type=float,
+        type=nonnegative_finite_float,
         help="Maximum candidate-baseline max server memory delta.",
     )
     return parser.parse_args()
