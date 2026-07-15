@@ -439,9 +439,13 @@ def add_summary_schema_failures(label: str, summary: dict[str, Any], failures: l
 
 def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: list[str]) -> None:
     expected_agent_count = None
+    expected_agent_nodes = None
     agents = summary.get("agents")
     if isinstance(agents, dict):
         expected_agent_count = required_mapping_int(agents, "after_total")
+        after_nodes = required_mapping_string_list(agents, "after_nodes")
+        if after_nodes is not None:
+            expected_agent_nodes = set(after_nodes)
 
     resources = summary.get("resources")
     if not isinstance(resources, dict):
@@ -460,6 +464,7 @@ def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: 
 
     seen_roles: set[str] = set()
     role_counts = {"agent": 0, "server": 0}
+    agent_nodes: set[str] = set()
     for pod_name, pod in pods.items():
         if not isinstance(pod, dict):
             failures.append(f"{label} resources.after.pods.{pod_name} is not an object")
@@ -469,6 +474,12 @@ def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: 
             continue
         seen_roles.add(role)
         role_counts[role] += 1
+        if role == "agent":
+            node_name = pod.get("node_name")
+            if not isinstance(node_name, str) or not node_name:
+                failures.append(f"{label} resources.after.pods.{pod_name}.node_name is missing")
+            else:
+                agent_nodes.add(node_name)
         for metric in ("cpu_millicores", "memory_mib"):
             value = number(pod.get(metric))
             if value is None:
@@ -488,6 +499,11 @@ def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: 
         failures.append(
             f"{label} resources.after.pods agent sample count={role_counts['agent']}, "
             f"want after_total={expected_agent_count}",
+        )
+    if expected_agent_nodes is not None and agent_nodes and agent_nodes != expected_agent_nodes:
+        failures.append(
+            f"{label} resources.after.pods agent node set={sorted(agent_nodes)!r}, "
+            f"want after_nodes={sorted(expected_agent_nodes)!r}",
         )
 
 

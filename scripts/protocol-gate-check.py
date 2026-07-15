@@ -439,7 +439,12 @@ def has_resource_thresholds(value: Any) -> bool:
     return True
 
 
-def validate_resource_samples(value: Any, prefix: str, expected_agent_count: int | None = None) -> list[str]:
+def validate_resource_samples(
+    value: Any,
+    prefix: str,
+    expected_agent_count: int | None = None,
+    expected_agent_nodes: set[str] | None = None,
+) -> list[str]:
     if not isinstance(value, dict):
         return [f"{prefix} resources is missing"]
 
@@ -454,6 +459,7 @@ def validate_resource_samples(value: Any, prefix: str, expected_agent_count: int
     failures: list[str] = []
     seen_roles: set[str] = set()
     role_counts = {"agent": 0, "server": 0}
+    agent_nodes: set[str] = set()
     for pod_name, pod in pods.items():
         if not isinstance(pod, dict):
             failures.append(f"{prefix} resources.after.pods.{pod_name} is not an object")
@@ -463,6 +469,12 @@ def validate_resource_samples(value: Any, prefix: str, expected_agent_count: int
             continue
         seen_roles.add(role)
         role_counts[role] += 1
+        if role == "agent":
+            node_name = pod.get("node_name")
+            if not isinstance(node_name, str) or not node_name:
+                failures.append(f"{prefix} resources.after.pods.{pod_name}.node_name is missing")
+            else:
+                agent_nodes.add(node_name)
         for metric in ("cpu_millicores", "memory_mib"):
             value = required_numeric_value(pod.get(metric))
             if value is None:
@@ -482,6 +494,11 @@ def validate_resource_samples(value: Any, prefix: str, expected_agent_count: int
         failures.append(
             f"{prefix} resources.after.pods agent sample count={role_counts['agent']}, "
             f"want after_total={expected_agent_count}",
+        )
+    if expected_agent_nodes is not None and agent_nodes and agent_nodes != expected_agent_nodes:
+        failures.append(
+            f"{prefix} resources.after.pods agent node set={sorted(agent_nodes)!r}, "
+            f"want after_nodes={sorted(expected_agent_nodes)!r}",
         )
     return failures
 
@@ -1054,6 +1071,7 @@ def validate_overhead(
                 raw_resources,
                 "overhead",
                 expected_agent_count=agent_counts.get("after_total"),
+                expected_agent_nodes=set(after_nodes) if after_nodes is not None else None,
             ),
         )
     if resources.get("failures"):

@@ -437,7 +437,9 @@ baseline 또는 candidate의 `events_read`, `events_enqueued`, `events_sent`,
 것이므로 두 로그를 같은 image/tag 기준으로 다시 캡처한다.
 `candidate resources.after is unavailable`,
 `candidate resources.after.pods has no server sample`, 또는
-`candidate resources.after.pods agent sample count=...`가 나오면 resource delta
+`candidate resources.after.pods agent sample count=...`,
+`candidate resources.after.pods.*.node_name is missing`, 또는
+`candidate resources.after.pods agent node set=...`이 나오면 resource delta
 threshold를 생략했더라도 연결된 agent/server를 모두 비교할 CPU/memory evidence가 부족한 상태다.
 metrics-server 또는 resource snapshot 수집 경로를 복구한 뒤 baseline과 canary를
 같은 조건으로 다시 캡처한다.

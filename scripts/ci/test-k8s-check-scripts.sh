@@ -1474,6 +1474,7 @@ missing_server = namespace["resource_failures"]({
     "pods": {
         "nefi-agent-a": {
             "role": "agent",
+            "node_name": "node-a",
             "cpu_millicores": 40,
             "memory_mib": 89,
         },
@@ -1481,6 +1482,24 @@ missing_server = namespace["resource_failures"]({
 })
 if "resources:server_sample_missing" not in missing_server:
     raise SystemExit("missing server sample was not reported")
+
+missing_node = namespace["resource_failures"]({
+    "available": True,
+    "pods": {
+        "nefi-agent-a": {
+            "role": "agent",
+            "cpu_millicores": 40,
+            "memory_mib": 89,
+        },
+        "nefi-server-a": {
+            "role": "server",
+            "cpu_millicores": 16,
+            "memory_mib": 56,
+        },
+    },
+})
+if "nefi-agent-a:resource_node_missing" not in missing_node:
+    raise SystemExit("missing agent resource node was not reported")
 PY
 
 echo "[ci] protocol overhead compare validates base/canary deltas"
@@ -1544,7 +1563,7 @@ cat >"$tmp_dir/overhead-base.log" <<'JSON'
     "after": {
       "available": true,
       "pods": {
-        "nefi-agent-a": {"role": "agent", "cpu_millicores": 35, "memory_mib": 88},
+        "nefi-agent-a": {"role": "agent", "node_name": "node-a", "cpu_millicores": 35, "memory_mib": 88},
         "nefi-server-a": {"role": "server", "cpu_millicores": 15, "memory_mib": 55}
       }
     },
@@ -1613,7 +1632,7 @@ cat >"$tmp_dir/overhead-kafka.log" <<'JSON'
     "after": {
       "available": true,
       "pods": {
-        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89},
+        "nefi-agent-a": {"role": "agent", "node_name": "node-a", "cpu_millicores": 40, "memory_mib": 89},
         "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}
       }
     },
@@ -1903,6 +1922,7 @@ data["agents"]["after_nodes"] = ["node-a", "node-b"]
 data["agents"]["by_node"]["node-b"] = copy.deepcopy(data["agents"]["by_node"]["node-a"])
 data["resources"]["after"]["pods"]["nefi-agent-b"] = {
     "role": "agent",
+    "node_name": "node-b",
     "cpu_millicores": 38,
     "memory_mib": 87,
 }
@@ -1943,7 +1963,7 @@ old = '''  "resources": {
     "after": {
       "available": true,
       "pods": {
-        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89},
+        "nefi-agent-a": {"role": "agent", "node_name": "node-a", "cpu_millicores": 40, "memory_mib": 89},
         "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}
       }
     },
@@ -1991,13 +2011,31 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "candidate resources.after.pods agent sample count=1, want after_total=2" "$tmp_dir/overhead-compare-agent-resource-count-mismatch.out"
 
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-agent-resource-node-mismatch.log" <<'PY'
+from pathlib import Path
+import json
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+text = src.read_text(encoding="utf-8")
+json_start = text.index("{")
+data = json.loads(text[json_start:])
+data["resources"]["after"]["pods"]["nefi-agent-a"]["node_name"] = "node-b"
+dst.write_text(text[:json_start] + json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-agent-resource-node-mismatch.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-agent-resource-node-mismatch.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject candidate with wrong agent resource node evidence" >&2
+  exit 1
+fi
+grep -Fq "candidate resources.after.pods agent node set=['node-b'], want after_nodes=['node-a']" "$tmp_dir/overhead-compare-agent-resource-node-mismatch.out"
+
 python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-no-server-resource.log" <<'PY'
 from pathlib import Path
 import sys
 
 src, dst = map(Path, sys.argv[1:])
-old = '        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89},\n        "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}'
-new = '        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89}'
+old = '        "nefi-agent-a": {"role": "agent", "node_name": "node-a", "cpu_millicores": 40, "memory_mib": 89},\n        "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}'
+new = '        "nefi-agent-a": {"role": "agent", "node_name": "node-a", "cpu_millicores": 40, "memory_mib": 89}'
 text = src.read_text(encoding="utf-8")
 if old not in text:
     raise SystemExit("candidate server resource fixture block not found")
@@ -2206,7 +2244,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     "after": {
       "available": true,
       "pods": {
-        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89},
+        "nefi-agent-a": {"role": "agent", "node_name": "node-a", "cpu_millicores": 40, "memory_mib": 89},
         "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}
       }
     },
@@ -2618,7 +2656,7 @@ src = Path(sys.argv[1]).read_text(encoding="utf-8")
 old = '''    "after": {
       "available": true,
       "pods": {
-        "nefi-agent-a": {"role": "agent", "cpu_millicores": 40, "memory_mib": 89},
+        "nefi-agent-a": {"role": "agent", "node_name": "node-a", "cpu_millicores": 40, "memory_mib": 89},
         "nefi-server-a": {"role": "server", "cpu_millicores": 16, "memory_mib": 56}
       }
     },'''
@@ -2916,6 +2954,7 @@ def protocol_log(protocol_name):
                 "pods": {
                     "nefi-agent-a": {
                         "role": "agent",
+                        "node_name": "node-a",
                         "cpu_millicores": 40,
                         "memory_mib": 89,
                     },

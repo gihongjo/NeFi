@@ -234,6 +234,7 @@ def valid_overhead(spec):
                 "pods": {
                     "nefi-agent-a": {
                         "role": "agent",
+                        "node_name": "node-a",
                         "cpu_millicores": 40,
                         "memory_mib": 89,
                     },
@@ -875,6 +876,19 @@ class ProtocolGateCheckTest(unittest.TestCase):
             "overhead resources.after.pods agent sample count=1, want after_total=2",
             gate.validate_overhead(
                 missing_agent_resource,
+                spec,
+                max_drop_delta=0,
+                allow_ssl_events=False,
+                require_resource_thresholds=True,
+            ),
+        )
+
+        wrong_agent_resource_node = valid_overhead(spec)
+        wrong_agent_resource_node["resources"]["after"]["pods"]["nefi-agent-a"]["node_name"] = "node-b"
+        self.assertIn(
+            "overhead resources.after.pods agent node set=['node-b'], want after_nodes=['node-a']",
+            gate.validate_overhead(
+                wrong_agent_resource_node,
                 spec,
                 max_drop_delta=0,
                 allow_ssl_events=False,

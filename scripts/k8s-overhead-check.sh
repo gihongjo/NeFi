@@ -229,7 +229,31 @@ def pod_role(name):
     return "other"
 
 
+def fetch_pod_nodes():
+    try:
+        output = subprocess.check_output(
+            [kubectl, "get", "pods", "-n", namespace, "-o", "json"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=10,
+        )
+        payload = json.loads(output)
+    except Exception:
+        return {}
+
+    nodes = {}
+    for item in payload.get("items") or []:
+        metadata = item.get("metadata") or {}
+        spec = item.get("spec") or {}
+        name = metadata.get("name")
+        node_name = spec.get("nodeName")
+        if isinstance(name, str) and isinstance(node_name, str) and node_name:
+            nodes[name] = node_name
+    return nodes
+
+
 def fetch_resources():
+    pod_nodes = fetch_pod_nodes()
     try:
         output = subprocess.check_output(
             [kubectl, "top", "pods", "-n", namespace, "--no-headers"],
@@ -249,6 +273,7 @@ def fetch_resources():
         try:
             pods[name] = {
                 "role": pod_role(name),
+                "node_name": pod_nodes.get(name, ""),
                 "cpu": cpu_raw,
                 "memory": memory_raw,
                 "cpu_millicores": parse_cpu_millicores(cpu_raw),
@@ -259,6 +284,7 @@ def fetch_resources():
         except (TypeError, ValueError):
             pods[name] = {
                 "role": pod_role(name),
+                "node_name": pod_nodes.get(name, ""),
                 "cpu": cpu_raw,
                 "memory": memory_raw,
                 "parse_error": True,
@@ -294,6 +320,8 @@ def resource_failures(resources):
         if values.get("parse_error"):
             failures.append(f"{pod}:resource_parse_error")
             continue
+        if role == "agent" and not values.get("node_name"):
+            failures.append(f"{pod}:resource_node_missing")
         if cpu_limit is not None and values.get("cpu_millicores", 0) > cpu_limit:
             failures.append(f"{pod}:cpu_millicores={values['cpu_millicores']:.3f}>{cpu_limit:.3f}")
         if memory_limit is not None and values.get("memory_mib", 0) > memory_limit:
