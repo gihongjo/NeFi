@@ -333,9 +333,10 @@ make demo-protocol-disable PROTOCOL=cassandra
 ```
 
 MySQL live canary는 실제 MySQL 8.x server/client 경로에서 `mysql` semantic edge와
-latency detail이 생성되는지 검증한다. 2026-07-01 기준
-아래 gated 검증은 smoke, overhead, 60초 short soak, cleanup summary,
-CPU/memory resource budget과 gate checker를 통과해야 한다.
+latency detail이 생성되는지 검증한다. 2026-07-15 현재
+operation/command/table/status attribute gate 기준 아래 gated 검증은 smoke,
+overhead, 60초 short soak, cleanup summary, CPU/memory resource budget과 gate
+checker를 통과해야 한다.
 
 ```bash
 NEFI_SMOKE_OUTPUT=summary \

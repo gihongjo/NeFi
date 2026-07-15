@@ -255,9 +255,10 @@ smoke summary에는
 실제 MySQL server/client 조합만 별도로 확인하려면 같은 SQL flag를 켠 뒤
 `demo-mysql-live-*` target을 사용한다. 이 target은 digest-pinned MySQL 8.x
 server와 MySQL CLI client를 사용하고, TLS/auth 변수를 줄이기 위해
-`--ssl-mode=DISABLED`와 `mysql_native_password`를 명시한다. 2026-07-01
-재검증 기준 `demo-protocol-validate-gated PROTOCOL=mysql-live`가 smoke, overhead,
-60초 short soak와 gate checker를 통과했다. MySQL CLI가 COM_QUERY command 뒤에
+`--ssl-mode=DISABLED`와 `mysql_native_password`를 명시한다. 2026-07-15
+현재 operation/command/table/status attribute gate 기준
+`demo-protocol-validate-gated PROTOCOL=mysql-live`가 smoke, overhead, 60초 short
+soak와 gate checker를 통과했다. MySQL CLI가 COM_QUERY command 뒤에
 단일 NUL byte를 둔 payload를 보내는 경로도 parser가 framing padding으로 처리하며,
 SQL 원문은 보내지 않고 query fingerprint/table/status metadata만 검증한다. 이때
 `mysql-live` server pod와 trafficgen pod의 CPU/memory는 live 검증 workload 비용이며,

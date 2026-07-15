@@ -87,6 +87,54 @@ protocols = [
     },
 ]
 
+current_evidence = [
+    (
+        "roadmap",
+        "/tmp/nefi-sql-operation-attr-gated-20260715.log",
+        "current SQL operation/command/table/status evidence",
+    ),
+    (
+        "roadmap",
+        "/tmp/nefi-mysql-live-operation-attr-gated-20260715.log",
+        "current MySQL live operation/command/table/status evidence",
+    ),
+    (
+        "roadmap",
+        "/tmp/nefi-kafka-operation-attr-gated-20260715.log",
+        "current Kafka api/direction/topic/status evidence",
+    ),
+    (
+        "roadmap",
+        "/tmp/nefi-kafka-live-operation-attr-gated-20260715.log",
+        "current Kafka live api/direction/topic/status evidence",
+    ),
+    (
+        "roadmap",
+        "/tmp/nefi-amqp-operation-attr-gated-20260715.log",
+        "current AMQP method/direction/exchange/routing_key/status evidence",
+    ),
+    (
+        "roadmap",
+        "/tmp/nefi-nats-operation-attr-gated-20260715.log",
+        "current NATS command/direction/subject/reply_to/status evidence",
+    ),
+    (
+        "roadmap",
+        "/tmp/nefi-mongo-command-attr-gated-20260715.log",
+        "current MongoDB command/database/collection/status evidence",
+    ),
+    (
+        "roadmap",
+        "/tmp/nefi-cassandra-operation-attr-gated-20260715.log",
+        "current Cassandra CQL operation/keyspace/table/status evidence",
+    ),
+    (
+        "roadmap",
+        "/tmp/nefi-cassandra-live-operation-attr-gated-20260715.log",
+        "current Cassandra live operation/keyspace/table/status evidence",
+    ),
+]
+
 errors: list[str] = []
 
 
@@ -147,6 +195,9 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
     require(doc, "events_filtered", "overhead telemetry evidence requirement")
     require(doc, "bpf_main_events_submitted", "BPF submitted telemetry evidence requirement")
 
+for doc, needle, context in current_evidence:
+    require(doc, needle, context)
+
 require("matrix", "status_counts", "edge latency status distribution field")
 require("matrix", "attributes", "edge latency attribute field")
 require("makefile", "demo-latency-schema-check:", "latency schema preflight make target")
@@ -155,8 +206,8 @@ require("roadmap", "p50_ms", "edge latency P50 field")
 require("matrix", "p50_ms", "edge latency P50 field")
 require("user_guide", "NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT", "latency schema preflight escape hatch")
 
-require("matrix", "2026-07-01 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB", "optional protocol evidence status")
-require("matrix", "Cassandra CQL, Cassandra live에서 통과했다", "Cassandra optional evidence status")
+require("matrix", "2026-07-15 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB,", "optional protocol evidence status")
+require("matrix", "Cassandra CQL, Cassandra live가 현재 attribute evidence gate를 통과했다", "Cassandra optional evidence status")
 require("configuration", "운영 기본값은 모두 `false`", "default-off protocol policy")
 require("configuration", "Dashboard/Topology/Latency UI에서 같은 registry label과 protocol filter가 적용된다", "UI protocol filter consistency policy")
 require("configuration", "TCP-only connection hint는 빈 결과가 될 수 있다", "Dashboard TCP-only endpoint metric distinction")

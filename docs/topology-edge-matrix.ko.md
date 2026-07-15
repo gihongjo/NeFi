@@ -98,8 +98,8 @@ production build를 고정한다. 실제 screenshot review를 대체하지는 �
 경로는 smoke, overhead, 60초 short soak, cleanup summary, CPU/memory budget,
 agent BPF protocol filter 원복을 한 번에 확인한다. 아래 `Smoke target`은 문제
 분리를 위한 개별 검증 target이며, 현재 클러스터 기준 gated evidence는
-2026-07-01 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB,
-Cassandra CQL, Cassandra live에서 통과했다.
+2026-07-15 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB,
+Cassandra CQL, Cassandra live가 현재 attribute evidence gate를 통과했다.
 
 | Protocol | Enable flag | Demo target | Smoke target | Matrix 기대값 |
 | --- | --- | --- | --- | --- |
