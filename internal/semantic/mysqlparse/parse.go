@@ -50,13 +50,13 @@ func Parse(payload []byte) *Message {
 	body, sequenceID, truncated, ok := packetBody(payload)
 	if ok && len(body) > 0 {
 		if sequenceID == 0 {
-			if req := parseRequest(body, truncated); req != nil {
+			if req := parseRequest(body, truncated, truncated); req != nil {
 				return &Message{Request: req}
 			}
 			return nil
 		}
 		if looksLikeBodyOnlyRequest(body) {
-			if req := parseRequest(body, truncated); req != nil {
+			if req := parseRequest(body, truncated, truncated); req != nil {
 				return &Message{Request: req}
 			}
 		}
@@ -71,7 +71,7 @@ func Parse(payload []byte) *Message {
 	// and body into separate syscalls. BPF can still infer MySQL from the saved
 	// header, but user space may receive only the body. Treat such candidates as
 	// truncated and parse only metadata-safe command/status fields.
-	if req := parseRequest(payload, true); req != nil {
+	if req := parseRequest(payload, true, false); req != nil {
 		return &Message{Request: req}
 	}
 	if looksLikeBodyOnlyResponse(payload) {
@@ -131,7 +131,7 @@ func packetBody(payload []byte) ([]byte, byte, bool, bool) {
 	return payload[mysqlHeaderLen:end], sequenceID, truncated, true
 }
 
-func parseRequest(body []byte, truncated bool) *Request {
+func parseRequest(body []byte, truncated bool, allowPartialStmtExecute bool) *Request {
 	if len(body) == 0 {
 		return nil
 	}
@@ -150,7 +150,17 @@ func parseRequest(body []byte, truncated bool) *Request {
 	}
 	if command == mysqlCommandStmtExec {
 		if len(body) < 10 {
-			return nil
+			if !allowPartialStmtExecute || len(body) < 5 {
+				return nil
+			}
+			return &Request{
+				Operation:      "EXECUTE",
+				Resource:       "prepared",
+				Command:        "COM_STMT_EXECUTE",
+				StatementID:    binary.LittleEndian.Uint32(body[1:5]),
+				HasStatementID: true,
+				Truncated:      true,
+			}
 		}
 		return &Request{
 			Operation:      "EXECUTE",

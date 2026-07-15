@@ -2036,6 +2036,38 @@ func TestSemanticEnricherMySQLStmtExecuteUsesPreparedMetadata(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherMySQLTruncatedStmtExecuteUsesPreparedMetadata(t *testing.T) {
+	enricher := newSemanticEnricher()
+	pod := "mysql-client-abc12-def34"
+	statementID := uint32(0x11223344)
+	key := semanticSQLKey{podName: pod, pid: 619, fd: 51, protocol: model.ProtoMySQL}
+	enricher.rememberMySQLPrepared(key, statementID, semanticSQLEntry{
+		protocol:  model.SemanticProtocolMySQL,
+		operation: "INSERT",
+		resource:  "query:prepared",
+		command:   "COM_STMT_PREPARE",
+		table:     "accounts",
+		expiresAt: time.Now().Add(semanticMySQLPreparedTTL),
+	})
+
+	body := []byte{0x17, 0, 0, 0, 0}
+	binary.LittleEndian.PutUint32(body[1:5], statementID)
+	payload := mysqlSemanticPacket(body)
+	payload[0] = 10
+	execReq := dataEventWithPayload(model.ProtoMySQL, 619, 51, 41_000, payload)
+	execMD := enricher.enrich(execReq, pod)
+	if execMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		execMD.SemanticOperation != "INSERT" ||
+		execMD.SemanticResource != "query:prepared" ||
+		execMD.SemanticAttributes["command"] != "COM_STMT_EXECUTE" ||
+		execMD.SemanticAttributes["table"] != "accounts" ||
+		execMD.SemanticAttributes["truncated"] != "true" ||
+		!execMD.SemanticTruncated ||
+		execMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("truncated execute metadata = %+v", execMD)
+	}
+}
+
 func TestSemanticEnricherMySQLStmtCloseForgetsPreparedMetadata(t *testing.T) {
 	enricher := newSemanticEnricher()
 	pod := "mysql-client-abc12-def34"

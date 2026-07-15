@@ -247,6 +247,42 @@ func TestParseShortCOMStmtExecuteRequestIsIgnored(t *testing.T) {
 	}
 }
 
+func TestParseTruncatedCOMStmtExecuteKeepsStatementMetadata(t *testing.T) {
+	payload := mysqlPacket([]byte{
+		mysqlCommandStmtExec,
+		0x44, 0x33, 0x22, 0x11,
+	})
+	payload[0] = 10
+	msg := Parse(payload)
+	if msg == nil || msg.Request == nil {
+		t.Fatalf("Parse() = %+v, want request", msg)
+	}
+	req := msg.Request
+	if req.Command != "COM_STMT_EXECUTE" || req.Operation != "EXECUTE" ||
+		req.Resource != "prepared" || !req.HasStatementID || req.StatementID != 0x11223344 ||
+		!req.Truncated || req.Control || req.Table != "" {
+		t.Fatalf("request = %+v", req)
+	}
+	for _, forbidden := range []string{"11223344", "secret", "bind"} {
+		if strings.Contains(req.Resource, forbidden) ||
+			strings.Contains(req.Fingerprint, forbidden) ||
+			strings.Contains(req.Command, forbidden) ||
+			strings.Contains(req.Table, forbidden) {
+			t.Fatalf("request leaked %q: %+v", forbidden, req)
+		}
+	}
+}
+
+func TestParseBodyOnlyShortCOMStmtExecuteIsIgnored(t *testing.T) {
+	msg := Parse([]byte{
+		mysqlCommandStmtExec,
+		0x44, 0x33, 0x22, 0x11,
+	})
+	if msg != nil {
+		t.Fatalf("Parse() = %+v, want nil", msg)
+	}
+}
+
 func TestParseTruncatedRequest(t *testing.T) {
 	payload := mysqlPacket(append([]byte{mysqlCommandQuery}, []byte("INSERT INTO events VALUES (1)")...))
 	payload[0] = byte(len(payload) + 20)
