@@ -1153,6 +1153,11 @@ FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS = {
 MAX_SEMANTIC_FIELD_VALUE_LEN = 259
 
 
+def contains_forbidden_fragment(text, fragments):
+    haystack = str(text).lower()
+    return any(str(fragment).lower() in haystack for fragment in fragments)
+
+
 def semantic_attributes_clean(message):
     attrs = message.get("semantic_attributes") if isinstance(message, dict) else None
     if not attrs:
@@ -1164,7 +1169,7 @@ def semantic_attributes_clean(message):
         if normalized_key in FORBIDDEN_SEMANTIC_ATTRIBUTE_KEYS:
             return False
         text = str(value)
-        if any(fragment in text for fragment in FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
+        if contains_forbidden_fragment(text, FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
             return False
         if len(text) > MAX_SEMANTIC_FIELD_VALUE_LEN:
             return False
@@ -1179,7 +1184,7 @@ def semantic_fields_clean(message):
         if value is None:
             continue
         text = str(value)
-        if any(fragment in text for fragment in FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
+        if contains_forbidden_fragment(text, FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
             return False
         if len(text) > MAX_SEMANTIC_FIELD_VALUE_LEN:
             return False
@@ -1196,7 +1201,7 @@ def path_fields_clean(message):
         text = str(value)
         if "?" in text:
             return False
-        if any(fragment in text for fragment in FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
+        if contains_forbidden_fragment(text, FORBIDDEN_SEMANTIC_FIELD_FRAGMENTS):
             return False
         if len(text) > MAX_SEMANTIC_FIELD_VALUE_LEN:
             return False
@@ -1209,7 +1214,7 @@ def events_payload_clean(events_resp):
         if isinstance(event, dict) and "payload" in event:
             return False
     body = json.dumps(events_resp)
-    return not any(fragment in body for fragment in FORBIDDEN_PAYLOAD_FRAGMENTS)
+    return not contains_forbidden_fragment(body, FORBIDDEN_PAYLOAD_FRAGMENTS)
 
 
 def events_semantic_attributes_clean(events_resp):
@@ -1440,7 +1445,7 @@ def websocket_payload_clean():
                 if opcode != 1:
                     continue
                 text = payload.decode("utf-8", errors="replace")
-                if "Authorization:" in text or "Cookie:" in text or "Set-Cookie:" in text or "bearer-token" in text:
+                if contains_forbidden_fragment(text, FORBIDDEN_PAYLOAD_FRAGMENTS):
                     return False, "websocket message leaked forbidden payload fragment"
                 try:
                     msg = json.loads(text)
