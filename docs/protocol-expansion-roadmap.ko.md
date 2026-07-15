@@ -2,7 +2,7 @@
 
 이 문서는 nefi가 현재 HTTP/gRPC/DNS/Redis/TCP 중심 topology에서 Pixie 수준의 protocol coverage로 확장하기 위해 필요한 기반 기능, protocol별 구현 항목, server/API/UI 시각화 변경, 검증 기준을 정리한다.
 
-기준 protocol 목록은 Pixie의 공식 지원 목록을 참고한다: HTTP, HTTP2/gRPC, DNS, Redis, MySQL, PostgreSQL, Kafka, AMQP, NATS, MongoDB, Cassandra. 참고 문서: [Pixie Data Sources](https://docs.px.dev/about-pixie/data-sources/).
+기준 protocol 목록은 Pixie의 공식 지원 목록을 참고한다: HTTP, HTTP2/gRPC, DNS, Redis, MySQL, PostgreSQL, Kafka, AMQP, NATS, MongoDB, Cassandra. 참고 문서: [Pixie Data Sources](https://docs.px.dev/about-pixie/data-sources/). 2026-07-15 확인 기준으로 Pixie는 HTTP2를 Golang gRPC 중심으로 설명하고, Golang gRPC와 NATS 추적에는 debug information 조건을 둔다. nefi는 이 목록을 coverage 기준으로 삼되, Pixie의 full-body tracing parity가 아니라 metadata-only semantic topology parity를 목표로 한다.
 
 이 문서는 2026-06-18의 최초 protocol expansion gap 분석에서 시작했고,
 2026-06-30 선택형 protocol canary 재검증 결과를 반영한다. 로드맵 최초
@@ -195,6 +195,7 @@ server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protoco
 TLS는 별도 protocol badge가 아니라 plaintext protocol parsing을 가능하게 하는 관측 경로다.
 
 - OpenSSL/GoTLS uprobe는 기본 off를 유지한다.
+- Pixie는 OpenSSL, Go TLS, BoringSSL 암호화 경로 지원을 문서화하지만, nefi의 parity 목표는 우선 plaintext protocol parser와 metadata redaction 안정화다.
 - plaintext HTTP/gRPC 외 protocol parser가 안정화되기 전에는 TLS 위 DB/queue parsing을 켜지 않는다.
 - TLS uprobe enable은 workload allowlist와 canary node 제한을 필수로 둔다.
 - TLS 경로에서도 raw plaintext payload forwarding은 금지한다.
