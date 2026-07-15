@@ -62,6 +62,28 @@ curl -fsS 'http://127.0.0.1:18081/api/v1/topology?limit=20'
 - `/api/v1/agents`에 모든 agent가 connected로 보인다.
 - agent telemetry의 drop/reserve failure delta가 증가하지 않는다.
 
+## 2.1 Linux Agent CI Docker Build 실패
+
+`make ci-linux-agent`는 기본적으로 `Dockerfile.agent`의 `agent-build-base`
+stage를 fresh build한 뒤 Linux package test를 실행한다. `apt-get update`에서
+`At least one invalid signature was encountered` 같은 repository metadata 오류가
+나오면 먼저 host Docker/cache 상태와 네트워크를 확인한다.
+
+```bash
+docker system df
+docker image inspect nefi-ebpf-generate:local
+```
+
+기존 `nefi-ebpf-generate:local` 이미지가 있고 fresh build 실패가 외부 apt
+metadata 문제로 분리된 경우에만 로컬 검증을 이어갈 수 있다.
+
+```bash
+NEFI_LINUX_AGENT_SKIP_IMAGE_BUILD=1 make ci-linux-agent
+```
+
+이 옵션은 기존 이미지를 재사용해 package test만 실행한다. CI나 release evidence는
+기본 fresh build 경로를 우선하며, 이미지가 없으면 옵션을 켜도 실패해야 정상이다.
+
 ## 3. Calico/CNI 영향 확인
 
 restart count:

@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
 EBPF_GENERATE_IMAGE="${EBPF_GENERATE_IMAGE:-nefi-ebpf-generate:local}"
+NEFI_LINUX_AGENT_SKIP_IMAGE_BUILD="${NEFI_LINUX_AGENT_SKIP_IMAGE_BUILD:-0}"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 mkdir -p "$tmp_dir/gotmp" "$tmp_dir/gocache"
@@ -81,8 +82,16 @@ if missing:
     )
 PY
 
-echo "[ci] building Linux eBPF/Go toolchain image: ${EBPF_GENERATE_IMAGE}"
-docker build --target agent-build-base -f Dockerfile.agent -t "$EBPF_GENERATE_IMAGE" .
+if [ "$NEFI_LINUX_AGENT_SKIP_IMAGE_BUILD" = "1" ]; then
+  echo "[ci] using existing Linux eBPF/Go toolchain image: ${EBPF_GENERATE_IMAGE}"
+  if ! docker image inspect "$EBPF_GENERATE_IMAGE" >/dev/null 2>&1; then
+    echo "[ci] ${EBPF_GENERATE_IMAGE} does not exist; unset NEFI_LINUX_AGENT_SKIP_IMAGE_BUILD or build it first" >&2
+    exit 1
+  fi
+else
+  echo "[ci] building Linux eBPF/Go toolchain image: ${EBPF_GENERATE_IMAGE}"
+  docker build --target agent-build-base -f Dockerfile.agent -t "$EBPF_GENERATE_IMAGE" .
+fi
 
 echo "[ci] linux/amd64 agent and server package tests"
 docker run --rm \
