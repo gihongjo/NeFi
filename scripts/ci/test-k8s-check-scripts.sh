@@ -2137,6 +2137,22 @@ fi
 grep -Fq "overhead resources.thresholds missing required CPU/memory budget" "$tmp_dir/protocol-gate-no-thresholds.out"
 grep -Fq "soak overhead.resource_thresholds missing required CPU/memory budget" "$tmp_dir/protocol-gate-no-thresholds.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-soak-missing-drop-schema.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('  "max_drop_delta": 0,\n  "overhead": {', '  "overhead": {', 1),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-soak-missing-drop-schema.log" >"$tmp_dir/protocol-gate-soak-missing-drop-schema.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject soak summary without drop summary schema evidence" >&2
+  exit 1
+fi
+grep -Fq "soak max_drop_delta is missing or not numeric" "$tmp_dir/protocol-gate-soak-missing-drop-schema.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-soak-smoke-disabled.log" <<'PY'
 import sys
 from pathlib import Path

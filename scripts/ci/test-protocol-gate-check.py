@@ -323,6 +323,27 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     "soak duration_seconds is not positive",
                     gate.validate_soak(soak, spec, 0, True, True),
                 )
+            with self.subTest(protocol=protocol, field="max_drop_delta_missing"):
+                soak = valid_soak(spec)
+                soak.pop("max_drop_delta")
+                self.assertIn(
+                    "soak max_drop_delta is missing or not numeric",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
+            with self.subTest(protocol=protocol, field="max_drop_delta_invalid"):
+                soak = valid_soak(spec)
+                soak["max_drop_delta"] = "bad"
+                self.assertIn(
+                    "soak max_drop_delta is missing or not numeric",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
+            with self.subTest(protocol=protocol, field="max_drop_delta_negative"):
+                soak = valid_soak(spec)
+                soak["max_drop_delta"] = -1
+                self.assertIn(
+                    "soak max_drop_delta=-1, want >= 0",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
 
     def test_all_protocol_specs_reject_kafka_status_violations(self):
         for protocol, spec in sorted(gate.PROTOCOLS.items()):

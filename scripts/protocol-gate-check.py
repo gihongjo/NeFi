@@ -891,7 +891,12 @@ def validate_soak(
         failures.append(f"soak failures={soak.get('failures')!r}")
     if count_for(soak, "duration_seconds") <= 0:
         failures.append("soak duration_seconds is not positive")
-    if count_for(soak, "max_drop_delta") > max_drop_delta:
+    observed_max_drop_delta = required_numeric_for(soak, "max_drop_delta")
+    if observed_max_drop_delta is None:
+        failures.append("soak max_drop_delta is missing or not numeric")
+    elif observed_max_drop_delta < 0:
+        failures.append(f"soak max_drop_delta={soak.get('max_drop_delta')}, want >= 0")
+    elif observed_max_drop_delta > max_drop_delta:
         failures.append(f"soak max_drop_delta={soak.get('max_drop_delta')}, want <= {max_drop_delta}")
 
     overhead = soak.get("overhead") or {}
