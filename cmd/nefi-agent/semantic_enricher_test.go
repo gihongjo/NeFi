@@ -3633,6 +3633,56 @@ func TestSemanticEnricherCQLShortResultDoesNotPopRequest(t *testing.T) {
 	}
 }
 
+func TestSemanticEnricherCQLShortErrorDoesNotPopRequest(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "cql-client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoCQL,
+		660,
+		91,
+		20_000,
+		cqlSemanticFrame(false, 13, 0x07, cqlSemanticLongString("SELECT * FROM nefi_demo.accounts")),
+	)
+	reqMD := enricher.enrich(req, podName)
+	if reqMD.SemanticProtocol != model.SemanticProtocolCassandra {
+		t.Fatalf("request metadata = %+v, want cql request", reqMD)
+	}
+
+	shortResp := dataEventWithPayload(
+		model.ProtoCQL,
+		660,
+		91,
+		21_000,
+		cqlSemanticFrame(true, 13, 0x00, []byte{0, 0, 0x10}),
+	)
+	shortResp.Direction = 1
+	shortMD := enricher.enrich(shortResp, podName)
+	if shortMD.SemanticProtocol != "" || shortMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("short error metadata = %+v, want empty", shortMD)
+	}
+	key := semanticCQLKey{podName: podName, pid: 660, fd: 91, streamID: 13}
+	if _, ok := enricher.cqlCache[key]; !ok {
+		t.Fatal("short error response popped pending cql request")
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoCQL,
+		660,
+		91,
+		29_000,
+		cqlSemanticFrame(true, 13, 0x00, []byte{0, 0, 0x10, 0x00}),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, podName)
+	if respMD.SemanticProtocol != model.SemanticProtocolCassandra ||
+		respMD.SemanticStatus != "ERROR_4096" ||
+		respMD.SemanticStatusCode != 4096 ||
+		respMD.SemanticResult != model.SemanticResultError {
+		t.Fatalf("response metadata = %+v", respMD)
+	}
+}
+
 func TestSemanticEnricherCQLSameDirectionResponseDoesNotPopRequest(t *testing.T) {
 	enricher := newSemanticEnricher()
 	pod := "cql-client-abc12-def34"

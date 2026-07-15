@@ -164,10 +164,10 @@ func parseRequest(streamID int16, opcode byte, body []byte, truncated bool) *Req
 func parseResponse(streamID int16, opcode byte, body []byte, truncated bool) *Response {
 	switch opcode {
 	case opError:
-		code := int32(1)
-		if len(body) >= 4 {
-			code = int32(binary.BigEndian.Uint32(body[:4]))
+		if len(body) < 4 {
+			return nil
 		}
+		code := int32(binary.BigEndian.Uint32(body[:4]))
 		return &Response{StreamID: streamID, Status: "ERROR_" + strconv.Itoa(int(code)), StatusCode: code, Error: true, Truncated: truncated}
 	case opResult:
 		if len(body) < 4 {

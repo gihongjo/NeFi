@@ -213,6 +213,18 @@ func TestParseErrorResponse(t *testing.T) {
 	}
 }
 
+func TestParseRejectsShortErrorResponse(t *testing.T) {
+	for name, body := range map[string][]byte{
+		"empty": nil,
+		"short": {0, 0, 0x10},
+	} {
+		msg := Parse(cqlFrame(true, 7, opError, body))
+		if msg != nil {
+			t.Fatalf("%s: Parse() = %+v, want nil", name, msg)
+		}
+	}
+}
+
 func TestParseSkipsHandshakeResponses(t *testing.T) {
 	for _, opcode := range []byte{opReady, opSupported, opAuthenticate, opEvent, opAuthChallenge, opAuthSuccess} {
 		if msg := Parse(cqlFrame(true, 7, opcode, nil)); msg != nil {
