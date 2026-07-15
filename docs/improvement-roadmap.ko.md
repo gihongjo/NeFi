@@ -303,6 +303,19 @@
 | 완료 기준 | 기본값 `0`은 기존 무제한 동작을 유지한다. 음수 설정은 server startup validation과 deploy verifier에서 거부된다. 상한에 도달한 `/ws` 연결은 503을 반환한다. |
 | 검증 방법 | `go test ./internal/server/hub ./cmd/nefi-server`, `scripts/ci/test-deploy-verifier.sh`, `make ci-security-privacy`, `git diff --check`. |
 
+### IR-014: overhead summary 원인 분리 verdict
+
+| 항목 | 내용 |
+| --- | --- |
+| 상태 | 완료 |
+| 우선순위 | P1 |
+| 관련 축 | 오버헤드, 운영 안정성, 재현성, UI 해석성 |
+| 문제 | `make demo-overhead`와 protocol gate evidence는 drop/reserve/resource/server/gRPC attach 실패를 나열했지만, 운영자가 실패 원인을 BPF ring buffer, agent sender, server backpressure, resource budget, gRPC uprobe attach 중 어디로 볼지 직접 해석해야 했다. 오래된 overhead summary도 최신 승격 evidence처럼 보일 수 있었다. |
+| 목표 동작 | overhead summary가 pass/fail verdict와 `primary_cause`, `causes`, `reason`, `action`을 함께 내보낸다. protocol gate는 `verdict.status=pass`와 원인/조치 필드가 없는 evidence를 거부한다. |
+| 작업 방향 | `scripts/k8s-overhead-check.sh`에서 failure 문자열을 원인 범주로 분류하고 summary에 verdict를 포함한다. `scripts/protocol-gate-check.py`와 CI fixture는 overhead summary에 `verdict.status=pass`, `primary_cause`, `reason`, `action`이 있는지 확인한다. 운영/사용자/troubleshooting 문서는 stale evidence와 fail verdict 해석 기준을 같은 표현으로 설명한다. |
+| 완료 기준 | 정상 overhead summary는 `verdict.status=pass`와 `primary_cause=none`을 포함한다. 실패 summary는 원인 범주와 조치 hint를 포함한다. protocol promotion gate는 verdict가 없거나 fail인 overhead evidence를 거부한다. |
+| 검증 방법 | `make ci-protocol-gate-check`, `make ci-k8s-check-scripts`, `make ci-protocol-docs`, `bash -n scripts/k8s-overhead-check.sh scripts/ci/test-k8s-check-scripts.sh`, `git diff --check`. |
+
 ## 다음 작업 선택 기준
 
 다음 작업은 아래 순서로 고른다.
@@ -317,5 +330,5 @@
 
 현재 권장 순서:
 
-1. 초기 개선 항목 13개는 완료 상태다.
+1. 초기 개선 항목 14개는 완료 상태다.
 2. 다음 작업은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md)의 protocol별 운영 승격 검증 또는 새로 발견한 P0/P1 항목을 우선한다.

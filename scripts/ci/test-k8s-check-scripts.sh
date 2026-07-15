@@ -1352,6 +1352,13 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
   "duration_seconds": 60,
   "failures": [],
   "max_drop_delta": 0,
+  "verdict": {
+    "status": "pass",
+    "primary_cause": "none",
+    "causes": [],
+    "reason": "No drop, reserve failure, resource budget, gRPC uprobe, or server backpressure failure was observed.",
+    "action": "Continue canary or promotion validation for this protocol context."
+  },
   "agents": {
     "before_connected": 2,
     "before_total": 2,
@@ -1951,6 +1958,13 @@ def protocol_log(protocol_name):
         "duration_seconds": 60,
         "failures": [],
         "max_drop_delta": 0,
+        "verdict": {
+            "status": "pass",
+            "primary_cause": "none",
+            "causes": [],
+            "reason": "No drop, reserve failure, resource budget, gRPC uprobe, or server backpressure failure was observed.",
+            "action": "Continue canary or promotion validation for this protocol context.",
+        },
         "agents": {
             "before_connected": 1,
             "before_total": 1,
@@ -2057,6 +2071,9 @@ require_text scripts/protocol-gate-check.py "method_summary_limit"
 require_text scripts/protocol-gate-check.py "method_summaries_truncated"
 require_text scripts/protocol-gate-check.py "unexpected_edges"
 require_text scripts/protocol-gate-check.py "unexpected_nodes"
+require_text scripts/protocol-gate-check.py "overhead verdict.status"
+require_text scripts/k8s-overhead-check.sh "primary_cause"
+require_text scripts/k8s-overhead-check.sh "Continue canary or promotion validation"
 require_text scripts/k8s-smoke-test.sh "total_latency_samples"
 require_text scripts/k8s-smoke-test.sh "method_summary_count"
 require_text docs/user-guide.ko.md "demo-protocol-validate-gated PROTOCOL=sql"

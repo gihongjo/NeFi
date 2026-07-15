@@ -695,6 +695,15 @@ def validate_overhead(
         failures.append(f"overhead failures={overhead.get('failures')!r}")
     if count_for(overhead, "max_drop_delta") > max_drop_delta:
         failures.append(f"overhead max_drop_delta={overhead.get('max_drop_delta')}, want <= {max_drop_delta}")
+    verdict = overhead.get("verdict")
+    if not isinstance(verdict, dict):
+        failures.append("overhead verdict is missing")
+    else:
+        if verdict.get("status") != "pass":
+            failures.append(f"overhead verdict.status={verdict.get('status')!r}, want 'pass'")
+        for key in ("primary_cause", "reason", "action"):
+            if not verdict.get(key):
+                failures.append(f"overhead verdict.{key} is missing")
 
     agents = overhead.get("agents") or {}
     if agents.get("before_connected") != agents.get("before_total"):

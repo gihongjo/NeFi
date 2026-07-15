@@ -320,12 +320,79 @@ def server_deltas(before, after):
     return {key: (after_server.get(key) or 0) - (before_server.get(key) or 0) for key in keys}
 
 
+def overhead_verdict(failures):
+    categories = []
+    for failure in failures:
+        if failure == "not_all_agents_connected":
+            categories.append("agent_connectivity")
+        elif "_ringbuf_reserve_failed_delta=" in failure:
+            categories.append("bpf_ringbuf_pressure")
+        elif any(token in failure for token in (
+            ":events_dropped_delta=",
+            ":conn_hints_dropped_delta=",
+            ":telemetry_dropped_delta=",
+        )):
+            categories.append("agent_sender_drop")
+        elif failure.startswith("server:"):
+            categories.append("server_backpressure")
+        elif (
+            failure.startswith("resources:")
+            or ":resource_parse_error" in failure
+            or ":cpu_millicores=" in failure
+            or ":memory_mib=" in failure
+        ):
+            categories.append("resource_budget")
+        elif ":grpc_uprobe_failed=" in failure or ":grpc_uprobe_retry_pending=" in failure:
+            categories.append("grpc_uprobe_attach")
+        else:
+            categories.append("unknown")
+
+    ordered = []
+    for category in categories:
+        if category not in ordered:
+            ordered.append(category)
+
+    if not ordered:
+        return {
+            "status": "pass",
+            "primary_cause": "none",
+            "causes": [],
+            "reason": "No drop, reserve failure, resource budget, gRPC uprobe, or server backpressure failure was observed.",
+            "action": "Continue canary or promotion validation for this protocol context.",
+        }
+
+    if len(ordered) == 1:
+        primary = ordered[0]
+    else:
+        primary = "mixed"
+
+    actions = {
+        "agent_connectivity": "Check agent rollout, node scheduling, and collector connectivity before judging protocol overhead.",
+        "bpf_ringbuf_pressure": "Reduce enabled protocol scope or event rate, then check BPF ring buffer reserve failures again.",
+        "agent_sender_drop": "Check agent sender queue, collector connectivity, and event burst rate; consider reducing scope or increasing sender_queue_size in canary.",
+        "server_backpressure": "Reduce UI/WebSocket clients or server consumers; check store and hub backpressure before expanding.",
+        "resource_budget": "Increase canary resource budget or reduce scope before promotion.",
+        "grpc_uprobe_attach": "Narrow gRPC uprobe targets or inspect attach failure reasons before treating this as protocol parser overhead.",
+        "unknown": "Inspect the raw overhead failures list and logs before promotion.",
+        "mixed": "Multiple overhead failure classes were observed; address the listed causes before promotion.",
+    }
+
+    return {
+        "status": "fail",
+        "primary_cause": primary,
+        "causes": ordered,
+        "reason": "; ".join(failures),
+        "action": actions.get(primary, actions["unknown"]),
+    }
+
+
 def summarize_overhead(summary):
     after_agents = summary["after"]["agents"]
     return {
         "protocol": summary["protocol"],
         "duration_seconds": summary["duration_seconds"],
         "max_drop_delta": summary["max_drop_delta"],
+        "verdict": summary["verdict"],
         "agents": {
             "before_connected": summary["before"]["connected"],
             "before_total": summary["before"]["total"],
@@ -424,6 +491,7 @@ summary = {
     },
     "failures": failures,
 }
+summary["verdict"] = overhead_verdict(failures)
 
 if failures:
     print("[overhead] FAIL")

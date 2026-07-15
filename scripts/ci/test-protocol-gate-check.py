@@ -172,6 +172,13 @@ def valid_overhead(spec):
         "protocol": spec.overhead_protocol,
         "failures": [],
         "max_drop_delta": 0,
+        "verdict": {
+            "status": "pass",
+            "primary_cause": "none",
+            "causes": [],
+            "reason": "No drop, reserve failure, resource budget, gRPC uprobe, or server backpressure failure was observed.",
+            "action": "Continue canary or promotion validation for this protocol context.",
+        },
         "agents": {
             "before_connected": 2,
             "before_total": 2,
@@ -634,6 +641,22 @@ class ProtocolGateCheckTest(unittest.TestCase):
         )
         self.assertIn("overhead agent node-a delta.events_read is missing", failures)
         self.assertIn("overhead agent node-a rates.events_read_per_sec is missing", failures)
+
+    def test_overhead_requires_pass_verdict(self):
+        spec = gate.PROTOCOLS["kafka"]
+        overhead = valid_overhead(spec)
+        overhead["verdict"]["status"] = "fail"
+        overhead["verdict"]["primary_cause"] = "server_backpressure"
+        overhead["verdict"]["action"] = "Reduce UI/WebSocket clients."
+
+        failures = gate.validate_overhead(
+            overhead,
+            spec,
+            max_drop_delta=0,
+            allow_ssl_events=False,
+            require_resource_thresholds=True,
+        )
+        self.assertIn("overhead verdict.status='fail', want 'pass'", failures)
 
 
 if __name__ == "__main__":

@@ -217,6 +217,11 @@ curl -fsS http://127.0.0.1:18081/api/v1/agents
 
 초기 구현 후보는 UI 화면보다 API 또는 스크립트 summary가 더 작다. 예를 들어 `/api/v1/overhead/summary`나 `make demo-overhead`의 `summary` 출력을 먼저 강화하고, 이후 UI Agent status 또는 별도 Overhead panel로 옮길 수 있다.
 
+현재 1차 구현은 `make demo-overhead` summary의 원인 분리 verdict로 진행했다.
+summary는 `verdict.status`, `primary_cause`, `causes`, `reason`, `action`을 포함해
+protocol gate가 stale overhead evidence를 거부하고, 운영자가 drop/reserve/resource/server/gRPC
+attach 실패의 1차 대응 방향을 고를 수 있게 한다.
+
 ### 추가로 필요한 신호 후보
 
 | 신호 | 이유 | 주의점 |
@@ -253,7 +258,7 @@ kubectl top pods -n nefi
 | 후보 | 예상 축 | 예상 우선순위 | 확인할 증거 |
 | --- | --- | --- | --- |
 | `/api/v1/overhead/summary` 추가 | 오버헤드, 운영 안정성, UI 해석성 | P1 | `make demo-overhead`와 UI가 같은 판단을 공유해야 함 |
-| `make demo-overhead` summary에 원인 분리 verdict 추가 | 오버헤드, 재현성, 운영 안정성 | P1 | drop 발생 시 다음 조치가 모호함 |
+| `make demo-overhead` summary에 원인 분리 verdict 추가 | 오버헤드, 재현성, 운영 안정성 | 완료 | IR-014로 1차 구현 완료. 다음 단계는 UI/API summary와 같은 verdict 공유 여부 |
 | UI Overhead panel | UI 해석성, 오버헤드 | P2 | 운영자가 browser에서 즉시 판단해야 함 |
 | topology API latency와 response size self-metric | 오버헤드, 운영 안정성 | P1 | namespace와 edge 수 증가 시 API 부담이 불명확함 |
 | WebSocket client count와 hub lag metric | 오버헤드, 보안, 운영 안정성 | P2 | 다중 UI 접속에서 hub drop 원인 분리가 필요함 |

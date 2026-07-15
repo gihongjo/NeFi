@@ -234,6 +234,7 @@ make demo-overhead
 - workload -> service edge와 service -> backend edge가 보인다.
 - DNS server remote endpoint를 제외한 unexpected namespace endpoint가 demo topology에 섞이지 않는다.
 - drop/reserve failure delta가 0이다.
+- overhead summary의 `verdict.status=pass`이고 `primary_cause`, `action`이 있다.
 
 ## 8. 선택형 Protocol Demo 확인
 
@@ -392,6 +393,11 @@ overhead summary는 agent별 `delta`와 `rates` telemetry schema도 포함해야
 overhead evidence schema가 부족하다는 뜻이다. 같은 image/tag에서
 `NEFI_OVERHEAD_OUTPUT=summary`와 `NEFI_SOAK_OVERHEAD_OUTPUT=summary`를 켠 gated
 검증 로그를 다시 캡처한다.
+overhead summary의 `verdict.status=pass`, `primary_cause`, `action`이 없으면
+원인 분리 evidence가 부족한 stale log다. `verdict.status=fail`이면
+`primary_cause`와 `action`을 먼저 보고 BPF ring buffer, agent sender,
+server backpressure, resource budget, gRPC uprobe attach 중 어느 경로를 줄일지
+정한 뒤 재검증한다.
 soak summary는 `duration_seconds`가 양수이고 `smoke.enabled=true`이며 대상
 protocol expectation이 true여야 한다. 이 값이 없거나 false면 short soak 중
 protocol smoke를 실제로 재확인했다는 증거가 부족하므로 승격 evidence로 보지

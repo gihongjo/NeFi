@@ -228,6 +228,9 @@ overhead summary는 agent별 `events_filtered`, `events_sent`,
 `bpf_main_events_submitted` 같은 `delta`와 `*_per_sec` `rates` telemetry를
 포함해야 하며, soak summary는 `duration_seconds`와 `smoke.enabled=true`, 대상
 protocol expectation을 포함해야 한다.
+overhead summary의 `verdict.status=pass`, `primary_cause`, `action`도 승격
+evidence의 일부다. 이 필드가 없으면 drop이 없다는 뜻이 아니라 오래된
+overhead evidence 포맷이므로 같은 image/tag에서 다시 캡처한다.
 smoke summary의 `unexpected_edges`와
 `unexpected_nodes`도 0이어야 한다. 모든 semantic event는
 `semantic_status_codes_consistent=true`와 `semantic_status_code_violations=[]`를
@@ -421,6 +424,7 @@ make demo-overhead
 - `bpf_main_ringbuf_reserve_failed`, `bpf_grpc_ringbuf_reserve_failed`, `bpf_ssl_ringbuf_reserve_failed` delta가 0이다.
 - `store_subscriber_drops`, `hub_client_drops` delta가 0이다.
 - `grpc_uprobe_failed`, `grpc_uprobe_retry_pending`이 steady state에서 0이다.
+- summary의 `verdict.status=pass`이고 `primary_cause`, `action`이 있다.
 
 짧은 soak:
 

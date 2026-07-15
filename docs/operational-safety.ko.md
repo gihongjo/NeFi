@@ -106,7 +106,7 @@ make demo-soak
 - `grpc_uprobe_failed > 0`
 - `grpc_uprobe_retry_pending > 0`
 
-summary 출력은 실패 조건 외에도 protocol gate와 event rate 판단에 필요한 비교용 telemetry를 포함한다. 출력의 `protocol` 필드는 이 overhead run이 기본 경로(`base`)인지 `sql`, `kafka`, `amqp`, `nats`, `mongo`, `cassandra` 같은 선택형 protocol 검증인지 표시한다. `events_read`, `events_filtered`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted`, `bpf_grpc_events_submitted`, `bpf_ssl_events_submitted`는 node별 delta와 per-second rate로 보고, 선택형 protocol enable 전후에 BPF 제출량과 agent filtering 비율이 어떻게 변했는지 확인한다. 이 값들은 drop/reserve failure처럼 단독 실패 조건은 아니며, canary에서 기준선을 비교하는 입력으로 사용한다.
+summary 출력은 실패 조건 외에도 protocol gate와 event rate 판단에 필요한 비교용 telemetry를 포함한다. 출력의 `protocol` 필드는 이 overhead run이 기본 경로(`base`)인지 `sql`, `kafka`, `amqp`, `nats`, `mongo`, `cassandra` 같은 선택형 protocol 검증인지 표시한다. `events_read`, `events_filtered`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted`, `bpf_grpc_events_submitted`, `bpf_ssl_events_submitted`는 node별 delta와 per-second rate로 보고, 선택형 protocol enable 전후에 BPF 제출량과 agent filtering 비율이 어떻게 변했는지 확인한다. 이 값들은 drop/reserve failure처럼 단독 실패 조건은 아니며, canary에서 기준선을 비교하는 입력으로 사용한다. `verdict.status=pass`는 drop/reserve/resource/server/gRPC attach 실패가 없다는 승격 조건이고, 실패 시 `primary_cause`와 `action`은 target 축소, UI/WebSocket 축소, resource 조정, gRPC target 재검토 중 어떤 대응을 먼저 할지 정하는 입력이다.
 
 server subscriber/client drop counter는 운영 metrics가 연결된 경로에서 증가해야
 하고, test/embedding처럼 metrics가 없는 경로에서는 drop 발생 시에도 panic이
@@ -190,7 +190,8 @@ evidence를 나중에 비교할 때 어떤 검증을 수행했는지 확인할 �
 `make demo-overhead`와 `make demo-soak`는 선택적 resource threshold를 받을 수 있다. threshold를 주지 않으면 기존처럼 drop/reserve/restart 중심으로만 판단한다.
 반면 `make demo-protocol-validate-gated`와 `make protocol-gate-check`는 protocol
 승격 evidence용이므로 agent/server CPU와 memory threshold 네 가지를 모두 요구한다.
-또한 gated log의 cleanup summary에서 선택형 protocol ConfigMap flag가 `false`로
+또한 gated log의 overhead summary에서 `verdict.status=pass`, `primary_cause`,
+`action`이 있는지 확인하고, cleanup summary에서 선택형 protocol ConfigMap flag가 `false`로
 돌아갔고 agent BPF protocol filter가 `HTTP,HTTP2,DNS,Redis` 기본값인지 확인한다.
 smoke summary의 `unexpected_edges`와 `unexpected_nodes`가 0이 아니면 system/CNI
 namespace 또는 다른 namespace endpoint가 demo topology window에 섞인 것이므로

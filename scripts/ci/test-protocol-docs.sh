@@ -205,6 +205,9 @@ for doc in ("roadmap", "user_guide", "troubleshooting"):
     require(doc, "smoke.enabled=true", "soak smoke enabled evidence requirement")
     require(doc, "events_filtered", "overhead telemetry evidence requirement")
     require(doc, "bpf_main_events_submitted", "BPF submitted telemetry evidence requirement")
+    require(doc, "verdict.status=pass", "overhead verdict pass evidence requirement")
+    require(doc, "primary_cause", "overhead primary cause evidence requirement")
+    require(doc, "action", "overhead action hint evidence requirement")
 
 for doc, needle, context in current_evidence:
     require(doc, needle, context)
