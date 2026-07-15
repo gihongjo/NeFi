@@ -458,6 +458,16 @@ def after_total(summary: dict[str, Any]) -> int | None:
     return value
 
 
+def agent_node_set(summary: dict[str, Any]) -> set[str] | None:
+    agents = summary.get("agents")
+    if not isinstance(agents, dict):
+        return None
+    by_node = agents.get("by_node")
+    if not isinstance(by_node, dict) or not by_node:
+        return None
+    return {str(node) for node in by_node}
+
+
 def check_resource_threshold(
     resources: dict[str, dict[str, float | None]],
     key: str,
@@ -544,6 +554,13 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
         and baseline_after_total != candidate_after_total
     ):
         failures.append(f"agent after_total mismatch: baseline={baseline_after_total}, candidate={candidate_after_total}")
+    baseline_nodes = agent_node_set(baseline)
+    candidate_nodes = agent_node_set(candidate)
+    if baseline_nodes is not None and candidate_nodes is not None and baseline_nodes != candidate_nodes:
+        failures.append(
+            "agent node set mismatch: "
+            f"baseline={sorted(baseline_nodes)!r}, candidate={sorted(candidate_nodes)!r}",
+        )
     baseline_max_drop_delta = required_mapping_number(baseline, "max_drop_delta")
     candidate_max_drop_delta = required_mapping_number(candidate, "max_drop_delta")
     if (

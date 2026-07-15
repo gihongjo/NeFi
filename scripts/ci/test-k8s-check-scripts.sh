@@ -1908,6 +1908,24 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "agent after_total mismatch: baseline=1, candidate=2" "$tmp_dir/overhead-compare-agent-count-mismatch.out"
 
+python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-agent-node-set-mismatch.log" <<'PY'
+from pathlib import Path
+import json
+import sys
+
+src, dst = map(Path, sys.argv[1:])
+text = src.read_text(encoding="utf-8")
+json_start = text.index("{")
+data = json.loads(text[json_start:])
+data["agents"]["by_node"]["node-b"] = data["agents"]["by_node"].pop("node-a")
+dst.write_text(text[:json_start] + json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka-agent-node-set-mismatch.log" --candidate-protocol kafka >"$tmp_dir/overhead-compare-agent-node-set-mismatch.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject baseline/candidate agent node set mismatch" >&2
+  exit 1
+fi
+grep -Fq "agent node set mismatch: baseline=['node-a'], candidate=['node-b']" "$tmp_dir/overhead-compare-agent-node-set-mismatch.out"
+
 python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-no-resources.log" <<'PY'
 from pathlib import Path
 import sys
