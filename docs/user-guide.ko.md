@@ -237,7 +237,7 @@ overhead summary는 양수 `duration_seconds`, `max_drop_delta`, agent별
 `*_per_sec` `rates` telemetry, server `hub_client_drops`,
 `store_subscriber_drops` delta를 포함해야 하며, soak summary는
 `duration_seconds`, `max_drop_delta`, `smoke.enabled=true`, 대상 protocol
-expectation을 포함해야 한다.
+expectation, `restart_check.checked_containers`, 빈 `restart_check.failures`를 포함해야 한다.
 또한 overhead 구간이 실제 traffic을 관측했다는 증거로 agent 전체 합산
 `events_read`, `events_enqueued`, `events_sent`, `bpf_main_events_submitted`와
 대응 `*_per_sec` rate가 모두 양수여야 한다.
@@ -247,7 +247,7 @@ overhead evidence 포맷이므로 같은 image/tag에서 다시 캡처한다.
 `max_drop_delta`, `hub_client_drops`, `store_subscriber_drops`가 없거나 숫자가
 아니면 drop이 0이라는 뜻이 아니라 drop summary schema가 부족한 stale
 evidence로 보고 같은 image/tag에서 다시 캡처한다.
-soak summary의 `max_drop_delta`도 같은 필수 evidence다.
+soak summary의 `max_drop_delta`와 `restart_check`도 같은 필수 evidence다.
 base와 optional protocol canary의 overhead를 직접 비교해야 할 때는 같은
 duration으로 캡처한 base log와 canary log를 `protocol-overhead-compare`에 넣는다.
 이 비교는 baseline `protocol=base`, candidate `protocol=<protocol>`, 동일한

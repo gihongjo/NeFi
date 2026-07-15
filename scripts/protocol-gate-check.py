@@ -380,7 +380,6 @@ def is_overhead_summary(obj: dict[str, Any]) -> bool:
 def is_soak_summary(obj: dict[str, Any]) -> bool:
     return (
         isinstance(obj.get("status"), str)
-        and isinstance(obj.get("restart_check"), dict)
         and isinstance(obj.get("overhead"), dict)
     )
 
@@ -1007,12 +1006,19 @@ def validate_soak(
     if require_resource_thresholds and not has_resource_thresholds(overhead.get("resource_thresholds")):
         failures.append("soak overhead.resource_thresholds missing required CPU/memory budget")
 
-    restart = soak.get("restart_check") or {}
-    restart_failures = restart.get("failures")
-    if restart_failures is None:
-        restart_failures = restart.get("restart_failures")
-    if restart_failures:
-        failures.append(f"soak restart failures={restart_failures!r}")
+    restart = soak.get("restart_check")
+    if not isinstance(restart, dict):
+        failures.append("soak restart_check is missing")
+    else:
+        checked_containers = required_int_for(restart, "checked_containers")
+        if checked_containers is None or checked_containers <= 0:
+            failures.append("soak restart_check.checked_containers is not positive")
+        if "failures" not in restart:
+            failures.append("soak restart_check.failures is missing")
+        elif not isinstance(restart.get("failures"), list):
+            failures.append("soak restart_check.failures is not a list")
+        elif restart.get("failures"):
+            failures.append(f"soak restart failures={restart.get('failures')!r}")
 
     smoke = soak.get("smoke") or {}
     if smoke.get("enabled") is not True:

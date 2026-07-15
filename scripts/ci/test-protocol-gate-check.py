@@ -259,7 +259,7 @@ def valid_soak(spec):
             "protocol": spec.overhead_protocol,
             "resource_thresholds": dict(RESOURCE_THRESHOLDS),
         },
-        "restart_check": {"failures": []},
+        "restart_check": {"checked_containers": 2, "failures": []},
         "smoke": {
             "enabled": True,
             "expectations": {
@@ -432,6 +432,41 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 soak["max_drop_delta"] = -1
                 self.assertIn(
                     "soak max_drop_delta=-1, want >= 0",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
+            with self.subTest(protocol=protocol, field="restart_check_missing"):
+                soak = valid_soak(spec)
+                soak.pop("restart_check")
+                self.assertIn(
+                    "soak restart_check is missing",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
+            with self.subTest(protocol=protocol, field="restart_checked_containers_missing"):
+                soak = valid_soak(spec)
+                soak["restart_check"].pop("checked_containers")
+                self.assertIn(
+                    "soak restart_check.checked_containers is not positive",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
+            with self.subTest(protocol=protocol, field="restart_failures_missing"):
+                soak = valid_soak(spec)
+                soak["restart_check"].pop("failures")
+                self.assertIn(
+                    "soak restart_check.failures is missing",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
+            with self.subTest(protocol=protocol, field="restart_failures_not_list"):
+                soak = valid_soak(spec)
+                soak["restart_check"]["failures"] = {}
+                self.assertIn(
+                    "soak restart_check.failures is not a list",
+                    gate.validate_soak(soak, spec, 0, True, True),
+                )
+            with self.subTest(protocol=protocol, field="restart_failures_present"):
+                soak = valid_soak(spec)
+                soak["restart_check"]["failures"] = [{"container": "nefi-agent", "delta": 1}]
+                self.assertIn(
+                    "soak restart failures=[{'container': 'nefi-agent', 'delta': 1}]",
                     gate.validate_soak(soak, spec, 0, True, True),
                 )
 

@@ -2109,7 +2109,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
       "server_memory_mib": 512
     }
   },
-  "restart_check": {"failures": []},
+  "restart_check": {"checked_containers": 2, "failures": []},
   "smoke": {"enabled": true, "expectations": {"kafka": true}}
 }
 [demo] protocol cleanup summary
@@ -2563,6 +2563,22 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "soak max_drop_delta is missing or not numeric" "$tmp_dir/protocol-gate-soak-missing-drop-schema.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-soak-missing-restart-check.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('  "restart_check": {"checked_containers": 2, "failures": []},\n  "smoke": {', '  "smoke": {', 1),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-soak-missing-restart-check.log" >"$tmp_dir/protocol-gate-soak-missing-restart-check.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to require soak restart check evidence" >&2
+  exit 1
+fi
+grep -Fq "soak restart_check is missing" "$tmp_dir/protocol-gate-soak-missing-restart-check.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-soak-smoke-disabled.log" <<'PY'
 import sys
 from pathlib import Path
@@ -2801,7 +2817,7 @@ def protocol_log(protocol_name):
         "failures": [],
         "max_drop_delta": 0,
         "overhead": {"protocol": spec.overhead_protocol, "resource_thresholds": thresholds},
-        "restart_check": {"failures": []},
+        "restart_check": {"checked_containers": 2, "failures": []},
         "smoke": {"enabled": True, "expectations": {key: True for key in spec.soak_expectations}},
     }
     cleanup = {

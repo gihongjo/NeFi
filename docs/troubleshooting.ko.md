@@ -450,11 +450,14 @@ make protocol-overhead-compare \
 ```
 
 soak summary는 `duration_seconds`가 양수이고 `smoke.enabled=true`이며 대상
-protocol expectation이 true여야 하며 `max_drop_delta`를 숫자로 포함해야 한다.
+protocol expectation이 true여야 하며 `max_drop_delta`, `restart_check.checked_containers`,
+빈 `restart_check.failures`를 포함해야 한다.
 이 값이 없거나 false면 short soak 중 protocol smoke와 drop threshold를 실제로
 재확인했다는 증거가 부족하므로 승격 evidence로 보지 않는다. `soak
 max_drop_delta is missing or not numeric`이 나오면 같은 image/tag에서 gated
-검증 로그를 다시 캡처한다.
+검증 로그를 다시 캡처한다. `soak restart_check is missing` 또는
+`soak restart_check.failures is missing`이 나오면 restart count evidence가 없는
+오래된 soak summary이므로 같은 경로로 다시 캡처한다.
 protocol-filtered latency detail의 `sample_count`, `sample_limit`,
 `total_latency_samples`, `matched_events`, `scanned_events`, `scan_limit`,
 `method_summary_count`, `method_summary_limit`, edge-level `avg_latency_ms`,
