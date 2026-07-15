@@ -471,7 +471,8 @@ protocol-filtered latency detail의 `sample_count`, `sample_limit`,
 `total_latency_samples`, `matched_events`, `scanned_events`, `scan_limit`,
 `method_summary_count`, `method_summary_limit`, edge-level `avg_latency_ms`,
 `p50_ms`, `p95_ms`, `p99_ms`가 없거나 양수가 아니거나 `p50_ms <= p95_ms <= p99_ms`
-순서를 만족하지 않으면 latency sample 집계가 비어 있거나 오래된 evidence 포맷을
+순서를 만족하지 않거나 `sample_count <= total_latency_samples <= matched_events <= scanned_events <= scan_limit`
+관계를 만족하지 않으면 latency sample 집계가 비어 있거나 오래된 evidence 포맷을
 재판정한 것이다.
 smoke summary의 `topology_window_sec`, `edge_latency_window_sec`가 없거나
 latency detail의 `window_sec`가 없거나 `edge_latency_window_sec`와 일치하지 않아도

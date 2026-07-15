@@ -662,6 +662,8 @@ def latency_detail_has_summary_evidence(detail: Any) -> bool:
         return False
     if counts["total_latency_samples"] < counts["sample_count"]:
         return False
+    if counts["total_latency_samples"] > counts["matched_events"]:
+        return False
     if counts["matched_events"] > counts["scanned_events"]:
         return False
     if counts["scanned_events"] > counts["scan_limit"]:

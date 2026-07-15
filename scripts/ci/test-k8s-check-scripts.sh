@@ -2650,6 +2650,22 @@ if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --requ
 fi
 grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-missing-matched-events.out"
 
+python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-total-samples-exceed-matched.log" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace('    "matched_events": 6,\n', '    "matched_events": 2,\n'),
+    encoding="utf-8",
+)
+PY
+if python3 scripts/protocol-gate-check.py --protocol kafka --require-soak --require-resource-thresholds --log "$tmp_dir/protocol-gate-total-samples-exceed-matched.log" >"$tmp_dir/protocol-gate-total-samples-exceed-matched.out" 2>&1; then
+  echo "[ci] expected protocol gate checker to reject total latency samples above matched events" >&2
+  exit 1
+fi
+grep -Fq "smoke kafka_latency lacks edge latency summary evidence" "$tmp_dir/protocol-gate-total-samples-exceed-matched.out"
+
 python3 - "$tmp_dir/protocol-gate-valid.log" "$tmp_dir/protocol-gate-missing-operation-count.log" <<'PY'
 import sys
 from pathlib import Path

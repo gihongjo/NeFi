@@ -693,6 +693,10 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 lambda detail: detail.update({"matched_events": 2, "scanned_events": 1}),
             ),
             (
+                "total_latency_samples_exceeds_matched",
+                lambda detail: detail.update({"total_latency_samples": 2, "matched_events": 1}),
+            ),
+            (
                 "scanned_events_exceeds_scan_limit",
                 lambda detail: detail.update({"scanned_events": 2, "scan_limit": 1}),
             ),
