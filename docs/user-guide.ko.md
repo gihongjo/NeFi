@@ -264,7 +264,8 @@ candidate 양쪽의 `resources.after.available=true`, `agents.after_total`과 �
 agent pod별 `node_name`/`cpu_millicores`/`memory_mib` sample, server pod별
 `cpu_millicores`/`memory_mib` sample은 필수다. 이 sample이 없으면 CPU/memory
 증가가 0이라는 뜻이 아니라 resource evidence가 빠진 stale/incomplete 로그로
-보고 다시 캡처한다.
+보고 다시 캡처한다. agent CPU/memory delta는 같은 `node_name`의 agent sample끼리
+비교한 증가분 중 최댓값으로 판단한다.
 
 ```bash
 make protocol-overhead-compare \

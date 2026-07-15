@@ -2053,6 +2053,49 @@ if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-ba
 fi
 grep -Fq "resource agent_cpu_millicores.delta=5.000" "$tmp_dir/overhead-compare-cpu.out"
 
+python3 - "$tmp_dir/overhead-base.log" "$tmp_dir/overhead-base-two-node.log" "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-two-node.log" <<'PY'
+from pathlib import Path
+import copy
+import json
+import sys
+
+base_src, base_dst, candidate_src, candidate_dst = map(Path, sys.argv[1:])
+
+def load(path):
+    text = path.read_text(encoding="utf-8")
+    json_start = text.index("{")
+    return text[:json_start], json.loads(text[json_start:])
+
+def add_node(data, cpu_a, cpu_b):
+    data["agents"]["before_connected"] = 2
+    data["agents"]["before_total"] = 2
+    data["agents"]["before_nodes"] = ["node-a", "node-b"]
+    data["agents"]["after_connected"] = 2
+    data["agents"]["after_total"] = 2
+    data["agents"]["after_nodes"] = ["node-a", "node-b"]
+    data["agents"]["by_node"]["node-b"] = copy.deepcopy(data["agents"]["by_node"]["node-a"])
+    data["resources"]["after"]["pods"]["nefi-agent-a"]["cpu_millicores"] = cpu_a
+    data["resources"]["after"]["pods"]["nefi-agent-b"] = {
+        "role": "agent",
+        "node_name": "node-b",
+        "cpu_millicores": cpu_b,
+        "memory_mib": 87,
+    }
+
+base_prefix, base = load(base_src)
+candidate_prefix, candidate = load(candidate_src)
+add_node(base, cpu_a=100, cpu_b=10)
+add_node(candidate, cpu_a=101, cpu_b=50)
+base_dst.write_text(base_prefix + json.dumps(base, indent=2) + "\n", encoding="utf-8")
+candidate_dst.write_text(candidate_prefix + json.dumps(candidate, indent=2) + "\n", encoding="utf-8")
+PY
+if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base-two-node.log" --candidate "$tmp_dir/overhead-kafka-two-node.log" --candidate-protocol kafka --max-agent-cpu-delta-millicores 20 >"$tmp_dir/overhead-compare-cpu-by-node.out" 2>&1; then
+  echo "[ci] expected overhead compare to reject per-node CPU delta over budget" >&2
+  exit 1
+fi
+grep -Fq "resource agent_cpu_millicores.delta=40.000" "$tmp_dir/overhead-compare-cpu-by-node.out"
+grep -Fq '"node": "node-b"' "$tmp_dir/overhead-compare-cpu-by-node.out"
+
 if python3 scripts/protocol-overhead-compare.py --baseline "$tmp_dir/overhead-base.log" --candidate "$tmp_dir/overhead-kafka.log" --candidate-protocol kafka --max-agent-cpu-delta-millicores -1 >"$tmp_dir/overhead-compare-negative-threshold.out" 2>&1; then
   echo "[ci] expected overhead compare to reject negative resource threshold" >&2
   exit 1

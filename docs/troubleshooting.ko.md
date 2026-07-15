@@ -442,7 +442,8 @@ baseline 또는 candidate의 `events_read`, `events_enqueued`, `events_sent`,
 `candidate resources.after.pods agent node set=...`이 나오면 resource delta
 threshold를 생략했더라도 연결된 agent/server를 모두 비교할 CPU/memory evidence가 부족한 상태다.
 metrics-server 또는 resource snapshot 수집 경로를 복구한 뒤 baseline과 canary를
-같은 조건으로 다시 캡처한다.
+같은 조건으로 다시 캡처한다. agent resource delta 초과 실패는 같은 node의
+baseline/canary agent sample을 비교한 증가분으로 해석한다.
 standalone overhead 실행에서 `resources:agent_sample_missing` 또는
 `resources:server_sample_missing`이 나오면 `kubectl top pods -n nefi` 결과에
 nefi-agent 또는 nefi-server pod sample이 빠진 것이다. metrics-server 상태,

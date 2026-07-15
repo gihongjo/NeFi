@@ -276,6 +276,50 @@ def role_resource_max(summary: dict[str, Any], role: str, metric: str) -> float 
     return max(values)
 
 
+def agent_resource_by_node(summary: dict[str, Any], metric: str) -> dict[str, float]:
+    resources = summary.get("resources") or {}
+    after = resources.get("after") if isinstance(resources, dict) else None
+    if not isinstance(after, dict) or after.get("available") is not True:
+        return {}
+    pods = after.get("pods") or {}
+    values: dict[str, float] = {}
+    for pod in pods.values():
+        if not isinstance(pod, dict) or pod.get("role") != "agent":
+            continue
+        node_name = pod.get("node_name")
+        value = number(pod.get(metric))
+        if isinstance(node_name, str) and node_name and value is not None:
+            values[node_name] = max(values.get(node_name, value), value)
+    return values
+
+
+def agent_resource_comparison(
+    baseline: dict[str, Any],
+    candidate: dict[str, Any],
+    metric: str,
+) -> dict[str, float | str | None]:
+    baseline_by_node = agent_resource_by_node(baseline, metric)
+    candidate_by_node = agent_resource_by_node(candidate, metric)
+    common_nodes = sorted(set(baseline_by_node) & set(candidate_by_node))
+    if common_nodes:
+        node = max(common_nodes, key=lambda item: candidate_by_node[item] - baseline_by_node[item])
+        return {
+            "baseline": baseline_by_node[node],
+            "candidate": candidate_by_node[node],
+            "delta": candidate_by_node[node] - baseline_by_node[node],
+            "node": node,
+        }
+
+    before = role_resource_max(baseline, "agent", metric)
+    after = role_resource_max(candidate, "agent", metric)
+    return {
+        "baseline": before,
+        "candidate": after,
+        "delta": None if before is None or after is None else after - before,
+        "node": None,
+    }
+
+
 def summed_agent_values(summary: dict[str, Any], section: str, keys: tuple[str, ...]) -> dict[str, float]:
     agents = (summary.get("agents") or {}).get("by_node") or {}
     out = {key: 0.0 for key in keys}
@@ -310,9 +354,12 @@ def compared_values(baseline: dict[str, float], candidate: dict[str, float]) -> 
     }
 
 
-def resource_comparison(baseline: dict[str, Any], candidate: dict[str, Any]) -> dict[str, dict[str, float | None]]:
-    out: dict[str, dict[str, float | None]] = {}
+def resource_comparison(baseline: dict[str, Any], candidate: dict[str, Any]) -> dict[str, dict[str, float | str | None]]:
+    out: dict[str, dict[str, float | str | None]] = {}
     for label, role, metric in RESOURCE_METRICS:
+        if role == "agent":
+            out[label] = agent_resource_comparison(baseline, candidate, metric)
+            continue
         before = role_resource_max(baseline, role, metric)
         after = role_resource_max(candidate, role, metric)
         out[label] = {
@@ -531,7 +578,7 @@ def agent_node_set(summary: dict[str, Any]) -> set[str] | None:
 
 
 def check_resource_threshold(
-    resources: dict[str, dict[str, float | None]],
+    resources: dict[str, dict[str, float | str | None]],
     key: str,
     limit: float | None,
     failures: list[str],
