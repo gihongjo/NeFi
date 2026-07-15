@@ -6,7 +6,7 @@
         deploy-verify deploy-diff-canary deploy-diff-prod deploy-canary deploy-prod \
         release-preflight release-image-check release-pin release-commit-manifests release-evidence release-status release-gate \
         deploy-history rollback-server rollback-agent rollback \
-        ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-registry-drift ci-protocol-semantics \
+        ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-gate-check ci-protocol-registry-drift ci-protocol-semantics \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
         demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-wait-log demo-latency-schema-check demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate demo-protocol-validate-gated protocol-gate-check \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
@@ -280,6 +280,9 @@ ci-security-privacy:
 ci-protocol-docs:
 	scripts/ci/test-protocol-docs.sh
 
+ci-protocol-gate-check:
+	scripts/ci/test-protocol-gate-check.sh
+
 ci-protocol-registry-drift:
 	scripts/ci/test-protocol-registry-drift.sh
 
@@ -295,7 +298,7 @@ ci-ui-audit:
 ci-build:
 	scripts/ci/build-images.sh
 
-ci: ci-test ci-linux-agent ci-linux-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-semantics ci-ui-topology ci-ui-audit ci-build
+ci: ci-test ci-linux-agent ci-linux-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-gate-check ci-protocol-semantics ci-ui-topology ci-ui-audit ci-build
 
 ## BCC Test
 
@@ -690,6 +693,7 @@ help:
 	@echo "  make ci-roadmap                  Validate improvement roadmap structure and independent axes"
 	@echo "  make ci-security-privacy         Validate payload-free and redacted diagnostic exposure"
 	@echo "  make ci-protocol-docs            Validate optional protocol roadmap/user guide/troubleshooting consistency"
+	@echo "  make ci-protocol-gate-check      Validate optional protocol promotion evidence gates"
 	@echo "  make ci-protocol-registry-drift  Validate Go/UI protocol registry drift"
 	@echo "  make ci-protocol-semantics       Validate protocol registry and host-safe semantic paths"
 	@echo "  make ci-ui-topology              Validate topology UI edge semantics and production build"

@@ -38,6 +38,7 @@
 - `make ci-k8s-check-scripts`
 - `make ci-roadmap`
 - `make ci-security-privacy`
+- `make ci-protocol-gate-check`
 - `make release-preflight RELEASE_VERSION=v0.1.0-mvp.1 RUN_SLOW_CHECKS=1 RUN_IMAGE_BUILD=1 PREFLIGHT_CHECK_REMOTE_TAGS=1`
 - `make release-status RELEASE_VERSION=v0.1.0-mvp.1`
 - `make release-pin AGENT_IMAGE=... SERVER_IMAGE=...`
