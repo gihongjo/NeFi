@@ -25,6 +25,16 @@ SQL/Kafka/AMQP/NATS/MongoDB/Cassandra의 기본 off canary pipeline까지 진행
 - 정책은 metadata-only다. raw payload, query 원문, message body, key/value, document body, CQL 원문은 agent 밖으로 보내지 않는다.
 - 이 문서는 protocol 확장 설계와 검증 기준만 정의한다. 문서 변경 단계에서는 공개 API, proto, Kubernetes manifest, 런타임 동작을 바꾸지 않는다.
 
+## 범위와 전제
+
+이 로드맵은 구현 순서와 승격 기준을 고정하는 문서다.
+
+- 본문 문서는 한국어로 유지하고, README에는 짧은 한국어/영문 링크만 둔다.
+- 문서화 단계에서는 공개 API, proto, Kubernetes manifest, 런타임 동작을 변경하지 않는다.
+- protocol expansion의 목표는 Pixie full-body tracing parity가 아니라 nefi의 보안/프라이버시 방향에 맞춘 metadata-only semantic topology parity다.
+- 새 protocol은 canary flag, workload 범위 제한, overhead gate, cleanup 검증을 통과하기 전까지 기본 활성 protocol로 보지 않는다.
+- raw payload, query 원문, message body, key/value, document body는 debug/canary 예외 경로가 필요하더라도 agent 밖 기본 경로로 보내지 않는다.
+
 ## 기본 방향
 
 nefi의 확장 방향은 full-body tracing이 아니라 metadata-only semantic topology다.
