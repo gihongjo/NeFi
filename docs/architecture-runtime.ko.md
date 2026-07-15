@@ -269,7 +269,7 @@ agent는 `proto/nefi/v1/collector.proto`의 `NefiCollector.SendEvents` client-st
 - 기본 이벤트: timestamp, pid, fd, size, direction, protocol, msg type, comm
 - local endpoint: namespace, pod_name, node_name
 - remote endpoint: remote_ip, remote_port, remote_ns, remote_pod, remote_kind
-- payload: 기본 미전송. `--send-payload=true`를 켠 임시 디버깅/회귀 확인에서만 선택적으로 전송
+- payload: 기본 미전송. `--send-payload=true`와 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`을 함께 켠 임시 디버깅/회귀 확인에서만 선택적으로 전송
 - HTTP metadata: agent-side semantic enricher가 구조화 필드로 채움
 - gRPC metadata: agent-side semantic enricher가 구조화 필드로 채움
 - connection hint: `is_conn_hint`, `conn_direction`
@@ -325,7 +325,7 @@ Go gRPC header uprobe fallback 보강:
 3. `grpc-status`는 response로 보고 stream cache에서 path와 request timestamp를 꺼낸다.
 4. path와 status가 있는 response event가 aggregator 입력이 된다.
 
-기본 배포에서는 agent가 payload를 보내지 않으므로 server는 구조화 metadata만 받는다. `--send-payload=true`로 들어온 compatibility/debug 이벤트도 agent-side metadata가 있으면 payload parser를 건너뛰고, store 저장 전 collector가 `event.Payload = nil`로 제거하므로 REST `/events`와 WebSocket history에는 payload가 나오지 않는다.
+기본 배포에서는 agent가 payload를 보내지 않으므로 server는 구조화 metadata만 받는다. `--send-payload=true`와 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`로 들어온 compatibility/debug 이벤트도 agent-side metadata가 있으면 payload parser를 건너뛰고, store 저장 전 collector가 `event.Payload = nil`로 제거하므로 REST `/events`와 WebSocket history에는 payload가 나오지 않는다.
 
 ### 3. memory store
 

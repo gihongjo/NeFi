@@ -146,7 +146,7 @@ items are tracked in [docs/release-readiness.ko.md](docs/release-readiness.ko.md
 
 The default observation scope is all application namespaces. System/CNI namespaces such as `kube-system`, `nefi`, `calico-system`, and `tigera-operator`, plus core processes such as `calico*`, `kubelet`, and `containerd*`, are excluded by default. gRPC method/status/latency collection is not attached globally; it requires `nefi.io/grpc-uprobe=enabled` on the workload or an explicit target allowlist.
 
-Raw payload forwarding is disabled by default in both the agent binary and the Kubernetes manifests. The agent derives HTTP/HTTP2/gRPC/DNS/Redis and enabled opt-in protocol semantic metadata as structured fields before sending events to the server; `--send-payload=true` is reserved for temporary parser regression debugging.
+Raw payload forwarding is disabled by default in both the agent binary and the Kubernetes manifests. The agent derives HTTP/HTTP2/gRPC/DNS/Redis and enabled opt-in protocol semantic metadata as structured fields before sending events to the server; `--send-payload=true` is reserved for temporary parser regression debugging and is rejected unless `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1` is also set.
 
 The recommended deployment path is the kustomize overlays. The MVP does not ship a Helm chart; Helm should be added post-MVP if `values.yaml`-driven installs become a release requirement.
 

@@ -81,6 +81,7 @@ const (
 	defaultGRPCUprobeScanInterval    = 5 * time.Second
 	defaultConnScanInterval          = 30 * time.Second
 	defaultSenderQueueSize           = 512
+	unsafeSendPayloadEnv             = "NEFI_UNSAFE_ALLOW_SEND_PAYLOAD"
 )
 
 var (
@@ -139,7 +140,7 @@ func parseConfig() agentConfig {
 	flag.BoolVar(&cfg.enableOpenSSLUprobe, "enable-openssl-uprobe", false, "enable OpenSSL uprobes for allowed application workloads")
 	flag.BoolVar(&cfg.dangerouslyEnableGoTLSUprobe, "dangerously-enable-gotls-uprobe", false, "enable Go crypto/tls uprobes; experimental and disabled by default")
 	flag.BoolVar(&cfg.enableSocketSeed, "enable-socket-seed", false, "seed existing sockets for allowed application workloads")
-	flag.BoolVar(&cfg.sendPayload, "send-payload", false, "send captured payload to server for temporary parser regression debugging; disabled by default")
+	flag.BoolVar(&cfg.sendPayload, "send-payload", false, "send captured payload to server for temporary parser regression debugging; requires NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1")
 	flag.BoolVar(&cfg.logEvents, "log-events", false, "print captured event summaries to agent stdout")
 	flag.BoolVar(&cfg.logPayload, "log-payload", false, "print captured payload to agent stdout")
 	flag.DurationVar(&cfg.allowedPIDRefreshInterval, "allowed-pid-refresh-interval", defaultAllowedPIDRefreshInterval, "interval for reconciling the BPF allowed PID/cgroup allowlist")
@@ -172,7 +173,19 @@ func validateAgentConfig(cfg agentConfig) error {
 	if cfg.senderQueueSize <= 0 {
 		return fmt.Errorf("--sender-queue-size must be > 0")
 	}
+	if cfg.sendPayload && !unsafeBoolEnv(unsafeSendPayloadEnv) {
+		return fmt.Errorf("--send-payload requires %s=1", unsafeSendPayloadEnv)
+	}
 	return nil
+}
+
+func unsafeBoolEnv(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	case "1", "true", "yes", "y", "on":
+		return true
+	default:
+		return false
+	}
 }
 
 func traceProtocolAllowed(protocol model.Protocol, cfg agentConfig) bool {

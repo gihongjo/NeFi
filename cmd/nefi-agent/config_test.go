@@ -6,6 +6,7 @@ import (
 	"flag"
 	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -35,6 +36,8 @@ func TestParseConfigSendPayloadDefaultDisabled(t *testing.T) {
 }
 
 func TestParseConfigSendPayloadCanBeEnabled(t *testing.T) {
+	t.Setenv(unsafeSendPayloadEnv, "1")
+
 	cfg := parseConfigForTest(t, "--send-payload=true")
 	if !cfg.sendPayload {
 		t.Fatalf("sendPayload = false, want true")
@@ -62,13 +65,41 @@ func TestParseConfigOperationalTuningFlags(t *testing.T) {
 	}
 }
 
-func TestValidateAgentConfigRejectsInvalidOperationalTuning(t *testing.T) {
-	valid := agentConfig{
+func TestValidateAgentConfigRejectsSendPayloadWithoutUnsafeEnv(t *testing.T) {
+	t.Setenv(unsafeSendPayloadEnv, "")
+
+	cfg := validAgentConfigForTest()
+	cfg.sendPayload = true
+	err := validateAgentConfig(cfg)
+	if err == nil {
+		t.Fatal("validateAgentConfig() error = nil, want error")
+	}
+	if !strings.Contains(err.Error(), unsafeSendPayloadEnv) {
+		t.Fatalf("validateAgentConfig() error = %q, want %s requirement", err, unsafeSendPayloadEnv)
+	}
+}
+
+func TestValidateAgentConfigAllowsSendPayloadWithUnsafeEnv(t *testing.T) {
+	t.Setenv(unsafeSendPayloadEnv, "true")
+
+	cfg := validAgentConfigForTest()
+	cfg.sendPayload = true
+	if err := validateAgentConfig(cfg); err != nil {
+		t.Fatalf("validateAgentConfig() error = %v, want nil", err)
+	}
+}
+
+func validAgentConfigForTest() agentConfig {
+	return agentConfig{
 		allowedPIDRefreshInterval: defaultAllowedPIDRefreshInterval,
 		grpcUprobeScanInterval:    defaultGRPCUprobeScanInterval,
 		connScanInterval:          defaultConnScanInterval,
 		senderQueueSize:           defaultSenderQueueSize,
 	}
+}
+
+func TestValidateAgentConfigRejectsInvalidOperationalTuning(t *testing.T) {
+	valid := validAgentConfigForTest()
 
 	tests := []struct {
 		name   string

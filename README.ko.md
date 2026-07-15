@@ -152,7 +152,7 @@ MVP release readiness, 현재 live/manifest image 상태와 다음 hardening 항
 
 기본 관측 범위는 모든 application namespace입니다. `kube-system`, `nefi`, `calico-system`, `tigera-operator` 등 시스템/CNI namespace와 `calico*`, `kubelet`, `containerd*` 같은 핵심 프로세스는 기본 제외됩니다. gRPC method/status/latency 수집은 전역 attach가 아니라 `nefi.io/grpc-uprobe=enabled` annotation/label 또는 명시 target 기반 opt-in입니다.
 
-agent 바이너리와 Kubernetes manifest의 raw payload forwarding 기본값은 비활성화입니다. HTTP/HTTP2/gRPC/DNS/Redis와 활성화된 opt-in protocol의 semantic metadata는 agent에서 구조화 필드로 생성해 server로 보내며, `--send-payload=true`는 parser 회귀 확인 같은 임시 디버깅 용도에만 사용합니다.
+agent 바이너리와 Kubernetes manifest의 raw payload forwarding 기본값은 비활성화입니다. HTTP/HTTP2/gRPC/DNS/Redis와 활성화된 opt-in protocol의 semantic metadata는 agent에서 구조화 필드로 생성해 server로 보내며, `--send-payload=true`는 parser 회귀 확인 같은 임시 디버깅 용도이고 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`이 함께 설정되지 않으면 거부됩니다.
 
 권장 배포 방식은 kustomize overlay입니다. Helm chart는 MVP 범위에서는 제공하지 않고, `values.yaml` 기반 설치 요구가 생기면 post-MVP에서 도입합니다.
 
