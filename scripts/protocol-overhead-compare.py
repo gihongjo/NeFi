@@ -353,6 +353,12 @@ def add_summary_schema_failures(label: str, summary: dict[str, Any], failures: l
         and agent_counts.get("after_connected") != agent_counts.get("after_total")
     ):
         failures.append(f"{label} after_connected does not match after_total")
+    if (
+        agent_counts.get("before_total") is not None
+        and agent_counts.get("after_total") is not None
+        and agent_counts.get("before_total") != agent_counts.get("after_total")
+    ):
+        failures.append(f"{label} before_total does not match after_total")
 
     by_node = agents.get("by_node")
     if not isinstance(by_node, dict) or not by_node:
@@ -442,6 +448,16 @@ def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: 
         )
 
 
+def after_total(summary: dict[str, Any]) -> int | None:
+    agents = summary.get("agents")
+    if not isinstance(agents, dict):
+        return None
+    value = required_mapping_int(agents, "after_total")
+    if value is None or value <= 0:
+        return None
+    return value
+
+
 def check_resource_threshold(
     resources: dict[str, dict[str, float | None]],
     key: str,
@@ -520,6 +536,14 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
         failures.append(
             f"duration_seconds mismatch: baseline={baseline_duration:g}, candidate={candidate_duration:g}",
         )
+    baseline_after_total = after_total(baseline)
+    candidate_after_total = after_total(candidate)
+    if (
+        baseline_after_total is not None
+        and candidate_after_total is not None
+        and baseline_after_total != candidate_after_total
+    ):
+        failures.append(f"agent after_total mismatch: baseline={baseline_after_total}, candidate={candidate_after_total}")
     baseline_max_drop_delta = required_mapping_number(baseline, "max_drop_delta")
     candidate_max_drop_delta = required_mapping_number(candidate, "max_drop_delta")
     if (

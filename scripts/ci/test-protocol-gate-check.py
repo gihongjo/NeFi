@@ -980,6 +980,11 @@ class ProtocolGateCheckTest(unittest.TestCase):
                 "overhead agents.after_total is missing or not a non-negative integer",
             ),
             (
+                "agent_total_changed",
+                lambda overhead: overhead["agents"].update({"after_connected": 2, "after_total": 2}),
+                "overhead before_total does not match after_total",
+            ),
+            (
                 "by_node_count_mismatch",
                 lambda overhead: overhead["agents"].update({"after_connected": 2, "after_total": 2}),
                 "overhead agents.by_node count=1, want after_total=2",

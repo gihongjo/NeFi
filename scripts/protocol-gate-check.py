@@ -926,6 +926,12 @@ def validate_overhead(
         and agent_counts.get("after_connected") != agent_counts.get("after_total")
     ):
         failures.append("overhead after_connected does not match after_total")
+    if (
+        agent_counts.get("before_total") is not None
+        and agent_counts.get("after_total") is not None
+        and agent_counts.get("before_total") != agent_counts.get("after_total")
+    ):
+        failures.append("overhead before_total does not match after_total")
 
     by_node = agents.get("by_node") or {}
     if not isinstance(by_node, dict) or not by_node:
