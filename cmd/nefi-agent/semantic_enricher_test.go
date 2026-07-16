@@ -1055,6 +1055,21 @@ func TestSemanticEnricherTLSPostgreSQLResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 	podName := "postgres-tls-abc12-def34"
 
+	startup := dataEventWithPayload(
+		model.ProtoTLS,
+		106,
+		12,
+		500,
+		[]byte{0, 0, 0, 8, 0, 3, 0, 0},
+	)
+	startup.Direction = 1
+	if md := enricher.enrich(startup, podName); !reflect.DeepEqual(md, agentgrpc.EventMetadata{}) {
+		t.Fatalf("TLS PostgreSQL startup metadata = %+v, want empty", md)
+	}
+	if len(enricher.hpackDecoders) != 0 {
+		t.Fatalf("TLS PostgreSQL startup created HTTP/2 parser state: %+v", enricher.hpackDecoders)
+	}
+
 	req := dataEventWithPayload(
 		model.ProtoTLS,
 		106,

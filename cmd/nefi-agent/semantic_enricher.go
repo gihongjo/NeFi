@@ -458,8 +458,7 @@ func (e *semanticEnricher) enrichTLS(ev *model.DataEvent, podName string) agentg
 	}
 	payload := ev.Payload()
 	hpackKey := semanticHpackKey{podName: podName, pid: ev.PID, fd: ev.FD, direction: ev.Direction}
-	_, hasHTTP2State := e.hpackDecoders[hpackKey]
-	if hasHTTP2State || bytes.HasPrefix(http2Preface, payload) || bytes.HasPrefix(payload, http2Preface) {
+	if e.hasHTTP2ConnectionState(hpackKey) || bytes.HasPrefix(http2Preface, payload) || bytes.HasPrefix(payload, http2Preface) {
 		return e.enrichHTTP2(ev, podName)
 	}
 	if md := e.enrichHTTP(ev, podName); md.HTTPMethod != "" || md.HTTPStatus != 0 {
@@ -472,7 +471,16 @@ func (e *semanticEnricher) enrichTLS(ev *model.DataEvent, podName string) agentg
 	if parsed := parsePostgreSQLEvent(ev, e.sqlHasPendingOppositeDirection(pgKey, ev.Direction)); parsed != nil {
 		return e.enrichParsedPostgreSQL(ev, pgKey, parsed)
 	}
-	return e.enrichHTTP2(ev, podName)
+	return agentgrpc.EventMetadata{}
+}
+
+func (e *semanticEnricher) hasHTTP2ConnectionState(key semanticHpackKey) bool {
+	if _, ok := e.hpackDecoders[key]; ok {
+		return true
+	}
+	key.direction ^= 1
+	_, ok := e.hpackDecoders[key]
+	return ok
 }
 
 func (e *semanticEnricher) enrichHTTP2(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
