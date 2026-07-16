@@ -159,7 +159,7 @@ def control_event(event):
         and (
             (event.get("pod_name") or "").startswith(control_event_pod_prefix)
             or event.get("http_path") == "/tls-control"
-            or event.get("grpc_path") == "/grpcbin.GRPCBin/Empty"
+            or event.get("grpc_path") == "/grpcbin.GRPCBin/Control"
         )
     )
 

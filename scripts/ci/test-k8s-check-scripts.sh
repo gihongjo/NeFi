@@ -79,6 +79,7 @@ end = text.index("\nPY\n", start)
 tree = ast.parse(text[start:end], filename="scripts/k8s-openssl-http-smoke.sh:embedded-python")
 wanted_assignments = {
     "target_event_pod_prefix",
+    "control_event_pod_prefix",
     "expected_direction",
     "expected_remote_kind",
     "expected_remote_port",
@@ -94,6 +95,7 @@ for node in tree.body:
         "target_endpoint_event",
         "target_event",
         "target_grpc_event",
+        "control_event",
     }:
         nodes.append(node)
 
@@ -101,7 +103,7 @@ module = ast.Module(body=nodes, type_ignores=[])
 ast.fix_missing_locations(module)
 
 
-def target_event_for(capture_side, remote_port, protocol):
+def event_for(capture_side, remote_port, protocol):
     namespace = {"capture_side": capture_side, "demo_ns": "nefi-demo"}
     exec(compile(module, "openssl-http-target-event-test", "exec"), namespace)
     pod = "openssl-http-target-abc" if capture_side == "server" else "openssl-http-client-abc"
@@ -122,13 +124,19 @@ def target_event_for(capture_side, remote_port, protocol):
             "http_path": "/tls-target",
             "http_status": 200,
         })
-        return namespace["target_event"](event)
-    event.update({
-        "grpc_path": "/grpcbin.GRPCBin/Empty",
-        "grpc_status": 0,
-        "grpc_stream_id": 1,
-    })
-    return namespace["target_grpc_event"](event)
+    else:
+        event.update({
+            "grpc_path": "/grpcbin.GRPCBin/Empty",
+            "grpc_status": 0,
+            "grpc_stream_id": 1,
+        })
+    return namespace, event
+
+
+def target_event_for(capture_side, remote_port, protocol):
+    namespace, event = event_for(capture_side, remote_port, protocol)
+    predicate = "target_event" if protocol == "http" else "target_grpc_event"
+    return namespace[predicate](event)
 
 
 for protocol in ("http", "grpc"):
@@ -140,6 +148,17 @@ for protocol in ("http", "grpc"):
         raise SystemExit(f"client {protocol} event with the target service port was rejected")
     if target_event_for("client", 49152, protocol):
         raise SystemExit(f"client {protocol} event with a non-service remote port was accepted")
+
+namespace, target_grpc = event_for("server", 49152, "grpc")
+if namespace["control_event"](target_grpc):
+    raise SystemExit("target gRPC event was misclassified as control evidence")
+control_grpc = dict(
+    target_grpc,
+    pod_name="openssl-http-control-abc",
+    grpc_path="/grpcbin.GRPCBin/Control",
+)
+if not namespace["control_event"](control_grpc):
+    raise SystemExit("control gRPC event was not detected")
 PY
 
 python3 - <<'PY'
@@ -909,6 +928,7 @@ require_text deploy/demo-openssl-http-workloads.yaml "nefi-agent: enabled"
 require_text deploy/demo-openssl-http-workloads.yaml "token=must-not-leak"
 require_text deploy/demo-openssl-http-workloads.yaml "listen 8443 ssl http2;"
 require_text deploy/demo-openssl-http-workloads.yaml "/grpcbin.GRPCBin/Empty"
+require_text deploy/demo-openssl-http-workloads.yaml "/grpcbin.GRPCBin/Control"
 require_text deploy/demo-openssl-http-workloads.yaml "openssl h2 target traffic count="
 require_text deploy/demo-openssl-http-workloads.yaml "openssl h2 control traffic count="
 require_text deploy/demo-sql-workloads.yaml "postgres trafficgen query count="

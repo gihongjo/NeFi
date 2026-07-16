@@ -27,7 +27,7 @@ data:
         ssl_certificate /etc/nefi-tls/tls.crt;
         ssl_certificate_key /etc/nefi-tls/tls.key;
         ssl_protocols TLSv1.2 TLSv1.3;
-        location = /grpcbin.GRPCBin/Empty {
+        location ^~ /grpcbin.GRPCBin/ {
           default_type application/grpc;
           add_header grpc-status 0 always;
           return 200;
@@ -263,7 +263,7 @@ spec:
                   count=$((count + 1))
                   echo "openssl control traffic count=${count}"
                 fi
-                if curl --http2 -ksS -o /dev/null --header "content-type: application/grpc" --header "te: trailers" --data-binary "" "https://openssl-http-control:8443/grpcbin.GRPCBin/Empty?token=must-not-leak"; then
+                if curl --http2 -ksS -o /dev/null --header "content-type: application/grpc" --header "te: trailers" --data-binary "" "https://openssl-http-control:8443/grpcbin.GRPCBin/Control?token=must-not-leak"; then
                   h2_count=$((h2_count + 1))
                   echo "openssl h2 control traffic count=${h2_count}"
                 fi
