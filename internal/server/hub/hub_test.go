@@ -198,6 +198,7 @@ func TestMarshalEventDoesNotExposePayload(t *testing.T) {
 		HttpStatus: 200,
 		GrpcPath:   "/pkg.Service/Call?token=secret",
 		GrpcStatus: 0,
+		RemoteAddr: "2001:0db8::17",
 		Payload:    []byte("GET /secret HTTP/1.1\r\nAuthorization: bearer-token\r\n\r\n"),
 	})
 	if err != nil {
@@ -223,6 +224,9 @@ func TestMarshalEventDoesNotExposePayload(t *testing.T) {
 	}
 	if strings.Contains(string(data), "token=secret") {
 		t.Fatalf("path query leaked in websocket event: %s", string(data))
+	}
+	if ev.RemoteAddr != "2001:db8::17" {
+		t.Fatalf("remote_addr = %q, want canonical IPv6", ev.RemoteAddr)
 	}
 }
 

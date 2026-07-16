@@ -20,8 +20,6 @@
 //	→ main.go에서 출력
 package model
 
-import "fmt"
-
 const MaxMsgSize = 4096
 
 const (
@@ -144,13 +142,5 @@ func (e *DataEvent) DirectionString() string {
 // RemoteIP is stored in host byte order after bpf_ntohl conversion,
 // so the most-significant byte is the first octet.
 func (e *DataEvent) RemoteIPString() string {
-	if e.RemoteIP == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%d.%d.%d.%d",
-		(e.RemoteIP>>24)&0xff,
-		(e.RemoteIP>>16)&0xff,
-		(e.RemoteIP>>8)&0xff,
-		e.RemoteIP&0xff,
-	)
+	return IPv4Address(e.RemoteIP)
 }

@@ -358,6 +358,7 @@ func TestGetEvents_GRPCFields(t *testing.T) {
 			GrpcStatus:   0,
 			LatencyNs:    5_000_000,
 			RemoteIp:     0x0a000001,
+			RemoteAddr:   "2001:0db8::17",
 			RemotePort:   8443,
 		},
 	}}
@@ -396,6 +397,9 @@ func TestGetEvents_GRPCFields(t *testing.T) {
 	}
 	if ev.RemoteIp != 0x0a000001 || ev.RemotePort != 8443 {
 		t.Errorf("remote endpoint: got %08x:%d, want 0a000001:8443", ev.RemoteIp, ev.RemotePort)
+	}
+	if ev.RemoteAddr != "2001:db8::17" {
+		t.Errorf("remote_addr: got %q, want canonical IPv6", ev.RemoteAddr)
 	}
 }
 

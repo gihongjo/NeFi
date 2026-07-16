@@ -51,6 +51,7 @@ type WsEvent struct {
 	PodName         string `json:"pod_name,omitempty"`
 	NodeName        string `json:"node_name,omitempty"`
 	RemoteIP        uint32 `json:"remote_ip,omitempty"`
+	RemoteAddr      string `json:"remote_addr,omitempty"`
 	RemotePort      uint32 `json:"remote_port,omitempty"`
 	RemoteNs        string `json:"remote_ns,omitempty"`
 	RemotePod       string `json:"remote_pod,omitempty"`
@@ -332,6 +333,7 @@ func marshalEvent(ev *nefiv1.TraceEvent) ([]byte, error) {
 		PodName:            ev.PodName,
 		NodeName:           ev.NodeName,
 		RemoteIP:           ev.RemoteIp,
+		RemoteAddr:         model.CanonicalRemoteAddress(ev.RemoteAddr, ev.RemoteIp),
 		RemotePort:         ev.RemotePort,
 		RemoteNs:           ev.RemoteNs,
 		RemotePod:          ev.RemotePod,

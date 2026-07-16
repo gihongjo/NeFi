@@ -58,7 +58,7 @@ type TraceEvent struct {
 	GrpcStreamId uint32 `protobuf:"varint,24,opt,name=grpc_stream_id,json=grpcStreamId,proto3" json:"grpc_stream_id,omitempty"` // HTTP/2 stream ID
 	// Remote endpoint kind resolved by the agent.
 	// Values currently used: workload, service, node. Empty means the server
-	// should infer the kind from remote_ns/remote_pod/remote_ip for compatibility.
+	// should infer the kind from remote_ns/remote_pod/remote_addr/remote_ip for compatibility.
 	RemoteKind    string `protobuf:"bytes,25,opt,name=remote_kind,json=remoteKind,proto3" json:"remote_kind,omitempty"`
 	IsConnHint    bool   `protobuf:"varint,30,opt,name=is_conn_hint,json=isConnHint,proto3" json:"is_conn_hint,omitempty"`
 	ConnDirection uint32 `protobuf:"varint,33,opt,name=conn_direction,json=connDirection,proto3" json:"conn_direction,omitempty"`
@@ -78,8 +78,11 @@ type TraceEvent struct {
 	SemanticResult     uint32            `protobuf:"varint,40,opt,name=semantic_result,json=semanticResult,proto3" json:"semantic_result,omitempty"`
 	SemanticAttributes map[string]string `protobuf:"bytes,41,rep,name=semantic_attributes,json=semanticAttributes,proto3" json:"semantic_attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	SemanticTruncated  bool              `protobuf:"varint,42,opt,name=semantic_truncated,json=semanticTruncated,proto3" json:"semantic_truncated,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Canonical IPv4 or IPv6 address. remote_ip remains populated for legacy
+	// IPv4 consumers; new consumers should prefer this validated field.
+	RemoteAddr    string `protobuf:"bytes,43,opt,name=remote_addr,json=remoteAddr,proto3" json:"remote_addr,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TraceEvent) Reset() {
@@ -362,6 +365,13 @@ func (x *TraceEvent) GetSemanticTruncated() bool {
 		return x.SemanticTruncated
 	}
 	return false
+}
+
+func (x *TraceEvent) GetRemoteAddr() string {
+	if x != nil {
+		return x.RemoteAddr
+	}
+	return ""
 }
 
 type AgentTelemetry struct {
@@ -699,8 +709,7 @@ var File_nefi_v1_events_proto protoreflect.FileDescriptor
 
 const file_nefi_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x14nefi/v1/events.proto\x12\anefi.v1\"\xe6\n" +
-	"\n" +
+	"\x14nefi/v1/events.proto\x12\anefi.v1\"\x87\v\n" +
 	"\n" +
 	"TraceEvent\x12!\n" +
 	"\ftimestamp_ns\x18\x01 \x01(\x04R\vtimestampNs\x12\x10\n" +
@@ -747,7 +756,9 @@ const file_nefi_v1_events_proto_rawDesc = "" +
 	"\x0fsemantic_status\x18' \x01(\tR\x0esemanticStatus\x12'\n" +
 	"\x0fsemantic_result\x18( \x01(\rR\x0esemanticResult\x12\\\n" +
 	"\x13semantic_attributes\x18) \x03(\v2+.nefi.v1.TraceEvent.SemanticAttributesEntryR\x12semanticAttributes\x12-\n" +
-	"\x12semantic_truncated\x18* \x01(\bR\x11semanticTruncated\x1aE\n" +
+	"\x12semantic_truncated\x18* \x01(\bR\x11semanticTruncated\x12\x1f\n" +
+	"\vremote_addr\x18+ \x01(\tR\n" +
+	"remoteAddr\x1aE\n" +
 	"\x17SemanticAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x1f\x10 J\x04\b \x10!\"\x8b\f\n" +

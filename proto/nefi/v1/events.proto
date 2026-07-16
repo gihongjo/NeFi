@@ -47,7 +47,7 @@ message TraceEvent {
 
   // Remote endpoint kind resolved by the agent.
   // Values currently used: workload, service, node. Empty means the server
-  // should infer the kind from remote_ns/remote_pod/remote_ip for compatibility.
+  // should infer the kind from remote_ns/remote_pod/remote_addr/remote_ip for compatibility.
   string remote_kind    = 25;
 
   // TCP connection hint (populated by agent ConnScanner; no payload).
@@ -73,6 +73,10 @@ message TraceEvent {
   uint32 semantic_result = 40;
   map<string, string> semantic_attributes = 41;
   bool semantic_truncated = 42;
+
+  // Canonical IPv4 or IPv6 address. remote_ip remains populated for legacy
+  // IPv4 consumers; new consumers should prefer this validated field.
+  string remote_addr = 43;
 }
 
 message AgentTelemetry {

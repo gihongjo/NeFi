@@ -14,11 +14,12 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"net"
 	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gihongjo/nefi/internal/model"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -171,22 +172,31 @@ func (r *Resolver) refreshPods() error {
 		if pod.Spec.HostNetwork {
 			continue
 		}
-		if pod.Status.PodIP == "" {
-			continue
+		podIPs := pod.Status.PodIPs
+		if len(podIPs) == 0 && pod.Status.PodIP != "" {
+			podIPs = []corev1.PodIP{{IP: pod.Status.PodIP}}
 		}
-		newByIP[pod.Status.PodIP] = podInfoFromPod(pod)
+		for _, podIP := range podIPs {
+			if addr := model.CanonicalRemoteAddress(podIP.IP, 0); addr != "" {
+				newByIP[addr] = podInfoFromPod(pod)
+			}
+		}
 	}
 
 	newByServiceIP := make(map[string]*ServiceInfo, len(allSvcs.Items))
 	for i := range allSvcs.Items {
 		svc := &allSvcs.Items[i]
-		ip := svc.Spec.ClusterIP
-		if ip == "" || ip == "None" {
-			continue
+		clusterIPs := svc.Spec.ClusterIPs
+		if len(clusterIPs) == 0 && svc.Spec.ClusterIP != "" {
+			clusterIPs = []string{svc.Spec.ClusterIP}
 		}
-		newByServiceIP[ip] = &ServiceInfo{
-			Namespace: svc.Namespace,
-			Name:      svc.Name,
+		for _, ip := range clusterIPs {
+			if ip == "None" {
+				continue
+			}
+			if addr := model.CanonicalRemoteAddress(ip, 0); addr != "" {
+				newByServiceIP[addr] = &ServiceInfo{Namespace: svc.Namespace, Name: svc.Name}
+			}
 		}
 	}
 
@@ -197,10 +207,9 @@ func (r *Resolver) refreshPods() error {
 			if addr.Type != corev1.NodeInternalIP && addr.Type != corev1.NodeExternalIP {
 				continue
 			}
-			if net.ParseIP(addr.Address) == nil {
-				continue
+			if canonical := model.CanonicalRemoteAddress(addr.Address, 0); canonical != "" {
+				newByNodeIP[canonical] = &NodeInfo{Name: node.Name}
 			}
-			newByNodeIP[addr.Address] = &NodeInfo{Name: node.Name}
 		}
 	}
 
@@ -239,41 +248,53 @@ func cloneStringMap(in map[string]string) map[string]string {
 // or nil if no pod with that IP is known.
 // ip is in host byte order as returned by bpf_ntohl in the BPF program.
 func (r *Resolver) ResolveIP(ip uint32) *PodInfo {
-	if ip == 0 {
+	return r.ResolveAddress(model.IPv4Address(ip))
+}
+
+// ResolveAddress returns Pod metadata for a canonical IPv4 or IPv6 address.
+func (r *Resolver) ResolveAddress(address string) *PodInfo {
+	address = model.CanonicalRemoteAddress(address, 0)
+	if address == "" {
 		return nil
 	}
-	ipStr := fmt.Sprintf("%d.%d.%d.%d",
-		(ip>>24)&0xff, (ip>>16)&0xff, (ip>>8)&0xff, ip&0xff)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.podsByIP[ipStr]
+	return r.podsByIP[address]
 }
 
 // ResolveServiceIP returns the ServiceInfo for the given ClusterIP (host byte order),
 // or nil if no service with that IP is known.
 // connect() syscall이 DNAT 전 ClusterIP를 캡처하는 경우의 fallback으로 사용된다.
 func (r *Resolver) ResolveServiceIP(ip uint32) *ServiceInfo {
-	if ip == 0 {
+	return r.ResolveServiceAddress(model.IPv4Address(ip))
+}
+
+// ResolveServiceAddress returns Service metadata for a canonical ClusterIP.
+func (r *Resolver) ResolveServiceAddress(address string) *ServiceInfo {
+	address = model.CanonicalRemoteAddress(address, 0)
+	if address == "" {
 		return nil
 	}
-	ipStr := fmt.Sprintf("%d.%d.%d.%d",
-		(ip>>24)&0xff, (ip>>16)&0xff, (ip>>8)&0xff, ip&0xff)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.servicesByIP[ipStr]
+	return r.servicesByIP[address]
 }
 
 // ResolveNodeIP returns the NodeInfo for the given node IP (host byte order),
 // or nil if the IP is not a known node InternalIP/ExternalIP.
 func (r *Resolver) ResolveNodeIP(ip uint32) *NodeInfo {
-	if ip == 0 {
+	return r.ResolveNodeAddress(model.IPv4Address(ip))
+}
+
+// ResolveNodeAddress returns Node metadata for a canonical InternalIP or ExternalIP.
+func (r *Resolver) ResolveNodeAddress(address string) *NodeInfo {
+	address = model.CanonicalRemoteAddress(address, 0)
+	if address == "" {
 		return nil
 	}
-	ipStr := fmt.Sprintf("%d.%d.%d.%d",
-		(ip>>24)&0xff, (ip>>16)&0xff, (ip>>8)&0xff, ip&0xff)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.nodesByIP[ipStr]
+	return r.nodesByIP[address]
 }
 
 func (r *Resolver) runRefresh(interval time.Duration) {

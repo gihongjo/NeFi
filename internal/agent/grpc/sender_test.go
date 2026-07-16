@@ -47,6 +47,7 @@ func TestSenderSendsMetadataWithoutPayloadByDefault(t *testing.T) {
 		FD:          7,
 		MsgSize:     4,
 		Protocol:    model.ProtoHTTP,
+		RemoteIP:    0x0a64c111,
 	}
 	copy(ev.Msg[:], []byte("body"))
 	s := &Sender{
@@ -77,6 +78,9 @@ func TestSenderSendsMetadataWithoutPayloadByDefault(t *testing.T) {
 	}
 	if strings.Contains(got.HttpPath, "secret") || strings.Contains(got.GrpcPath, "secret") {
 		t.Fatalf("metadata leaked query string: %+v", got)
+	}
+	if got.RemoteIp != 0x0a64c111 || got.RemoteAddr != "10.100.193.17" {
+		t.Fatalf("remote address compatibility fields = %#x/%q", got.RemoteIp, got.RemoteAddr)
 	}
 }
 

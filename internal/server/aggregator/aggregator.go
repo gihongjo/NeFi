@@ -9,7 +9,6 @@
 package aggregator
 
 import (
-	"fmt"
 	"net"
 	"regexp"
 	"strings"
@@ -137,16 +136,14 @@ func RemoteEndpointIDWithResolver(ev *nefiv1.TraceEvent, resolver workload.Resol
 		}
 		return EndpointIDForKind(kind, ev.RemoteNs, ev.RemotePod), kind
 	}
-	if ev.RemoteIp == 0 {
+	address := model.CanonicalRemoteAddress(ev.RemoteAddr, ev.RemoteIp)
+	if address == "" {
 		return "", ""
 	}
-	ip := fmt.Sprintf("%d.%d.%d.%d",
-		(ev.RemoteIp>>24)&0xff, (ev.RemoteIp>>16)&0xff,
-		(ev.RemoteIp>>8)&0xff, ev.RemoteIp&0xff)
 	if kind == "" {
-		kind = endpointKindFromIP(ip)
+		kind = endpointKindFromIP(address)
 	}
-	return ip, kind
+	return address, kind
 }
 
 func workloadEndpointID(namespace, podName string, resolver workload.Resolver) string {
@@ -182,11 +179,8 @@ func RemoteEndpointKind(ev *nefiv1.TraceEvent) string {
 		}
 		return model.EndpointKindWorkload
 	}
-	if ev.RemoteIp != 0 {
-		ip := fmt.Sprintf("%d.%d.%d.%d",
-			(ev.RemoteIp>>24)&0xff, (ev.RemoteIp>>16)&0xff,
-			(ev.RemoteIp>>8)&0xff, ev.RemoteIp&0xff)
-		return endpointKindFromIP(ip)
+	if address := model.CanonicalRemoteAddress(ev.RemoteAddr, ev.RemoteIp); address != "" {
+		return endpointKindFromIP(address)
 	}
 	return ""
 }

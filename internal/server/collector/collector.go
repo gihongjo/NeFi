@@ -83,6 +83,7 @@ func (s *Service) SendEvents(stream nefiv1.NefiCollector_SendEventsServer) error
 			received++
 			continue
 		}
+		event.RemoteAddr = model.CanonicalRemoteAddress(event.RemoteAddr, event.RemoteIp)
 		if s.agents != nil {
 			s.agents.RecordEvent(agentID, event)
 		}

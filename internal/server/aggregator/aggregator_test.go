@@ -787,6 +787,23 @@ func TestEndpointIDForKindSeparatesService(t *testing.T) {
 	}
 }
 
+func TestRemoteEndpointIDPrefersCanonicalIPv6Address(t *testing.T) {
+	ev := &nefiv1.TraceEvent{
+		RemoteAddr: "2001:0db8:0:0::17",
+		RemoteIp:   0x0a64c111,
+	}
+	id, kind := RemoteEndpointID(ev)
+	if id != "2001:db8::17" || kind != model.EndpointKindExternalIP {
+		t.Fatalf("RemoteEndpointID = %q/%q, want canonical IPv6/external_ip", id, kind)
+	}
+
+	ev.RemoteAddr = "invalid"
+	id, kind = RemoteEndpointID(ev)
+	if id != "10.100.193.17" || kind != model.EndpointKindExternalIP {
+		t.Fatalf("legacy RemoteEndpointID = %q/%q, want IPv4 fallback", id, kind)
+	}
+}
+
 func TestAggregator_ServiceRemoteEdge(t *testing.T) {
 	s := newFakeStore()
 	a := New(s)

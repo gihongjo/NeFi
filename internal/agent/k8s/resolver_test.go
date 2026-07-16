@@ -81,6 +81,43 @@ func TestRefreshPodsPreservesPodMetadata(t *testing.T) {
 	}
 }
 
+func TestRefreshPodsIndexesDualStackAddresses(t *testing.T) {
+	pod := normalPod()
+	pod.Status.PodIPs = []corev1.PodIP{{IP: "10.100.193.17"}, {IP: "2001:0db8::17"}}
+	service := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "grpcbin"},
+		Spec: corev1.ServiceSpec{
+			ClusterIP:  "10.96.0.17",
+			ClusterIPs: []string{"10.96.0.17", "2001:0db8::96"},
+		},
+	}
+	dualNode := node()
+	dualNode.Status.Addresses = append(dualNode.Status.Addresses,
+		corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "2001:0db8::6"})
+	r := &Resolver{
+		client:       fake.NewSimpleClientset(pod, service, dualNode),
+		nodeName:     "node-a",
+		podsByUID:    make(map[string]*PodInfo),
+		podsByIP:     make(map[string]*PodInfo),
+		servicesByIP: make(map[string]*ServiceInfo),
+		nodesByIP:    make(map[string]*NodeInfo),
+		pidCache:     make(map[uint32]*PodInfo),
+	}
+
+	if err := r.refreshPods(); err != nil {
+		t.Fatalf("refreshPods: %v", err)
+	}
+	if got := r.ResolveAddress("2001:db8::17"); got == nil || got.PodName != "grpcbin" {
+		t.Fatalf("IPv6 pod lookup = %#v, want grpcbin", got)
+	}
+	if got := r.ResolveServiceAddress("2001:db8::96"); got == nil || got.Name != "grpcbin" {
+		t.Fatalf("IPv6 service lookup = %#v, want grpcbin", got)
+	}
+	if got := r.ResolveNodeAddress("2001:db8::6"); got == nil || got.Name != "node-a" {
+		t.Fatalf("IPv6 node lookup = %#v, want node-a", got)
+	}
+}
+
 func TestRefreshPodsWithStatusRecordsSuccessAndError(t *testing.T) {
 	r := &Resolver{
 		client:       fake.NewSimpleClientset(normalPod(), node()),
