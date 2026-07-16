@@ -28,6 +28,8 @@ bash -n \
   scripts/k8s-smoke-test.sh \
   scripts/k8s-owner-smoke-test.sh \
   scripts/k8s-overhead-check.sh \
+  scripts/k8s-demo-openssl-http-validate.sh \
+  scripts/k8s-openssl-http-smoke.sh \
   scripts/k8s-soak-test.sh
 
 scripts/ci/test-protocol-gate-check.sh
@@ -44,6 +46,8 @@ scripts = [
     "scripts/k8s-smoke-test.sh",
     "scripts/k8s-owner-smoke-test.sh",
     "scripts/k8s-overhead-check.sh",
+    "scripts/k8s-demo-openssl-http-validate.sh",
+    "scripts/k8s-openssl-http-smoke.sh",
     "scripts/k8s-soak-test.sh",
 ]
 
@@ -938,6 +942,8 @@ require_text scripts/k8s-demo-protocol-gated-validate.sh "stale_optional_topolog
 require_text scripts/k8s-demo-protocol-gated-validate.sh "unexpected_optional_api_events"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "k8s-latency-schema-check.sh"
 require_text scripts/k8s-demo-openssl-http-validate.sh "restoring original agent image, args, and node selector"
+require_text scripts/k8s-demo-openssl-http-validate.sh "restoring original server image"
+require_text scripts/k8s-demo-openssl-http-validate.sh 'verify-build-source.sh "$SERVER_IMAGE"'
 require_text scripts/k8s-demo-openssl-http-validate.sh "--enable-openssl-uprobe="
 require_text scripts/k8s-demo-openssl-http-validate.sh "--tls-uprobe-targets="
 require_text scripts/k8s-demo-openssl-http-validate.sh "expected exactly one Ready nefi-agent=enabled node"
@@ -1104,12 +1110,22 @@ require_invalid_output_mode \
 require_invalid_output_mode \
   openssl-http-run-soak \
   "RUN_SOAK must be 0/1 or true/false" \
-  env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:canary RUN_SOAK=bad scripts/k8s-demo-openssl-http-validate.sh
+  env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:canary SERVER_IMAGE=ghcr.io/gihongjo/nefi-server:canary RUN_SOAK=bad scripts/k8s-demo-openssl-http-validate.sh
 
 require_invalid_output_mode \
   openssl-http-capture-side \
   "NEFI_OPENSSL_HTTP_CAPTURE_SIDE must be server or client" \
   env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:canary NEFI_OPENSSL_HTTP_CAPTURE_SIDE=bad scripts/k8s-demo-openssl-http-validate.sh
+
+require_invalid_output_mode \
+  openssl-http-missing-server-image \
+  "SERVER_IMAGE is required" \
+  env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:canary scripts/k8s-demo-openssl-http-validate.sh
+
+require_invalid_output_mode \
+  openssl-http-latest-server-image \
+  "SERVER_IMAGE must use an immutable non-latest tag or digest" \
+  env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:canary SERVER_IMAGE=ghcr.io/gihongjo/nefi-server:latest scripts/k8s-demo-openssl-http-validate.sh
 
 require_invalid_output_mode \
   demo-protocol-action \

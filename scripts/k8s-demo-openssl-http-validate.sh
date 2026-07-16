@@ -11,6 +11,9 @@ DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
 AGENT_DAEMONSET="${NEFI_AGENT_DAEMONSET:-nefi-agent}"
 AGENT_CONTAINER="${NEFI_AGENT_CONTAINER:-nefi-agent}"
 AGENT_IMAGE="${AGENT_IMAGE:-}"
+SERVER_DEPLOYMENT="${NEFI_SERVER_DEPLOYMENT:-nefi-server}"
+SERVER_CONTAINER="${NEFI_SERVER_CONTAINER:-nefi-server}"
+SERVER_IMAGE="${SERVER_IMAGE:-}"
 CAPTURE_SIDE="${NEFI_OPENSSL_HTTP_CAPTURE_SIDE:-server}"
 RUN_SOAK="${RUN_SOAK:-1}"
 OVERHEAD_DURATION_SECONDS="${NEFI_OPENSSL_HTTP_OVERHEAD_DURATION_SECONDS:-30}"
@@ -49,14 +52,21 @@ positive_integer() {
   }
 }
 
-[[ -n "$AGENT_IMAGE" ]] || {
-  echo "[openssl-http] AGENT_IMAGE is required and must contain the OpenSSL canary implementation" >&2
-  exit 2
+validate_image() {
+  local name="$1"
+  local image="$2"
+  [[ -n "$image" ]] || {
+    echo "[openssl-http] ${name} is required" >&2
+    exit 2
+  }
+  if [[ "$image" == *:latest || "$image" != *:* && "$image" != *@sha256:* ]]; then
+    echo "[openssl-http] ${name} must use an immutable non-latest tag or digest: ${image}" >&2
+    exit 2
+  fi
 }
-if [[ "$AGENT_IMAGE" == *:latest || "$AGENT_IMAGE" != *:* && "$AGENT_IMAGE" != *@sha256:* ]]; then
-  echo "[openssl-http] AGENT_IMAGE must use an immutable non-latest tag or digest: ${AGENT_IMAGE}" >&2
-  exit 2
-fi
+
+validate_image AGENT_IMAGE "$AGENT_IMAGE"
+validate_image SERVER_IMAGE "$SERVER_IMAGE"
 [[ "$TARGET_WORKLOAD" == */* && "$TARGET_WORKLOAD" != *,* ]] || {
   echo "[openssl-http] NEFI_OPENSSL_HTTP_TARGET must be one namespace/workload entry" >&2
   exit 2
@@ -70,12 +80,15 @@ if bool_enabled RUN_SOAK "$RUN_SOAK"; then
 fi
 
 tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/nefi-openssl-http.XXXXXX")"
-snapshot="$tmp_dir/daemonset.json"
-patch_file="$tmp_dir/patch.json"
+agent_snapshot="$tmp_dir/daemonset.json"
+agent_patch_file="$tmp_dir/daemonset-patch.json"
+server_snapshot="$tmp_dir/deployment.json"
+server_patch_file="$tmp_dir/deployment-patch.json"
 baseline_log="$tmp_dir/baseline.log"
 candidate_log="$tmp_dir/candidate.log"
 soak_log="$tmp_dir/soak.log"
 state_changed=0
+server_state_changed=0
 workloads_applied=0
 cleanup_started=0
 canary_node=""
@@ -87,7 +100,7 @@ run_make() {
 
 render_patch() {
   local enabled="$1"
-  python3 - "$snapshot" "$AGENT_CONTAINER" "$AGENT_IMAGE" "$TARGET_WORKLOAD" "$enabled" >"$patch_file" <<'PY'
+  python3 - "$agent_snapshot" "$AGENT_CONTAINER" "$AGENT_IMAGE" "$TARGET_WORKLOAD" "$enabled" >"$agent_patch_file" <<'PY'
 import json
 import sys
 
@@ -129,7 +142,7 @@ PY
 }
 
 render_restore_patch() {
-  python3 - "$snapshot" "$AGENT_CONTAINER" >"$patch_file" <<'PY'
+  python3 - "$agent_snapshot" "$AGENT_CONTAINER" >"$agent_patch_file" <<'PY'
 import json
 import sys
 
@@ -163,7 +176,7 @@ PY
 patch_agent() {
   local enabled="$1"
   render_patch "$enabled"
-  "$KUBECTL" -n "$NEFI_NAMESPACE" patch daemonset "$AGENT_DAEMONSET" --type=strategic --patch-file "$patch_file"
+  "$KUBECTL" -n "$NEFI_NAMESPACE" patch daemonset "$AGENT_DAEMONSET" --type=strategic --patch-file "$agent_patch_file"
   state_changed=1
   "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "daemonset/${AGENT_DAEMONSET}" --timeout=240s
 }
@@ -171,28 +184,100 @@ patch_agent() {
 restore_agent() {
   (( state_changed )) || return 0
   echo "[openssl-http] restoring original agent image, args, and node selector"
-  render_restore_patch
-  "$KUBECTL" -n "$NEFI_NAMESPACE" patch daemonset "$AGENT_DAEMONSET" --type=strategic --patch-file "$patch_file"
-  "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "daemonset/${AGENT_DAEMONSET}" --timeout=240s
+  render_restore_patch || return $?
+  "$KUBECTL" -n "$NEFI_NAMESPACE" patch daemonset "$AGENT_DAEMONSET" --type=strategic --patch-file "$agent_patch_file" || return $?
+  "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "daemonset/${AGENT_DAEMONSET}" --timeout=240s || return $?
   state_changed=0
+}
+
+render_server_patch() {
+  local image="$1"
+  python3 - "$server_snapshot" "$SERVER_CONTAINER" "$image" >"$server_patch_file" <<'PY'
+import json
+import sys
+
+snapshot_path, container_name, image = sys.argv[1:]
+with open(snapshot_path, "r", encoding="utf-8") as source:
+    deployment = json.load(source)
+containers = deployment["spec"]["template"]["spec"].get("containers", [])
+if not any(item.get("name") == container_name for item in containers):
+    raise SystemExit(f"server container {container_name!r} not found")
+print(json.dumps({
+    "spec": {
+        "template": {
+            "spec": {
+                "containers": [{
+                    "name": container_name,
+                    "image": image,
+                }],
+            },
+        },
+    },
+}))
+PY
+}
+
+patch_server() {
+  render_server_patch "$SERVER_IMAGE"
+  "$KUBECTL" -n "$NEFI_NAMESPACE" patch deployment "$SERVER_DEPLOYMENT" --type=strategic --patch-file "$server_patch_file"
+  server_state_changed=1
+  "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "deployment/${SERVER_DEPLOYMENT}" --timeout=240s
+}
+
+restore_server() {
+  (( server_state_changed )) || return 0
+  echo "[openssl-http] restoring original server image"
+  local original_image
+  original_image="$(python3 - "$server_snapshot" "$SERVER_CONTAINER" <<'PY'
+import json
+import sys
+
+snapshot_path, container_name = sys.argv[1:]
+with open(snapshot_path, "r", encoding="utf-8") as source:
+    deployment = json.load(source)
+container = next(
+    (item for item in deployment["spec"]["template"]["spec"].get("containers", []) if item.get("name") == container_name),
+    None,
+)
+if container is None:
+    raise SystemExit(f"server container {container_name!r} not found")
+print(container.get("image", ""))
+PY
+)" || return $?
+  render_server_patch "$original_image" || return $?
+  "$KUBECTL" -n "$NEFI_NAMESPACE" patch deployment "$SERVER_DEPLOYMENT" --type=strategic --patch-file "$server_patch_file" || return $?
+  "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "deployment/${SERVER_DEPLOYMENT}" --timeout=240s || return $?
+  server_state_changed=0
 }
 
 delete_workloads() {
   (( workloads_applied )) || return 0
-  run_make demo-openssl-http-down
+  run_make demo-openssl-http-down || return $?
   workloads_applied=0
 }
 
 cleanup() {
   local rc="$?"
   local cleanup_rc=0
+  local step_rc=0
   (( cleanup_started == 0 )) || exit "$rc"
   cleanup_started=1
   trap - EXIT INT TERM
   set +e
-  delete_workloads || cleanup_rc="$?"
-  restore_agent || cleanup_rc="$?"
-  rm -rf "$tmp_dir"
+  delete_workloads
+  step_rc="$?"
+  (( step_rc == 0 || cleanup_rc != 0 )) || cleanup_rc="$step_rc"
+  restore_agent
+  step_rc="$?"
+  (( step_rc == 0 || cleanup_rc != 0 )) || cleanup_rc="$step_rc"
+  restore_server
+  step_rc="$?"
+  (( step_rc == 0 || cleanup_rc != 0 )) || cleanup_rc="$step_rc"
+  if (( cleanup_rc == 0 )); then
+    rm -rf "$tmp_dir"
+  else
+    echo "[openssl-http] cleanup failed; recovery snapshots preserved at ${tmp_dir}" >&2
+  fi
   if (( rc == 0 && cleanup_rc != 0 )); then
     exit "$cleanup_rc"
   fi
@@ -217,8 +302,13 @@ print(ready[0])
 ')"
 echo "[openssl-http] canary node: ${canary_node}"
 
-"$KUBECTL" -n "$NEFI_NAMESPACE" get daemonset "$AGENT_DAEMONSET" -o json >"$snapshot"
+"$KUBECTL" -n "$NEFI_NAMESPACE" get daemonset "$AGENT_DAEMONSET" -o json >"$agent_snapshot"
+"$KUBECTL" -n "$NEFI_NAMESPACE" get deployment "$SERVER_DEPLOYMENT" -o json >"$server_snapshot"
 scripts/release/verify-build-source.sh "$AGENT_IMAGE"
+scripts/release/verify-build-source.sh "$SERVER_IMAGE"
+
+echo "[openssl-http] deploying the matching server image"
+patch_server
 
 echo "[openssl-http] restricting the new agent image to the canary node with TLS disabled"
 patch_agent 0
@@ -310,4 +400,4 @@ else
   echo "[openssl-http] skipping short soak because RUN_SOAK=${RUN_SOAK}"
 fi
 
-echo "[openssl-http] PASS image=${AGENT_IMAGE} node=${canary_node} capture_side=${CAPTURE_SIDE} target=${TARGET_WORKLOAD}"
+echo "[openssl-http] PASS agent_image=${AGENT_IMAGE} server_image=${SERVER_IMAGE} node=${canary_node} capture_side=${CAPTURE_SIDE} target=${TARGET_WORKLOAD}"

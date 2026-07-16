@@ -633,13 +633,13 @@ demo-openssl-http-down:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) delete secret openssl-http-tls --ignore-not-found
 
 demo-openssl-http-validate:
-	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) RUN_SOAK=$(RUN_SOAK) scripts/k8s-demo-openssl-http-validate.sh
+	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) scripts/k8s-demo-openssl-http-validate.sh
 
 demo-openssl-custom-bio-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_OPENSSL_HTTP_CAPTURE_SIDE=client scripts/k8s-openssl-http-smoke.sh
 
 demo-openssl-custom-bio-validate:
-	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_CAPTURE_SIDE=client scripts/k8s-demo-openssl-http-validate.sh
+	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_CAPTURE_SIDE=client scripts/k8s-demo-openssl-http-validate.sh
 
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
@@ -807,14 +807,14 @@ help:
 	@echo "  make demo-cassandra-live-overhead  Check overhead after live Cassandra CQL traffic"
 	@echo "  make demo-cassandra-live-soak    Run soak with live Cassandra CQL smoke expectations"
 	@echo "  make demo-cassandra-live-down    Delete optional live Cassandra CQL protocol demo workloads"
-	@echo "  make demo-openssl-http-validate AGENT_IMAGE=...  Run one-node OpenSSL HTTP baseline, smoke, overhead, soak, and rollback"
+	@echo "  make demo-openssl-http-validate AGENT_IMAGE=... SERVER_IMAGE=...  Run one-node OpenSSL HTTP baseline, smoke, overhead, soak, and rollback"
 	@echo "  make demo-openssl-http-up        Apply target/control HTTPS workloads to the labelled canary node"
 	@echo "  make demo-openssl-http-test      Verify TLS PID isolation and HTTP metadata-only topology"
 	@echo "  make demo-openssl-http-overhead  Check TLS canary drop/reserve/resource budget"
 	@echo "  make demo-openssl-http-soak      Run a 60s TLS overhead interval and repeat smoke validation"
 	@echo "  make demo-openssl-http-down      Delete only OpenSSL HTTP demo resources"
 	@echo "  make demo-openssl-custom-bio-test  Verify curl custom-BIO client capture after demo deployment"
-	@echo "  make demo-openssl-custom-bio-validate AGENT_IMAGE=...  Run the full one-node custom-BIO client gate"
+	@echo "  make demo-openssl-custom-bio-validate AGENT_IMAGE=... SERVER_IMAGE=...  Run the full one-node custom-BIO client gate"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"
