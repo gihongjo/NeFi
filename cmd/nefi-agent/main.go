@@ -405,7 +405,7 @@ func main() {
 
 	if cfg.enableOpenSSLUprobe || cfg.dangerouslyEnableGoTLSUprobe {
 		tlsPIDFilter := newTLSUprobePIDFilter(resolver, targetPolicy, tlsUprobeTargets)
-		sslLoader, err := agentebpf.NewSSLLoader(loader.EventsMap(), loader.EventStatsMap())
+		sslLoader, err := agentebpf.NewSSLLoader(loader.EventsMap(), loader.EventStatsMap(), loader.ConnInfoMap())
 		if err != nil {
 			log.Printf("[WARN] SSL/TLS tracing disabled: %v", err)
 		} else {

@@ -70,11 +70,15 @@ type SSLLoader struct {
 	allowedPIDs           map[uint32]struct{}
 }
 
-// NewSSLLoader initialises the SSL uprobe BPF programs. Events and counters are
-// shared with the main loader; the TLS allowed_pids map remains private.
-func NewSSLLoader(sharedEvents, sharedStats *ciliumebpf.Map) (*SSLLoader, error) {
+// NewSSLLoader initialises the SSL uprobe BPF programs. Events, counters, and
+// connection endpoints are shared with the main loader; allowed_pids is private.
+func NewSSLLoader(sharedEvents, sharedStats, sharedConnInfo *ciliumebpf.Map) (*SSLLoader, error) {
+	if sharedConnInfo == nil {
+		return nil, fmt.Errorf("shared conn_info map is required")
+	}
 	replacements := map[string]*ciliumebpf.Map{
-		"events": sharedEvents,
+		"events":    sharedEvents,
+		"conn_info": sharedConnInfo,
 	}
 	if sharedStats != nil {
 		replacements["event_stats"] = sharedStats

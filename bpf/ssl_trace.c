@@ -118,6 +118,14 @@ struct ssl_set_fd_args_t {
 	u32 _pad;
 };
 
+// Must remain map-compatible with nefi_trace.c. The SSL object reuses the
+// main tracepoint object's map so endpoint data is stamped before close(2).
+struct conn_info_t {
+	u32 remote_ip;
+	u16 remote_port;
+	u16 _pad;
+};
+
 // ─── BPF Maps ───────────────────────────────────────────────────
 
 // events: replaced at load time with nefi_trace's ring buffer
@@ -133,6 +141,13 @@ struct {
 	__type(key, u32);
 	__type(value, u64);
 } event_stats SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 65536);
+	__type(key, u64);  // pid<<32 | fd
+	__type(value, struct conn_info_t);
+} conn_info SEC(".maps");
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
@@ -319,8 +334,15 @@ static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction
 	event->direction    = direction;
 	event->msg_size     = (u32)bytes;
 	event->protocol     = PROTO_TLS;
-	event->remote_ip    = 0;
-	event->remote_port  = 0;
+	u64 conn_key = ((u64)pid << 32) | fd;
+	struct conn_info_t *ci = bpf_map_lookup_elem(&conn_info, &conn_key);
+	if (ci) {
+		event->remote_ip   = ci->remote_ip;
+		event->remote_port = ci->remote_port;
+	} else {
+		event->remote_ip   = 0;
+		event->remote_port = 0;
+	}
 	event->_pad         = 0;
 	// direction=0 (send) → request; direction=1 (recv) → response
 	event->msg_type     = (direction == 0) ? MSG_REQUEST : MSG_RESPONSE;

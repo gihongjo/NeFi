@@ -437,8 +437,9 @@ func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agent
 }
 
 // enrichTLS handles plaintext emitted by TLS uprobes. OpenSSL events are only
-// eligible when SSL_set_fd supplied a real socket descriptor; this keeps
-// request/response correlation and remote endpoint resolution connection-safe.
+// eligible when SSL_set_fd or unambiguous custom-BIO syscall correlation
+// supplied a real socket descriptor; this keeps request/response correlation
+// and remote endpoint resolution connection-safe.
 // The first canary stage deliberately supports HTTP/1.x only. Other protocols
 // remain filtered until they have protocol-specific TLS validation.
 func (e *semanticEnricher) enrichTLS(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {

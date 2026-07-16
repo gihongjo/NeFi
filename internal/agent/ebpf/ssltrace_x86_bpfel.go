@@ -12,6 +12,12 @@ import (
 	"github.com/cilium/ebpf"
 )
 
+type sslTraceConnInfoT struct {
+	RemoteIp   uint32
+	RemotePort uint16
+	Pad        uint16
+}
+
 type sslTraceSslBufArgsT struct {
 	Buf uint64
 	Ssl uint64
@@ -108,6 +114,7 @@ type sslTraceMapSpecs struct {
 	ActiveSslSyscallFds *ebpf.MapSpec `ebpf:"active_ssl_syscall_fds"`
 	ActiveSslWriteArgs  *ebpf.MapSpec `ebpf:"active_ssl_write_args"`
 	AllowedPids         *ebpf.MapSpec `ebpf:"allowed_pids"`
+	ConnInfo            *ebpf.MapSpec `ebpf:"conn_info"`
 	EventStats          *ebpf.MapSpec `ebpf:"event_stats"`
 	Events              *ebpf.MapSpec `ebpf:"events"`
 	SslConnFds          *ebpf.MapSpec `ebpf:"ssl_conn_fds"`
@@ -145,6 +152,7 @@ type sslTraceMaps struct {
 	ActiveSslSyscallFds *ebpf.Map `ebpf:"active_ssl_syscall_fds"`
 	ActiveSslWriteArgs  *ebpf.Map `ebpf:"active_ssl_write_args"`
 	AllowedPids         *ebpf.Map `ebpf:"allowed_pids"`
+	ConnInfo            *ebpf.Map `ebpf:"conn_info"`
 	EventStats          *ebpf.Map `ebpf:"event_stats"`
 	Events              *ebpf.Map `ebpf:"events"`
 	SslConnFds          *ebpf.Map `ebpf:"ssl_conn_fds"`
@@ -158,6 +166,7 @@ func (m *sslTraceMaps) Close() error {
 		m.ActiveSslSyscallFds,
 		m.ActiveSslWriteArgs,
 		m.AllowedPids,
+		m.ConnInfo,
 		m.EventStats,
 		m.Events,
 		m.SslConnFds,

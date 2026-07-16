@@ -22,8 +22,8 @@
 //     → 커널이 이벤트를 ringbuf에 쓸 때까지 블로킹
 //     → 바이너리 데이터를 model.DataEvent 구조체로 역직렬화해서 반환
 //
-//  3. EventsMap()
-//     → ssl_loader.go(SSLLoader)가 같은 ringbuf를 공유하기 위해 맵을 가져감
+//  3. EventsMap()/ConnInfoMap()
+//     → ssl_loader.go(SSLLoader)가 같은 ringbuf와 remote endpoint map을 공유
 //     (uprobe 이벤트와 tracepoint 이벤트가 같은 루프에서 처리됨)
 //
 // 생성 파일 (go generate로 자동 생성, 커밋됨):
@@ -158,6 +158,12 @@ func (l *Loader) EventsMap() *ciliumebpf.Map {
 // EventStatsMap returns the shared per-CPU stats map.
 func (l *Loader) EventStatsMap() *ciliumebpf.Map {
 	return l.objs.EventStats
+}
+
+// ConnInfoMap returns the main tracepoint connection endpoint map. SSL uprobes
+// reuse it so short-lived processes do not depend on a racy /proc fd lookup.
+func (l *Loader) ConnInfoMap() *ciliumebpf.Map {
+	return l.objs.ConnInfo
 }
 
 // AllowedCgroupsMap returns the main tracepoint cgroup allowlist map.

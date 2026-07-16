@@ -81,12 +81,13 @@ window_seconds = int(window_raw)
 base = f"http://127.0.0.1:{port}"
 deadline = time.time() + wait_seconds
 target_src = f"{demo_ns}/openssl-http-client"
-target_dst = f"{demo_ns}/openssl-http-target"
+target_dst = f"{demo_ns}/openssl-http-target" if capture_side == "server" else f"service/{demo_ns}/openssl-http-target"
 control_src = f"{demo_ns}/openssl-http-control-client"
 control_dst = f"{demo_ns}/openssl-http-control"
 target_event_pod_prefix = f"openssl-http-{'target' if capture_side == 'server' else 'client'}-"
 control_event_pod_prefix = f"openssl-http-{'control' if capture_side == 'server' else 'control-client'}-"
 expected_direction = 0 if capture_side == "server" else 1
+expected_remote_kind = "workload" if capture_side == "server" else "service"
 
 
 def fetch(path, params=None):
@@ -110,6 +111,9 @@ def target_event(event):
         and event.get("namespace") == demo_ns
         and (event.get("pod_name") or "").startswith(target_event_pod_prefix)
         and event.get("direction") == expected_direction
+        and event.get("remote_kind") == expected_remote_kind
+        and (event.get("remote_ip") or 0) > 0
+        and event.get("remote_port") == 8443
         and event.get("http_method") == "GET"
         and event.get("http_path") == "/tls-target"
         and event.get("http_status") == 200
@@ -217,6 +221,7 @@ while time.time() < deadline:
         last = {
             "capture_side": capture_side,
             "expected_direction": expected_direction,
+            "expected_remote_kind": expected_remote_kind,
             "target_event_count": len(matching_events),
             "target_edge_count": len(matching_edges),
             "control_event_count": len(control_events),
@@ -251,7 +256,7 @@ while time.time() < deadline:
             if output == "summary":
                 last["sample_event"] = {
                     key: last["sample_event"].get(key)
-                    for key in ("protocol", "namespace", "pod_name", "fd", "direction", "http_method", "http_path", "http_status", "latency_ms")
+                    for key in ("protocol", "namespace", "pod_name", "fd", "direction", "remote_ip", "remote_port", "remote_kind", "http_method", "http_path", "http_status", "latency_ms")
                 }
                 if last["latency"]:
                     last["latency"] = {
