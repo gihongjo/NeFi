@@ -69,6 +69,26 @@ func TestSemanticRecordFieldsTreatsTLSHTTPMetadataAsHTTP(t *testing.T) {
 	}
 }
 
+func TestSemanticRecordFieldsTreatsTLSRedisMetadataAsRedis(t *testing.T) {
+	ev := &nefiv1.TraceEvent{
+		Protocol:          uint32(model.ProtoTLS),
+		SemanticProtocol:  model.SemanticProtocolRedis,
+		SemanticOperation: "SET",
+		SemanticResource:  "key:len<=32",
+		SemanticStatus:    "OK",
+		SemanticResult:    uint32(model.SemanticResultSuccess),
+		LatencyNs:         7500,
+	}
+
+	protocol, method, path, success, failed, ok := semanticRecordFields(ev)
+	if !ok || protocol != model.SemanticProtocolRedis || method != "SET" || path != "key:len<=32" {
+		t.Fatalf("TLS Redis semantic fields = %q/%q/%q ok=%v", protocol, method, path, ok)
+	}
+	if !success || failed {
+		t.Fatalf("TLS Redis result = success=%v failed=%v", success, failed)
+	}
+}
+
 func TestAggregator_GRPCSuccess(t *testing.T) {
 	s := newFakeStore()
 	a := New(s)

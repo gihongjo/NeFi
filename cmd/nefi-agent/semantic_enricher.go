@@ -448,8 +448,9 @@ func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agent
 // eligible when SSL_set_fd or unambiguous custom-BIO syscall correlation
 // supplied a real socket descriptor; this keeps request/response correlation
 // and remote endpoint resolution connection-safe.
-// HTTP/1.x is attempted first, then HTTP/2/gRPC. Other protocols remain
-// filtered until they have protocol-specific TLS validation.
+// HTTP/1.x is attempted first, followed by Redis and HTTP/2/gRPC. Redis reuses
+// the plaintext parser and connection-local request/response cache; only a
+// completed response is eligible for transport.
 func (e *semanticEnricher) enrichTLS(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
 	if ev.FD == 0 {
 		return agentgrpc.EventMetadata{}
@@ -462,6 +463,9 @@ func (e *semanticEnricher) enrichTLS(ev *model.DataEvent, podName string) agentg
 	}
 	if md := e.enrichHTTP(ev, podName); md.HTTPMethod != "" || md.HTTPStatus != 0 {
 		return md
+	}
+	if parsed := redisparse.Parse(payload); parsed != nil {
+		return e.enrichParsedRedis(ev, podName, parsed)
 	}
 	return e.enrichHTTP2(ev, podName)
 }
@@ -628,7 +632,10 @@ func (e *semanticEnricher) enrichRedis(ev *model.DataEvent, podName string) agen
 	if parsed == nil {
 		return agentgrpc.EventMetadata{}
 	}
+	return e.enrichParsedRedis(ev, podName, parsed)
+}
 
+func (e *semanticEnricher) enrichParsedRedis(ev *model.DataEvent, podName string, parsed *redisparse.Message) agentgrpc.EventMetadata {
 	key := semanticConnKey{podName: podName, pid: ev.PID, fd: ev.FD}
 	if parsed.Request != nil {
 		if e.redisHasPendingOppositeDirection(key, ev.Direction) {

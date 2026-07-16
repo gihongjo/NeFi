@@ -61,7 +61,7 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 
 - agent 바이너리에는 raw payload forwarding 옵션이 없고 sender는 `TraceEvent.Payload`를 설정하지 않는다.
 - agent 바이너리는 `--log-payload=true`가 지정돼도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1`이 없으면 시작을 거부한다.
-- TLS uprobe가 캡처한 복호화 평문도 전송하지 않는다. OpenSSL HTTP/1.x와 HTTP/2 gRPC canary는 구조화된 method/path/status/latency 또는 gRPC path/status/stream/latency만 전송하며 query string은 agent에서 제거한다.
+- TLS uprobe가 캡처한 복호화 평문도 전송하지 않는다. OpenSSL HTTP/1.x와 HTTP/2 gRPC canary는 구조화된 method/path/status/latency 또는 gRPC path/status/stream/latency만 전송하며 query string은 agent에서 제거한다. Redis-over-TLS canary는 완료된 response의 command, redacted key shape, status, latency만 전송하고 full key/value는 폐기한다.
 - TLS uprobe는 기능 flag 외에도 `nefi.io/tls-uprobe=enabled` metadata 또는 `--tls-uprobe-targets=namespace/workload`가 필요하다. scanner와 독립 BPF PID/cgroup allowlist가 같은 opt-in 범위를 적용하며, 빈 target은 fail-closed다. 허용 parent에서 fork된 child는 allowlist를 즉시 상속한다. 단일 connected socket fallback은 이 child 또는 PID 미등록 cgroup 허용 process에만 적용하고, scanner가 직접 등록한 장기 실행 PID에는 적용하지 않으며, 서로 다른 두 번째 socket이 보이면 fd 추론을 중단한다.
 - agent sender, collector 저장 경로, REST API, WebSocket event serialization은 protocol registry의 semantic attribute allowlist를 적용해 `payload`, `body`, `query`, `document`, `headers` 같은 원문성 key를 노출하지 않는다.
 - protocol registry의 redaction policy는 HTTP/gRPC path-only와 non-HTTP metadata-only 노출 기준을 구분하며, 새 protocol은 redaction policy 없이 semantic protocol로 추가하지 않는다.

@@ -31,6 +31,7 @@ bash -n \
   scripts/k8s-overhead-check.sh \
   scripts/k8s-demo-openssl-http-validate.sh \
   scripts/k8s-openssl-http-smoke.sh \
+  scripts/k8s-openssl-redis-smoke.sh \
   scripts/k8s-soak-test.sh
 
 scripts/ci/test-protocol-gate-check.sh
@@ -50,6 +51,7 @@ scripts = [
     "scripts/k8s-overhead-check.sh",
     "scripts/k8s-demo-openssl-http-validate.sh",
     "scripts/k8s-openssl-http-smoke.sh",
+    "scripts/k8s-openssl-redis-smoke.sh",
     "scripts/k8s-soak-test.sh",
 ]
 
@@ -161,6 +163,66 @@ control_grpc = dict(
 )
 if not namespace["control_event"](control_grpc):
     raise SystemExit("control gRPC event was not detected")
+PY
+
+echo "[ci] OpenSSL Redis smoke validates completed metadata-only server evidence"
+python3 - <<'PY'
+import ast
+from pathlib import Path
+
+text = Path("scripts/k8s-openssl-redis-smoke.sh").read_text(encoding="utf-8")
+start = text.index("<<'PY'\n") + len("<<'PY'\n")
+end = text.index("\nPY\n", start)
+tree = ast.parse(text[start:end], filename="scripts/k8s-openssl-redis-smoke.sh:embedded-python")
+wanted_assignments = {"target_pod_prefix", "control_pod_prefix", "forbidden_values"}
+wanted_functions = {"target_event", "control_event", "metadata_clean"}
+nodes = []
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(
+        isinstance(target, ast.Name) and target.id in wanted_assignments
+        for target in node.targets
+    ):
+        nodes.append(node)
+    elif isinstance(node, ast.FunctionDef) and node.name in wanted_functions:
+        nodes.append(node)
+
+module = ast.Module(body=nodes, type_ignores=[])
+ast.fix_missing_locations(module)
+namespace = {"demo_ns": "nefi-demo", "json": __import__("json")}
+exec(compile(module, "openssl-redis-evidence-test", "exec"), namespace)
+
+event = {
+    "protocol": 13,
+    "namespace": "nefi-demo",
+    "pod_name": "openssl-redis-target-abc",
+    "direction": 0,
+    "remote_kind": "workload",
+    "remote_ip": 0x0A000001,
+    "remote_port": 49152,
+    "fd": 4,
+    "semantic_protocol": "redis",
+    "semantic_operation": "SET",
+    "semantic_resource": "key:len<=32",
+    "semantic_status": "OK",
+    "semantic_result": 1,
+    "semantic_attributes": {"command": "SET", "key_shape": "key:len<=32", "key_count": "1", "status": "OK"},
+    "latency_ms": 0.25,
+}
+if not namespace["target_event"](event):
+    raise SystemExit("valid Redis-over-TLS server event was rejected")
+if namespace["target_event"](dict(event, direction=1)):
+    raise SystemExit("same-direction Redis-over-TLS response evidence was accepted")
+if namespace["target_event"](dict(event, semantic_result=0)):
+    raise SystemExit("incomplete Redis-over-TLS request evidence was accepted")
+if namespace["target_event"](dict(event, semantic_status_code=1)):
+    raise SystemExit("error Redis-over-TLS response evidence was accepted as success")
+if not namespace["control_event"](dict(event, pod_name="openssl-redis-control-abc")):
+    raise SystemExit("control Redis-over-TLS event was not detected")
+if not namespace["metadata_clean"]({"events": [event]}):
+    raise SystemExit("valid Redis metadata-only event was rejected")
+leaky = dict(event, semantic_resource="customer:tenant-12345")
+if namespace["metadata_clean"]({"events": [leaky]}):
+    raise SystemExit("raw Redis key evidence was accepted")
 PY
 
 python3 - <<'PY'
@@ -939,6 +1001,13 @@ require_text deploy/demo-openssl-http-workloads.yaml "/grpcbin.GRPCBin/Empty"
 require_text deploy/demo-openssl-http-workloads.yaml "/grpcbin.GRPCBin/Control"
 require_text deploy/demo-openssl-http-workloads.yaml "openssl h2 target traffic count="
 require_text deploy/demo-openssl-http-workloads.yaml "openssl h2 control traffic count="
+require_text deploy/demo-openssl-redis-workloads.yaml "docker.io/library/redis@sha256:"
+require_text deploy/demo-openssl-redis-workloads.yaml "--tls-port"
+require_text deploy/demo-openssl-redis-workloads.yaml "openssl-redis-target"
+require_text deploy/demo-openssl-redis-workloads.yaml "openssl-redis-control"
+require_text deploy/demo-openssl-redis-workloads.yaml "openssl redis target traffic count="
+require_text deploy/demo-openssl-redis-workloads.yaml "openssl redis control traffic count="
+require_text deploy/demo-openssl-redis-workloads.yaml "secret-token-value"
 require_text deploy/demo-sql-workloads.yaml "postgres trafficgen query count="
 require_text deploy/demo-sql-workloads.yaml "mysql trafficgen query count="
 require_text deploy/demo-mysql-live-workloads.yaml "mysql live trafficgen query count="
@@ -1000,7 +1069,16 @@ require_text Makefile "NEFI_OPENSSL_HTTP_CAPTURE_SIDE=client NEFI_OPENSSL_HTTP_E
 require_text Makefile "NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-h2-grpc-custom-bio"
 require_text Makefile "demo-openssl-custom-bio-test:"
 require_text Makefile "demo-openssl-custom-bio-validate:"
+require_text Makefile "demo-openssl-redis-up:"
+require_text Makefile "demo-openssl-redis-test:"
+require_text Makefile "demo-openssl-redis-overhead:"
+require_text Makefile "demo-openssl-redis-soak:"
+require_text Makefile "demo-openssl-redis-down:"
+require_text Makefile "demo-openssl-redis-validate:"
+require_text Makefile "NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-redis"
+require_text Makefile "NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-redis-smoke.sh"
 reject_text Makefile "delete -f deploy/demo-openssl-http-workloads.yaml"
+reject_text Makefile "delete -f deploy/demo-openssl-redis-workloads.yaml"
 require_text Makefile "demo-protocol-check:"
 require_text Makefile "demo-protocol-require-enabled:"
 require_text Makefile "demo-protocol-enable:"
@@ -1063,6 +1141,9 @@ require_text scripts/k8s-demo-openssl-http-validate.sh "protocol-overhead-compar
 require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE"'
 require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_HTTP_EXPECT_GRPC="$expect_grpc"'
 require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL"'
+require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_DEMO_UP_TARGET'
+require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_DEMO_DOWN_TARGET'
+require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_SMOKE_SCRIPT'
 require_text scripts/k8s-openssl-http-smoke.sh "control_semantic_edge_count"
 require_text scripts/k8s-openssl-http-smoke.sh "target_grpc_event_count"
 require_text scripts/k8s-openssl-http-smoke.sh "grpc_latency_ok"
@@ -1073,6 +1154,13 @@ require_text scripts/k8s-openssl-http-smoke.sh 'expected_remote_kind = "workload
 require_text scripts/k8s-openssl-http-smoke.sh 'expected_remote_port = None if capture_side == "server" else 8443'
 require_text scripts/k8s-openssl-http-smoke.sh '(event.get("remote_port") or 0) > 0'
 require_text scripts/k8s-openssl-http-smoke.sh 'event.get("remote_port") == expected_remote_port'
+require_text scripts/k8s-openssl-redis-smoke.sh 'event.get("semantic_protocol") == "redis"'
+require_text scripts/k8s-openssl-redis-smoke.sh 'event.get("semantic_result") == 1'
+require_text scripts/k8s-openssl-redis-smoke.sh 'event.get("direction") == 0'
+require_text scripts/k8s-openssl-redis-smoke.sh 'event.get("remote_kind") == "workload"'
+require_text scripts/k8s-openssl-redis-smoke.sh 'control_semantic_edge_count'
+require_text scripts/k8s-openssl-redis-smoke.sh 'bpf_ssl_ringbuf_reserve_failed'
+require_text scripts/k8s-openssl-redis-smoke.sh 'secret-token-value'
 require_text scripts/k8s-latency-schema-check.sh "p50_ms"
 require_text scripts/k8s-latency-schema-check.sh "latency_schema_check"
 require_text scripts/k8s-latency-schema-check.sh "/api/v1/topology/edge/latency"
@@ -1193,7 +1281,7 @@ checks = [
     (canonical_gate_labels, overhead_labels, "canonical gate/overhead labels"),
     (
         overhead_only_labels,
-        {"openssl-http", "openssl-h2-grpc", "openssl-h2-grpc-custom-bio"},
+        {"openssl-http", "openssl-h2-grpc", "openssl-h2-grpc-custom-bio", "openssl-redis"},
         "overhead-only protocol labels",
     ),
 ]
@@ -1224,6 +1312,11 @@ require_invalid_output_mode \
   openssl-http-smoke-output \
   "NEFI_OPENSSL_HTTP_OUTPUT must be full or summary" \
   env NEFI_OPENSSL_HTTP_OUTPUT=bad scripts/k8s-openssl-http-smoke.sh
+
+require_invalid_output_mode \
+  openssl-redis-smoke-output \
+  "NEFI_OPENSSL_REDIS_OUTPUT must be full or summary" \
+  env NEFI_OPENSSL_REDIS_OUTPUT=bad scripts/k8s-openssl-redis-smoke.sh
 
 require_invalid_output_mode \
   openssl-http-smoke-capture-side \

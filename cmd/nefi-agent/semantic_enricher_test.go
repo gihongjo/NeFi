@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -965,6 +966,88 @@ func TestSemanticEnricherTLSFiltersUnsupportedPlaintext(t *testing.T) {
 	}
 	if shouldSendTraceEvent(model.ProtoTLS, md) {
 		t.Fatal("unsupported TLS plaintext should not be sent")
+	}
+}
+
+func TestSemanticEnricherTLSRedisResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "redis-tls-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoTLS,
+		104,
+		10,
+		2_000,
+		[]byte("*3\r\n$3\r\nSET\r\n$21\r\ncustomer:tenant-12345\r\n$18\r\nsecret-token-value\r\n"),
+	)
+	req.Direction = 0
+	reqMD := enricher.enrich(req, podName)
+	if reqMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		reqMD.SemanticOperation != "SET" ||
+		reqMD.SemanticResource != "key:len<=32" ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("TLS Redis request metadata = %+v", reqMD)
+	}
+	if shouldSendTraceEvent(model.ProtoTLS, reqMD) {
+		t.Fatal("incomplete TLS Redis request should stay agent-side for correlation")
+	}
+	if len(enricher.hpackDecoders) != 0 {
+		t.Fatalf("TLS Redis request created HTTP/2 parser state: %+v", enricher.hpackDecoders)
+	}
+
+	resp := dataEventWithPayload(model.ProtoTLS, 104, 10, 9_500, []byte("+OK\r\n"))
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, podName)
+	if respMD.SemanticProtocol != model.SemanticProtocolRedis ||
+		respMD.SemanticOperation != "SET" ||
+		respMD.SemanticResource != "key:len<=32" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("TLS Redis response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 7_500 {
+		t.Fatalf("TLS Redis response LatencyNs = %d, want 7500", respMD.LatencyNs)
+	}
+	if !shouldSendTraceEvent(model.ProtoTLS, respMD) {
+		t.Fatal("completed TLS Redis response should be sent as metadata")
+	}
+	serialized := fmt.Sprintf("%+v", respMD)
+	for _, forbidden := range []string{"customer", "tenant-12345", "secret-token-value"} {
+		if strings.Contains(serialized, forbidden) {
+			t.Fatalf("TLS Redis metadata leaked %q: %s", forbidden, serialized)
+		}
+	}
+}
+
+func TestSemanticEnricherTLSRedisResponseRequiresOppositeDirection(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "redis-tls-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoTLS,
+		105,
+		11,
+		1_000,
+		[]byte("*2\r\n$3\r\nGET\r\n$9\r\nnefi-demo\r\n"),
+	)
+	req.Direction = 0
+	_ = enricher.enrich(req, podName)
+
+	sameDirectionResp := dataEventWithPayload(model.ProtoTLS, 105, 11, 2_000, []byte("+OK\r\n"))
+	sameDirectionResp.Direction = 0
+	md := enricher.enrich(sameDirectionResp, podName)
+	if !reflect.DeepEqual(md, agentgrpc.EventMetadata{}) {
+		t.Fatalf("same-direction TLS Redis response metadata = %+v, want empty", md)
+	}
+	if shouldSendTraceEvent(model.ProtoTLS, md) {
+		t.Fatal("same-direction TLS Redis response should not be sent")
+	}
+	if len(enricher.hpackDecoders) != 0 {
+		t.Fatalf("recognized TLS Redis response created HTTP/2 parser state: %+v", enricher.hpackDecoders)
+	}
+	key := semanticConnKey{podName: podName, pid: 105, fd: 11}
+	if got := len(enricher.redisCache[key]); got != 1 {
+		t.Fatalf("TLS Redis pending len = %d, want 1", got)
 	}
 }
 

@@ -18,7 +18,7 @@
         demo-mongo-up demo-mongo-test demo-mongo-overhead demo-mongo-soak demo-mongo-down \
         demo-cassandra-up demo-cassandra-test demo-cassandra-overhead demo-cassandra-soak demo-cassandra-down \
         demo-cassandra-live-up demo-cassandra-live-test demo-cassandra-live-overhead demo-cassandra-live-soak demo-cassandra-live-down \
-        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate demo-openssl-h2-grpc-test demo-openssl-h2-grpc-validate demo-openssl-h2-grpc-custom-bio-test demo-openssl-h2-grpc-custom-bio-validate demo-openssl-custom-bio-test demo-openssl-custom-bio-validate \
+        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate demo-openssl-h2-grpc-test demo-openssl-h2-grpc-validate demo-openssl-h2-grpc-custom-bio-test demo-openssl-h2-grpc-custom-bio-validate demo-openssl-custom-bio-test demo-openssl-custom-bio-validate demo-openssl-redis-up demo-openssl-redis-test demo-openssl-redis-overhead demo-openssl-redis-soak demo-openssl-redis-down demo-openssl-redis-validate \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -658,6 +658,34 @@ demo-openssl-custom-bio-test:
 demo-openssl-custom-bio-validate:
 	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_CAPTURE_SIDE=client scripts/k8s-demo-openssl-http-validate.sh
 
+demo-openssl-redis-up:
+	$(KUBECTL) apply -f deploy/demo-openssl-redis-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-redis-target --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-redis-control --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-redis-client --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-redis-control-client --timeout=180s
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-redis-client LOG_PATTERN="openssl redis target traffic count=" LABEL="OpenSSL Redis target" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-redis-control-client LOG_PATTERN="openssl redis control traffic count=" LABEL="OpenSSL Redis control" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+
+demo-openssl-redis-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-openssl-redis-smoke.sh
+
+demo-openssl-redis-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=openssl-redis NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS=1 scripts/k8s-overhead-check.sh
+
+demo-openssl-redis-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=openssl-redis NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS=1 NEFI_OVERHEAD_DURATION_SECONDS=$${NEFI_OPENSSL_REDIS_SOAK_DURATION_SECONDS:-60} scripts/k8s-overhead-check.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-openssl-redis-smoke.sh
+
+demo-openssl-redis-down:
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment openssl-redis-target openssl-redis-control openssl-redis-client openssl-redis-control-client --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) wait --for=delete pod -l 'app in (openssl-redis-target,openssl-redis-control,openssl-redis-client,openssl-redis-control-client)' --timeout=120s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service openssl-redis-target openssl-redis-control --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete secret openssl-redis-tls --ignore-not-found
+
+demo-openssl-redis-validate:
+	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_TARGET=$(DEMO_NAMESPACE)/openssl-redis-target NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-redis NEFI_OPENSSL_DEMO_UP_TARGET=demo-openssl-redis-up NEFI_OPENSSL_DEMO_DOWN_TARGET=demo-openssl-redis-down NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-redis-smoke.sh scripts/k8s-demo-openssl-http-validate.sh
+
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
 	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
@@ -835,6 +863,10 @@ help:
 	@echo "  make demo-openssl-h2-grpc-custom-bio-validate AGENT_IMAGE=... SERVER_IMAGE=...  Run the HTTP/2 gRPC gate on the OpenSSL custom-BIO client path"
 	@echo "  make demo-openssl-custom-bio-test  Verify curl custom-BIO client capture after demo deployment"
 	@echo "  make demo-openssl-custom-bio-validate AGENT_IMAGE=... SERVER_IMAGE=...  Run the full one-node custom-BIO client gate"
+	@echo "  make demo-openssl-redis-validate AGENT_IMAGE=... SERVER_IMAGE=...  Run one-node Redis-over-TLS metadata, isolation, overhead, soak, and rollback gate"
+	@echo "  make demo-openssl-redis-up       Apply target/control Redis TLS workloads to the labelled canary node"
+	@echo "  make demo-openssl-redis-test     Verify Redis TLS metadata-only topology and target isolation"
+	@echo "  make demo-openssl-redis-down     Delete only Redis TLS demo resources"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"

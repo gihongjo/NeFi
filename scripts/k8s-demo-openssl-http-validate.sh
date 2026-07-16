@@ -17,6 +17,9 @@ SERVER_IMAGE="${SERVER_IMAGE:-}"
 CAPTURE_SIDE="${NEFI_OPENSSL_HTTP_CAPTURE_SIDE:-server}"
 EXPECT_GRPC="${NEFI_OPENSSL_HTTP_EXPECT_GRPC:-0}"
 OVERHEAD_PROTOCOL="${NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL:-openssl-http}"
+DEMO_UP_TARGET="${NEFI_OPENSSL_DEMO_UP_TARGET:-demo-openssl-http-up}"
+DEMO_DOWN_TARGET="${NEFI_OPENSSL_DEMO_DOWN_TARGET:-demo-openssl-http-down}"
+SMOKE_SCRIPT="${NEFI_OPENSSL_SMOKE_SCRIPT:-scripts/k8s-openssl-http-smoke.sh}"
 RUN_SOAK="${RUN_SOAK:-1}"
 OVERHEAD_DURATION_SECONDS="${NEFI_OPENSSL_HTTP_OVERHEAD_DURATION_SECONDS:-30}"
 SOAK_DURATION_SECONDS="${NEFI_OPENSSL_HTTP_SOAK_DURATION_SECONDS:-60}"
@@ -79,6 +82,14 @@ positive_integer NEFI_OPENSSL_HTTP_SOAK_DURATION_SECONDS "$SOAK_DURATION_SECONDS
   echo "[openssl-http] NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL must be a safe label matching [A-Za-z0-9_.-]+, got: ${OVERHEAD_PROTOCOL}" >&2
   exit 2
 }
+[[ "$DEMO_UP_TARGET" =~ ^[A-Za-z0-9_.-]+$ && "$DEMO_DOWN_TARGET" =~ ^[A-Za-z0-9_.-]+$ ]] || {
+  echo "[openssl-http] OpenSSL demo make targets must match [A-Za-z0-9_.-]+" >&2
+  exit 2
+}
+[[ "$SMOKE_SCRIPT" == scripts/* && -x "$SMOKE_SCRIPT" ]] || {
+  echo "[openssl-http] NEFI_OPENSSL_SMOKE_SCRIPT must be an executable scripts/ path: ${SMOKE_SCRIPT}" >&2
+  exit 2
+}
 
 run_soak=0
 if bool_enabled RUN_SOAK "$RUN_SOAK"; then
@@ -106,6 +117,17 @@ canary_node=""
 run_make() {
   echo "[openssl-http] make $*"
   "$MAKE_BIN" "$@" KUBECTL="$KUBECTL" KUBE_NAMESPACE="$NEFI_NAMESPACE" DEMO_NAMESPACE="$DEMO_NAMESPACE"
+}
+
+run_smoke() {
+  NEFI_OPENSSL_CANARY_NODE="$canary_node" \
+  NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" \
+  NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE" \
+  NEFI_OPENSSL_HTTP_EXPECT_GRPC="$expect_grpc" \
+  NEFI_OPENSSL_HTTP_OUTPUT=summary \
+  NEFI_OPENSSL_REDIS_OUTPUT=summary \
+  KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" DEMO_NAMESPACE="$DEMO_NAMESPACE" \
+    "$SMOKE_SCRIPT"
 }
 
 render_patch() {
@@ -262,7 +284,7 @@ PY
 
 delete_workloads() {
   (( workloads_applied )) || return 0
-  run_make demo-openssl-http-down || return $?
+  run_make "$DEMO_DOWN_TARGET" || return $?
   workloads_applied=0
 }
 
@@ -323,7 +345,7 @@ patch_server
 echo "[openssl-http] restricting the new agent image to the canary node with TLS disabled"
 patch_agent 0
 workloads_applied=1
-run_make demo-openssl-http-up
+run_make "$DEMO_UP_TARGET"
 
 echo "[openssl-http] capturing same-image, same-node TLS-disabled baseline"
 NEFI_OVERHEAD_PROTOCOL=base \
@@ -366,9 +388,7 @@ if (( attached == 0 )); then
   exit 1
 fi
 
-NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE" NEFI_OPENSSL_HTTP_EXPECT_GRPC="$expect_grpc" NEFI_OPENSSL_HTTP_OUTPUT=summary \
-  KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" DEMO_NAMESPACE="$DEMO_NAMESPACE" \
-  scripts/k8s-openssl-http-smoke.sh
+run_smoke
 
 echo "[openssl-http] capturing TLS-enabled candidate overhead"
 NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL" \
@@ -403,9 +423,7 @@ if (( run_soak )); then
   NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB="$MAX_SERVER_MEMORY" \
   KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" \
     scripts/k8s-overhead-check.sh | tee "$soak_log"
-  NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE" NEFI_OPENSSL_HTTP_EXPECT_GRPC="$expect_grpc" NEFI_OPENSSL_HTTP_OUTPUT=summary \
-    KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" DEMO_NAMESPACE="$DEMO_NAMESPACE" \
-    scripts/k8s-openssl-http-smoke.sh
+  run_smoke
 else
   echo "[openssl-http] skipping short soak because RUN_SOAK=${RUN_SOAK}"
 fi

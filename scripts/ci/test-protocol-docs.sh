@@ -258,6 +258,7 @@ for doc in ("roadmap", "user_guide", "configuration"):
     require(doc, "demo-openssl-h2-grpc-validate", "OpenSSL HTTP/2 gRPC gated canary command")
     require(doc, "demo-openssl-custom-bio-validate", "OpenSSL custom BIO gated canary command")
     require(doc, "demo-openssl-h2-grpc-custom-bio-validate", "OpenSSL custom BIO HTTP/2 gRPC gated canary command")
+    require(doc, "demo-openssl-redis-validate", "OpenSSL Redis gated canary command")
     require(doc, "SERVER_IMAGE", "matching OpenSSL server image requirement")
 require("roadmap", "openssl-20260716-d3b6dc6", "historical SSL_set_fd live canary evidence")
 require("roadmap", "openssl-bio-20260716-f3bef7d", "current custom BIO live canary evidence")
