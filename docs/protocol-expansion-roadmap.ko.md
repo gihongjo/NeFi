@@ -142,6 +142,8 @@ HTTP/gRPC 전용 필드와 별개로 non-HTTP protocol을 담을 공통 metadata
 
 `TraceEvent.Payload`는 legacy wire compatibility를 위해 남아 있지만 agent sender는 설정하지 않고 collector는 수신 즉시 폐기한다. parser 회귀는 agent-side parser fixture와 packet/frame test로 수행하며 raw payload 전송 우회 경로를 만들지 않는다.
 
+2026-07-16 `d4e9b55`에서 sender의 payload option/CLI와 collector의 HTTP/HPACK/gRPC payload fallback/cache를 제거했다. 같은 commit으로 만든 `ghcr.io/gihongjo/nefi-agent:metadata-20260716-d4e9b55`, `ghcr.io/gihongjo/nefi-server:metadata-20260716-d4e9b55`를 정확히 한 canary node에 배포한 결과 HTTP, gRPC, DNS, Redis, TCP/service-backend topology smoke와 protocol latency detail이 통과했고 REST/WebSocket의 payload 미노출도 유지됐다. 30초 overhead는 `events_read=77.53/s`, `events_sent=75.53/s`, 60초 soak 구간은 `events_read=76.43/s`, `events_sent=74.75/s`였으며 두 구간 모두 agent event/telemetry/connection-hint drop, main/gRPC/SSL ringbuf reserve failure, server hub/store drop이 0이었다. 60초 resource sample 최대값은 agent `42m/88Mi`, server `13m/22Mi`였고 34개 container의 restart 증가가 없었다. 검증 종료 후 기존 2-node agent와 server image/spec으로 복구하고 기본 smoke를 다시 통과했다. 이 측정은 단일 노드의 짧은 회귀 gate이며 제거 전후의 통제된 성능 비교나 운영 overhead 상한으로 일반화하지 않는다.
+
 ### Parser와 correlation
 
 protocol parser는 payload 전체 보관이 아니라 request/response metadata를 만드는 데 집중한다.

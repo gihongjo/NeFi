@@ -145,7 +145,7 @@
 | 목표 동작 | agent가 HTTP/gRPC metadata를 생성해 server에는 method/path/status/latency 계산에 필요한 구조화 필드만 보낸다. raw payload 전송 경로는 존재하지 않는다. |
 | 작업 방향 | HTTP/1.x parser, HTTP/2/gRPC correlation, Go gRPC header 처리를 agent 책임으로 통합했다. sender의 payload 옵션과 collector의 HTTP/HPACK/gRPC payload fallback 및 관련 cache를 제거하고, legacy proto field는 wire compatibility만 위해 유지한다. |
 | 완료 기준 | payload 전송 CLI 없이 demo HTTP/gRPC semantic edge와 latency detail이 유지된다. sender는 legacy `Payload`를 설정하지 않고 collector는 구버전 sender의 값을 즉시 폐기하며, REST/WebSocket event에 payload가 노출되지 않는다. |
-| 검증 방법 | `scripts/ci/test-go.sh`, `go test ./internal/server/collector`, `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`, `/api/v1/events`와 `/ws` payload 미노출 확인. |
+| 검증 방법 | `scripts/ci/test-go.sh`, `go test ./internal/server/collector`, `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`, `/api/v1/events`와 `/ws` payload 미노출 확인. 2026-07-16 `d4e9b55` one-node canary에서 base smoke, 30초 overhead, 60초 short soak, payload 미노출, drop/reserve failure 0, rollback 후 smoke를 확인했다. |
 
 ### IR-002: ownerReference 기반 workload 식별
 
