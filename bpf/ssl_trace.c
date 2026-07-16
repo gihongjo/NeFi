@@ -40,6 +40,15 @@ struct user_pt_regs {
 };
 #endif
 
+struct trace_event_raw_sys_enter {
+	unsigned short common_type;
+	unsigned char  common_flags;
+	unsigned char  common_preempt_count;
+	int            common_pid;
+	long           id;
+	unsigned long  args[6];
+};
+
 #define MAX_MSG_SIZE 4096
 
 // Protocol / message-type constants — must match nefi_trace.c and model/events.go
@@ -85,8 +94,16 @@ _Static_assert(__builtin_offsetof(struct data_event_t, msg) == 47, "data_event_t
 
 struct ssl_buf_args_t {
 	u64 buf; // userspace buffer pointer saved at uprobe entry
+	u64 ssl;
 	u32 fd;
 	u32 _pad;
+};
+
+struct ssl_syscall_fd_t {
+	u32 fd;
+	u8 seen;
+	u8 mismatched;
+	u16 _pad;
 };
 
 struct ssl_conn_key_t {
@@ -156,6 +173,17 @@ struct {
 	__type(value, struct ssl_set_fd_args_t);
 } active_ssl_set_fd_args SEC(".maps");
 
+// OpenSSL custom BIOs do not expose a socket through SSL_set_fd. While an
+// allowed SSL_read/SSL_write call is active, socket-only syscalls on the same
+// thread can provide the fd. More than one distinct fd is ambiguous and is
+// deliberately rejected.
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 8192);
+	__type(key, u64);
+	__type(value, struct ssl_syscall_fd_t);
+} active_ssl_syscall_fds SEC(".maps");
+
 // Go TLS: slice data pointer saved between Read entry and ret uprobe.
 // Write does not need a map — the full buffer is available at entry.
 struct {
@@ -218,6 +246,55 @@ static __always_inline u32 ssl_fd(u32 pid, u64 ssl)
 	};
 	u32 *fd = bpf_map_lookup_elem(&ssl_conn_fds, &key);
 	return fd ? *fd : 0;
+}
+
+static __always_inline void cache_ssl_fd(u32 pid, u64 ssl, u32 fd)
+{
+	if (!ssl || fd <= 2)
+		return;
+	struct ssl_conn_key_t key = {
+		.pid = pid,
+		.ssl = ssl,
+	};
+	bpf_map_update_elem(&ssl_conn_fds, &key, &fd, BPF_ANY);
+}
+
+static __always_inline void start_ssl_syscall_fd_discovery(u64 id, u32 fd)
+{
+	if (fd > 2)
+		return;
+	struct ssl_syscall_fd_t state = {};
+	bpf_map_update_elem(&active_ssl_syscall_fds, &id, &state, BPF_ANY);
+}
+
+static __always_inline u32 finish_ssl_syscall_fd_discovery(
+	u64 id, u32 pid, u64 ssl, u32 current_fd)
+{
+	u32 fd = current_fd;
+	if (fd <= 2) {
+		struct ssl_syscall_fd_t *state = bpf_map_lookup_elem(&active_ssl_syscall_fds, &id);
+		if (state && state->seen && !state->mismatched && state->fd > 2) {
+			fd = state->fd;
+			cache_ssl_fd(pid, ssl, fd);
+		}
+	}
+	bpf_map_delete_elem(&active_ssl_syscall_fds, &id);
+	return fd;
+}
+
+static __always_inline void record_ssl_syscall_fd(u64 id, int fd)
+{
+	if (fd <= 2)
+		return;
+	struct ssl_syscall_fd_t *state = bpf_map_lookup_elem(&active_ssl_syscall_fds, &id);
+	if (!state)
+		return;
+	if (!state->seen) {
+		state->fd = (u32)fd;
+		state->seen = 1;
+	} else if (state->fd != (u32)fd) {
+		state->mismatched = 1;
+	}
 }
 
 static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction, u32 fd)
@@ -284,14 +361,39 @@ int uretprobe_ssl_set_fd(struct pt_regs *ctx)
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
 	struct ssl_set_fd_args_t *args = bpf_map_lookup_elem(&active_ssl_set_fd_args, &id);
-	if (args && PT_REGS_RC(ctx) == 1 && is_allowed_pid(pid)) {
-		struct ssl_conn_key_t key = {
-			.pid = pid,
-			.ssl = args->ssl,
-		};
-		bpf_map_update_elem(&ssl_conn_fds, &key, &args->fd, BPF_ANY);
-	}
+	if (args && PT_REGS_RC(ctx) == 1 && is_allowed_pid(pid))
+		cache_ssl_fd(pid, args->ssl, args->fd);
 	bpf_map_delete_elem(&active_ssl_set_fd_args, &id);
+	return 0;
+}
+
+static __always_inline void invalidate_ssl_fd(u32 pid, u64 ssl)
+{
+	struct ssl_conn_key_t key = {
+		.pid = pid,
+		.ssl = ssl,
+	};
+	bpf_map_delete_elem(&ssl_conn_fds, &key);
+}
+
+// SSL_set0_rbio/SSL_set0_wbio can replace a custom BIO while reusing SSL*.
+// Invalidate a previously learned fd and discover the new socket on the next
+// SSL_read/SSL_write call.
+SEC("uprobe/SSL_set0_rbio")
+int uprobe_ssl_set0_rbio(struct pt_regs *ctx)
+{
+	u64 id = bpf_get_current_pid_tgid();
+	if (is_allowed_pid(id >> 32))
+		invalidate_ssl_fd(id >> 32, PT_REGS_PARM1(ctx));
+	return 0;
+}
+
+SEC("uprobe/SSL_set0_wbio")
+int uprobe_ssl_set0_wbio(struct pt_regs *ctx)
+{
+	u64 id = bpf_get_current_pid_tgid();
+	if (is_allowed_pid(id >> 32))
+		invalidate_ssl_fd(id >> 32, PT_REGS_PARM1(ctx));
 	return 0;
 }
 
@@ -304,6 +406,7 @@ int uprobe_ssl_free(struct pt_regs *ctx)
 		.ssl = PT_REGS_PARM1(ctx),
 	};
 	bpf_map_delete_elem(&ssl_conn_fds, &key);
+	bpf_map_delete_elem(&active_ssl_syscall_fds, &id);
 	return 0;
 }
 
@@ -324,7 +427,9 @@ int uprobe_ssl_write_entry(struct pt_regs *ctx)
 
 	struct ssl_buf_args_t a = {};
 	a.buf = PT_REGS_PARM2(ctx);
-	a.fd = ssl_fd(pid, PT_REGS_PARM1(ctx));
+	a.ssl = PT_REGS_PARM1(ctx);
+	a.fd = ssl_fd(pid, a.ssl);
+	start_ssl_syscall_fd_discovery(id, a.fd);
 	bpf_map_update_elem(&active_ssl_write_args, &id, &a, BPF_ANY);
 	return 0;
 }
@@ -335,8 +440,13 @@ int uretprobe_ssl_write(struct pt_regs *ctx)
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_ssl_write_args, &id);
-	if (a && is_allowed_pid(pid))
-		emit_ssl_event(a->buf, PT_REGS_RC(ctx), 0, a->fd);
+	if (a && is_allowed_pid(pid)) {
+		u32 fd = finish_ssl_syscall_fd_discovery(id, pid, a->ssl, a->fd);
+		if (fd > 2)
+			emit_ssl_event(a->buf, PT_REGS_RC(ctx), 0, fd);
+	} else {
+		bpf_map_delete_elem(&active_ssl_syscall_fds, &id);
+	}
 	bpf_map_delete_elem(&active_ssl_write_args, &id);
 	return 0;
 }
@@ -357,7 +467,9 @@ int uprobe_ssl_read_entry(struct pt_regs *ctx)
 
 	struct ssl_buf_args_t a = {};
 	a.buf = PT_REGS_PARM2(ctx);
-	a.fd = ssl_fd(pid, PT_REGS_PARM1(ctx));
+	a.ssl = PT_REGS_PARM1(ctx);
+	a.fd = ssl_fd(pid, a.ssl);
+	start_ssl_syscall_fd_discovery(id, a.fd);
 	bpf_map_update_elem(&active_ssl_read_args, &id, &a, BPF_ANY);
 	return 0;
 }
@@ -368,9 +480,46 @@ int uretprobe_ssl_read(struct pt_regs *ctx)
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_ssl_read_args, &id);
-	if (a && is_allowed_pid(pid))
-		emit_ssl_event(a->buf, PT_REGS_RC(ctx), 1, a->fd);
+	if (a && is_allowed_pid(pid)) {
+		u32 fd = finish_ssl_syscall_fd_discovery(id, pid, a->ssl, a->fd);
+		if (fd > 2)
+			emit_ssl_event(a->buf, PT_REGS_RC(ctx), 1, fd);
+	} else {
+		bpf_map_delete_elem(&active_ssl_syscall_fds, &id);
+	}
 	bpf_map_delete_elem(&active_ssl_read_args, &id);
+	return 0;
+}
+
+// Socket-specific syscalls can safely provide fd evidence for custom BIOs.
+// Plain read/write/readv/writev are deliberately excluded because they may
+// refer to regular files during an SSL call and are not socket-identifiable
+// from a portable syscall tracepoint alone.
+SEC("tracepoint/syscalls/sys_enter_sendto")
+int tp_sys_enter_ssl_sendto(struct trace_event_raw_sys_enter *ctx)
+{
+	record_ssl_syscall_fd(bpf_get_current_pid_tgid(), (int)ctx->args[0]);
+	return 0;
+}
+
+SEC("tracepoint/syscalls/sys_enter_sendmsg")
+int tp_sys_enter_ssl_sendmsg(struct trace_event_raw_sys_enter *ctx)
+{
+	record_ssl_syscall_fd(bpf_get_current_pid_tgid(), (int)ctx->args[0]);
+	return 0;
+}
+
+SEC("tracepoint/syscalls/sys_enter_recvfrom")
+int tp_sys_enter_ssl_recvfrom(struct trace_event_raw_sys_enter *ctx)
+{
+	record_ssl_syscall_fd(bpf_get_current_pid_tgid(), (int)ctx->args[0]);
+	return 0;
+}
+
+SEC("tracepoint/syscalls/sys_enter_recvmsg")
+int tp_sys_enter_ssl_recvmsg(struct trace_event_raw_sys_enter *ctx)
+{
+	record_ssl_syscall_fd(bpf_get_current_pid_tgid(), (int)ctx->args[0]);
 	return 0;
 }
 

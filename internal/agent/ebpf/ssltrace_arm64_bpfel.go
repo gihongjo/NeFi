@@ -14,6 +14,7 @@ import (
 
 type sslTraceSslBufArgsT struct {
 	Buf uint64
+	Ssl uint64
 	Fd  uint32
 	Pad uint32
 }
@@ -28,6 +29,13 @@ type sslTraceSslSetFdArgsT struct {
 	Ssl uint64
 	Fd  uint32
 	Pad uint32
+}
+
+type sslTraceSslSyscallFdT struct {
+	Fd         uint32
+	Seen       uint8
+	Mismatched uint8
+	Pad        uint16
 }
 
 // loadSslTrace returns the embedded CollectionSpec for sslTrace.
@@ -72,11 +80,17 @@ type sslTraceSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type sslTraceProgramSpecs struct {
+	TpSysEnterSslRecvfrom *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_recvfrom"`
+	TpSysEnterSslRecvmsg  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_recvmsg"`
+	TpSysEnterSslSendmsg  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_sendmsg"`
+	TpSysEnterSslSendto   *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_sendto"`
 	UprobeGoTlsReadEntry  *ebpf.ProgramSpec `ebpf:"uprobe_go_tls_read_entry"`
 	UprobeGoTlsReadRet    *ebpf.ProgramSpec `ebpf:"uprobe_go_tls_read_ret"`
 	UprobeGoTlsWriteEntry *ebpf.ProgramSpec `ebpf:"uprobe_go_tls_write_entry"`
 	UprobeSslFree         *ebpf.ProgramSpec `ebpf:"uprobe_ssl_free"`
 	UprobeSslReadEntry    *ebpf.ProgramSpec `ebpf:"uprobe_ssl_read_entry"`
+	UprobeSslSet0Rbio     *ebpf.ProgramSpec `ebpf:"uprobe_ssl_set0_rbio"`
+	UprobeSslSet0Wbio     *ebpf.ProgramSpec `ebpf:"uprobe_ssl_set0_wbio"`
 	UprobeSslSetFdEntry   *ebpf.ProgramSpec `ebpf:"uprobe_ssl_set_fd_entry"`
 	UprobeSslWriteEntry   *ebpf.ProgramSpec `ebpf:"uprobe_ssl_write_entry"`
 	UretprobeSslRead      *ebpf.ProgramSpec `ebpf:"uretprobe_ssl_read"`
@@ -91,6 +105,7 @@ type sslTraceMapSpecs struct {
 	ActiveGoTlsReadArgs *ebpf.MapSpec `ebpf:"active_go_tls_read_args"`
 	ActiveSslReadArgs   *ebpf.MapSpec `ebpf:"active_ssl_read_args"`
 	ActiveSslSetFdArgs  *ebpf.MapSpec `ebpf:"active_ssl_set_fd_args"`
+	ActiveSslSyscallFds *ebpf.MapSpec `ebpf:"active_ssl_syscall_fds"`
 	ActiveSslWriteArgs  *ebpf.MapSpec `ebpf:"active_ssl_write_args"`
 	AllowedPids         *ebpf.MapSpec `ebpf:"allowed_pids"`
 	EventStats          *ebpf.MapSpec `ebpf:"event_stats"`
@@ -127,6 +142,7 @@ type sslTraceMaps struct {
 	ActiveGoTlsReadArgs *ebpf.Map `ebpf:"active_go_tls_read_args"`
 	ActiveSslReadArgs   *ebpf.Map `ebpf:"active_ssl_read_args"`
 	ActiveSslSetFdArgs  *ebpf.Map `ebpf:"active_ssl_set_fd_args"`
+	ActiveSslSyscallFds *ebpf.Map `ebpf:"active_ssl_syscall_fds"`
 	ActiveSslWriteArgs  *ebpf.Map `ebpf:"active_ssl_write_args"`
 	AllowedPids         *ebpf.Map `ebpf:"allowed_pids"`
 	EventStats          *ebpf.Map `ebpf:"event_stats"`
@@ -139,6 +155,7 @@ func (m *sslTraceMaps) Close() error {
 		m.ActiveGoTlsReadArgs,
 		m.ActiveSslReadArgs,
 		m.ActiveSslSetFdArgs,
+		m.ActiveSslSyscallFds,
 		m.ActiveSslWriteArgs,
 		m.AllowedPids,
 		m.EventStats,
@@ -157,11 +174,17 @@ type sslTraceVariables struct {
 //
 // It can be passed to loadSslTraceObjects or ebpf.CollectionSpec.LoadAndAssign.
 type sslTracePrograms struct {
+	TpSysEnterSslRecvfrom *ebpf.Program `ebpf:"tp_sys_enter_ssl_recvfrom"`
+	TpSysEnterSslRecvmsg  *ebpf.Program `ebpf:"tp_sys_enter_ssl_recvmsg"`
+	TpSysEnterSslSendmsg  *ebpf.Program `ebpf:"tp_sys_enter_ssl_sendmsg"`
+	TpSysEnterSslSendto   *ebpf.Program `ebpf:"tp_sys_enter_ssl_sendto"`
 	UprobeGoTlsReadEntry  *ebpf.Program `ebpf:"uprobe_go_tls_read_entry"`
 	UprobeGoTlsReadRet    *ebpf.Program `ebpf:"uprobe_go_tls_read_ret"`
 	UprobeGoTlsWriteEntry *ebpf.Program `ebpf:"uprobe_go_tls_write_entry"`
 	UprobeSslFree         *ebpf.Program `ebpf:"uprobe_ssl_free"`
 	UprobeSslReadEntry    *ebpf.Program `ebpf:"uprobe_ssl_read_entry"`
+	UprobeSslSet0Rbio     *ebpf.Program `ebpf:"uprobe_ssl_set0_rbio"`
+	UprobeSslSet0Wbio     *ebpf.Program `ebpf:"uprobe_ssl_set0_wbio"`
 	UprobeSslSetFdEntry   *ebpf.Program `ebpf:"uprobe_ssl_set_fd_entry"`
 	UprobeSslWriteEntry   *ebpf.Program `ebpf:"uprobe_ssl_write_entry"`
 	UretprobeSslRead      *ebpf.Program `ebpf:"uretprobe_ssl_read"`
@@ -171,11 +194,17 @@ type sslTracePrograms struct {
 
 func (p *sslTracePrograms) Close() error {
 	return _SslTraceClose(
+		p.TpSysEnterSslRecvfrom,
+		p.TpSysEnterSslRecvmsg,
+		p.TpSysEnterSslSendmsg,
+		p.TpSysEnterSslSendto,
 		p.UprobeGoTlsReadEntry,
 		p.UprobeGoTlsReadRet,
 		p.UprobeGoTlsWriteEntry,
 		p.UprobeSslFree,
 		p.UprobeSslReadEntry,
+		p.UprobeSslSet0Rbio,
+		p.UprobeSslSet0Wbio,
 		p.UprobeSslSetFdEntry,
 		p.UprobeSslWriteEntry,
 		p.UretprobeSslRead,

@@ -18,7 +18,8 @@
 //     - ssl_trace.c BPF 프로그램을 로드한다.
 //     - loader.go의 ringbuf를 공유(MapReplacements)해서 uprobe 이벤트도
 //       같은 Read() 루프에서 처리된다.
-//     - AttachOpenSSL(path): libssl.so에 SSL_set_fd/SSL_free와 SSL_write/SSL_read uprobe 연결
+//     - AttachOpenSSL(path): libssl.so connection lifecycle, SSL_write/SSL_read uprobe와
+//       custom BIO fd 복원용 socket syscall tracepoint 연결
 //     - AttachGoTLS(path, writeOff, readOff): Go 바이너리에 파일 오프셋 기반 uprobe 연결
 //
 //   ProcScanner
@@ -60,11 +61,13 @@ import (
 // attachments. The shared events ring buffer is passed in from the main Loader
 // so both uprobe and tracepoint events flow through the same reader loop.
 type SSLLoader struct {
-	objs    sslTraceObjects
-	links   []link.Link
-	mu      sync.Mutex
-	openssl *attachTracker
-	goTLS   *attachTracker
+	objs                  sslTraceObjects
+	links                 []link.Link
+	mu                    sync.Mutex
+	openssl               *attachTracker
+	goTLS                 *attachTracker
+	opensslSyscallFDLinks bool
+	allowedPIDs           map[uint32]struct{}
 }
 
 // NewSSLLoader initialises the SSL uprobe BPF programs. Events and counters are
@@ -81,8 +84,9 @@ func NewSSLLoader(sharedEvents, sharedStats *ciliumebpf.Map) (*SSLLoader, error)
 	}
 
 	l := &SSLLoader{
-		openssl: newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
-		goTLS:   newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
+		openssl:     newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
+		goTLS:       newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
+		allowedPIDs: make(map[uint32]struct{}),
 	}
 
 	if err := loadSslTraceObjects(&l.objs, opts); err != nil {
@@ -96,7 +100,63 @@ func NewSSLLoader(sharedEvents, sharedStats *ciliumebpf.Map) (*SSLLoader, error)
 // uses a dedicated map so a shared libssl attachment cannot capture non-opt-in
 // application processes that happen to map the same library inode.
 func (s *SSLLoader) ReplaceAllowedPIDs(pids []uint32) error {
-	return replaceAllowedPIDs(s.objs.AllowedPids, pids)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	desired := make(map[uint32]struct{}, len(pids))
+	for _, pid := range pids {
+		desired[pid] = struct{}{}
+	}
+
+	changed := make(map[uint32]struct{})
+	for pid := range s.allowedPIDs {
+		if _, ok := desired[pid]; ok {
+			continue
+		}
+		if err := s.objs.AllowedPids.Delete(pid); err != nil {
+			return fmt.Errorf("deleting stale TLS allowed pid %d: %w", pid, err)
+		}
+		changed[pid] = struct{}{}
+	}
+	for pid := range desired {
+		if _, ok := s.allowedPIDs[pid]; !ok {
+			changed[pid] = struct{}{}
+		}
+	}
+
+	if err := purgeSSLConnFDs(s.objs.SslConnFds, changed); err != nil {
+		return err
+	}
+
+	value := uint8(1)
+	for pid := range desired {
+		if err := s.objs.AllowedPids.Put(pid, value); err != nil {
+			return fmt.Errorf("allowing TLS pid %d: %w", pid, err)
+		}
+	}
+	s.allowedPIDs = desired
+	return nil
+}
+
+func purgeSSLConnFDs(m *ciliumebpf.Map, pids map[uint32]struct{}) error {
+	if len(pids) == 0 {
+		return nil
+	}
+	iter := m.Iterate()
+	var key sslTraceSslConnKeyT
+	var fd uint32
+	for iter.Next(&key, &fd) {
+		if _, ok := pids[key.Pid]; !ok {
+			continue
+		}
+		if err := m.Delete(key); err != nil {
+			return fmt.Errorf("deleting stale TLS fd cache for pid %d: %w", key.Pid, err)
+		}
+	}
+	if err := iter.Err(); err != nil {
+		return fmt.Errorf("iterating TLS fd cache: %w", err)
+	}
+	return nil
 }
 
 // AttachOpenSSL attaches connection lifecycle and SSL_write/SSL_read probes to
@@ -142,6 +202,20 @@ func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 	}
 	newLinks = append(newLinks, freeEntry)
 
+	setRBIOEntry, err := ex.Uprobe("SSL_set0_rbio", s.objs.UprobeSslSet0Rbio, nil)
+	if err != nil {
+		rollback()
+		return fmt.Errorf("uprobe SSL_set0_rbio: %w", err)
+	}
+	newLinks = append(newLinks, setRBIOEntry)
+
+	setWBIOEntry, err := ex.Uprobe("SSL_set0_wbio", s.objs.UprobeSslSet0Wbio, nil)
+	if err != nil {
+		rollback()
+		return fmt.Errorf("uprobe SSL_set0_wbio: %w", err)
+	}
+	newLinks = append(newLinks, setWBIOEntry)
+
 	wEntry, err := ex.Uprobe("SSL_write", s.objs.UprobeSslWriteEntry, nil)
 	if err != nil {
 		rollback()
@@ -170,7 +244,32 @@ func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 	}
 	newLinks = append(newLinks, rRet)
 
+	attachedSyscallFDLinks := false
+	if !s.opensslSyscallFDLinks {
+		entries := []struct {
+			name string
+			prog *ciliumebpf.Program
+		}{
+			{"sys_enter_sendto", s.objs.TpSysEnterSslSendto},
+			{"sys_enter_sendmsg", s.objs.TpSysEnterSslSendmsg},
+			{"sys_enter_recvfrom", s.objs.TpSysEnterSslRecvfrom},
+			{"sys_enter_recvmsg", s.objs.TpSysEnterSslRecvmsg},
+		}
+		for _, entry := range entries {
+			lnk, err := link.Tracepoint("syscalls", entry.name, entry.prog, nil)
+			if err != nil {
+				rollback()
+				return fmt.Errorf("tracepoint syscalls/%s: %w", entry.name, err)
+			}
+			newLinks = append(newLinks, lnk)
+		}
+		attachedSyscallFDLinks = true
+	}
+
 	s.links = append(s.links, newLinks...)
+	if attachedSyscallFDLinks {
+		s.opensslSyscallFDLinks = true
+	}
 	log.Printf("[SSL] attached OpenSSL uprobe: %s", libsslPath)
 	return nil
 }
