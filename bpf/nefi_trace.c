@@ -29,6 +29,7 @@ typedef short          s16;
 #define PROBE_BUF_SIZE 64
 #define SPLIT_BODY_CAPTURE_SIZE (PROBE_BUF_SIZE - 4)
 #define AF_INET 2
+#define AF_INET6 10
 
 #define EVENT_STAT_MAIN_SUBMITTED       0
 #define EVENT_STAT_MAIN_RESERVE_FAILED  1
@@ -47,6 +48,14 @@ struct sockaddr_in {
 	u16 sin_port;   // network byte order
 	u32 sin_addr;   // network byte order
 	u8  sin_zero[8];
+};
+
+struct sockaddr_in6 {
+	u16 sin6_family;
+	u16 sin6_port;
+	u32 sin6_flowinfo;
+	u8  sin6_addr[16];
+	u32 sin6_scope_id;
 };
 
 // ─── Tracepoint context structs ─────────────────────────────────
@@ -119,15 +128,19 @@ struct data_event_t {
 	u32  remote_ip;   // host byte order (bpf_ntohl applied)
 	u16  remote_port; // host byte order (bpf_ntohs applied)
 	u16  _pad;
+	u8   remote_family; // AF_INET / AF_INET6; 0 if unknown
+	u8   remote_addr[16]; // network byte order; first 4 bytes for AF_INET
 	char msg[MAX_MSG_SIZE];
 } __attribute__((packed));
 
-_Static_assert(sizeof(struct data_event_t) == 4143, "data_event_t size must match Go DataEvent binary layout");
+_Static_assert(sizeof(struct data_event_t) == 4160, "data_event_t size must match Go DataEvent binary layout");
 _Static_assert(__builtin_offsetof(struct data_event_t, timestamp_ns) == 0, "data_event_t.timestamp_ns offset changed");
 _Static_assert(__builtin_offsetof(struct data_event_t, direction) == 20, "data_event_t.direction offset changed");
 _Static_assert(__builtin_offsetof(struct data_event_t, comm) == 23, "data_event_t.comm offset changed");
 _Static_assert(__builtin_offsetof(struct data_event_t, remote_ip) == 39, "data_event_t.remote_ip offset changed");
-_Static_assert(__builtin_offsetof(struct data_event_t, msg) == 47, "data_event_t.msg offset changed");
+_Static_assert(__builtin_offsetof(struct data_event_t, remote_family) == 47, "data_event_t.remote_family offset changed");
+_Static_assert(__builtin_offsetof(struct data_event_t, remote_addr) == 48, "data_event_t.remote_addr offset changed");
+_Static_assert(__builtin_offsetof(struct data_event_t, msg) == 64, "data_event_t.msg offset changed");
 
 struct args_t {
 	u64 buf; // userspace buffer pointer
@@ -141,8 +154,44 @@ struct args_t {
 struct conn_info_t {
 	u32 remote_ip;   // host byte order
 	u16 remote_port; // host byte order
-	u16 _pad;
+	u8  remote_family;
+	u8  remote_addr[16];
+	u8  _pad;
 };
+
+static __always_inline int read_conn_info(u64 addr_ptr, struct conn_info_t *ci)
+{
+	if (!addr_ptr || !ci)
+		return 0;
+
+	u16 family = 0;
+	if (bpf_probe_read_user(&family, sizeof(family), (void *)addr_ptr) < 0)
+		return 0;
+
+	if (family == AF_INET) {
+		struct sockaddr_in sa = {};
+		if (bpf_probe_read_user(&sa, sizeof(sa), (void *)addr_ptr) < 0)
+			return 0;
+		ci->remote_ip = bpf_ntohl(sa.sin_addr);
+		ci->remote_port = bpf_ntohs(sa.sin_port);
+		ci->remote_family = AF_INET;
+		ci->remote_addr[0] = (u8)(ci->remote_ip >> 24);
+		ci->remote_addr[1] = (u8)(ci->remote_ip >> 16);
+		ci->remote_addr[2] = (u8)(ci->remote_ip >> 8);
+		ci->remote_addr[3] = (u8)ci->remote_ip;
+		return 1;
+	}
+	if (family == AF_INET6) {
+		struct sockaddr_in6 sa6 = {};
+		if (bpf_probe_read_user(&sa6, sizeof(sa6), (void *)addr_ptr) < 0)
+			return 0;
+		ci->remote_port = bpf_ntohs(sa6.sin6_port);
+		ci->remote_family = AF_INET6;
+		__builtin_memcpy(ci->remote_addr, sa6.sin6_addr, sizeof(ci->remote_addr));
+		return 1;
+	}
+	return 0;
+}
 
 // Saved sockaddr pointer across accept4/accept enter→exit.
 struct accept_args_t {
@@ -1074,9 +1123,13 @@ static __always_inline int emit_event(struct args_t *a, long bytes, u8 direction
 	if (ci) {
 		event->remote_ip   = ci->remote_ip;
 		event->remote_port = ci->remote_port;
+		event->remote_family = ci->remote_family;
+		__builtin_memcpy(event->remote_addr, ci->remote_addr, sizeof(event->remote_addr));
 	} else {
 		event->remote_ip   = 0;
 		event->remote_port = 0;
+		event->remote_family = 0;
+		__builtin_memset(event->remote_addr, 0, sizeof(event->remote_addr));
 	}
 	event->_pad = 0;
 
@@ -1158,17 +1211,12 @@ int tp_sys_enter_connect(struct trace_event_raw_sys_enter *ctx)
 	u8 val  = 1;
 	bpf_map_update_elem(&socket_fds, &key, &val, BPF_ANY);
 
-	// Extract remote IP/port from sockaddr_in.
+	// Extract a dual-stack remote endpoint.
 	u64 addr_ptr = ctx->args[1];
 	if (addr_ptr) {
-		struct sockaddr_in sa = {};
-		bpf_probe_read_user(&sa, sizeof(sa), (void *)addr_ptr);
-		if (sa.sin_family == AF_INET) {
-			struct conn_info_t ci = {};
-			ci.remote_ip   = bpf_ntohl(sa.sin_addr);
-			ci.remote_port = bpf_ntohs(sa.sin_port);
+		struct conn_info_t ci = {};
+		if (read_conn_info(addr_ptr, &ci))
 			bpf_map_update_elem(&conn_info, &key, &ci, BPF_ANY);
-		}
 	}
 	return 0;
 }
@@ -1212,14 +1260,9 @@ int tp_sys_exit_accept4(struct trace_event_raw_sys_exit *ctx)
 	// Read remote addr written by kernel into the sockaddr output param.
 	struct accept_args_t *aa = bpf_map_lookup_elem(&active_accept_args, &id);
 	if (aa && aa->sockaddr_ptr) {
-		struct sockaddr_in sa = {};
-		bpf_probe_read_user(&sa, sizeof(sa), (void *)aa->sockaddr_ptr);
-		if (sa.sin_family == AF_INET) {
-			struct conn_info_t ci = {};
-			ci.remote_ip   = bpf_ntohl(sa.sin_addr);
-			ci.remote_port = bpf_ntohs(sa.sin_port);
+		struct conn_info_t ci = {};
+		if (read_conn_info(aa->sockaddr_ptr, &ci))
 			bpf_map_update_elem(&conn_info, &key, &ci, BPF_ANY);
-		}
 	}
 	bpf_map_delete_elem(&active_accept_args, &id);
 	return 0;
@@ -1263,14 +1306,9 @@ int tp_sys_exit_accept(struct trace_event_raw_sys_exit *ctx)
 
 	struct accept_args_t *aa = bpf_map_lookup_elem(&active_accept_args, &id);
 	if (aa && aa->sockaddr_ptr) {
-		struct sockaddr_in sa = {};
-		bpf_probe_read_user(&sa, sizeof(sa), (void *)aa->sockaddr_ptr);
-		if (sa.sin_family == AF_INET) {
-			struct conn_info_t ci = {};
-			ci.remote_ip   = bpf_ntohl(sa.sin_addr);
-			ci.remote_port = bpf_ntohs(sa.sin_port);
+		struct conn_info_t ci = {};
+		if (read_conn_info(aa->sockaddr_ptr, &ci))
 			bpf_map_update_elem(&conn_info, &key, &ci, BPF_ANY);
-		}
 	}
 	bpf_map_delete_elem(&active_accept_args, &id);
 	return 0;

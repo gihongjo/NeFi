@@ -14,7 +14,7 @@
 //
 // 흐름:
 //
-//	커널 BPF → ringbuf에 data_event_t(4143 bytes) 저장
+//	커널 BPF → ringbuf에 data_event_t(4160 bytes) 저장
 //	→ loader.go가 binary.LittleEndian으로 읽음
 //	→ DataEvent 구조체로 변환
 //	→ main.go에서 출력
@@ -91,24 +91,27 @@ func (m MsgType) String() string {
 // DataEvent matches the packed BPF struct data_event_t.
 // Field order and sizes must exactly match the C definition.
 //
-// C layout (packed, 4143 bytes total):
+// C layout (packed, 4160 bytes total):
 //
 //	u64 timestamp_ns  u32 pid  u32 fd  u32 msg_size
 //	u8 direction  u8 protocol  u8 msg_type  char comm[16]
-//	u32 remote_ip  u16 remote_port  u16 _pad  char msg[4096]
+//	u32 remote_ip  u16 remote_port  u16 _pad
+//	u8 remote_family  u8 remote_addr[16]  char msg[4096]
 type DataEvent struct {
-	TimestampNs uint64
-	PID         uint32
-	FD          uint32
-	MsgSize     uint32
-	Direction   uint8 // 0 = send, 1 = recv
-	Protocol    Protocol
-	MsgType     MsgType
-	Comm        [16]byte
-	RemoteIP    uint32  // host byte order; 0 if unknown
-	RemotePort  uint16  // host byte order; 0 if unknown
-	Pad_        [2]byte // padding; exported because encoding/binary cannot set unexported fields
-	Msg         [MaxMsgSize]byte
+	TimestampNs  uint64
+	PID          uint32
+	FD           uint32
+	MsgSize      uint32
+	Direction    uint8 // 0 = send, 1 = recv
+	Protocol     Protocol
+	MsgType      MsgType
+	Comm         [16]byte
+	RemoteIP     uint32  // host byte order; 0 if unknown
+	RemotePort   uint16  // host byte order; 0 if unknown
+	Pad_         [2]byte // padding; exported because encoding/binary cannot set unexported fields
+	RemoteFamily uint8
+	RemoteAddr   [16]byte // network byte order; first 4 bytes for IPv4
+	Msg          [MaxMsgSize]byte
 }
 
 // CommString returns the process name with null bytes trimmed.
@@ -143,4 +146,21 @@ func (e *DataEvent) DirectionString() string {
 // so the most-significant byte is the first octet.
 func (e *DataEvent) RemoteIPString() string {
 	return IPv4Address(e.RemoteIP)
+}
+
+// RemoteAddressString returns the canonical dual-stack remote address.
+func (e *DataEvent) RemoteAddressString() string {
+	return AddressFromBytes(e.RemoteFamily, e.RemoteAddr, e.RemoteIP)
+}
+
+// SetRemoteAddress updates both the dual-stack fields and legacy IPv4 field.
+func (e *DataEvent) SetRemoteAddress(address string) bool {
+	family, raw, legacy, canonical := AddressFields(address, e.RemoteIP)
+	if canonical == "" {
+		return false
+	}
+	e.RemoteFamily = family
+	e.RemoteAddr = raw
+	e.RemoteIP = legacy
+	return true
 }

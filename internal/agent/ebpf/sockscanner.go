@@ -4,6 +4,7 @@ package ebpf
 
 import (
 	"bufio"
+	"encoding/hex"
 	"fmt"
 	"math/bits"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gihongjo/nefi/internal/model"
 )
 
 // inodeCacheEntry는 /proc/<pid>/net/tcp 파싱 결과를 캐시한다.
@@ -25,22 +28,33 @@ var (
 	inodeCacheMap = make(map[uint32]inodeCacheEntry)
 )
 
-// FDRemoteIP는 (pid, fd) 쌍에 대한 원격 IP를 반환한다.
+// RemoteEndpoint is a dual-stack endpoint recovered from /proc socket state.
+type RemoteEndpoint struct {
+	RemoteIP     uint32
+	RemotePort   uint16
+	RemoteFamily uint8
+	RemoteAddr   [16]byte
+}
+
+func (e RemoteEndpoint) AddressString() string {
+	return model.AddressFromBytes(e.RemoteFamily, e.RemoteAddr, e.RemoteIP)
+}
+
+// FDRemoteEndpoint는 (pid, fd) 쌍에 대한 원격 endpoint를 반환한다.
 // accept4(fd, NULL, ...) 처럼 sockaddr를 생략한 서버 측 연결에서
-// BPF가 remote_ip를 0으로 남기는 문제를 /proc를 통해 보완한다.
+// BPF가 remote endpoint를 비워 둔 문제를 /proc를 통해 보완한다.
 // /proc/<pid>/net/tcp 및 tcp6 파싱 결과는 pid별로 2초 캐시한다.
-// 연결 정보를 찾지 못하면 0을 반환한다.
-func FDRemoteIP(pid, fd uint32) uint32 {
+func FDRemoteEndpoint(pid, fd uint32) (RemoteEndpoint, bool) {
 	// fd → socket inode
 	fdPath := fmt.Sprintf("/proc/%d/fd/%d", pid, fd)
 	target, err := os.Readlink(fdPath)
 	if err != nil || !strings.HasPrefix(target, "socket:[") {
-		return 0
+		return RemoteEndpoint{}, false
 	}
 	inodeStr := target[len("socket:[") : len(target)-1]
 	inode, err := strconv.ParseUint(inodeStr, 10, 64)
 	if err != nil {
-		return 0
+		return RemoteEndpoint{}, false
 	}
 
 	// pid별 inode→connInfo 맵을 2초 캐시
@@ -56,27 +70,53 @@ func FDRemoteIP(pid, fd uint32) uint32 {
 	m := entry.m
 	inodeCacheMu.Unlock()
 
-	if ci, ok := m[inode]; ok && ci.RemoteIP != 0 {
-		return ci.RemoteIP
+	if ci, ok := m[inode]; ok && ci.AddressString() != "" {
+		return RemoteEndpoint{
+			RemoteIP:     ci.RemoteIP,
+			RemotePort:   ci.RemotePort,
+			RemoteFamily: ci.RemoteFamily,
+			RemoteAddr:   ci.RemoteAddr,
+		}, true
 	}
-	return 0
+	return RemoteEndpoint{}, false
+}
+
+// FDRemoteIP keeps the legacy IPv4 lookup API for compatibility.
+func FDRemoteIP(pid, fd uint32) uint32 {
+	endpoint, ok := FDRemoteEndpoint(pid, fd)
+	if !ok {
+		return 0
+	}
+	return endpoint.RemoteIP
 }
 
 // connInfoT는 BPF conn_info 맵의 값 타입 (struct conn_info_t 미러).
 // remote_ip / remote_port 모두 host byte order (bpf_ntohl/ntohs 적용 완료).
 type connInfoT struct {
-	RemoteIP   uint32
-	RemotePort uint16
-	Pad        uint16
+	RemoteIP     uint32
+	RemotePort   uint16
+	RemoteFamily uint8
+	RemoteAddr   [16]byte
+	Pad          uint8
+}
+
+func (c connInfoT) AddressString() string {
+	return model.AddressFromBytes(c.RemoteFamily, c.RemoteAddr, c.RemoteIP)
 }
 
 // ConnSnapshot is a userspace view of an established TCP socket.
 type ConnSnapshot struct {
-	PID        uint32
-	FD         uint32
-	LocalPort  uint16
-	RemoteIP   uint32
-	RemotePort uint16
+	PID          uint32
+	FD           uint32
+	LocalPort    uint16
+	RemoteIP     uint32
+	RemotePort   uint16
+	RemoteFamily uint8
+	RemoteAddr   [16]byte
+}
+
+func (c ConnSnapshot) RemoteAddressString() string {
+	return model.AddressFromBytes(c.RemoteFamily, c.RemoteAddr, c.RemoteIP)
 }
 
 // SeedExistingSockets는 에이전트 시작 시 /proc/<pid>/fd/ 를 전수 스캔해
@@ -174,10 +214,12 @@ func (l *Loader) SeedExistingSockets(filter PIDFilter) int {
 			}
 
 			// conn_info 맵에 remote endpoint 복원
-			if ci, ok := inodeMap[inode]; ok && ci.RemoteIP != 0 {
+			if ci, ok := inodeMap[inode]; ok && ci.RemoteAddressString() != "" {
 				_ = l.objs.ConnInfo.Put(key, connInfoT{
-					RemoteIP:   ci.RemoteIP,
-					RemotePort: ci.RemotePort,
+					RemoteIP:     ci.RemoteIP,
+					RemotePort:   ci.RemotePort,
+					RemoteFamily: ci.RemoteFamily,
+					RemoteAddr:   ci.RemoteAddr,
 				}) // best-effort
 			}
 		}
@@ -239,24 +281,32 @@ func ScanEstablishedSocketsForPID(pid uint32) []ConnSnapshot {
 			inodeMapBuilt = true
 		}
 		ci, ok := inodeMap[inode]
-		if !ok || ci.RemoteIP == 0 || ci.RemotePort == 0 {
+		if !ok || ci.RemoteAddressString() == "" || ci.RemotePort == 0 {
 			continue
 		}
 		out = append(out, ConnSnapshot{
-			PID:        pid,
-			FD:         fd,
-			LocalPort:  ci.LocalPort,
-			RemoteIP:   ci.RemoteIP,
-			RemotePort: ci.RemotePort,
+			PID:          pid,
+			FD:           fd,
+			LocalPort:    ci.LocalPort,
+			RemoteIP:     ci.RemoteIP,
+			RemotePort:   ci.RemotePort,
+			RemoteFamily: ci.RemoteFamily,
+			RemoteAddr:   ci.RemoteAddr,
 		})
 	}
 	return out
 }
 
 type tcpConnInfo struct {
-	LocalPort  uint16
-	RemoteIP   uint32
-	RemotePort uint16
+	LocalPort    uint16
+	RemoteIP     uint32
+	RemotePort   uint16
+	RemoteFamily uint8
+	RemoteAddr   [16]byte
+}
+
+func (c tcpConnInfo) RemoteAddressString() string {
+	return model.AddressFromBytes(c.RemoteFamily, c.RemoteAddr, c.RemoteIP)
 }
 
 // buildInodeMap은 /proc/<pid>/net/tcp{,6} 를 파싱해 inode → connInfoT 매핑을 반환한다.
@@ -270,8 +320,10 @@ func buildInodeMap(pid uint32) map[uint64]connInfoT {
 	m := make(map[uint64]connInfoT, len(full))
 	for inode, ci := range full {
 		m[inode] = connInfoT{
-			RemoteIP:   ci.RemoteIP,
-			RemotePort: ci.RemotePort,
+			RemoteIP:     ci.RemoteIP,
+			RemotePort:   ci.RemotePort,
+			RemoteFamily: ci.RemoteFamily,
+			RemoteAddr:   ci.RemoteAddr,
 		}
 	}
 	return m
@@ -328,13 +380,13 @@ func parseTCPConnFields(fields []string, isTCP6 bool) (uint64, tcpConnInfo, bool
 		return 0, tcpConnInfo{}, false
 	}
 
-	// rem_address = "XXXXXXXX:PPPP" or IPv4-mapped tcp6 "....FFFF0000XXXXXXXX:PPPP".
+	// rem_address = "XXXXXXXX:PPPP" or a 32-byte-hex tcp6 address.
 	remParts := strings.SplitN(fields[2], ":", 2)
 	if len(remParts) != 2 {
 		return 0, tcpConnInfo{}, false
 	}
 
-	ipHost, ok := parseProcNetIP(remParts[0], isTCP6)
+	family, remoteAddr, ipHost, ok := parseProcNetAddress(remParts[0], isTCP6)
 	if !ok {
 		return 0, tcpConnInfo{}, false
 	}
@@ -348,33 +400,47 @@ func parseTCPConnFields(fields []string, isTCP6 bool) (uint64, tcpConnInfo, bool
 		return 0, tcpConnInfo{}, false
 	}
 
-	if ipHost == 0 || portVal == 0 {
+	if model.AddressFromBytes(family, remoteAddr, ipHost) == "" || portVal == 0 {
 		return 0, tcpConnInfo{}, false
 	}
 
 	return inodeVal, tcpConnInfo{
-		LocalPort:  uint16(localPortVal),
-		RemoteIP:   ipHost,
-		RemotePort: uint16(portVal),
+		LocalPort:    uint16(localPortVal),
+		RemoteIP:     ipHost,
+		RemotePort:   uint16(portVal),
+		RemoteFamily: family,
+		RemoteAddr:   remoteAddr,
 	}, true
 }
 
-func parseProcNetIP(hexAddr string, isTCP6 bool) (uint32, bool) {
+func parseProcNetAddress(hexAddr string, isTCP6 bool) (family uint8, raw [16]byte, legacyIPv4 uint32, ok bool) {
 	if !isTCP6 {
 		ipVal, err := strconv.ParseUint(hexAddr, 16, 32)
 		if err != nil {
-			return 0, false
+			return 0, raw, 0, false
 		}
-		return bits.ReverseBytes32(uint32(ipVal)), true
+		legacyIPv4 = bits.ReverseBytes32(uint32(ipVal))
+		family, raw, legacyIPv4, canonical := model.AddressFields("", legacyIPv4)
+		return family, raw, legacyIPv4, canonical != ""
 	}
 
-	const v4MappedPrefix = "0000000000000000FFFF0000"
-	if len(hexAddr) != 32 || !strings.HasPrefix(strings.ToUpper(hexAddr), v4MappedPrefix) {
-		return 0, false
+	decoded, err := hex.DecodeString(hexAddr)
+	if err != nil || len(decoded) != 16 {
+		return 0, raw, 0, false
 	}
-	ipVal, err := strconv.ParseUint(hexAddr[len(v4MappedPrefix):], 16, 32)
-	if err != nil {
-		return 0, false
+	// /proc/net/tcp6 prints four host-endian 32-bit words. Restore network
+	// byte order within each word before constructing the IPv6 address.
+	for word := 0; word < 4; word++ {
+		base := word * 4
+		raw[base] = decoded[base+3]
+		raw[base+1] = decoded[base+2]
+		raw[base+2] = decoded[base+1]
+		raw[base+3] = decoded[base]
 	}
-	return bits.ReverseBytes32(uint32(ipVal)), true
+	canonical := model.AddressFromBytes(model.AddressFamilyIPv6, raw, 0)
+	if canonical == "" {
+		return 0, [16]byte{}, 0, false
+	}
+	family, raw, legacyIPv4, canonical = model.AddressFields(canonical, 0)
+	return family, raw, legacyIPv4, canonical != ""
 }

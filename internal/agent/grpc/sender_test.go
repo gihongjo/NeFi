@@ -118,6 +118,19 @@ func TestSenderNeverForwardsTLSPlaintext(t *testing.T) {
 	}
 }
 
+func TestSenderCarriesIPv6WithoutLegacyIPv4(t *testing.T) {
+	ev := &model.DataEvent{Protocol: model.ProtoHTTP, RemotePort: 8443}
+	if !ev.SetRemoteAddress("2001:0db8::17") {
+		t.Fatalf("failed to set IPv6 address")
+	}
+	s := &Sender{ch: make(chan *nefiv1.TraceEvent, 1), metrics: &agentmetrics.Counters{}}
+	s.Send(ev, "default", "client", "", "", model.EndpointKindExternalIP)
+	got := <-s.ch
+	if got.RemoteIp != 0 || got.RemoteAddr != "2001:db8::17" || got.RemotePort != 8443 {
+		t.Fatalf("IPv6 proto endpoint = ip:%#x addr:%q port:%d", got.RemoteIp, got.RemoteAddr, got.RemotePort)
+	}
+}
+
 func TestSenderCompatibilityPayloadStillRequiresNonTLSProtocol(t *testing.T) {
 	counters := &agentmetrics.Counters{}
 	rawPayload := []byte("GET /debug HTTP/1.1\r\n\r\n")

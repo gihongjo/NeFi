@@ -23,6 +23,9 @@ func TestParseTCPConnFieldsIPv4(t *testing.T) {
 	if ci.RemoteIP != 0x0afe576b {
 		t.Fatalf("remote ip = %#x, want 0x0afe576b", ci.RemoteIP)
 	}
+	if ci.RemoteFamily != 2 || ci.RemoteAddressString() != "10.254.87.107" {
+		t.Fatalf("remote address = family:%d addr:%q", ci.RemoteFamily, ci.RemoteAddressString())
+	}
 }
 
 func TestParseTCPConnFieldsIPv4MappedTCP6(t *testing.T) {
@@ -41,12 +44,22 @@ func TestParseTCPConnFieldsIPv4MappedTCP6(t *testing.T) {
 	if ci.RemoteIP != 0x0a64c114 {
 		t.Fatalf("remote ip = %#x, want 0x0a64c114", ci.RemoteIP)
 	}
+	if ci.RemoteFamily != 2 || ci.RemoteAddressString() != "10.100.193.20" {
+		t.Fatalf("mapped remote address = family:%d addr:%q", ci.RemoteFamily, ci.RemoteAddressString())
+	}
 }
 
-func TestParseTCPConnFieldsSkipsNonMappedTCP6(t *testing.T) {
-	fields := strings.Fields("0: 00000000000000000000000000000001:1F90 00000000000000000000000000000001:9F4A 01 00000000:00000000 00:00000000 00000000 0 0 123 1 ffff 0 0 0 0 0")
+func TestParseTCPConnFieldsNativeIPv6(t *testing.T) {
+	fields := strings.Fields("0: 00000000000000000000000001000000:1F90 B80D0120000000000000000017000000:9F4A 01 00000000:00000000 00:00000000 00000000 0 0 123 1 ffff 0 0 0 0 0")
 
-	if _, _, ok := parseTCPConnFields(fields, true); ok {
-		t.Fatalf("plain IPv6 cannot be represented as IPv4 remote_ip and should be skipped")
+	inode, ci, ok := parseTCPConnFields(fields, true)
+	if !ok {
+		t.Fatalf("expected native IPv6 tcp6 line to parse")
+	}
+	if inode != 123 || ci.RemoteIP != 0 || ci.RemoteFamily != 10 {
+		t.Fatalf("native IPv6 fields = inode:%d ipv4:%#x family:%d", inode, ci.RemoteIP, ci.RemoteFamily)
+	}
+	if got := ci.RemoteAddressString(); got != "2001:db8::17" {
+		t.Fatalf("native IPv6 address = %q, want 2001:db8::17", got)
 	}
 }

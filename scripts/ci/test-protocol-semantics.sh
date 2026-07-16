@@ -59,6 +59,68 @@ if missing:
     )
 PY
 
+echo "[ci] dual-stack endpoint ABI guards"
+python3 - <<'PY'
+from pathlib import Path
+
+bpf_sources = (
+    Path("bpf/nefi_trace.c"),
+    Path("bpf/grpc_trace.c"),
+    Path("bpf/ssl_trace.c"),
+)
+common_markers = (
+    "u8   remote_family",
+    "u8   remote_addr[16]",
+    "sizeof(struct data_event_t) == 4160",
+    "__builtin_offsetof(struct data_event_t, remote_family) == 47",
+    "__builtin_offsetof(struct data_event_t, remote_addr) == 48",
+    "__builtin_offsetof(struct data_event_t, msg) == 64",
+)
+missing = []
+for source in bpf_sources:
+    text = source.read_text(encoding="utf-8")
+    for marker in common_markers:
+        if marker not in text:
+            missing.append(f"{source}: {marker!r}")
+
+for source in (Path("bpf/nefi_trace.c"), Path("bpf/ssl_trace.c")):
+    text = source.read_text(encoding="utf-8")
+    for marker in (
+        "#define AF_INET6 10",
+        "static __always_inline int read_conn_info",
+        "ci->remote_family = AF_INET6",
+        "__builtin_memcpy(ci->remote_addr, sa6.sin6_addr",
+    ):
+        if marker not in text:
+            missing.append(f"{source}: {marker!r}")
+
+go_markers = {
+    Path("internal/model/events_layout_test.go"): (
+        "const dataEventBinarySize = 4160",
+        '{"RemoteFamily", reflect.Uint8, 1}',
+        '{"RemoteAddr", reflect.Array, 16}',
+    ),
+    Path("internal/agent/ebpf/ssl_loader_linux_test.go"): (
+        "got != 24",
+    ),
+    Path("internal/agent/ebpf/sockscanner_linux_test.go"): (
+        "TestParseTCPConnFieldsIPv4MappedTCP6",
+        "TestParseTCPConnFieldsNativeIPv6",
+        'ci.RemoteAddressString(); got != "2001:db8::17"',
+    ),
+}
+for source, markers in go_markers.items():
+    text = source.read_text(encoding="utf-8")
+    for marker in markers:
+        if marker not in text:
+            missing.append(f"{source}: {marker!r}")
+
+if missing:
+    raise SystemExit(
+        "dual-stack BPF/Go ABI or parser coverage drifted:\n" + "\n".join(missing)
+    )
+PY
+
 echo "[ci] protocol semantic coverage guards"
 require_text internal/server/aggregator/aggregator_test.go "TestAggregator_EndpointStatsIncludeProtocolInKey"
 require_text internal/server/aggregator/aggregator_test.go "TestAggregator_EdgeMethodKeysIncludeProtocol"

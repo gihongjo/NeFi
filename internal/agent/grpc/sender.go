@@ -116,7 +116,7 @@ func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remot
 		PodName:         podName,
 		NodeName:        s.nodeName,
 		RemoteIp:        ev.RemoteIP,
-		RemoteAddr:      ev.RemoteIPString(),
+		RemoteAddr:      ev.RemoteAddressString(),
 		RemotePort:      uint32(ev.RemotePort),
 		RemoteNs:        remoteNs,
 		RemotePod:       remotePod,
@@ -156,7 +156,7 @@ func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remot
 // SendConnHint sends a payload-free TCP connection hint. These hints let the
 // server show topology edges for long-lived connections even before an
 // application-level request/response record is parsed.
-func (s *Sender) SendConnHint(pid, fd uint32, namespace, podName string, remoteIP uint32, remotePort uint16, remoteNs, remotePod, remoteKind string, connDirection uint32) {
+func (s *Sender) SendConnHint(pid, fd uint32, namespace, podName string, remoteIP uint32, remoteAddr string, remotePort uint16, remoteNs, remotePod, remoteKind string, connDirection uint32) {
 	proto := &nefiv1.TraceEvent{
 		TimestampNs:   uint64(time.Now().UnixNano()),
 		Pid:           pid,
@@ -165,7 +165,7 @@ func (s *Sender) SendConnHint(pid, fd uint32, namespace, podName string, remoteI
 		PodName:       podName,
 		NodeName:      s.nodeName,
 		RemoteIp:      remoteIP,
-		RemoteAddr:    model.IPv4Address(remoteIP),
+		RemoteAddr:    model.CanonicalRemoteAddress(remoteAddr, remoteIP),
 		RemotePort:    uint32(remotePort),
 		RemoteNs:      remoteNs,
 		RemotePod:     remotePod,

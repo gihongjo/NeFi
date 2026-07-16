@@ -5,6 +5,11 @@ import (
 	"strings"
 )
 
+const (
+	AddressFamilyIPv4 uint8 = 2
+	AddressFamilyIPv6 uint8 = 10
+)
+
 // IPv4Address converts the legacy host-order uint32 representation to its
 // canonical dotted-decimal form. Zero remains the unknown-address sentinel.
 func IPv4Address(ip uint32) string {
@@ -20,13 +25,67 @@ func IPv4Address(ip uint32) string {
 }
 
 // CanonicalRemoteAddress prefers a validated dual-stack address and falls
-// back to the legacy IPv4 field. Zones and unspecified addresses are not
-// stable topology identifiers, so they are rejected.
+// back to the legacy IPv4 field. Zones, unspecified addresses, and native
+// IPv6 link-local addresses without a scope ID are not stable topology
+// identifiers, so they are rejected.
 func CanonicalRemoteAddress(remoteAddr string, remoteIP uint32) string {
 	if raw := strings.TrimSpace(remoteAddr); raw != "" {
-		if addr, err := netip.ParseAddr(raw); err == nil && addr.Zone() == "" && !addr.IsUnspecified() {
-			return addr.Unmap().String()
+		if addr, err := netip.ParseAddr(raw); err == nil && addr.Zone() == "" {
+			addr = addr.Unmap()
+			if usableRemoteAddress(addr) {
+				return addr.String()
+			}
 		}
 	}
 	return IPv4Address(remoteIP)
+}
+
+// AddressFromBytes converts the BPF address-family representation to a
+// canonical string and preserves legacy IPv4 fallback behavior.
+func AddressFromBytes(family uint8, raw [16]byte, remoteIP uint32) string {
+	switch family {
+	case AddressFamilyIPv4:
+		addr := netip.AddrFrom4([4]byte{raw[0], raw[1], raw[2], raw[3]})
+		if usableRemoteAddress(addr) {
+			return addr.String()
+		}
+	case AddressFamilyIPv6:
+		addr := netip.AddrFrom16(raw).Unmap()
+		if usableRemoteAddress(addr) {
+			return addr.String()
+		}
+	}
+	return IPv4Address(remoteIP)
+}
+
+func usableRemoteAddress(addr netip.Addr) bool {
+	if !addr.IsValid() || addr.IsUnspecified() {
+		return false
+	}
+	// sockaddr_in6 scope IDs are intentionally not part of the topology schema.
+	// Reject native IPv6 link-local addresses instead of merging endpoints from
+	// different interfaces under the same textual ID.
+	return !addr.Is6() || (!addr.IsLinkLocalUnicast() && !addr.IsLinkLocalMulticast())
+}
+
+// AddressFields converts a validated address into the packed BPF fields. The
+// returned IPv4 integer is zero for native IPv6 addresses.
+func AddressFields(remoteAddr string, remoteIP uint32) (family uint8, raw [16]byte, legacyIPv4 uint32, canonical string) {
+	canonical = CanonicalRemoteAddress(remoteAddr, remoteIP)
+	if canonical == "" {
+		return 0, raw, 0, ""
+	}
+	addr, err := netip.ParseAddr(canonical)
+	if err != nil {
+		return 0, raw, 0, ""
+	}
+	if addr.Is4() {
+		v4 := addr.As4()
+		copy(raw[:4], v4[:])
+		legacyIPv4 = uint32(v4[0])<<24 | uint32(v4[1])<<16 | uint32(v4[2])<<8 | uint32(v4[3])
+		return AddressFamilyIPv4, raw, legacyIPv4, canonical
+	}
+	v6 := addr.As16()
+	copy(raw[:], v6[:])
+	return AddressFamilyIPv6, raw, 0, canonical
 }

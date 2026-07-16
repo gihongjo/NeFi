@@ -81,6 +81,7 @@ type semanticDNSKey struct {
 	fd         uint32
 	id         uint16
 	remoteIP   uint32
+	remoteAddr string
 	remotePort uint16
 }
 
@@ -573,6 +574,7 @@ func (e *semanticEnricher) enrichDNS(ev *model.DataEvent, podName string) agentg
 		fd:         ev.FD,
 		id:         parsed.ID,
 		remoteIP:   ev.RemoteIP,
+		remoteAddr: ev.RemoteAddressString(),
 		remotePort: ev.RemotePort,
 	}
 	if !parsed.IsResponse {

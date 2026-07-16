@@ -125,15 +125,19 @@ struct data_event_t {
 	u32  remote_ip;   // 0 for uprobe events (not available)
 	u16  remote_port; // 0 for uprobe events (not available)
 	u16  _pad;
+	u8   remote_family;
+	u8   remote_addr[16];
 	char msg[MAX_MSG_SIZE]; // "name\0value\0"
 } __attribute__((packed));
 
-_Static_assert(sizeof(struct data_event_t) == 4143, "data_event_t size must match Go DataEvent binary layout");
+_Static_assert(sizeof(struct data_event_t) == 4160, "data_event_t size must match Go DataEvent binary layout");
 _Static_assert(__builtin_offsetof(struct data_event_t, timestamp_ns) == 0, "data_event_t.timestamp_ns offset changed");
 _Static_assert(__builtin_offsetof(struct data_event_t, direction) == 20, "data_event_t.direction offset changed");
 _Static_assert(__builtin_offsetof(struct data_event_t, comm) == 23, "data_event_t.comm offset changed");
 _Static_assert(__builtin_offsetof(struct data_event_t, remote_ip) == 39, "data_event_t.remote_ip offset changed");
-_Static_assert(__builtin_offsetof(struct data_event_t, msg) == 47, "data_event_t.msg offset changed");
+_Static_assert(__builtin_offsetof(struct data_event_t, remote_family) == 47, "data_event_t.remote_family offset changed");
+_Static_assert(__builtin_offsetof(struct data_event_t, remote_addr) == 48, "data_event_t.remote_addr offset changed");
+_Static_assert(__builtin_offsetof(struct data_event_t, msg) == 64, "data_event_t.msg offset changed");
 
 // ─── BPF Maps ─────────────────────────────────────────────────────
 
@@ -219,6 +223,8 @@ static __always_inline int emit_header_event(u32 pid, u32 stream_id,
 	ev->remote_ip    = 0;
 	ev->remote_port  = 0;
 	ev->_pad         = 0;
+	ev->remote_family = 0;
+	__builtin_memset(ev->remote_addr, 0, sizeof(ev->remote_addr));
 
 	// msg = name\0value\0
 	// BPF verifier를 통과하려면 경계 체크가 필요

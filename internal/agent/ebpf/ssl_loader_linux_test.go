@@ -2,7 +2,10 @@
 
 package ebpf
 
-import "testing"
+import (
+	"encoding/binary"
+	"testing"
+)
 
 func TestSSLConnInfoMapMatchesMainTraceObject(t *testing.T) {
 	mainSpec, err := loadNefiTrace()
@@ -25,5 +28,8 @@ func TestSSLConnInfoMapMatchesMainTraceObject(t *testing.T) {
 		mainMap.MaxEntries != sslMap.MaxEntries ||
 		mainMap.Flags != sslMap.Flags {
 		t.Fatalf("conn_info map mismatch: main=%+v ssl=%+v", mainMap, sslMap)
+	}
+	if got := uint32(binary.Size(connInfoT{})); mainMap.ValueSize != got || got != 24 {
+		t.Fatalf("conn_info value size = BPF:%d Go:%d, want 24", mainMap.ValueSize, got)
 	}
 }

@@ -23,9 +23,11 @@ type nefiTraceArgsT struct {
 }
 
 type nefiTraceConnInfoT struct {
-	RemoteIp   uint32
-	RemotePort uint16
-	Pad        uint16
+	RemoteIp     uint32
+	RemotePort   uint16
+	RemoteFamily uint8
+	RemoteAddr   [16]uint8
+	Pad          uint8
 }
 
 type nefiTraceConnStateT struct {
