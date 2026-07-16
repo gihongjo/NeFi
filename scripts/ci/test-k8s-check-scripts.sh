@@ -823,6 +823,12 @@ require_text deploy/demo-cassandra-live-workloads.yaml "CASSANDRA_LIVE_SERVICE_H
 require_text deploy/demo-cassandra-live-workloads.yaml "cassandra live trafficgen query count="
 require_text deploy/demo-cassandra-live-workloads.yaml "self.sock.recv(4096)"
 reject_text deploy/demo-cassandra-live-workloads.yaml "cqlsh"
+require_text deploy/demo-openssl-http-workloads.yaml "docker.io/library/nginx@sha256:"
+require_text deploy/demo-openssl-http-workloads.yaml "docker.io/curlimages/curl@sha256:"
+require_text deploy/demo-openssl-http-workloads.yaml "openssl-http-target"
+require_text deploy/demo-openssl-http-workloads.yaml "openssl-http-control"
+require_text deploy/demo-openssl-http-workloads.yaml "nefi-agent: enabled"
+require_text deploy/demo-openssl-http-workloads.yaml "token=must-not-leak"
 require_text deploy/demo-sql-workloads.yaml "postgres trafficgen query count="
 require_text deploy/demo-sql-workloads.yaml "mysql trafficgen query count="
 require_text deploy/demo-mysql-live-workloads.yaml "mysql live trafficgen query count="
@@ -873,6 +879,10 @@ require_text Makefile "demo-cassandra-live-up:"
 require_text Makefile "cassandra live trafficgen query count="
 require_text Makefile "demo-cassandra-live-overhead:"
 require_text Makefile "demo-cassandra-live-soak:"
+require_text Makefile "demo-openssl-http-validate:"
+require_text Makefile "demo-openssl-http-overhead:"
+require_text Makefile "demo-openssl-http-soak:"
+reject_text Makefile "delete -f deploy/demo-openssl-http-workloads.yaml"
 require_text Makefile "demo-protocol-check:"
 require_text Makefile "demo-protocol-require-enabled:"
 require_text Makefile "demo-protocol-enable:"
@@ -925,6 +935,14 @@ require_text scripts/k8s-demo-protocol-gated-validate.sh "optional protocol topo
 require_text scripts/k8s-demo-protocol-gated-validate.sh "stale_optional_topology_edges"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "unexpected_optional_api_events"
 require_text scripts/k8s-demo-protocol-gated-validate.sh "k8s-latency-schema-check.sh"
+require_text scripts/k8s-demo-openssl-http-validate.sh "restoring original agent image, args, and node selector"
+require_text scripts/k8s-demo-openssl-http-validate.sh "--enable-openssl-uprobe="
+require_text scripts/k8s-demo-openssl-http-validate.sh "--tls-uprobe-targets="
+require_text scripts/k8s-demo-openssl-http-validate.sh "expected exactly one Ready nefi-agent=enabled node"
+require_text scripts/k8s-demo-openssl-http-validate.sh "protocol-overhead-compare.py"
+require_text scripts/k8s-openssl-http-smoke.sh "control_semantic_edge_count"
+require_text scripts/k8s-openssl-http-smoke.sh "bpf_ssl_ringbuf_reserve_failed"
+require_text scripts/k8s-openssl-http-smoke.sh "must-not-leak"
 require_text scripts/k8s-latency-schema-check.sh "p50_ms"
 require_text scripts/k8s-latency-schema-check.sh "latency_schema_check"
 require_text scripts/k8s-latency-schema-check.sh "/api/v1/topology/edge/latency"
@@ -1016,7 +1034,8 @@ gated_labels = shell_case_labels("scripts/k8s-demo-protocol-gated-validate.sh", 
 toggle_labels = shell_case_labels("scripts/k8s-demo-protocol-toggle.sh", 'case "$protocol" in')
 gate_labels = set(gate.PROTOCOLS)
 canonical_gate_labels = {spec.name for spec in gate.PROTOCOLS.values()}
-overhead_labels = set(compare.SUPPORTED_PROTOCOLS) - {"base"}
+overhead_only_labels = set(compare.OVERHEAD_ONLY_PROTOCOLS)
+overhead_labels = set(compare.SUPPORTED_PROTOCOLS) - {"base"} - overhead_only_labels
 overhead_aliases = set(compare.PROTOCOL_ALIASES)
 
 expected_validate_labels = {
@@ -1042,6 +1061,7 @@ checks = [
     (gated_labels, expected_validate_labels, "gated protocol labels"),
     (validate_labels - toggle_labels, expected_toggle_gap, "live-only protocol labels"),
     (canonical_gate_labels, overhead_labels, "canonical gate/overhead labels"),
+    (overhead_only_labels, {"openssl-http"}, "overhead-only protocol labels"),
 ]
 for got, want, label in checks:
     if got != want:
@@ -1060,6 +1080,21 @@ require_invalid_output_mode \
   smoke-output \
   "NEFI_SMOKE_OUTPUT must be full or summary" \
   env NEFI_SMOKE_OUTPUT=bad scripts/k8s-smoke-test.sh
+
+require_invalid_output_mode \
+  openssl-http-smoke-output \
+  "NEFI_OPENSSL_HTTP_OUTPUT must be full or summary" \
+  env NEFI_OPENSSL_HTTP_OUTPUT=bad scripts/k8s-openssl-http-smoke.sh
+
+require_invalid_output_mode \
+  openssl-http-latest-image \
+  "AGENT_IMAGE must use an immutable non-latest tag or digest" \
+  env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:latest scripts/k8s-demo-openssl-http-validate.sh
+
+require_invalid_output_mode \
+  openssl-http-run-soak \
+  "RUN_SOAK must be 0/1 or true/false" \
+  env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:canary RUN_SOAK=bad scripts/k8s-demo-openssl-http-validate.sh
 
 require_invalid_output_mode \
   demo-protocol-action \

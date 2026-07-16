@@ -18,6 +18,7 @@
         demo-mongo-up demo-mongo-test demo-mongo-overhead demo-mongo-soak demo-mongo-down \
         demo-cassandra-up demo-cassandra-test demo-cassandra-overhead demo-cassandra-soak demo-cassandra-down \
         demo-cassandra-live-up demo-cassandra-live-test demo-cassandra-live-overhead demo-cassandra-live-soak demo-cassandra-live-down \
+        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -606,6 +607,34 @@ demo-cassandra-live-down:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment cassandra-live cassandra-live-trafficgen --ignore-not-found
 	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service cassandra-live --ignore-not-found
 
+demo-openssl-http-up:
+	$(KUBECTL) apply -f deploy/demo-openssl-http-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-http-target --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-http-control --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-http-client --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-http-control-client --timeout=180s
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-http-client LOG_PATTERN="openssl target traffic count=" LABEL="OpenSSL target" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-http-control-client LOG_PATTERN="openssl control traffic count=" LABEL="OpenSSL control" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+
+demo-openssl-http-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-openssl-http-smoke.sh
+
+demo-openssl-http-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=openssl-http scripts/k8s-overhead-check.sh
+
+demo-openssl-http-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=openssl-http NEFI_OVERHEAD_DURATION_SECONDS=$${NEFI_OPENSSL_HTTP_SOAK_DURATION_SECONDS:-60} scripts/k8s-overhead-check.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-openssl-http-smoke.sh
+
+demo-openssl-http-down:
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment openssl-http-target openssl-http-control openssl-http-client openssl-http-control-client --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service openssl-http-target openssl-http-control --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete configmap openssl-http-nginx --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete secret openssl-http-tls --ignore-not-found
+
+demo-openssl-http-validate:
+	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) RUN_SOAK=$(RUN_SOAK) scripts/k8s-demo-openssl-http-validate.sh
+
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
 	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
@@ -772,6 +801,12 @@ help:
 	@echo "  make demo-cassandra-live-overhead  Check overhead after live Cassandra CQL traffic"
 	@echo "  make demo-cassandra-live-soak    Run soak with live Cassandra CQL smoke expectations"
 	@echo "  make demo-cassandra-live-down    Delete optional live Cassandra CQL protocol demo workloads"
+	@echo "  make demo-openssl-http-validate AGENT_IMAGE=...  Run one-node OpenSSL HTTP baseline, smoke, overhead, soak, and rollback"
+	@echo "  make demo-openssl-http-up        Apply target/control HTTPS workloads to the labelled canary node"
+	@echo "  make demo-openssl-http-test      Verify TLS PID isolation and HTTP metadata-only topology"
+	@echo "  make demo-openssl-http-overhead  Check TLS canary drop/reserve/resource budget"
+	@echo "  make demo-openssl-http-soak      Run a 60s TLS overhead interval and repeat smoke validation"
+	@echo "  make demo-openssl-http-down      Delete only OpenSSL HTTP demo resources"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"
