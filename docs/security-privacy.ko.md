@@ -61,6 +61,7 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 
 - 기본 manifest는 `--send-payload=true`를 사용하지 않는다.
 - agent 바이너리는 `--send-payload=true`가 지정돼도 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`이 없으면 시작을 거부한다.
+- agent 바이너리는 `--log-payload=true`가 지정돼도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1`이 없으면 시작을 거부한다.
 - agent sender는 `SendPayload=false`일 때 `TraceEvent.Payload`를 전송하지 않는다.
 - agent sender, collector 저장 경로, REST API, WebSocket event serialization은 protocol registry의 semantic attribute allowlist를 적용해 `payload`, `body`, `query`, `document`, `headers` 같은 원문성 key를 노출하지 않는다.
 - protocol registry의 redaction policy는 HTTP/gRPC path-only와 non-HTTP metadata-only 노출 기준을 구분하며, 새 protocol은 redaction policy 없이 semantic protocol로 추가하지 않는다.
@@ -82,7 +83,7 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 - Topology/Latency UI detail은 server allowlist를 통과한 attributes도 protocol별 표시 allowlist로 한 번 더 제한한다.
 - Dashboard protocol filter는 endpoint metric 행만 좁히며 protocol-specific attributes나 raw payload를 새로 표시하지 않는다.
 - topology metadata는 organization 내부 구조를 드러낸다.
-- 로그에 payload를 출력하는 `--log-payload=true`는 운영에서 사용하지 않는다.
+- 로그에 payload를 출력하는 `--log-payload=true`는 운영에서 사용하지 않고, canary/debug에서도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` 없이는 시작할 수 없다.
 - parser 회귀 확인을 위한 `--send-payload=true`는 canary/debug에서만 짧게 사용하고, 반드시 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`을 명시한 뒤 결과 공유 전에 payload 포함 여부를 확인한다.
 
 ## RBAC와 권한 검토

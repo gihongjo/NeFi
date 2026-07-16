@@ -82,6 +82,7 @@ const (
 	defaultConnScanInterval          = 30 * time.Second
 	defaultSenderQueueSize           = 512
 	unsafeSendPayloadEnv             = "NEFI_UNSAFE_ALLOW_SEND_PAYLOAD"
+	unsafeLogPayloadEnv              = "NEFI_UNSAFE_ALLOW_LOG_PAYLOAD"
 )
 
 var (
@@ -142,7 +143,7 @@ func parseConfig() agentConfig {
 	flag.BoolVar(&cfg.enableSocketSeed, "enable-socket-seed", false, "seed existing sockets for allowed application workloads")
 	flag.BoolVar(&cfg.sendPayload, "send-payload", false, "send captured payload to server for temporary parser regression debugging; requires NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1")
 	flag.BoolVar(&cfg.logEvents, "log-events", false, "print captured event summaries to agent stdout")
-	flag.BoolVar(&cfg.logPayload, "log-payload", false, "print captured payload to agent stdout")
+	flag.BoolVar(&cfg.logPayload, "log-payload", false, "print captured payload to agent stdout; requires NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1")
 	flag.DurationVar(&cfg.allowedPIDRefreshInterval, "allowed-pid-refresh-interval", defaultAllowedPIDRefreshInterval, "interval for reconciling the BPF allowed PID/cgroup allowlist")
 	flag.DurationVar(&cfg.grpcUprobeScanInterval, "grpc-uprobe-scan-interval", defaultGRPCUprobeScanInterval, "interval for scanning opt-in processes for Go gRPC uprobes")
 	flag.DurationVar(&cfg.connScanInterval, "conn-scan-interval", defaultConnScanInterval, "interval for scanning established TCP connections and sending topology hints")
@@ -175,6 +176,9 @@ func validateAgentConfig(cfg agentConfig) error {
 	}
 	if cfg.sendPayload && !unsafeBoolEnv(unsafeSendPayloadEnv) {
 		return fmt.Errorf("--send-payload requires %s=1", unsafeSendPayloadEnv)
+	}
+	if cfg.logPayload && !unsafeBoolEnv(unsafeLogPayloadEnv) {
+		return fmt.Errorf("--log-payload requires %s=1", unsafeLogPayloadEnv)
 	}
 	return nil
 }

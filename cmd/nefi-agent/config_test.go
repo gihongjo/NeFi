@@ -89,6 +89,30 @@ func TestValidateAgentConfigAllowsSendPayloadWithUnsafeEnv(t *testing.T) {
 	}
 }
 
+func TestValidateAgentConfigRejectsLogPayloadWithoutUnsafeEnv(t *testing.T) {
+	t.Setenv(unsafeLogPayloadEnv, "")
+
+	cfg := validAgentConfigForTest()
+	cfg.logPayload = true
+	err := validateAgentConfig(cfg)
+	if err == nil {
+		t.Fatal("validateAgentConfig() error = nil, want error")
+	}
+	if !strings.Contains(err.Error(), unsafeLogPayloadEnv) {
+		t.Fatalf("validateAgentConfig() error = %q, want %s requirement", err, unsafeLogPayloadEnv)
+	}
+}
+
+func TestValidateAgentConfigAllowsLogPayloadWithUnsafeEnv(t *testing.T) {
+	t.Setenv(unsafeLogPayloadEnv, "on")
+
+	cfg := validAgentConfigForTest()
+	cfg.logPayload = true
+	if err := validateAgentConfig(cfg); err != nil {
+		t.Fatalf("validateAgentConfig() error = %v, want nil", err)
+	}
+}
+
 func validAgentConfigForTest() agentConfig {
 	return agentConfig{
 		allowedPIDRefreshInterval: defaultAllowedPIDRefreshInterval,
