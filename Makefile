@@ -8,7 +8,7 @@
         deploy-history rollback-server rollback-agent rollback \
         ci-ui-topology ci-ui-audit ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-gate-check ci-protocol-registry-drift ci-protocol-semantics \
         ci ci-test ci-linux-agent ci-linux-compile ci-arm64-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-build \
-        demo demo-dev demo-preview demo-up demo-test demo-overhead demo-soak demo-down demo-wait-log demo-latency-schema-check demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate demo-protocol-validate-gated protocol-gate-check protocol-overhead-compare \
+        demo demo-dev demo-preview demo-up demo-test demo-ipv6-loopback-test demo-overhead demo-soak demo-down demo-wait-log demo-latency-schema-check demo-protocol-check demo-protocol-require-enabled demo-protocol-enable demo-protocol-disable demo-protocol-validate demo-protocol-validate-gated protocol-gate-check protocol-overhead-compare \
         demo-sql-up demo-sql-test demo-sql-overhead demo-sql-soak demo-sql-down \
         demo-mysql-live-up demo-mysql-live-test demo-mysql-live-overhead demo-mysql-live-soak demo-mysql-live-down \
         demo-kafka-up demo-kafka-test demo-kafka-overhead demo-kafka-soak demo-kafka-down \
@@ -347,6 +347,9 @@ demo-up:
 
 demo-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-smoke-test.sh
+
+demo-ipv6-loopback-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-ipv6-loopback-smoke.sh
 
 demo-overhead:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=base scripts/k8s-overhead-check.sh
@@ -764,6 +767,7 @@ help:
 	@echo "Demo workloads (Kubernetes):"
 	@echo "  make demo-up                     Apply demo workloads and wait for rollout"
 	@echo "  make demo-test                   Smoke-test events/topology through the server API"
+	@echo "  make demo-ipv6-loopback-test     Verify native IPv6 remote_addr and loopback HTTP topology on one canary node"
 	@echo "  make demo-overhead               Check agent drop/reserve-failure deltas"
 	@echo "  make demo-soak                   Run topology smoke, overhead, and restart soak checks"
 	@echo "  make demo-down                   Delete demo workloads"

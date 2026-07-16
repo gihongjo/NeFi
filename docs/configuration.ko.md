@@ -172,10 +172,12 @@ TLS off baseline과 target-only TLS candidate의 5초 간격 resource sample 최
 `SSL_set_fd` HTTP/1.x path, 같은 path의 HTTP/2 gRPC, `SSL_set0_rbio`/`SSL_set0_wbio`
 custom BIO HTTP/1.x, custom BIO HTTP/1.x+HTTP/2 gRPC 통합 경로는 각각 전용 gate가 있다.
 custom BIO는 같은 스레드의 socket-specific syscall에서 단일 fd가 확인되거나, fork 상속 또는
-PID 미등록 cgroup 허용 process에서 connected IPv4 socket이 정확히 하나인 범위만 지원한다.
+PID 미등록 cgroup 허용 process에서 connected socket이 정확히 하나인 범위만 지원한다.
 scanner가 직접 등록한 장기 실행 PID에는 이 추론을 적용하지 않고, 두 번째 socket이 보이면 해당
-process의 fallback을 모호 상태로 고정한다. plain `read/write` BIO, 한 process의 여러 fd,
-비동기·다중 스레드 BIO, IPv6 client endpoint, Go TLS, BoringSSL은 아직 지원 대상으로 보지 않는다.
+process의 fallback을 모호 상태로 고정한다. endpoint schema와 main/SSL BPF map은 dual-stack이지만
+OpenSSL custom BIO live evidence는 IPv4 client에 한정한다. plain `read/write` BIO, 한 process의
+여러 fd, 비동기·다중 스레드 BIO, OpenSSL custom BIO IPv6 client, Go TLS, BoringSSL은 아직
+운영 지원 대상으로 보지 않는다.
 
 ## 운영 튜닝 설정
 

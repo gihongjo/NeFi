@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dualstack-ipv6-smoke
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dualstack-ipv6-smoke
+  template:
+    metadata:
+      labels:
+        app: dualstack-ipv6-smoke
+    spec:
+      nodeSelector:
+        nefi-agent: enabled
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: server
+          image: registry.k8s.io/e2e-test-images/agnhost@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85
+          args:
+            - netexec
+            - --http-port=18090
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+        - name: client
+          image: docker.io/curlimages/curl@sha256:d43bdb28bae0be0998f3be83199bfb2b81e0a30b034b6d7586ce7e05de34c3fd
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - |
+              while true; do
+                if curl --noproxy '*' -g -fsS --max-time 2 \
+                  'http://[::1]:18090/echo?msg=nefi-ipv6' >/dev/null; then
+                  echo ipv6-http-ok
+                fi
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi

@@ -20,6 +20,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 | ID | Source -> Target | Kind | Observed by | Protocols | Semantic metric | TCP hint | 주요 검증 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `TM-HTTP-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `http` | 있음 | 없음 | HTTP total/success/error/method_count/latency |
+| `TM-HTTP-IPV6-LOOPBACK` | workload -> loopback | `traffic_metric` | `metrics` | `http` | 있음 | 선택 | native IPv6 `remote_addr=::1`, legacy `remote_ip=0`, HTTP status/latency와 loopback endpoint type |
 | `TM-HTTP-OPENSSL` | workload -> workload/service/external_ip | `traffic_metric` | `metrics` | `http` | 있음 | 선택 | OpenSSL `SSL_set_fd`, socket-specific custom BIO syscall 또는 제한된 단일-socket fallback으로 fd/remote를 복원한 HTTP/1.x response만 method/path/status/latency로 집계. TLS badge나 plaintext payload는 노출하지 않으며 기본 off canary |
 | `TM-GRPC-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `grpc` | 있음 | 없음 | gRPC status/path/latency, pending status 제외 |
 | `TM-GRPC-OPENSSL` | workload -> workload/service/external_ip | `traffic_metric` | `metrics` | `grpc` | 있음 | 선택 | OpenSSL에서 fd를 복원하고 bounded reassembly한 HTTP/2 HEADERS/CONTINUATION을 디코딩한 완료 gRPC response만 path/status/stream/latency로 집계. TLS badge, query, plaintext payload는 노출하지 않으며 기본 off canary |
@@ -40,6 +41,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 ## 공통 불변 조건
 
 - `traffic_metric` edge는 완료된 semantic response event에서만 생성한다. HTTP/gRPC는 기존 전용 필드를, DNS 이후 protocol은 generic semantic metadata를 사용한다.
+- remote endpoint identity는 canonical IPv4/IPv6 `remote_addr`를 우선 사용하고 legacy `remote_ip`는 IPv4 compatibility로만 유지한다. native IPv6가 서로 다른 external/loopback endpoint로 분리되고 IPv4-mapped IPv6는 IPv4 identity로 합쳐져야 한다.
 - TLS는 transport capture source이며 별도 topology protocol이 아니다. OpenSSL HTTP/1.x와 HTTP/2 gRPC canary도 `protocols[]`에는 각각 `http`, `grpc`만 넣고 fd가 없거나 parser가 확신하지 못한 평문은 edge로 만들지 않는다.
 - `TM-HTTP-OPENSSL`의 live evidence는 Nginx `SSL_set_fd` server event의 workload -> workload edge와 curl/OpenSSL 3.3 `SSL_set0_rbio`/`SSL_set0_wbio` custom BIO client event의 workload -> service edge를 포함한다. custom BIO는 같은 스레드의 socket-specific syscall에서 단일 fd를 확인하거나 fork 상속/PID 미등록 cgroup 허용 process에서 connected socket이 정확히 하나인 IPv4 client path만 이 행의 지원 범위에 포함한다. 두 번째 fd가 관측되면 fail-closed한다.
 - `TM-GRPC-OPENSSL`의 live evidence는 Nginx `SSL_set_fd` server event의 workload -> workload edge와 curl/OpenSSL 3.3 custom BIO HTTP/2 client의 workload -> service edge를 포함한다. TLS 호출 사이에 분할된 preface/frame과 HEADERS/CONTINUATION 재조립까지 검증했으며, parser는 frame/header block 16KiB와 cache 1024개/30초 한도를 적용한다.
@@ -70,6 +72,7 @@ UI summary와 filter label은 TCP hint가 병합된 metric edge와 혼동되지 
 
 - API matrix: `internal/server/api/handler_test.go`
 - Demo smoke: `scripts/k8s-smoke-test.sh`
+- Native IPv6 loopback smoke: `scripts/k8s-ipv6-loopback-smoke.sh`, `deploy/demo-ipv6-loopback-workload.yaml`, `make demo-ipv6-loopback-test`
 - OwnerReference smoke: `scripts/k8s-owner-smoke-test.sh`
 - Optional protocol demo manifests: `deploy/demo-sql-workloads.yaml`, `deploy/demo-mysql-live-workloads.yaml`, `deploy/demo-kafka-workloads.yaml`, `deploy/demo-amqp-workloads.yaml`, `deploy/demo-nats-workloads.yaml`, `deploy/demo-mongo-workloads.yaml`, `deploy/demo-cassandra-workloads.yaml`, `deploy/demo-cassandra-live-workloads.yaml`
 - UI transform/detail/tooltip policy: `npm --prefix ui run test:topology`

@@ -26,6 +26,7 @@ bash -n \
   scripts/k8s-latency-schema-check.sh \
   scripts/k8s-demo-protocol-toggle.sh \
   scripts/k8s-smoke-test.sh \
+  scripts/k8s-ipv6-loopback-smoke.sh \
   scripts/k8s-owner-smoke-test.sh \
   scripts/k8s-overhead-check.sh \
   scripts/k8s-demo-openssl-http-validate.sh \
@@ -44,6 +45,7 @@ scripts = [
     "scripts/k8s-latency-schema-check.sh",
     "scripts/k8s-demo-protocol-toggle.sh",
     "scripts/k8s-smoke-test.sh",
+    "scripts/k8s-ipv6-loopback-smoke.sh",
     "scripts/k8s-owner-smoke-test.sh",
     "scripts/k8s-overhead-check.sh",
     "scripts/k8s-demo-openssl-http-validate.sh",
@@ -709,6 +711,12 @@ reject_text() {
 }
 
 echo "[ci] k8s smoke script includes payload exposure checks"
+require_text scripts/k8s-ipv6-loopback-smoke.sh 'event.get("remote_addr") == "::1"'
+require_text scripts/k8s-ipv6-loopback-smoke.sh 'int(event.get("remote_ip") or 0) == 0'
+require_text scripts/k8s-ipv6-loopback-smoke.sh 'edge.get("target_type") == "loopback"'
+require_text scripts/k8s-ipv6-loopback-smoke.sh 'event.get("pod_name") == workload_pod'
+require_text scripts/k8s-ipv6-loopback-smoke.sh '"payload" not in event'
+require_text deploy/demo-ipv6-loopback-workload.yaml "http://[::1]:18090/echo?msg=nefi-ipv6"
 require_text scripts/k8s-smoke-test.sh "events_payload_clean"
 require_text scripts/k8s-smoke-test.sh "events_semantic_attributes_clean"
 require_text scripts/k8s-smoke-test.sh "events_semantic_fields_clean"
@@ -1206,6 +1214,11 @@ require_invalid_output_mode \
   smoke-output \
   "NEFI_SMOKE_OUTPUT must be full or summary" \
   env NEFI_SMOKE_OUTPUT=bad scripts/k8s-smoke-test.sh
+
+require_invalid_output_mode \
+  ipv6-loopback-wait \
+  "NEFI_IPV6_SMOKE_WAIT_SECONDS must be a positive integer" \
+  env NEFI_IPV6_SMOKE_WAIT_SECONDS=bad scripts/k8s-ipv6-loopback-smoke.sh
 
 require_invalid_output_mode \
   openssl-http-smoke-output \

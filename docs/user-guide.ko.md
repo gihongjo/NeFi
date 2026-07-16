@@ -52,8 +52,15 @@ kubectl -n nefi port-forward svc/nefi-server 18081:8080
 ```bash
 make demo-up
 make demo-test
+make demo-ipv6-loopback-test
 make demo-overhead
 ```
+
+`make demo-ipv6-loopback-test`는 `nefi-agent=enabled` label이 정확히 한 노드에만 있고
+그 노드에 agent가 실행 중일 때만 동작한다. 임시 Pod 안에서 `::1` HTTP를 발생시켜
+canonical `remote_addr`, legacy `remote_ip=0`, loopback semantic edge를 확인한 뒤
+성공/실패와 관계없이 workload를 삭제한다. 실제 dual-stack Pod/Service/external IPv6
+검증을 대체하지는 않는다.
 
 이 빠른 경로가 통과하면 세부 해석과 prod 확장 기준을 아래 절에서 확인한다.
 
@@ -432,11 +439,13 @@ HPACK/연결별 stream correlation을, custom BIO gate는 curl/OpenSSL 3.3의 `S
 `SSL_set0_wbio` client path를 검증한다. 통합 gate는 같은 custom BIO client에서 HTTP/1.x와
 HTTP/2 gRPC, TLS 호출 사이에 분할된 preface/frame, HEADERS/CONTINUATION 재조립을 함께
 검증한다. custom BIO는 같은 스레드의 `sendto`/`sendmsg`/`recvfrom`/`recvmsg`에서 단일
-socket fd가 확인되거나, fork 상속 또는 PID 미등록 cgroup 허용 process에서 connected IPv4
+socket fd가 확인되거나, fork 상속 또는 PID 미등록 cgroup 허용 process에서 connected
 socket이 정확히 하나인 경우만 지원한다. scanner가 직접 등록한 장기 실행 PID에는 이 추론을
 적용하지 않고, 두 번째 fd가 보이면 해당 process의 fallback은 fail-closed한다.
-plain `read/write`만 쓰는 BIO, 한 process의 여러 fd, 비동기·다중 스레드 BIO, IPv6 client
-endpoint, Go TLS, BoringSSL까지 지원하는 것으로 해석하면 안 된다. HTTP/2 parser는
+plain `read/write`만 쓰는 BIO, 한 process의 여러 fd, 비동기·다중 스레드 BIO, OpenSSL custom
+BIO IPv6 client path, Go TLS, BoringSSL까지 지원하는 것으로 해석하면 안 된다.
+일반 syscall BPF와 endpoint schema의 native IPv6 지원은 별도 `make demo-ipv6-loopback-test`로
+검증한다. HTTP/2 parser는
 frame payload/header block 각각 16KiB, cache 1024개 connection-direction, TTL 30초를
 한도로 사용하며, 4096-byte BPF capture가 잘리거나 한도를 넘은 입력은 폐기한다.
 
