@@ -141,7 +141,7 @@ TLS plaintext 관측은 기본 protocol opt-in보다 민감하므로 기본 mani
 
 기본 manifest는 `--tls-uprobe-targets=`도 명시한다. 빈 target이고 metadata opt-in도 없으면 scanner와 TLS 전용 BPF PID/cgroup allowlist가 fail-closed이므로, 기능 flag만 실수로 켜도 application process에 attach하지 않는다. system/CNI namespace는 base trace policy가 계속 거부한다.
 
-현재 제품 경로는 fd를 복원할 수 있는 OpenSSL HTTP/1.x와 HTTP/2 gRPC canary를 지원한다. request는 agent correlation에만 쓰고 HTTP method/path/status/latency 또는 gRPC path/status/stream/latency가 완성된 response metadata만 전송한다. TLS plaintext는 `--send-payload=true` unsafe debug 모드에서도 agent 밖으로 보내지 않는다. Go TLS와 TLS 위 DB/queue protocol은 아직 semantic 전송 대상이 아니다. HTTP/2 parser는 TLS 호출 사이에 분할된 preface/frame과 HEADERS/CONTINUATION을 재조립하며, frame payload/header block 각각 16KiB, cache 1024개 connection-direction, TTL 30초를 넘거나 4096-byte BPF capture가 잘린 경우 상태를 버린다.
+현재 제품 경로는 fd를 복원할 수 있는 OpenSSL HTTP/1.x와 HTTP/2 gRPC canary를 지원한다. request는 agent correlation에만 쓰고 HTTP method/path/status/latency 또는 gRPC path/status/stream/latency가 완성된 response metadata만 전송한다. TLS plaintext를 포함한 raw payload는 agent 밖으로 보내지 않는다. Go TLS와 TLS 위 DB/queue protocol은 아직 semantic 전송 대상이 아니다. HTTP/2 parser는 TLS 호출 사이에 분할된 preface/frame과 HEADERS/CONTINUATION을 재조립하며, frame payload/header block 각각 16KiB, cache 1024개 connection-direction, TTL 30초를 넘거나 4096-byte BPF capture가 잘린 경우 상태를 버린다.
 
 canary에서는 한 노드와 한 workload로 시작해 `bpf_ssl_events_submitted`, `bpf_ssl_ringbuf_reserve_failed`, `events_dropped`, agent/server CPU와 memory, attach 수, 예상하지 않은 edge를 확인한다. 검증 후 OpenSSL flag와 workload metadata/target을 모두 원복한다.
 

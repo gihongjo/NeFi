@@ -13,7 +13,7 @@ nefi의 목표는 Kubernetes 클러스터 안의 모든 application namespace에
 - `calico*`, `kubelet`, `containerd*`, `kube-proxy`, `coredns` 같은 핵심 프로세스는 기본 deny한다.
 - HTTP/gRPC semantic metric은 수집하지만, gRPC uprobe는 opt-in workload에만 붙인다.
 - OpenSSL/Go TLS uprobe는 Kubernetes manifest에서 기본 비활성화 상태다. 켜더라도 `nefi.io/tls-uprobe=enabled` 또는 명시 target이 있는 workload만 TLS 전용 BPF PID/cgroup map을 통과한다. OpenSSL HTTP/1.x와 HTTP/2 gRPC는 `SSL_set_fd`, 같은 스레드의 socket-specific custom BIO syscall, 또는 fork 상속/PID 미등록 cgroup 허용 process의 단일 connected socket으로 fd를 복원한 경우에만 metadata-only canary 경로로 처리하며, 현재 MVP의 기본 topology metric 경로에는 포함되지 않는다. Go TLS 평문은 fd를 안전하게 연결할 수 없어 semantic 전송하지 않는다. custom BIO의 live evidence는 IPv4 client까지다.
-- HTTP/HTTP2/gRPC semantic metadata는 agent가 구조화 필드로 생성한다. raw payload forwarding은 기본 배포에서 비활성화하며, server collector의 payload parser는 metadata가 없는 compatibility/parser 회귀 확인용 fallback이다.
+- HTTP/HTTP2/gRPC semantic metadata는 agent가 구조화 필드로 생성한다. raw payload는 agent/server 경계를 통과하지 않으며 server collector에는 payload parser가 없다.
 
 ## 전체 구조
 
@@ -70,9 +70,9 @@ Web UI
 | `internal/agent/ebpf` | bpf2go 생성물, BPF object 로딩, tracepoint/uprobe attach, ring buffer read, attach 상태 추적을 담당한다. |
 | `internal/agent/k8s` | host PID와 remote IP를 Kubernetes Pod, Service, Node로 해석한다. |
 | `internal/agent/policy` | namespace/process 기반 trace 허용 정책을 평가한다. |
-| `internal/agent/grpc` | agent에서 server로 `TraceEvent`를 client-streaming gRPC로 전송한다. agent-side semantic metadata를 구조화 필드로 전달하고 raw payload forwarding은 기본 비활성화한다. |
+| `internal/agent/grpc` | agent에서 server로 `TraceEvent`를 client-streaming gRPC로 전송한다. agent-side semantic metadata만 구조화 필드로 전달하고 captured payload는 전송하지 않는다. |
 | `internal/server/app` | server 컴포넌트 조립과 생명주기 관리. |
-| `internal/server/collector` | agent stream 수신, agent-side metadata 보정, metadata가 없는 compatibility payload fallback, payload 제거, store 기록을 담당한다. |
+| `internal/server/collector` | agent stream 수신, 구조화 metadata sanitation, gRPC peer 보정, legacy payload 폐기, store 기록을 담당한다. |
 | `internal/server/store` | server의 단일 event source 인터페이스. |
 | `internal/server/store/memory` | 인메모리 ring buffer store 구현. |
 | `internal/server/connstore` | TCP-only connection hint edge를 TTL 기반으로 유지한다. |
@@ -197,7 +197,7 @@ policy 평가 흐름:
 
 agent 이벤트 루프는 protocol registry를 기준으로 server 전송 대상을 결정한다. HTTP/1.x, HTTP/2/gRPC, DNS, Redis, Go gRPC header는 기본 경로에 포함된다. PostgreSQL/MySQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL은 각각의 `enable_*_semantic` flag가 켜진 agent에서만 user-space filter와 BPF `protocol_enable_mask`에 포함된다. TLS는 main syscall BPF 기본 mask에 포함하지 않으며, OpenSSL/Go TLS uprobe를 명시적으로 켠 canary 경로에서만 별도로 평가한다. TLS scanner와 별도 `allowed_pids`, `allowed_cgroups` BPF map은 `nefi.io/tls-uprobe` metadata 또는 `--tls-uprobe-targets` allowlist를 함께 적용한다. `sched_process_fork`는 허용 parent의 짧은 child PID를 즉시 상속하고 별도 marker로 구분하며, `sched_process_exit`에서 정리한다. OpenSSL HTTP/1.x와 HTTP/2 gRPC는 `SSL_set_fd`, 같은 스레드의 socket-specific custom BIO syscall, 또는 fork 상속/PID 미등록 cgroup 허용 process에서 정확히 하나만 관측된 connected socket으로 fd가 복원된 이벤트만 connection-safe correlation 대상으로 삼는다. 두 번째 socket이 보이면 해당 process fallback은 모호 상태로 고정하고, scanner가 직접 등록한 장기 실행 PID에는 이 추론을 적용하지 않는다. fallback은 8192-entry LRU로 제한한다. HTTP/2 gRPC request/response cache는 fd와 stream id를 포함하고 frame/HPACK parser는 connection direction별로 분리한다. parser는 분할 preface/frame과 HEADERS/CONTINUATION을 재조립하되 frame payload와 header block 각각 16KiB, 최대 1024개 connection-direction, TTL 30초로 제한하고 truncated capture나 한도 초과 입력에서 상태를 폐기한다. client response endpoint는 dual-stack `connect` 기반 TLS 전용 bounded cache를, server response endpoint는 main BPF와 공유한 accept `conn_info`를 사용한다. fd가 없거나 지원하지 않는 TLS 평문은 agent에서 버린다. 다만 opt-in protocol frame 중 semantic metadata가 만들어지지 않은 control/state-only frame은 agent 내부 correlation cache 갱신에만 사용하고 server/store/API/WebSocket으로 보내지 않는다. OpenSSL custom BIO의 live canary evidence는 아직 IPv4 client에 한정한다.
 
-HTTP/1.x, HTTP/2/gRPC, Go gRPC header와 DNS/Redis 이후 non-HTTP protocol은 agent에서 semantic metadata로 승격한 뒤 구조화 필드로 전송한다. 기본 배포에서는 raw payload forwarding을 사용하지 않는다. TLS uprobe 이벤트는 현재 기본 topology metric 경로가 아니다. OpenSSL canary는 HTTP method/path/status/latency 또는 gRPC path/status/stream/latency metadata만 전송하고 `--send-payload=true`가 켜져 있어도 TLS plaintext는 sender가 무조건 제거한다. TLS 위 DB/queue와 Go TLS는 connection-safe fd 연결과 protocol별 검증 뒤 별도 단계에서 다룬다.
+HTTP/1.x, HTTP/2/gRPC, Go gRPC header와 DNS/Redis 이후 non-HTTP protocol은 agent에서 semantic metadata로 승격한 뒤 구조화 필드로 전송한다. raw payload 전송 경로는 존재하지 않는다. TLS uprobe 이벤트는 현재 기본 topology metric 경로가 아니며, OpenSSL canary도 HTTP method/path/status/latency 또는 gRPC path/status/stream/latency metadata만 전송한다. TLS 위 DB/queue와 Go TLS는 connection-safe fd 연결과 protocol별 검증 뒤 별도 단계에서 다룬다.
 
 ### 4. gRPC semantic uprobe
 
@@ -269,7 +269,7 @@ agent는 `proto/nefi/v1/collector.proto`의 `NefiCollector.SendEvents` client-st
 - 기본 이벤트: timestamp, pid, fd, size, direction, protocol, msg type, comm
 - local endpoint: namespace, pod_name, node_name
 - remote endpoint: canonical IPv4/IPv6 `remote_addr`, compatibility용 IPv4 `remote_ip`, remote_port, remote_ns, remote_pod, remote_kind
-- payload: 기본 미전송. `--send-payload=true`와 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`을 함께 켠 임시 디버깅/회귀 확인에서만 선택적으로 전송
+- payload: legacy wire compatibility 필드. agent sender는 설정하지 않고 collector는 수신 즉시 폐기
 - HTTP metadata: agent-side semantic enricher가 구조화 필드로 채움
 - gRPC metadata: agent-side semantic enricher가 구조화 필드로 채움
 - connection hint: `is_conn_hint`, `conn_direction`
@@ -303,29 +303,10 @@ collector는 agent stream에서 메시지를 읽고 종류별로 처리한다.
 
 - telemetry message: agent registry에만 기록한다.
 - connection hint: connstore에 기록하고 store에는 넣지 않는다.
-- trace event: agent-side metadata를 우선 신뢰하고, metadata가 없으면서 payload가 있는 compatibility/debug 이벤트만 fallback parser로 보강한 뒤 payload를 제거하고 memory store에 넣는다.
+- trace event: legacy `Payload` wire field를 즉시 비우고 path와 protocol metadata를 sanitation한 뒤 memory store에 넣는다.
+- gRPC response: client-side 구조화 request metadata에서 확인한 remote workload를 bounded TTL peer cache로 보강한다. 같은 server workload/stream key가 여러 client에 대응하면 모호한 값으로 보고 보강하지 않는다.
 
-HTTP/1.x fallback 보강:
-
-1. request payload에서 method/path를 파싱한다.
-2. `(pod, pid, fd)` key로 요청 metadata와 timestamp를 cache한다.
-3. response payload에서 status code를 파싱한다.
-4. 같은 key의 request metadata를 꺼내 response event에 method/path/latency를 채운다.
-
-HTTP/2/gRPC socket fallback 보강:
-
-1. HTTP/2 frame과 HPACK decoder로 `:path`, `grpc-status`를 best-effort 파싱한다.
-2. stream id별로 path와 request timestamp를 cache한다.
-3. status가 관측되면 latency를 계산한다.
-
-Go gRPC header uprobe fallback 보강:
-
-1. `protocol=14` payload에서 `name`, `value`를 읽는다.
-2. `:path`는 request로 보고 `grpc_status=-1`로 저장한다.
-3. `grpc-status`는 response로 보고 stream cache에서 path와 request timestamp를 꺼낸다.
-4. path와 status가 있는 response event가 aggregator 입력이 된다.
-
-기본 배포에서는 agent가 payload를 보내지 않으므로 server는 구조화 metadata만 받는다. `--send-payload=true`와 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`로 들어온 compatibility/debug 이벤트도 agent-side metadata가 있으면 payload parser를 건너뛰고, store 저장 전 collector가 `event.Payload = nil`로 제거하므로 REST `/events`와 WebSocket history에는 payload가 나오지 않는다. stdout payload dump인 `--log-payload=true`는 별도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` guard가 있어야 agent가 시작된다.
+HTTP, HTTP/2, gRPC payload parsing과 request/response correlation은 모두 agent에서 끝난다. collector에는 HTTP parser, HPACK decoder, payload fallback cache가 없다. 따라서 구버전 또는 제3자 sender가 legacy `Payload` 필드를 채워도 metadata로 승격되지 않으며 REST `/events`와 WebSocket history에도 노출되지 않는다. stdout payload dump인 `--log-payload=true`는 agent 로컬 기능이고 별도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` guard가 있어야 agent가 시작된다.
 
 ### 3. memory store
 
@@ -483,7 +464,7 @@ nefi는 다음 방식으로 Kubernetes 클러스터 오버헤드를 줄인다.
 
 현재 MVP 기준으로 남아 있는 설계상 한계는 다음과 같다.
 
-- HTTP/HTTP2/gRPC semantic metadata는 agent-side에서 생성되며, server collector에는 metadata가 없는 compatibility/debug 이벤트용 fallback payload parser가 아직 남아 있다. cluster 검증 후 이 fallback 경로를 유지할지 제거할지 결정해야 한다.
+- HTTP/HTTP2/gRPC semantic metadata는 agent-side에서 생성되며, server collector의 fallback payload parser와 HPACK/connection cache는 제거됐다.
 - store가 인메모리이므로 server 재시작 시 history와 집계 상태가 사라진다.
 - Go gRPC uprobe는 Go build info와 ELF symbol table에 의존한다. stripped binary 또는 함수 symbol mismatch에서는 attach가 실패하거나 retry pending이 남을 수 있다. agent는 실패를 `stripped_binary`, `symbol_not_found`, `permission_denied`, `file_missing`, `invalid_elf`, `unsupported_runtime`, `attach_failed` 같은 reason으로 분류하고 `/api/v1/agents`에 `namespace/workload` 단위 target status를 노출한다. host `/proc` path는 API에 노출하지 않고 agent 로그에만 남긴다. 방어적으로 server API도 telemetry diagnostic 문자열과 target/reason의 `/proc/<pid>/...` 경로를 `[redacted-proc-path]`로 치환한다.
 - HTTP/2 socket parser는 best-effort다. Go gRPC uprobe가 opt-in workload에서 더 정확한 method/status/latency 경로다.

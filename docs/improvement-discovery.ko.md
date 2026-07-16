@@ -128,7 +128,7 @@ API/UI/WebSocket을 port-forward 밖으로 노출할 때는 topology metadata �
 - path, method, status, latency 중 tenant나 개인정보로 해석될 수 있는 값이 있는가.
 - same-origin이 아닌 UI 배포에서 `--allowed-origins`가 정확히 제한되는가.
 - WebSocket은 REST API와 같은 접근 제어와 origin 검증을 받는가.
-- debug 옵션인 `--send-payload`, `--log-payload`, TLS uprobe가 기본 manifest나 prod overlay에 섞일 수 있는가.
+- 제거된 raw payload 전송 경로가 되살아나거나 `--log-payload`, TLS uprobe가 기본 manifest나 prod overlay에 섞일 수 있는가.
 - API 응답과 로그에서 `/proc/<pid>/...`, host path, executable path가 redaction되는가.
 - namespace scoped view나 field redaction profile이 필요한 사용자군이 있는가.
 

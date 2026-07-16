@@ -59,18 +59,16 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 
 현재 보장:
 
-- 기본 manifest는 `--send-payload=true`를 사용하지 않는다.
-- agent 바이너리는 `--send-payload=true`가 지정돼도 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`이 없으면 시작을 거부한다.
+- agent 바이너리에는 raw payload forwarding 옵션이 없고 sender는 `TraceEvent.Payload`를 설정하지 않는다.
 - agent 바이너리는 `--log-payload=true`가 지정돼도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1`이 없으면 시작을 거부한다.
-- agent sender는 `SendPayload=false`일 때 `TraceEvent.Payload`를 전송하지 않는다.
-- TLS uprobe가 캡처한 복호화 평문은 `SendPayload=true` unsafe debug 경로에서도 전송하지 않는다. OpenSSL HTTP/1.x와 HTTP/2 gRPC canary는 구조화된 method/path/status/latency 또는 gRPC path/status/stream/latency만 전송하며 query string은 agent에서 제거한다.
+- TLS uprobe가 캡처한 복호화 평문도 전송하지 않는다. OpenSSL HTTP/1.x와 HTTP/2 gRPC canary는 구조화된 method/path/status/latency 또는 gRPC path/status/stream/latency만 전송하며 query string은 agent에서 제거한다.
 - TLS uprobe는 기능 flag 외에도 `nefi.io/tls-uprobe=enabled` metadata 또는 `--tls-uprobe-targets=namespace/workload`가 필요하다. scanner와 독립 BPF PID/cgroup allowlist가 같은 opt-in 범위를 적용하며, 빈 target은 fail-closed다. 허용 parent에서 fork된 child는 allowlist를 즉시 상속한다. 단일 connected socket fallback은 이 child 또는 PID 미등록 cgroup 허용 process에만 적용하고, scanner가 직접 등록한 장기 실행 PID에는 적용하지 않으며, 서로 다른 두 번째 socket이 보이면 fd 추론을 중단한다.
 - agent sender, collector 저장 경로, REST API, WebSocket event serialization은 protocol registry의 semantic attribute allowlist를 적용해 `payload`, `body`, `query`, `document`, `headers` 같은 원문성 key를 노출하지 않는다.
 - protocol registry의 redaction policy는 HTTP/gRPC path-only와 non-HTTP metadata-only 노출 기준을 구분하며, 새 protocol은 redaction policy 없이 semantic protocol로 추가하지 않는다.
 - agent sender, collector 저장 경로, topology aggregation, REST API, WebSocket event serialization은 `semantic_operation`, `semantic_resource`, `semantic_status` 값을 trim하고 최대 256바이트 + `...` suffix로 제한한다.
 - topology edge의 protocol/operation/resource key set은 edge별 64개 (`model.SemanticOperationResourceKeyLimit`)로 제한하고, cap에 도달하면 aggregate는 유지하되 상세 key 일부가 생략됐음을 표시한다.
 - HTTP/gRPC path는 agent 단계에서 query string을 제거하고 최대 256바이트 + `...` suffix로 제한한다.
-- collector는 agent-side metadata를 우선 신뢰하며, compatibility/debug payload가 들어와도 metadata가 있으면 payload parser를 건너뛰고 store 저장 전 `Payload`를 제거한다.
+- collector에는 payload parser가 없으며 legacy `Payload` wire field를 수신 즉시 비운 뒤 구조화 metadata만 sanitation하고 저장한다.
 - `/api/v1/events`와 `/ws` serialization에는 payload 필드가 없다.
 
 남은 주의점:
@@ -86,7 +84,6 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 - Dashboard protocol filter는 endpoint metric 행만 좁히며 protocol-specific attributes나 raw payload를 새로 표시하지 않는다.
 - topology metadata는 organization 내부 구조를 드러낸다.
 - 로그에 payload를 출력하는 `--log-payload=true`는 운영에서 사용하지 않고, canary/debug에서도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` 없이는 시작할 수 없다.
-- parser 회귀 확인을 위한 `--send-payload=true`는 canary/debug에서만 짧게 사용하고, 반드시 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`을 명시한 뒤 결과 공유 전에 payload 포함 여부를 확인한다.
 
 ## RBAC와 권한 검토
 
@@ -155,7 +152,7 @@ rg -n -- "--send-payload" /tmp/nefi-deploy-*.yaml deploy
 
 기대 결과:
 
-- `--send-payload`가 기본 manifest와 render 결과에 없다.
+- 제거된 `--send-payload`가 기본 manifest와 render 결과에 다시 들어오지 않는다.
 - `--log-payload=false`가 유지된다.
 - `--enable-openssl-uprobe=false`, `--dangerously-enable-gotls-uprobe=false`가 유지된다.
 - `nefi-server` Service는 `ClusterIP`이며 HTTP/API/UI `8080`만 노출한다.
@@ -198,6 +195,6 @@ API/WebSocket 확인:
 - WebSocket 장기 연결 수 상한을 둘 필요가 있는가.
 - topology metadata가 조직 내부 구조로 간주될 때 공유 범위가 적절한가.
 - path/method/status/latency가 개인정보나 tenant 정보를 포함할 가능성이 있는가.
-- `--send-payload`, `--log-payload`, TLS uprobe가 운영에서 꺼져 있는가.
+- raw payload 전송 경계가 CI로 고정되고 `--log-payload`, TLS uprobe가 운영에서 꺼져 있는가.
 
 이 질문 중 하나라도 불명확하면 `ClusterIP`와 `kubectl port-forward` 기준으로 되돌린다.

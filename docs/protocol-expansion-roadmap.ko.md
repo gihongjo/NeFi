@@ -23,17 +23,17 @@ SQL/Kafka/AMQP/NATS/MongoDB/Cassandra의 기본 off canary pipeline까지 진행
 - 현재 코드 기준으로는 HTTP/gRPC/TCP에 더해 DNS와 Redis가 기본 semantic path에 포함됐고, SQL/Kafka/AMQP/NATS/MongoDB/Cassandra는 기본 off canary pipeline까지 구현됐다.
 - agent 기본 main tracepoint filter는 HTTP, HTTP2, DNS, Redis만 켠다. SQL, Kafka, AMQP, NATS, MongoDB, Cassandra는 protocol별 flag가 켜진 canary agent에서만 BPF mask와 user-space filter에 포함한다.
 - 정책은 metadata-only다. raw payload, query 원문, message body, key/value, document body, CQL 원문은 agent 밖으로 보내지 않는다.
-- 이 문서는 protocol 확장 설계와 검증 기준만 정의한다. 문서 변경 단계에서는 공개 API, proto, Kubernetes manifest, 런타임 동작을 바꾸지 않는다.
+- 최초 문서화 단계는 공개 API, proto, Kubernetes manifest, 런타임 동작을 바꾸지 않았고, 이후 작업은 이 문서의 순서와 gate를 기준으로 체크포인트별 구현한다.
 
 ## 범위와 전제
 
 이 로드맵은 구현 순서와 승격 기준을 고정하는 문서다.
 
 - 본문 문서는 한국어로 유지하고, README에는 짧은 한국어/영문 링크만 둔다.
-- 문서화 단계에서는 공개 API, proto, Kubernetes manifest, 런타임 동작을 변경하지 않는다.
+- 구현 단계는 공개 contract를 additive하게 유지하고, manifest 기본값과 런타임 동작 변경은 canary와 rollback checkpoint를 동반한다.
 - protocol expansion의 목표는 Pixie full-body tracing parity가 아니라 nefi의 보안/프라이버시 방향에 맞춘 metadata-only semantic topology parity다.
 - 새 protocol은 canary flag, workload 범위 제한, overhead gate, cleanup 검증을 통과하기 전까지 기본 활성 protocol로 보지 않는다.
-- raw payload, query 원문, message body, key/value, document body는 debug/canary 예외 경로가 필요하더라도 agent 밖 기본 경로로 보내지 않는다.
+- raw payload, query 원문, message body, key/value, document body는 debug/canary에서도 agent 밖으로 보내지 않는다.
 
 ## 기본 방향
 
@@ -140,7 +140,7 @@ HTTP/gRPC 전용 필드와 별개로 non-HTTP protocol을 담을 공통 metadata
 | `attributes` | UI summary에 필요한 제한된 key-value metadata |
 | `truncated` | cardinality나 길이 제한으로 상세가 생략됐는지 |
 
-`TraceEvent`의 raw payload는 계속 비활성 기본값을 유지한다. parser 회귀 확인을 위한 debug payload 경로가 필요하더라도 canary/debug 전용으로 문서화하고 운영 기본 경로에는 넣지 않는다.
+`TraceEvent.Payload`는 legacy wire compatibility를 위해 남아 있지만 agent sender는 설정하지 않고 collector는 수신 즉시 폐기한다. parser 회귀는 agent-side parser fixture와 packet/frame test로 수행하며 raw payload 전송 우회 경로를 만들지 않는다.
 
 ### Parser와 correlation
 
@@ -227,7 +227,7 @@ TLS는 별도 protocol badge가 아니라 plaintext protocol parsing을 가능�
 - client custom BIO endpoint는 dual-stack `connect`에서 얻은 `(pid, fd) -> remote_family/remote_addr/remote_port`를 TLS 전용 bounded LRU cache에 보관하고 IPv4는 compatibility `remote_ip`도 유지한다. response event는 이 cache를 먼저 사용하고, server path는 main BPF와 공유한 `conn_info` accept endpoint를 사용한다. REST event API도 canonical `remote_addr`, legacy `remote_ip`, `remote_port`를 함께 보존한다. 다만 OpenSSL custom BIO live evidence는 아직 IPv4 client에 한정한다.
 - fd가 0인 이벤트는 connection-safe correlation과 endpoint 해석을 보장할 수 없으므로 semantic으로 승격하지 않는다. 따라서 현재 Go TLS uprobe 평문은 server/store/API/WebSocket으로 보내지 않는다.
 - HTTP request와 gRPC request HEADERS는 agent correlation cache에만 남기고, HTTP method/path/status/latency 또는 gRPC path/status/stream/latency가 완성된 response만 payload-free 구조화 metadata로 전송한다. HTTP/2 gRPC correlation key는 `(pod, pid, fd, stream_id)`를 사용하고, frame/HPACK parser는 `(pod, pid, fd, direction)`별로 분리한다. parser는 TLS 호출 사이에 분할된 preface와 frame, HEADERS 뒤의 CONTINUATION을 bounded reassembly하며 frame payload와 header block을 각각 16KiB로 제한한다. parser cache는 최대 1024개 connection-direction, TTL 30초이며, 4096-byte BPF capture보다 큰 truncated event나 한도 초과 frame은 상태를 폐기하고 fail-closed한다.
-- `--send-payload=true` unsafe compatibility 모드가 켜져 있어도 `ProtoTLS` payload는 sender에서 무조건 제거한다.
+- sender에는 raw payload forwarding 경로가 없으며 `ProtoTLS`를 포함한 모든 protocol은 구조화 metadata만 전송한다.
 - `make demo-openssl-http-validate AGENT_IMAGE=<current-source-agent-image> SERVER_IMAGE=<current-source-server-image> RUN_SOAK=1`은 같은 OpenSSL image의 target/control Nginx와 curl traffic generator를 한 canary node에 배치하고, TLS off baseline -> target workload만 TLS on -> semantic smoke -> overhead compare -> 60초 soak -> 최종 smoke -> 원복 순서로 검증한다. `SSL_set_fd` HTTP/2 gRPC는 `make demo-openssl-h2-grpc-validate`, custom BIO HTTP/1.x는 `make demo-openssl-custom-bio-validate`, custom BIO HTTP/1.x와 HTTP/2 gRPC 통합 경로는 `make demo-openssl-h2-grpc-custom-bio-validate`를 사용한다. target과 control은 같은 `libssl` inode를 사용하므로 control event/edge 0은 PID/cgroup allowlist가 inode attach 범위와 별개로 동작한다는 필수 증거다. runner는 원래 agent DaemonSet과 server Deployment image를 모두 snapshot하고 종료 시 복구한다.
 - 2026-07-16 `ghcr.io/gihongjo/nefi-agent:openssl-20260716-d3b6dc6` 단일 노드 live gate가 통과했다. final smoke는 `nefi-demo/openssl-http-client -> nefi-demo/openssl-http-target` HTTP edge 1개, semantic total 20, HTTP 200 success 20, target TLS event 99, `p50_ms=0.129539`, `p95_ms=0.187956`, control event/semantic edge 0, query token과 payload 미노출을 확인했다. 30초 candidate는 `bpf_ssl_events_submitted=100`(3.33/s), drop/reserve/server drop 0이었고, 5초 간격 8개 resource sample 중앙값은 agent `143m/106Mi`, server `23m/51Mi`였다. 같은 node의 TLS off baseline은 agent `158m/90Mi`, server `13m/43Mi`로 비교 delta는 agent CPU `-15m`, memory `+16Mi`, server CPU `+10m`, memory `+8Mi`였다. 60초 soak는 TLS 152건(2.53/s), agent CPU 중앙값 `47m`/최대 `143m`, memory 중앙값 `104Mi`/최대 `106Mi`, 모든 drop/reserve failure 0으로 통과했고 종료 후 기존 2-node DaemonSet image/args/node selector가 복구됐다. 이는 짧은 단일 노드 canary evidence이며 운영 전체 overhead 상한으로 일반화하지 않는다.
 - 위 `d3b6dc6` evidence는 Nginx가 호출하는 `SSL_set_fd` server path의 역사적 근거다. 2026-07-16 동일 소스 SHA의 `ghcr.io/gihongjo/nefi-agent:openssl-bio-20260716-f3bef7d`와 `ghcr.io/gihongjo/nefi-server:openssl-bio-20260716-f3bef7d`로 `make demo-openssl-custom-bio-validate ... RUN_SOAK=1` client gate도 통과했다. final smoke는 curl/OpenSSL 3.3 custom BIO event 3건에서 `direction=1`, `fd=4`, `remote_kind=service`, `remote_port=8443`, HTTP 200과 latency를 확인했고, `nefi-demo/openssl-http-client -> service/nefi-demo/openssl-http-target` semantic edge total 3, control event/edge 0, payload 미노출을 확인했다.

@@ -84,40 +84,6 @@ func TestSenderSendsMetadataWithoutPayloadByDefault(t *testing.T) {
 	}
 }
 
-func TestSenderNeverForwardsTLSPlaintext(t *testing.T) {
-	counters := &agentmetrics.Counters{}
-	rawPayload := []byte("GET /secret HTTP/1.1\r\nAuthorization: bearer-token\r\n\r\n")
-	ev := &model.DataEvent{
-		TimestampNs: 123,
-		PID:         42,
-		FD:          7,
-		MsgSize:     uint32(len(rawPayload)),
-		Protocol:    model.ProtoTLS,
-	}
-	copy(ev.Msg[:], rawPayload)
-	s := &Sender{
-		nodeName:    "node-a",
-		ch:          make(chan *nefiv1.TraceEvent, 1),
-		sendPayload: true,
-		metrics:     counters,
-	}
-
-	s.SendWithMetadata(ev, "default", "client", "default", "server", model.EndpointKindWorkload, EventMetadata{
-		HTTPMethod: "GET",
-		HTTPPath:   "/secret",
-		HTTPStatus: 200,
-		LatencyNs:  10_000,
-	})
-
-	got := <-s.ch
-	if len(got.Payload) != 0 {
-		t.Fatalf("TLS payload length = %d, want 0", len(got.Payload))
-	}
-	if got.HttpMethod != "GET" || got.HttpPath != "/secret" || got.HttpStatus != 200 {
-		t.Fatalf("TLS semantic metadata not propagated: %+v", got)
-	}
-}
-
 func TestSenderCarriesIPv6WithoutLegacyIPv4(t *testing.T) {
 	ev := &model.DataEvent{Protocol: model.ProtoHTTP, RemotePort: 8443}
 	if !ev.SetRemoteAddress("2001:0db8::17") {
@@ -131,24 +97,20 @@ func TestSenderCarriesIPv6WithoutLegacyIPv4(t *testing.T) {
 	}
 }
 
-func TestSenderCompatibilityPayloadStillRequiresNonTLSProtocol(t *testing.T) {
-	counters := &agentmetrics.Counters{}
-	rawPayload := []byte("GET /debug HTTP/1.1\r\n\r\n")
-	ev := &model.DataEvent{
-		MsgSize:  uint32(len(rawPayload)),
-		Protocol: model.ProtoHTTP,
-	}
-	copy(ev.Msg[:], rawPayload)
-	s := &Sender{
-		ch:          make(chan *nefiv1.TraceEvent, 1),
-		sendPayload: true,
-		metrics:     counters,
-	}
+func TestSenderNeverForwardsCapturedPayload(t *testing.T) {
+	protocols := []model.Protocol{model.ProtoHTTP, model.ProtoHTTP2, model.ProtoGRPCHeader, model.ProtoTLS, model.ProtoDNS, model.ProtoRedis}
+	for _, protocol := range protocols {
+		t.Run(protocol.String(), func(t *testing.T) {
+			rawPayload := []byte("secret captured payload")
+			ev := &model.DataEvent{MsgSize: uint32(len(rawPayload)), Protocol: protocol}
+			copy(ev.Msg[:], rawPayload)
+			s := &Sender{ch: make(chan *nefiv1.TraceEvent, 1), metrics: &agentmetrics.Counters{}}
 
-	s.Send(ev, "default", "client", "default", "server", model.EndpointKindWorkload)
-	got := <-s.ch
-	if string(got.Payload) != string(rawPayload) {
-		t.Fatalf("HTTP compatibility payload = %q, want %q", got.Payload, rawPayload)
+			s.Send(ev, "default", "client", "default", "server", model.EndpointKindWorkload)
+			if got := <-s.ch; len(got.Payload) != 0 {
+				t.Fatalf("protocol %s payload length = %d, want 0", protocol, len(got.Payload))
+			}
+		})
 	}
 }
 

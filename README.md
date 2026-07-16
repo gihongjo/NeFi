@@ -148,7 +148,7 @@ The default observation scope is all application namespaces. System/CNI namespac
 
 TLS uprobes stay disabled in the default manifests and also fail closed at the workload boundary. A custom canary must opt in a workload with `nefi.io/tls-uprobe=enabled` or `--tls-uprobe-targets=namespace/workload`; the scanner and dedicated BPF PID/cgroup allowlists enforce the same scope.
 
-Raw payload forwarding is disabled by default in both the agent binary and the Kubernetes manifests. The agent derives HTTP/HTTP2/gRPC/DNS/Redis and enabled opt-in protocol semantic metadata as structured fields before sending events to the server; `--send-payload=true` is reserved for temporary parser regression debugging and is rejected unless `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1` is also set. Raw payload stdout logging also requires the separate `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` guard.
+Raw payload bytes never cross the agent/server boundary. The agent derives HTTP/HTTP2/gRPC/DNS/Redis and enabled opt-in protocol semantic metadata as structured fields before sending events; the legacy protobuf payload field is retained only for wire compatibility and the collector discards it if an outdated sender supplies it. Raw payload stdout logging remains a local debug feature and requires the separate `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` guard.
 
 The recommended deployment path is the kustomize overlays. The MVP does not ship a Helm chart; Helm should be added post-MVP if `values.yaml`-driven installs become a release requirement.
 

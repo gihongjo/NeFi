@@ -93,7 +93,7 @@ make deploy-verify
 - base, canary, prod render가 모두 통과한다.
 - `nefi-server` Service는 `8080`만 노출한다.
 - `nefi-collector` Service는 `9090`만 노출한다.
-- `--send-payload`가 기본 manifest에 없다.
+- 제거된 `--send-payload`가 manifest에 다시 들어오지 않는다.
 - system/CNI namespace와 핵심 프로세스 제외 정책이 유지된다.
 
 ## Canary 배포
@@ -595,7 +595,7 @@ kubectl -n nefi port-forward svc/nefi-server 18081:8080
 - `--allowed-origins`가 실제 UI origin으로 제한된다.
 - topology metadata가 조직 내부 구조로 취급될 때 공유 범위가 정해져 있다.
 - `nefi-collector:9090`은 외부 ingress, `NodePort`, `LoadBalancer`로 노출하지 않는다.
-- `--send-payload`, `--log-payload`, TLS uprobe가 운영 기본값에서 꺼져 있다.
+- raw payload forwarding 경로가 없고 `--log-payload`, TLS uprobe가 운영 기본값에서 꺼져 있다.
 
 collector 접근 제한을 더 강화하려면 선택 적용용 NetworkPolicy 예제를 검토한다.
 

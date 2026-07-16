@@ -2,7 +2,7 @@
 
 **사이드카 없이, 코드 수정 없이, 재시작 없이 — Kubernetes 서비스 간 트래픽을 실시간으로 관측하는 도구**
 
-nefi는 eBPF를 이용해 서비스 간 통신의 메타데이터를 커널 레벨에서 수집하고, 이를 실시간 Kubernetes 토폴로지 그래프로 시각화합니다. raw payload forwarding은 기본 비활성화이며, TLS uprobe는 명시적인 canary/debug opt-in으로만 다룹니다.
+nefi는 eBPF를 이용해 서비스 간 통신의 메타데이터를 커널 레벨에서 수집하고, 이를 실시간 Kubernetes 토폴로지 그래프로 시각화합니다. raw payload는 agent 밖으로 전송하지 않으며, TLS uprobe는 명시적인 canary/debug opt-in으로만 다룹니다.
 
 > English documentation: [README.md](README.md)
 
@@ -154,7 +154,7 @@ MVP release readiness, 현재 live/manifest image 상태와 다음 hardening 항
 
 TLS uprobe는 기본 manifest에서 비활성화되고 workload 경계에서도 fail-closed입니다. custom canary는 `nefi.io/tls-uprobe=enabled` 또는 `--tls-uprobe-targets=namespace/workload`로 대상을 명시해야 하며, scanner와 TLS 전용 BPF PID/cgroup allowlist가 같은 범위를 적용합니다.
 
-agent 바이너리와 Kubernetes manifest의 raw payload forwarding 기본값은 비활성화입니다. HTTP/HTTP2/gRPC/DNS/Redis와 활성화된 opt-in protocol의 semantic metadata는 agent에서 구조화 필드로 생성해 server로 보내며, `--send-payload=true`는 parser 회귀 확인 같은 임시 디버깅 용도이고 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`이 함께 설정되지 않으면 거부됩니다. raw payload stdout logging도 별도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` guard가 필요합니다.
+raw payload bytes는 agent/server 경계를 통과하지 않습니다. HTTP/HTTP2/gRPC/DNS/Redis와 활성화된 opt-in protocol의 semantic metadata는 agent에서 구조화 필드로 생성해 server로 보내며, legacy protobuf payload 필드는 wire compatibility만 위해 남기고 구버전 sender가 값을 넣어도 collector가 폐기합니다. raw payload stdout logging은 로컬 디버그 기능으로만 남고 별도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` guard가 필요합니다.
 
 권장 배포 방식은 kustomize overlay입니다. Helm chart는 MVP 범위에서는 제공하지 않고, `values.yaml` 기반 설치 요구가 생기면 post-MVP에서 도입합니다.
 

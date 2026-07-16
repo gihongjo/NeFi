@@ -142,9 +142,9 @@
 | 우선순위 | P0 |
 | 관련 축 | 코드 품질, 기능 정확성, UI 해석성, 오버헤드, 운영 안정성, 재현성, 보안, 프라이버시 |
 | 문제 | 기존 Kubernetes manifest는 HTTP/HTTP2/gRPC semantic parsing을 server collector에서 수행하기 위해 `--send-payload=true`를 명시했다. collector는 store 저장 전 payload를 제거하지만, agent -> server 구간에는 raw payload가 흐르는 구조였다. |
-| 목표 동작 | agent가 HTTP/gRPC metadata를 생성해 server에는 method/path/status/latency 계산에 필요한 구조화 필드만 보낸다. 기본 배포에서 raw payload forwarding은 꺼진다. |
-| 작업 방향 | HTTP/1.x parser, HTTP/2/gRPC correlation, Go gRPC header 처리의 agent/server 책임 경계를 다시 나눈다. server collector는 metadata 수신, 보정, compatibility fallback 중심으로 축소한다. |
-| 완료 기준 | 기본 manifest에서 `--send-payload=false` 또는 옵션 생략 상태로 demo HTTP/gRPC semantic edge와 latency detail이 유지된다. REST/WebSocket event에 payload가 노출되지 않는다. debug payload가 들어와도 agent-side metadata가 있으면 server fallback parser가 metadata를 덮어쓰지 않는다. |
+| 목표 동작 | agent가 HTTP/gRPC metadata를 생성해 server에는 method/path/status/latency 계산에 필요한 구조화 필드만 보낸다. raw payload 전송 경로는 존재하지 않는다. |
+| 작업 방향 | HTTP/1.x parser, HTTP/2/gRPC correlation, Go gRPC header 처리를 agent 책임으로 통합했다. sender의 payload 옵션과 collector의 HTTP/HPACK/gRPC payload fallback 및 관련 cache를 제거하고, legacy proto field는 wire compatibility만 위해 유지한다. |
+| 완료 기준 | payload 전송 CLI 없이 demo HTTP/gRPC semantic edge와 latency detail이 유지된다. sender는 legacy `Payload`를 설정하지 않고 collector는 구버전 sender의 값을 즉시 폐기하며, REST/WebSocket event에 payload가 노출되지 않는다. |
 | 검증 방법 | `scripts/ci/test-go.sh`, `go test ./internal/server/collector`, `make demo-test`, `make demo-overhead`, `NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak`, `/api/v1/events`와 `/ws` payload 미노출 확인. |
 
 ### IR-002: ownerReference 기반 workload 식별

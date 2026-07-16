@@ -31,18 +31,16 @@ const (
 
 // Sender는 nefi-server로 이벤트를 스트리밍하는 gRPC 클라이언트다.
 type Sender struct {
-	serverAddr  string
-	nodeName    string
-	ch          chan *nefiv1.TraceEvent
-	done        chan struct{}
-	sendPayload bool
-	metrics     *agentmetrics.Counters
+	serverAddr string
+	nodeName   string
+	ch         chan *nefiv1.TraceEvent
+	done       chan struct{}
+	metrics    *agentmetrics.Counters
 }
 
 type Options struct {
-	SendPayload bool
-	Metrics     *agentmetrics.Counters
-	QueueSize   int
+	Metrics   *agentmetrics.Counters
+	QueueSize int
 }
 
 // EventMetadata contains application-level metadata derived agent-side from
@@ -72,12 +70,11 @@ type EventMetadata struct {
 // nodeName: 이 agent가 실행 중인 노드 이름
 func New(serverAddr, nodeName string, opts Options) *Sender {
 	s := &Sender{
-		serverAddr:  serverAddr,
-		nodeName:    nodeName,
-		ch:          make(chan *nefiv1.TraceEvent, queueSize(opts)),
-		done:        make(chan struct{}),
-		sendPayload: opts.SendPayload,
-		metrics:     opts.Metrics,
+		serverAddr: serverAddr,
+		nodeName:   nodeName,
+		ch:         make(chan *nefiv1.TraceEvent, queueSize(opts)),
+		done:       make(chan struct{}),
+		metrics:    opts.Metrics,
 	}
 	go s.run()
 	return s
@@ -96,8 +93,8 @@ func (s *Sender) Send(ev *model.DataEvent, namespace, podName, remoteNs, remoteP
 	s.SendWithMetadata(ev, namespace, podName, remoteNs, remotePod, remoteKind, EventMetadata{})
 }
 
-// SendWithMetadata is Send plus pre-parsed semantic metadata. Payload bytes are
-// still controlled only by Options.SendPayload.
+// SendWithMetadata is Send plus agent-side semantic metadata. Captured payload
+// bytes never cross the agent/server boundary.
 func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remoteNs, remotePod, remoteKind string, metadata EventMetadata) {
 	semanticResult := metadata.SemanticResult
 	if !model.IsKnownSemanticResult(uint32(semanticResult)) {
@@ -139,12 +136,6 @@ func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remot
 		SemanticAttributes: model.FilterSemanticProtocolAttributes(metadata.SemanticProtocol, metadata.SemanticAttributes),
 		SemanticTruncated:  metadata.SemanticTruncated,
 	}
-	// TLS uprobes expose decrypted plaintext. Never forward those bytes, even
-	// when the unsafe compatibility payload flag is enabled for parser debugging.
-	if s.sendPayload && ev.Protocol != model.ProtoTLS {
-		proto.Payload = ev.Payload()
-	}
-
 	select {
 	case s.ch <- proto:
 		s.metrics.IncEventsEnqueued()

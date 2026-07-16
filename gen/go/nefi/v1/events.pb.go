@@ -40,19 +40,19 @@ type TraceEvent struct {
 	RemotePort  uint32                 `protobuf:"varint,13,opt,name=remote_port,json=remotePort,proto3" json:"remote_port,omitempty"` // host byte order; 0 if unknown
 	RemoteNs    string                 `protobuf:"bytes,14,opt,name=remote_ns,json=remoteNs,proto3" json:"remote_ns,omitempty"`        // remote pod namespace (empty if unknown)
 	RemotePod   string                 `protobuf:"bytes,15,opt,name=remote_pod,json=remotePod,proto3" json:"remote_pod,omitempty"`     // remote pod name (empty if unknown)
-	Payload     []byte                 `protobuf:"bytes,16,opt,name=payload,proto3" json:"payload,omitempty"`                          // raw captured bytes (up to MaxMsgSize)
-	// HTTP-parsed metadata. The agent normally populates this before sending the
-	// event; the server collector may fill or normalize it in compatibility paths.
+	// Legacy wire field retained for compatibility. Agents must leave it empty,
+	// and collectors discard any value before server-side processing.
+	Payload []byte `protobuf:"bytes,16,opt,name=payload,proto3" json:"payload,omitempty"`
+	// HTTP metadata populated by the agent before sending. The collector only
+	// sanitizes these fields and never derives them from payload.
 	HttpMethod      string `protobuf:"bytes,17,opt,name=http_method,json=httpMethod,proto3" json:"http_method,omitempty"`                  // GET, POST, PUT, DELETE, ...
 	HttpPath        string `protobuf:"bytes,18,opt,name=http_path,json=httpPath,proto3" json:"http_path,omitempty"`                        // /api/users/123
 	HttpStatus      int32  `protobuf:"varint,19,opt,name=http_status,json=httpStatus,proto3" json:"http_status,omitempty"`                 // 200, 404, 500, ... (0 = request or unknown)
 	HttpContentType string `protobuf:"bytes,20,opt,name=http_content_type,json=httpContentType,proto3" json:"http_content_type,omitempty"` // application/json, text/html, ...
-	// Latency for correlated HTTP/gRPC response events. The agent normally
-	// populates this before sending; the server collector may fill it in
-	// compatibility paths.
+	// Latency for correlated HTTP/gRPC response events, populated by the agent.
 	LatencyNs uint64 `protobuf:"varint,21,opt,name=latency_ns,json=latencyNs,proto3" json:"latency_ns,omitempty"` // request → response latency in nanoseconds (0 = unknown)
-	// gRPC metadata. The agent normally populates this before sending the event;
-	// the server collector may fill or normalize it in compatibility paths.
+	// gRPC metadata populated by the agent before sending. The collector may
+	// enrich a missing remote peer but does not parse semantic fields from payload.
 	GrpcPath     string `protobuf:"bytes,22,opt,name=grpc_path,json=grpcPath,proto3" json:"grpc_path,omitempty"`                // /package.Service/Method
 	GrpcStatus   int32  `protobuf:"varint,23,opt,name=grpc_status,json=grpcStatus,proto3" json:"grpc_status,omitempty"`         // 0=OK, 2=UNKNOWN, ... (-1 = request, not yet responded)
 	GrpcStreamId uint32 `protobuf:"varint,24,opt,name=grpc_stream_id,json=grpcStreamId,proto3" json:"grpc_stream_id,omitempty"` // HTTP/2 stream ID

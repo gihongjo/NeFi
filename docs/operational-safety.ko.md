@@ -245,6 +245,6 @@ make demo-soak
 
 ## 현재 남은 hardening 방향
 
-- raw payload forwarding 비활성 기본값을 canary/soak에서 계속 검증하고, compatibility용 server-side payload parser 제거 시점을 결정한다.
+- raw payload forwarding CLI와 server-side payload parser가 제거된 상태를 CI와 canary/soak에서 계속 검증한다.
 - scanner 주기, conn hint TTL, sender queue, store capacity는 manifest/env/flag로 노출됐다. 다음 hardening은 profile별 권장값과 변경 후 soak 기준을 실제 운영 규모에서 보정하는 것이다.
 - 운영 profile별 soak에서 topology smoke, drop delta, CNI/demo/nefi restart, CPU/memory 안정성을 확인한다.

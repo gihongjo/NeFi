@@ -25,22 +25,22 @@ message TraceEvent {
   string remote_ns     = 14; // remote pod namespace (empty if unknown)
   string remote_pod    = 15; // remote pod name (empty if unknown)
 
-  bytes  payload       = 16; // raw captured bytes (up to MaxMsgSize)
+  // Legacy wire field retained for compatibility. Agents must leave it empty,
+  // and collectors discard any value before server-side processing.
+  bytes  payload       = 16;
 
-  // HTTP-parsed metadata. The agent normally populates this before sending the
-  // event; the server collector may fill or normalize it in compatibility paths.
+  // HTTP metadata populated by the agent before sending. The collector only
+  // sanitizes these fields and never derives them from payload.
   string http_method   = 17; // GET, POST, PUT, DELETE, ...
   string http_path     = 18; // /api/users/123
   int32  http_status   = 19; // 200, 404, 500, ... (0 = request or unknown)
   string http_content_type = 20; // application/json, text/html, ...
 
-  // Latency for correlated HTTP/gRPC response events. The agent normally
-  // populates this before sending; the server collector may fill it in
-  // compatibility paths.
+  // Latency for correlated HTTP/gRPC response events, populated by the agent.
   uint64 latency_ns = 21; // request → response latency in nanoseconds (0 = unknown)
 
-  // gRPC metadata. The agent normally populates this before sending the event;
-  // the server collector may fill or normalize it in compatibility paths.
+  // gRPC metadata populated by the agent before sending. The collector may
+  // enrich a missing remote peer but does not parse semantic fields from payload.
   string grpc_path      = 22; // /package.Service/Method
   int32  grpc_status    = 23; // 0=OK, 2=UNKNOWN, ... (-1 = request, not yet responded)
   uint32 grpc_stream_id = 24; // HTTP/2 stream ID

@@ -28,22 +28,6 @@ func parseConfigForTest(t *testing.T, args ...string) agentConfig {
 	return parseConfig()
 }
 
-func TestParseConfigSendPayloadDefaultDisabled(t *testing.T) {
-	cfg := parseConfigForTest(t)
-	if cfg.sendPayload {
-		t.Fatalf("sendPayload default = true, want false")
-	}
-}
-
-func TestParseConfigSendPayloadCanBeEnabled(t *testing.T) {
-	t.Setenv(unsafeSendPayloadEnv, "1")
-
-	cfg := parseConfigForTest(t, "--send-payload=true")
-	if !cfg.sendPayload {
-		t.Fatalf("sendPayload = false, want true")
-	}
-}
-
 func TestParseConfigOperationalTuningFlags(t *testing.T) {
 	cfg := parseConfigForTest(t,
 		"--allowed-pid-refresh-interval=12s",
@@ -75,30 +59,6 @@ func TestParseConfigTLSUprobeTargets(t *testing.T) {
 		if cfg.tlsUprobeTargets[i] != want[i] {
 			t.Fatalf("tlsUprobeTargets[%d] = %q, want %q", i, cfg.tlsUprobeTargets[i], want[i])
 		}
-	}
-}
-
-func TestValidateAgentConfigRejectsSendPayloadWithoutUnsafeEnv(t *testing.T) {
-	t.Setenv(unsafeSendPayloadEnv, "")
-
-	cfg := validAgentConfigForTest()
-	cfg.sendPayload = true
-	err := validateAgentConfig(cfg)
-	if err == nil {
-		t.Fatal("validateAgentConfig() error = nil, want error")
-	}
-	if !strings.Contains(err.Error(), unsafeSendPayloadEnv) {
-		t.Fatalf("validateAgentConfig() error = %q, want %s requirement", err, unsafeSendPayloadEnv)
-	}
-}
-
-func TestValidateAgentConfigAllowsSendPayloadWithUnsafeEnv(t *testing.T) {
-	t.Setenv(unsafeSendPayloadEnv, "true")
-
-	cfg := validAgentConfigForTest()
-	cfg.sendPayload = true
-	if err := validateAgentConfig(cfg); err != nil {
-		t.Fatalf("validateAgentConfig() error = %v, want nil", err)
 	}
 }
 
