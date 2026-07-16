@@ -105,6 +105,12 @@ require_text cmd/nefi-agent/grpc_targets_test.go "TestTLSUprobePIDFilterEmptyTar
 require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherTLSHTTPResponseLatency"
 require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherTLSRequiresConnectionFD"
 require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherTLSFiltersUnsupportedPlaintext"
+require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherHTTP2GRPCSeparatesConnections"
+require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherHTTP2HPACKSeparatesDirections"
+require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherTLSHTTP2GRPCResponseLatency"
+require_text cmd/nefi-agent/semantic_enricher.go "type semanticHpackKey struct"
+require_text cmd/nefi-agent/semantic_enricher.go "direction uint8"
+require_text cmd/nefi-agent/semantic_enricher.go "fd: ev.FD, streamID: result.StreamID"
 
 echo "[ci] agent semantic attribute coverage guards"
 python3 - <<'PY'

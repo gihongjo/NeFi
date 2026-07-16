@@ -36,8 +36,10 @@ func buildSemanticHeadersFrame(streamID uint32, flags uint8, headers []hpack.Hea
 	for _, hf := range headers {
 		_ = enc.WriteField(hf)
 	}
-	block := buf.Bytes()
+	return buildSemanticHeadersFrameFromBlock(streamID, flags, buf.Bytes())
+}
 
+func buildSemanticHeadersFrameFromBlock(streamID uint32, flags uint8, block []byte) []byte {
 	const frameHeaderLen = 9
 	frame := make([]byte, frameHeaderLen+len(block))
 	frame[0] = byte(len(block) >> 16)
@@ -829,7 +831,7 @@ func TestSemanticEnricherCorrelationCachesAreBounded(t *testing.T) {
 	}
 
 	for i := 0; i < semanticHPACKMaxEntries+16; i++ {
-		_ = enricher.hpackDecoder(semanticConnKey{podName: "pod", pid: uint32(i + 1), fd: 1})
+		_ = enricher.hpackDecoder(semanticHpackKey{podName: "pod", pid: uint32(i + 1), fd: 1})
 	}
 	if len(enricher.hpackDecoders) > semanticHPACKMaxEntries {
 		t.Fatalf("hpack cache len = %d, want <= %d", len(enricher.hpackDecoders), semanticHPACKMaxEntries)
@@ -4402,6 +4404,7 @@ func TestSemanticEnricherHTTP2GRPCResponseLatency(t *testing.T) {
 		{Name: "grpc-status", Value: "0"},
 	})
 	resp := dataEventWithPayload(model.ProtoHTTP2, 300, 11, 9_000, respPayload)
+	resp.Direction = 1
 	respMD := enricher.enrich(resp, "grpc-client-abc12-def34")
 	if respMD.GRPCPath != "/pkg.Service/Call" || respMD.GRPCStatus != 0 || respMD.GRPCStreamID != 9 {
 		t.Fatalf("response metadata = path=%q status=%d stream=%d",
@@ -4409,5 +4412,118 @@ func TestSemanticEnricherHTTP2GRPCResponseLatency(t *testing.T) {
 	}
 	if respMD.LatencyNs != 8_000 {
 		t.Fatalf("LatencyNs = %d, want 8000", respMD.LatencyNs)
+	}
+}
+
+func TestSemanticEnricherHTTP2GRPCSeparatesConnections(t *testing.T) {
+	enricher := newSemanticEnricher()
+	const flagEndStream = 0x01
+	const flagEndHeaders = 0x04
+	const podName = "grpc-client-abc12-def34"
+
+	request := func(fd uint32, ts uint64, path string) {
+		ev := dataEventWithPayload(model.ProtoHTTP2, 301, fd, ts, buildSemanticHeadersFrame(1, flagEndHeaders, []hpack.HeaderField{
+			{Name: ":method", Value: "POST"},
+			{Name: ":path", Value: path},
+			{Name: "content-type", Value: "application/grpc"},
+		}))
+		md := enricher.enrich(ev, podName)
+		if md.GRPCPath != path || md.GRPCStatus != -1 || md.GRPCStreamID != 1 {
+			t.Fatalf("fd %d request metadata = %+v", fd, md)
+		}
+	}
+	response := func(fd uint32, ts uint64, wantPath string, wantLatency uint64) {
+		ev := dataEventWithPayload(model.ProtoHTTP2, 301, fd, ts, buildSemanticHeadersFrame(1, flagEndStream|flagEndHeaders, []hpack.HeaderField{
+			{Name: "grpc-status", Value: "0"},
+		}))
+		ev.Direction = 1
+		md := enricher.enrich(ev, podName)
+		if md.GRPCPath != wantPath || md.GRPCStatus != 0 || md.GRPCStreamID != 1 || md.LatencyNs != wantLatency {
+			t.Fatalf("fd %d response metadata = %+v, want path=%q latency=%d", fd, md, wantPath, wantLatency)
+		}
+	}
+
+	request(11, 1_000, "/pkg.First/Call")
+	request(12, 2_000, "/pkg.Second/Call")
+	response(11, 5_000, "/pkg.First/Call", 4_000)
+	response(12, 7_000, "/pkg.Second/Call", 5_000)
+}
+
+func TestSemanticEnricherHTTP2HPACKSeparatesDirections(t *testing.T) {
+	enricher := newSemanticEnricher()
+	const flagEndStream = 0x01
+	const flagEndHeaders = 0x04
+	const podName = "grpc-client-abc12-def34"
+
+	var requestBlocks bytes.Buffer
+	requestEncoder := hpack.NewEncoder(&requestBlocks)
+	writeRequest := func(streamID uint32) []byte {
+		requestBlocks.Reset()
+		_ = requestEncoder.WriteField(hpack.HeaderField{Name: ":path", Value: "/pkg.Service/Call"})
+		return buildSemanticHeadersFrameFromBlock(streamID, flagEndHeaders, requestBlocks.Bytes())
+	}
+	var responseBlocks bytes.Buffer
+	responseEncoder := hpack.NewEncoder(&responseBlocks)
+	writeResponse := func(streamID uint32) []byte {
+		responseBlocks.Reset()
+		_ = responseEncoder.WriteField(hpack.HeaderField{Name: "grpc-status", Value: "0"})
+		return buildSemanticHeadersFrameFromBlock(streamID, flagEndStream|flagEndHeaders, responseBlocks.Bytes())
+	}
+
+	request1 := dataEventWithPayload(model.ProtoHTTP2, 302, 13, 1_000, writeRequest(1))
+	if md := enricher.enrich(request1, podName); md.GRPCPath != "/pkg.Service/Call" {
+		t.Fatalf("first request metadata = %+v", md)
+	}
+	response1 := dataEventWithPayload(model.ProtoHTTP2, 302, 13, 2_000, writeResponse(1))
+	response1.Direction = 1
+	if md := enricher.enrich(response1, podName); md.GRPCPath != "/pkg.Service/Call" || md.GRPCStatus != 0 {
+		t.Fatalf("first response metadata = %+v", md)
+	}
+
+	request2 := dataEventWithPayload(model.ProtoHTTP2, 302, 13, 3_000, writeRequest(3))
+	if md := enricher.enrich(request2, podName); md.GRPCPath != "/pkg.Service/Call" || md.GRPCStatus != -1 {
+		t.Fatalf("second request metadata = %+v", md)
+	}
+}
+
+func TestSemanticEnricherTLSHTTP2GRPCResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+	const flagEndStream = 0x01
+	const flagEndHeaders = 0x04
+	const podName = "openssl-h2-client-abc12-def34"
+	preface := dataEventWithPayload(model.ProtoTLS, 303, 14, 500, http2Preface)
+	prefaceMD := enricher.enrich(preface, podName)
+	if prefaceMD.HTTPMethod != "" || prefaceMD.HTTPPath != "" || prefaceMD.GRPCPath != "" ||
+		shouldSendTraceEvent(model.ProtoTLS, prefaceMD) {
+		t.Fatalf("TLS HTTP/2 preface should only reset connection-local parser state: %+v", prefaceMD)
+	}
+	if len(enricher.httpCache) != 0 {
+		t.Fatalf("TLS HTTP/2 preface was cached as HTTP/1 request: %+v", enricher.httpCache)
+	}
+
+	request := dataEventWithPayload(model.ProtoTLS, 303, 14, 1_000, buildSemanticHeadersFrame(5, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":method", Value: "POST"},
+		{Name: ":path", Value: "/grpcbin.GRPCBin/Empty?token=secret"},
+		{Name: "content-type", Value: "application/grpc"},
+	}))
+	requestMD := enricher.enrich(request, podName)
+	if requestMD.GRPCPath != "/grpcbin.GRPCBin/Empty" || requestMD.GRPCStatus != -1 || requestMD.GRPCStreamID != 5 {
+		t.Fatalf("TLS HTTP/2 request metadata = %+v", requestMD)
+	}
+	if shouldSendTraceEvent(model.ProtoTLS, requestMD) {
+		t.Fatalf("incomplete TLS HTTP/2 request should remain agent-local: %+v", requestMD)
+	}
+
+	response := dataEventWithPayload(model.ProtoTLS, 303, 14, 9_000, buildSemanticHeadersFrame(5, flagEndStream|flagEndHeaders, []hpack.HeaderField{
+		{Name: "grpc-status", Value: "0"},
+	}))
+	response.Direction = 1
+	responseMD := enricher.enrich(response, podName)
+	if responseMD.GRPCPath != "/grpcbin.GRPCBin/Empty" || responseMD.GRPCStatus != 0 ||
+		responseMD.GRPCStreamID != 5 || responseMD.LatencyNs != 8_000 {
+		t.Fatalf("TLS HTTP/2 response metadata = %+v", responseMD)
+	}
+	if !shouldSendTraceEvent(model.ProtoTLS, responseMD) {
+		t.Fatalf("completed TLS HTTP/2 response should be sent: %+v", responseMD)
 	}
 }

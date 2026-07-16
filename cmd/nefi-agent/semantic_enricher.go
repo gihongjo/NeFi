@@ -66,6 +66,7 @@ type semanticHTTPEntry struct {
 type semanticGRPCKey struct {
 	podName  string
 	pid      uint32
+	fd       uint32
 	streamID uint32
 }
 
@@ -267,6 +268,13 @@ type semanticHpackEntry struct {
 	expiresAt time.Time
 }
 
+type semanticHpackKey struct {
+	podName   string
+	pid       uint32
+	fd        uint32
+	direction uint8
+}
+
 type semanticEnricher struct {
 	httpCache     map[semanticConnKey]semanticHTTPEntry
 	grpcCache     map[semanticGRPCKey]semanticGRPCEntry
@@ -283,7 +291,7 @@ type semanticEnricher struct {
 	mongoCache    map[semanticMongoKey]semanticMongoEntry
 	cqlCache      map[semanticCQLKey]semanticCQLEntry
 	cqlPrepared   map[semanticCQLPreparedKey]semanticCQLEntry
-	hpackDecoders map[semanticConnKey]semanticHpackEntry
+	hpackDecoders map[semanticHpackKey]semanticHpackEntry
 	nextCleanup   time.Time
 }
 
@@ -304,7 +312,7 @@ func newSemanticEnricher() *semanticEnricher {
 		mongoCache:    make(map[semanticMongoKey]semanticMongoEntry),
 		cqlCache:      make(map[semanticCQLKey]semanticCQLEntry),
 		cqlPrepared:   make(map[semanticCQLPreparedKey]semanticCQLEntry),
-		hpackDecoders: make(map[semanticConnKey]semanticHpackEntry),
+		hpackDecoders: make(map[semanticHpackKey]semanticHpackEntry),
 		nextCleanup:   time.Now().Add(semanticCleanupInterval),
 	}
 }
@@ -440,13 +448,19 @@ func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agent
 // eligible when SSL_set_fd or unambiguous custom-BIO syscall correlation
 // supplied a real socket descriptor; this keeps request/response correlation
 // and remote endpoint resolution connection-safe.
-// The first canary stage deliberately supports HTTP/1.x only. Other protocols
-// remain filtered until they have protocol-specific TLS validation.
+// HTTP/1.x is attempted first, then HTTP/2/gRPC. Other protocols remain
+// filtered until they have protocol-specific TLS validation.
 func (e *semanticEnricher) enrichTLS(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
 	if ev.FD == 0 {
 		return agentgrpc.EventMetadata{}
 	}
-	return e.enrichHTTP(ev, podName)
+	if bytes.HasPrefix(ev.Payload(), http2Preface) {
+		return e.enrichHTTP2(ev, podName)
+	}
+	if md := e.enrichHTTP(ev, podName); md.HTTPMethod != "" || md.HTTPStatus != 0 {
+		return md
+	}
+	return e.enrichHTTP2(ev, podName)
 }
 
 func (e *semanticEnricher) enrichHTTP2(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
@@ -455,10 +469,10 @@ func (e *semanticEnricher) enrichHTTP2(ev *model.DataEvent, podName string) agen
 		return agentgrpc.EventMetadata{}
 	}
 
-	conn := semanticConnKey{podName: podName, pid: ev.PID, fd: ev.FD}
-	decoder := e.hpackDecoder(conn)
+	hpackKey := semanticHpackKey{podName: podName, pid: ev.PID, fd: ev.FD, direction: ev.Direction}
+	decoder := e.hpackDecoder(hpackKey)
 	if bytes.HasPrefix(payload, http2Preface) {
-		decoder = e.resetHpackDecoder(conn)
+		decoder = e.resetHpackDecoder(hpackKey)
 	}
 
 	results, _ := http2parse.Parse(payload, decoder)
@@ -468,7 +482,7 @@ func (e *semanticEnricher) enrichHTTP2(ev *model.DataEvent, podName string) agen
 
 	var md agentgrpc.EventMetadata
 	for _, result := range results {
-		key := semanticGRPCKey{podName: podName, pid: ev.PID, streamID: result.StreamID}
+		key := semanticGRPCKey{podName: podName, pid: ev.PID, fd: ev.FD, streamID: result.StreamID}
 		md.GRPCStreamID = result.StreamID
 
 		if result.GRPCStatus >= 0 {
@@ -1793,7 +1807,7 @@ func (e *semanticEnricher) popGRPC(key semanticGRPCKey) (semanticGRPCEntry, bool
 	return entry, true
 }
 
-func (e *semanticEnricher) hpackDecoder(key semanticConnKey) *hpack.Decoder {
+func (e *semanticEnricher) hpackDecoder(key semanticHpackKey) *hpack.Decoder {
 	entry, ok := e.hpackDecoders[key]
 	if !ok {
 		entry.decoder = hpack.NewDecoder(4096, nil)
@@ -1804,7 +1818,7 @@ func (e *semanticEnricher) hpackDecoder(key semanticConnKey) *hpack.Decoder {
 	return entry.decoder
 }
 
-func (e *semanticEnricher) resetHpackDecoder(key semanticConnKey) *hpack.Decoder {
+func (e *semanticEnricher) resetHpackDecoder(key semanticHpackKey) *hpack.Decoder {
 	entry := semanticHpackEntry{
 		decoder:   hpack.NewDecoder(4096, nil),
 		expiresAt: time.Now().Add(semanticCacheTTL),
