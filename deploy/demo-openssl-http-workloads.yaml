@@ -22,11 +22,16 @@ data:
       uwsgi_temp_path /tmp/uwsgi;
       scgi_temp_path /tmp/scgi;
       server {
-        listen 8443 ssl;
+        listen 8443 ssl http2;
         server_name _;
         ssl_certificate /etc/nefi-tls/tls.crt;
         ssl_certificate_key /etc/nefi-tls/tls.key;
         ssl_protocols TLSv1.2 TLSv1.3;
+        location = /grpcbin.GRPCBin/Empty {
+          default_type application/grpc;
+          add_header grpc-status 0 always;
+          return 200;
+        }
         location / {
           default_type text/plain;
           return 200 "nefi openssl http canary\n";
@@ -205,10 +210,15 @@ spec:
           args:
             - |
               count=0
+              h2_count=0
               while true; do
                 if curl --http1.1 -ksS -o /dev/null "https://openssl-http-target:8443/tls-target?token=must-not-leak"; then
                   count=$((count + 1))
                   echo "openssl target traffic count=${count}"
+                fi
+                if curl --http2 -ksS -o /dev/null --header "content-type: application/grpc" --header "te: trailers" --data-binary "" "https://openssl-http-target:8443/grpcbin.GRPCBin/Empty?token=must-not-leak"; then
+                  h2_count=$((h2_count + 1))
+                  echo "openssl h2 target traffic count=${h2_count}"
                 fi
                 sleep 1
               done
@@ -247,10 +257,15 @@ spec:
           args:
             - |
               count=0
+              h2_count=0
               while true; do
                 if curl --http1.1 -ksS -o /dev/null "https://openssl-http-control:8443/tls-control?token=must-not-leak"; then
                   count=$((count + 1))
                   echo "openssl control traffic count=${count}"
+                fi
+                if curl --http2 -ksS -o /dev/null --header "content-type: application/grpc" --header "te: trailers" --data-binary "" "https://openssl-http-control:8443/grpcbin.GRPCBin/Empty?token=must-not-leak"; then
+                  h2_count=$((h2_count + 1))
+                  echo "openssl h2 control traffic count=${h2_count}"
                 fi
                 sleep 1
               done

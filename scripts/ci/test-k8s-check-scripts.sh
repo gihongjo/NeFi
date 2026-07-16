@@ -90,18 +90,22 @@ for node in tree.body:
         for target in node.targets
     ):
         nodes.append(node)
-    elif isinstance(node, ast.FunctionDef) and node.name == "target_event":
+    elif isinstance(node, ast.FunctionDef) and node.name in {
+        "target_endpoint_event",
+        "target_event",
+        "target_grpc_event",
+    }:
         nodes.append(node)
 
 module = ast.Module(body=nodes, type_ignores=[])
 ast.fix_missing_locations(module)
 
 
-def target_event_for(capture_side, remote_port):
+def target_event_for(capture_side, remote_port, protocol):
     namespace = {"capture_side": capture_side, "demo_ns": "nefi-demo"}
     exec(compile(module, "openssl-http-target-event-test", "exec"), namespace)
     pod = "openssl-http-target-abc" if capture_side == "server" else "openssl-http-client-abc"
-    return namespace["target_event"]({
+    event = {
         "protocol": 13,
         "namespace": "nefi-demo",
         "pod_name": pod,
@@ -109,22 +113,33 @@ def target_event_for(capture_side, remote_port):
         "remote_kind": "workload" if capture_side == "server" else "service",
         "remote_ip": 0x0A000001,
         "remote_port": remote_port,
-        "http_method": "GET",
-        "http_path": "/tls-target",
-        "http_status": 200,
         "latency_ms": 1.0,
         "fd": 4,
+    }
+    if protocol == "http":
+        event.update({
+            "http_method": "GET",
+            "http_path": "/tls-target",
+            "http_status": 200,
+        })
+        return namespace["target_event"](event)
+    event.update({
+        "grpc_path": "/grpcbin.GRPCBin/Empty",
+        "grpc_status": 0,
+        "grpc_stream_id": 1,
     })
+    return namespace["target_grpc_event"](event)
 
 
-if not target_event_for("server", 49152):
-    raise SystemExit("server event with a positive ephemeral remote port was rejected")
-if target_event_for("server", 0):
-    raise SystemExit("server event without a remote port was accepted")
-if not target_event_for("client", 8443):
-    raise SystemExit("client event with the target service port was rejected")
-if target_event_for("client", 49152):
-    raise SystemExit("client event with a non-service remote port was accepted")
+for protocol in ("http", "grpc"):
+    if not target_event_for("server", 49152, protocol):
+        raise SystemExit(f"server {protocol} event with a positive ephemeral remote port was rejected")
+    if target_event_for("server", 0, protocol):
+        raise SystemExit(f"server {protocol} event without a remote port was accepted")
+    if not target_event_for("client", 8443, protocol):
+        raise SystemExit(f"client {protocol} event with the target service port was rejected")
+    if target_event_for("client", 49152, protocol):
+        raise SystemExit(f"client {protocol} event with a non-service remote port was accepted")
 PY
 
 python3 - <<'PY'
@@ -892,6 +907,10 @@ require_text deploy/demo-openssl-http-workloads.yaml "openssl-http-target"
 require_text deploy/demo-openssl-http-workloads.yaml "openssl-http-control"
 require_text deploy/demo-openssl-http-workloads.yaml "nefi-agent: enabled"
 require_text deploy/demo-openssl-http-workloads.yaml "token=must-not-leak"
+require_text deploy/demo-openssl-http-workloads.yaml "listen 8443 ssl http2;"
+require_text deploy/demo-openssl-http-workloads.yaml "/grpcbin.GRPCBin/Empty"
+require_text deploy/demo-openssl-http-workloads.yaml "openssl h2 target traffic count="
+require_text deploy/demo-openssl-http-workloads.yaml "openssl h2 control traffic count="
 require_text deploy/demo-sql-workloads.yaml "postgres trafficgen query count="
 require_text deploy/demo-sql-workloads.yaml "mysql trafficgen query count="
 require_text deploy/demo-mysql-live-workloads.yaml "mysql live trafficgen query count="
@@ -945,6 +964,8 @@ require_text Makefile "demo-cassandra-live-soak:"
 require_text Makefile "demo-openssl-http-validate:"
 require_text Makefile "demo-openssl-http-overhead:"
 require_text Makefile "demo-openssl-http-soak:"
+require_text Makefile "demo-openssl-h2-grpc-test:"
+require_text Makefile "demo-openssl-h2-grpc-validate:"
 require_text Makefile "demo-openssl-custom-bio-test:"
 require_text Makefile "demo-openssl-custom-bio-validate:"
 reject_text Makefile "delete -f deploy/demo-openssl-http-workloads.yaml"
@@ -1008,7 +1029,11 @@ require_text scripts/k8s-demo-openssl-http-validate.sh "--tls-uprobe-targets="
 require_text scripts/k8s-demo-openssl-http-validate.sh "expected exactly one Ready nefi-agent=enabled node"
 require_text scripts/k8s-demo-openssl-http-validate.sh "protocol-overhead-compare.py"
 require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE"'
+require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_HTTP_EXPECT_GRPC="$expect_grpc"'
+require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL"'
 require_text scripts/k8s-openssl-http-smoke.sh "control_semantic_edge_count"
+require_text scripts/k8s-openssl-http-smoke.sh "target_grpc_event_count"
+require_text scripts/k8s-openssl-http-smoke.sh "grpc_latency_ok"
 require_text scripts/k8s-openssl-http-smoke.sh "bpf_ssl_ringbuf_reserve_failed"
 require_text scripts/k8s-openssl-http-smoke.sh "must-not-leak"
 require_text scripts/k8s-openssl-http-smoke.sh 'expected_direction = 0 if capture_side == "server" else 1'
@@ -1134,7 +1159,7 @@ checks = [
     (gated_labels, expected_validate_labels, "gated protocol labels"),
     (validate_labels - toggle_labels, expected_toggle_gap, "live-only protocol labels"),
     (canonical_gate_labels, overhead_labels, "canonical gate/overhead labels"),
-    (overhead_only_labels, {"openssl-http"}, "overhead-only protocol labels"),
+    (overhead_only_labels, {"openssl-http", "openssl-h2-grpc"}, "overhead-only protocol labels"),
 ]
 for got, want, label in checks:
     if got != want:
@@ -1165,6 +1190,11 @@ require_invalid_output_mode \
   env NEFI_OPENSSL_HTTP_CAPTURE_SIDE=bad scripts/k8s-openssl-http-smoke.sh
 
 require_invalid_output_mode \
+  openssl-http-smoke-expect-grpc \
+  "NEFI_OPENSSL_HTTP_EXPECT_GRPC must be 0/1 or true/false" \
+  env NEFI_OPENSSL_HTTP_EXPECT_GRPC=bad scripts/k8s-openssl-http-smoke.sh
+
+require_invalid_output_mode \
   openssl-http-latest-image \
   "AGENT_IMAGE must use an immutable non-latest tag or digest" \
   env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:latest scripts/k8s-demo-openssl-http-validate.sh
@@ -1173,6 +1203,11 @@ require_invalid_output_mode \
   openssl-http-run-soak \
   "RUN_SOAK must be 0/1 or true/false" \
   env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:canary SERVER_IMAGE=ghcr.io/gihongjo/nefi-server:canary RUN_SOAK=bad scripts/k8s-demo-openssl-http-validate.sh
+
+require_invalid_output_mode \
+  openssl-http-validate-expect-grpc \
+  "NEFI_OPENSSL_HTTP_EXPECT_GRPC must be 0/1 or true/false" \
+  env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:canary SERVER_IMAGE=ghcr.io/gihongjo/nefi-server:canary NEFI_OPENSSL_HTTP_EXPECT_GRPC=bad scripts/k8s-demo-openssl-http-validate.sh
 
 require_invalid_output_mode \
   openssl-http-capture-side \

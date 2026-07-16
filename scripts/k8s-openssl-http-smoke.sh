@@ -10,6 +10,7 @@ WINDOW_SECONDS="${NEFI_OPENSSL_HTTP_WINDOW_SECONDS:-300}"
 OUTPUT="${NEFI_OPENSSL_HTTP_OUTPUT:-full}"
 CANARY_NODE="${NEFI_OPENSSL_HTTP_CANARY_NODE:-}"
 CAPTURE_SIDE="${NEFI_OPENSSL_HTTP_CAPTURE_SIDE:-server}"
+EXPECT_GRPC_RAW="${NEFI_OPENSSL_HTTP_EXPECT_GRPC:-0}"
 
 validate_positive_integer() {
   local name="$1"
@@ -31,6 +32,14 @@ case "$CAPTURE_SIDE" in
   server|client) ;;
   *)
     echo "[openssl-http] NEFI_OPENSSL_HTTP_CAPTURE_SIDE must be server or client, got: ${CAPTURE_SIDE}" >&2
+    exit 2
+    ;;
+esac
+case "${EXPECT_GRPC_RAW,,}" in
+  1|true|yes|on) EXPECT_GRPC=1 ;;
+  0|false|no|off) EXPECT_GRPC=0 ;;
+  *)
+    echo "[openssl-http] NEFI_OPENSSL_HTTP_EXPECT_GRPC must be 0/1 or true/false, got: ${EXPECT_GRPC_RAW}" >&2
     exit 2
     ;;
 esac
@@ -68,16 +77,17 @@ for _ in $(seq 1 30); do
 done
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$WINDOW_SECONDS" "$OUTPUT" "$CANARY_NODE" "$CAPTURE_SIDE" <<'PY'
+python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$WINDOW_SECONDS" "$OUTPUT" "$CANARY_NODE" "$CAPTURE_SIDE" "$EXPECT_GRPC" <<'PY'
 import json
 import sys
 import time
 import urllib.parse
 import urllib.request
 
-port, demo_ns, wait_raw, window_raw, output, canary_node, capture_side = sys.argv[1:]
+port, demo_ns, wait_raw, window_raw, output, canary_node, capture_side, expect_grpc_raw = sys.argv[1:]
 wait_seconds = int(wait_raw)
 window_seconds = int(window_raw)
+expect_grpc = expect_grpc_raw == "1"
 base = f"http://127.0.0.1:{port}"
 deadline = time.time() + wait_seconds
 target_src = f"{demo_ns}/openssl-http-client"
@@ -106,7 +116,7 @@ def sources(edge):
     return set(edge.get("observation_sources") or [])
 
 
-def target_event(event):
+def target_endpoint_event(event):
     return (
         event.get("protocol") == 13
         and event.get("namespace") == demo_ns
@@ -119,11 +129,27 @@ def target_event(event):
             if expected_remote_port is None
             else event.get("remote_port") == expected_remote_port
         )
+        and event.get("fd", 0) > 0
+    )
+
+
+def target_event(event):
+    return (
+        target_endpoint_event(event)
         and event.get("http_method") == "GET"
         and event.get("http_path") == "/tls-target"
         and event.get("http_status") == 200
         and (event.get("latency_ms") or 0) > 0
-        and event.get("fd", 0) > 0
+    )
+
+
+def target_grpc_event(event):
+    return (
+        target_endpoint_event(event)
+        and event.get("grpc_path") == "/grpcbin.GRPCBin/Empty"
+        and event.get("grpc_status") == 0
+        and (event.get("grpc_stream_id") or 0) > 0
+        and (event.get("latency_ms") or 0) > 0
     )
 
 
@@ -133,6 +159,7 @@ def control_event(event):
         and (
             (event.get("pod_name") or "").startswith(control_event_pod_prefix)
             or event.get("http_path") == "/tls-control"
+            or event.get("grpc_path") == "/grpcbin.GRPCBin/Empty"
         )
     )
 
@@ -150,12 +177,51 @@ def target_edge(edge):
     )
 
 
+def target_grpc_edge(edge):
+    return (
+        edge.get("source") == target_src
+        and edge.get("target") == target_dst
+        and "grpc" in protocols(edge)
+        and "tls" not in protocols(edge)
+        and "metrics" in sources(edge)
+        and bool(edge.get("has_semantic_metrics"))
+        and (edge.get("semantic_count") or 0) > 0
+        and (edge.get("method_count") or 0) > 0
+    )
+
+
 def control_edge(edge):
     return (
         edge.get("source") == control_src
         and edge.get("target") == control_dst
-        and "http" in protocols(edge)
         and bool(edge.get("has_semantic_metrics"))
+    )
+
+
+def fetch_latency(edge, protocol):
+    return fetch(
+        "/api/v1/topology/edge/latency",
+        {
+            "src": edge.get("source", ""),
+            "dst": edge.get("target", ""),
+            "protocol": protocol,
+            "window": window_seconds,
+        },
+    )
+
+
+def latency_matches(latency, protocol, method, path):
+    return bool(
+        latency
+        and (latency.get("sample_count") or 0) > 0
+        and (latency.get("avg_latency_ms") or 0) > 0
+        and any(
+            item.get("protocol") == protocol
+            and item.get("method") == method
+            and item.get("path") == path
+            and (item.get("total") or 0) > 0
+            for item in latency.get("methods") or []
+        )
     )
 
 
@@ -195,61 +261,58 @@ while time.time() < deadline:
         edges = topology.get("edges") or []
         matching_events = [event for event in events if target_event(event)]
         matching_edges = [edge for edge in edges if target_edge(edge)]
+        matching_grpc_events = [event for event in events if target_grpc_event(event)]
+        matching_grpc_edges = [edge for edge in edges if target_grpc_edge(edge)]
         control_events = [event for event in events if control_event(event)]
         control_edges = [edge for edge in edges if control_edge(edge)]
         telemetry = telemetry_summary(agents_response)
-        latency = None
+        http_latency = None
         if matching_edges:
-            edge = matching_edges[0]
-            latency = fetch(
-                "/api/v1/topology/edge/latency",
-                {
-                    "src": edge.get("source", ""),
-                    "dst": edge.get("target", ""),
-                    "protocol": "http",
-                    "window": window_seconds,
-                },
-            )
-        latency_ok = bool(
-            latency
-            and (latency.get("sample_count") or 0) > 0
-            and (latency.get("avg_latency_ms") or 0) > 0
-            and any(
-                method.get("protocol") == "http"
-                and method.get("method") == "GET"
-                and method.get("path") == "/tls-target"
-                and (method.get("total") or 0) > 0
-                for method in latency.get("methods") or []
-            )
-        )
+            http_latency = fetch_latency(matching_edges[0], "http")
+        http_latency_ok = latency_matches(http_latency, "http", "GET", "/tls-target")
+        grpc_latency = None
+        if matching_grpc_edges:
+            grpc_latency = fetch_latency(matching_grpc_edges[0], "grpc")
+        grpc_latency_ok = latency_matches(grpc_latency, "grpc", "gRPC", "/grpcbin.GRPCBin/Empty")
         server = agents_response.get("server") or {}
         last = {
             "capture_side": capture_side,
+            "expect_grpc": expect_grpc,
             "expected_direction": expected_direction,
             "expected_remote_kind": expected_remote_kind,
             "expected_remote_port": expected_remote_port,
             "target_event_count": len(matching_events),
             "target_edge_count": len(matching_edges),
+            "target_grpc_event_count": len(matching_grpc_events),
+            "target_grpc_edge_count": len(matching_grpc_edges),
             "control_event_count": len(control_events),
             "control_semantic_edge_count": len(control_edges),
             "payload_clean": payload_clean(events_response),
-            "latency_ok": latency_ok,
+            "http_latency_ok": http_latency_ok,
+            "grpc_latency_ok": grpc_latency_ok,
             "telemetry": telemetry,
             "server_drops": {
                 "hub_client_drops": server.get("hub_client_drops") or 0,
                 "store_subscriber_drops": server.get("store_subscriber_drops") or 0,
             },
             "sample_event": matching_events[-1] if matching_events else None,
+            "sample_grpc_event": matching_grpc_events[-1] if matching_grpc_events else None,
             "sample_edge": matching_edges[0] if matching_edges else None,
-            "latency": latency,
+            "sample_grpc_edge": matching_grpc_edges[0] if matching_grpc_edges else None,
+            "http_latency": http_latency,
+            "grpc_latency": grpc_latency,
         }
         passed = (
             bool(matching_events)
             and bool(matching_edges)
+            and (
+                not expect_grpc
+                or (bool(matching_grpc_events) and bool(matching_grpc_edges) and grpc_latency_ok)
+            )
             and not control_events
             and not control_edges
             and last["payload_clean"]
-            and latency_ok
+            and http_latency_ok
             and telemetry["connected"] == 1
             and telemetry["submitted"] > 0
             and telemetry["reserve_failed"] == 0
@@ -264,9 +327,19 @@ while time.time() < deadline:
                     key: last["sample_event"].get(key)
                     for key in ("protocol", "namespace", "pod_name", "fd", "direction", "remote_ip", "remote_port", "remote_kind", "http_method", "http_path", "http_status", "latency_ms")
                 }
-                if last["latency"]:
-                    last["latency"] = {
-                        key: last["latency"].get(key)
+                if last["sample_grpc_event"]:
+                    last["sample_grpc_event"] = {
+                        key: last["sample_grpc_event"].get(key)
+                        for key in ("protocol", "namespace", "pod_name", "fd", "direction", "remote_ip", "remote_port", "remote_kind", "grpc_path", "grpc_status", "grpc_stream_id", "latency_ms")
+                    }
+                if last["http_latency"]:
+                    last["http_latency"] = {
+                        key: last["http_latency"].get(key)
+                        for key in ("sample_count", "avg_latency_ms", "p50_ms", "p95_ms", "p99_ms", "methods")
+                    }
+                if last["grpc_latency"]:
+                    last["grpc_latency"] = {
+                        key: last["grpc_latency"].get(key)
                         for key in ("sample_count", "avg_latency_ms", "p50_ms", "p95_ms", "p99_ms", "methods")
                     }
             print(json.dumps(last, indent=2, sort_keys=True))

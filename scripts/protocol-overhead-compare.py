@@ -87,11 +87,12 @@ SUPPORTED_PROTOCOLS = {
     "cassandra",
     "cassandra-live",
     "openssl-http",
+    "openssl-h2-grpc",
 }
 
 # Transport canaries use the same overhead evidence schema but are not semantic
 # protocols and therefore do not participate in protocol promotion gates.
-OVERHEAD_ONLY_PROTOCOLS = {"openssl-http"}
+OVERHEAD_ONLY_PROTOCOLS = {"openssl-http", "openssl-h2-grpc"}
 
 
 def nonnegative_finite_float(value: str) -> float:

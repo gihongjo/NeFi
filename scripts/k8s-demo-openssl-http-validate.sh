@@ -15,6 +15,8 @@ SERVER_DEPLOYMENT="${NEFI_SERVER_DEPLOYMENT:-nefi-server}"
 SERVER_CONTAINER="${NEFI_SERVER_CONTAINER:-nefi-server}"
 SERVER_IMAGE="${SERVER_IMAGE:-}"
 CAPTURE_SIDE="${NEFI_OPENSSL_HTTP_CAPTURE_SIDE:-server}"
+EXPECT_GRPC="${NEFI_OPENSSL_HTTP_EXPECT_GRPC:-0}"
+OVERHEAD_PROTOCOL="${NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL:-openssl-http}"
 RUN_SOAK="${RUN_SOAK:-1}"
 OVERHEAD_DURATION_SECONDS="${NEFI_OPENSSL_HTTP_OVERHEAD_DURATION_SECONDS:-30}"
 SOAK_DURATION_SECONDS="${NEFI_OPENSSL_HTTP_SOAK_DURATION_SECONDS:-60}"
@@ -73,10 +75,18 @@ validate_image SERVER_IMAGE "$SERVER_IMAGE"
 }
 positive_integer NEFI_OPENSSL_HTTP_OVERHEAD_DURATION_SECONDS "$OVERHEAD_DURATION_SECONDS"
 positive_integer NEFI_OPENSSL_HTTP_SOAK_DURATION_SECONDS "$SOAK_DURATION_SECONDS"
+[[ "$OVERHEAD_PROTOCOL" =~ ^[A-Za-z0-9_.-]+$ ]] || {
+  echo "[openssl-http] NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL must be a safe label matching [A-Za-z0-9_.-]+, got: ${OVERHEAD_PROTOCOL}" >&2
+  exit 2
+}
 
 run_soak=0
 if bool_enabled RUN_SOAK "$RUN_SOAK"; then
   run_soak=1
+fi
+expect_grpc=0
+if bool_enabled NEFI_OPENSSL_HTTP_EXPECT_GRPC "$EXPECT_GRPC"; then
+  expect_grpc=1
 fi
 
 tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/nefi-openssl-http.XXXXXX")"
@@ -356,12 +366,12 @@ if (( attached == 0 )); then
   exit 1
 fi
 
-NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE" NEFI_OPENSSL_HTTP_OUTPUT=summary \
+NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE" NEFI_OPENSSL_HTTP_EXPECT_GRPC="$expect_grpc" NEFI_OPENSSL_HTTP_OUTPUT=summary \
   KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" DEMO_NAMESPACE="$DEMO_NAMESPACE" \
   scripts/k8s-openssl-http-smoke.sh
 
 echo "[openssl-http] capturing TLS-enabled candidate overhead"
-NEFI_OVERHEAD_PROTOCOL=openssl-http \
+NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL" \
 NEFI_OVERHEAD_DURATION_SECONDS="$OVERHEAD_DURATION_SECONDS" \
 NEFI_OVERHEAD_OUTPUT=summary \
 NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS=1 \
@@ -375,7 +385,7 @@ KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" \
 python3 scripts/protocol-overhead-compare.py \
   --baseline "$baseline_log" \
   --candidate "$candidate_log" \
-  --candidate-protocol openssl-http \
+  --candidate-protocol "$OVERHEAD_PROTOCOL" \
   --max-agent-cpu-delta-millicores "$MAX_AGENT_CPU_DELTA" \
   --max-agent-memory-delta-mib "$MAX_AGENT_MEMORY_DELTA" \
   --max-server-cpu-delta-millicores "$MAX_SERVER_CPU_DELTA" \
@@ -383,7 +393,7 @@ python3 scripts/protocol-overhead-compare.py \
 
 if (( run_soak )); then
   echo "[openssl-http] running ${SOAK_DURATION_SECONDS}s short soak"
-  NEFI_OVERHEAD_PROTOCOL=openssl-http \
+  NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL" \
   NEFI_OVERHEAD_DURATION_SECONDS="$SOAK_DURATION_SECONDS" \
   NEFI_OVERHEAD_OUTPUT=summary \
   NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS=1 \
@@ -393,11 +403,11 @@ if (( run_soak )); then
   NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB="$MAX_SERVER_MEMORY" \
   KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" \
     scripts/k8s-overhead-check.sh | tee "$soak_log"
-  NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE" NEFI_OPENSSL_HTTP_OUTPUT=summary \
+  NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE" NEFI_OPENSSL_HTTP_EXPECT_GRPC="$expect_grpc" NEFI_OPENSSL_HTTP_OUTPUT=summary \
     KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" DEMO_NAMESPACE="$DEMO_NAMESPACE" \
     scripts/k8s-openssl-http-smoke.sh
 else
   echo "[openssl-http] skipping short soak because RUN_SOAK=${RUN_SOAK}"
 fi
 
-echo "[openssl-http] PASS agent_image=${AGENT_IMAGE} server_image=${SERVER_IMAGE} node=${canary_node} capture_side=${CAPTURE_SIDE} target=${TARGET_WORKLOAD}"
+echo "[openssl-http] PASS agent_image=${AGENT_IMAGE} server_image=${SERVER_IMAGE} node=${canary_node} capture_side=${CAPTURE_SIDE} expect_grpc=${expect_grpc} overhead_protocol=${OVERHEAD_PROTOCOL} target=${TARGET_WORKLOAD}"

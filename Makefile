@@ -18,7 +18,7 @@
         demo-mongo-up demo-mongo-test demo-mongo-overhead demo-mongo-soak demo-mongo-down \
         demo-cassandra-up demo-cassandra-test demo-cassandra-overhead demo-cassandra-soak demo-cassandra-down \
         demo-cassandra-live-up demo-cassandra-live-test demo-cassandra-live-overhead demo-cassandra-live-soak demo-cassandra-live-down \
-        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate demo-openssl-custom-bio-test demo-openssl-custom-bio-validate \
+        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate demo-openssl-h2-grpc-test demo-openssl-h2-grpc-validate demo-openssl-custom-bio-test demo-openssl-custom-bio-validate \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -615,6 +615,8 @@ demo-openssl-http-up:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-http-control-client --timeout=180s
 	$(MAKE) demo-wait-log DEPLOYMENT=openssl-http-client LOG_PATTERN="openssl target traffic count=" LABEL="OpenSSL target" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
 	$(MAKE) demo-wait-log DEPLOYMENT=openssl-http-control-client LOG_PATTERN="openssl control traffic count=" LABEL="OpenSSL control" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-http-client LOG_PATTERN="openssl h2 target traffic count=" LABEL="OpenSSL HTTP/2 target" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-http-control-client LOG_PATTERN="openssl h2 control traffic count=" LABEL="OpenSSL HTTP/2 control" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
 
 demo-openssl-http-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-openssl-http-smoke.sh
@@ -634,6 +636,12 @@ demo-openssl-http-down:
 
 demo-openssl-http-validate:
 	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) scripts/k8s-demo-openssl-http-validate.sh
+
+demo-openssl-h2-grpc-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_OPENSSL_HTTP_EXPECT_GRPC=1 scripts/k8s-openssl-http-smoke.sh
+
+demo-openssl-h2-grpc-validate:
+	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_EXPECT_GRPC=1 NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-h2-grpc scripts/k8s-demo-openssl-http-validate.sh
 
 demo-openssl-custom-bio-test:
 	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_OPENSSL_HTTP_CAPTURE_SIDE=client scripts/k8s-openssl-http-smoke.sh
@@ -813,6 +821,7 @@ help:
 	@echo "  make demo-openssl-http-overhead  Check TLS canary drop/reserve/resource budget"
 	@echo "  make demo-openssl-http-soak      Run a 60s TLS overhead interval and repeat smoke validation"
 	@echo "  make demo-openssl-http-down      Delete only OpenSSL HTTP demo resources"
+	@echo "  make demo-openssl-h2-grpc-validate AGENT_IMAGE=... SERVER_IMAGE=...  Run one-node OpenSSL HTTP/2 gRPC semantic, overhead, soak, and rollback gate"
 	@echo "  make demo-openssl-custom-bio-test  Verify curl custom-BIO client capture after demo deployment"
 	@echo "  make demo-openssl-custom-bio-validate AGENT_IMAGE=... SERVER_IMAGE=...  Run the full one-node custom-BIO client gate"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
