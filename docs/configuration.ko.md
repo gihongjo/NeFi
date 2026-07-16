@@ -141,7 +141,7 @@ TLS plaintext 관측은 기본 protocol opt-in보다 민감하므로 기본 mani
 
 기본 manifest는 `--tls-uprobe-targets=`도 명시한다. 빈 target이고 metadata opt-in도 없으면 scanner와 TLS 전용 BPF PID/cgroup allowlist가 fail-closed이므로, 기능 flag만 실수로 켜도 application process에 attach하지 않는다. system/CNI namespace는 base trace policy가 계속 거부한다.
 
-현재 제품 경로는 fd를 복원할 수 있는 OpenSSL HTTP/1.x와 HTTP/2 gRPC canary를 지원한다. request는 agent correlation에만 쓰고 HTTP method/path/status/latency 또는 gRPC path/status/stream/latency가 완성된 response metadata만 전송한다. TLS plaintext는 `--send-payload=true` unsafe debug 모드에서도 agent 밖으로 보내지 않는다. Go TLS와 TLS 위 DB/queue protocol은 아직 semantic 전송 대상이 아니다. HTTP/2는 하나의 TLS event 안에 완전한 HEADERS frame이 있는 경우만 검증됐으며 분할 frame reassembly와 CONTINUATION은 아직 지원하지 않는다.
+현재 제품 경로는 fd를 복원할 수 있는 OpenSSL HTTP/1.x와 HTTP/2 gRPC canary를 지원한다. request는 agent correlation에만 쓰고 HTTP method/path/status/latency 또는 gRPC path/status/stream/latency가 완성된 response metadata만 전송한다. TLS plaintext는 `--send-payload=true` unsafe debug 모드에서도 agent 밖으로 보내지 않는다. Go TLS와 TLS 위 DB/queue protocol은 아직 semantic 전송 대상이 아니다. HTTP/2 parser는 TLS 호출 사이에 분할된 preface/frame과 HEADERS/CONTINUATION을 재조립하며, frame payload/header block 각각 16KiB, cache 1024개 connection-direction, TTL 30초를 넘거나 4096-byte BPF capture가 잘린 경우 상태를 버린다.
 
 canary에서는 한 노드와 한 workload로 시작해 `bpf_ssl_events_submitted`, `bpf_ssl_ringbuf_reserve_failed`, `events_dropped`, agent/server CPU와 memory, attach 수, 예상하지 않은 edge를 확인한다. 검증 후 OpenSSL flag와 workload metadata/target을 모두 원복한다.
 
@@ -160,16 +160,22 @@ RUN_SOAK=1 make demo-openssl-h2-grpc-validate \
 RUN_SOAK=1 make demo-openssl-custom-bio-validate \
   AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-bio-<date>-<current-short-sha> \
   SERVER_IMAGE=ghcr.io/<owner>/nefi-server:openssl-bio-<date>-<current-short-sha>
+
+RUN_SOAK=1 make demo-openssl-h2-grpc-custom-bio-validate \
+  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-h2-bio-fork-<date>-<current-short-sha> \
+  SERVER_IMAGE=ghcr.io/<owner>/nefi-server:openssl-h2-bio-fork-<date>-<current-short-sha>
 ```
 
 runner는 같은 OpenSSL image를 쓰는 target/control workload로 PID/cgroup filter를 검증하고,
 TLS off baseline과 target-only TLS candidate의 5초 간격 resource sample 최대값을 비교한 뒤
 60초 soak와 agent/server 원복까지 수행한다. 절대 budget은 측정 sample의 최대 CPU/memory로 검사한다.
 `SSL_set_fd` HTTP/1.x path, 같은 path의 HTTP/2 gRPC, `SSL_set0_rbio`/`SSL_set0_wbio`
-custom BIO client는 각각 전용 gate가 있다. custom BIO live evidence는 현재 HTTP/1.x이며,
-같은 스레드의 socket-specific syscall에서 단일 fd가 확인되고 IPv4
-`connect` endpoint가 있는 범위만 지원한다. plain `read/write` BIO, 비동기·다중 스레드
-BIO, IPv6 client endpoint, Go TLS, BoringSSL은 아직 지원 대상으로 보지 않는다.
+custom BIO HTTP/1.x, custom BIO HTTP/1.x+HTTP/2 gRPC 통합 경로는 각각 전용 gate가 있다.
+custom BIO는 같은 스레드의 socket-specific syscall에서 단일 fd가 확인되거나, fork 상속 또는
+PID 미등록 cgroup 허용 process에서 connected IPv4 socket이 정확히 하나인 범위만 지원한다.
+scanner가 직접 등록한 장기 실행 PID에는 이 추론을 적용하지 않고, 두 번째 socket이 보이면 해당
+process의 fallback을 모호 상태로 고정한다. plain `read/write` BIO, 한 process의 여러 fd,
+비동기·다중 스레드 BIO, IPv6 client endpoint, Go TLS, BoringSSL은 아직 지원 대상으로 보지 않는다.
 
 ## 운영 튜닝 설정
 

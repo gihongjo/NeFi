@@ -419,19 +419,26 @@ RUN_SOAK=1 make demo-openssl-h2-grpc-validate \
 RUN_SOAK=1 make demo-openssl-custom-bio-validate \
   AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-bio-<date>-<current-short-sha> \
   SERVER_IMAGE=ghcr.io/<owner>/nefi-server:openssl-bio-<date>-<current-short-sha>
+
+RUN_SOAK=1 make demo-openssl-h2-grpc-custom-bio-validate \
+  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-h2-bio-fork-<date>-<current-short-sha> \
+  SERVER_IMAGE=ghcr.io/<owner>/nefi-server:openssl-h2-bio-fork-<date>-<current-short-sha>
 ```
 
 runner는 원래 agent DaemonSet image, args, node selector와 server Deployment image를
 저장하고 성공/실패 모두에서 OpenSSL demo resource를 삭제한 뒤 복구한다. server gate는
 Nginx의 `SSL_set_fd` path를, HTTP/2 gate는 같은 path의 gRPC metadata와 방향별
 HPACK/연결별 stream correlation을, custom BIO gate는 curl/OpenSSL 3.3의 `SSL_set0_rbio`와
-`SSL_set0_wbio` client path를 검증한다. custom BIO는 같은 스레드의
-`sendto`/`sendmsg`/`recvfrom`/`recvmsg`에서 단일 socket fd가 확인되는 경우만 지원한다.
-plain `read/write`만 쓰는 BIO, 여러 fd를 쓰는 BIO, 비동기·다중 스레드 BIO, IPv6 client
-endpoint, Go TLS, BoringSSL까지 지원하는 것으로 해석하면 안 된다.
-HTTP/2 gate는 한 TLS event 안에 완전한 HEADERS frame이 있는 경우를 검증하며,
-분할 frame reassembly와 CONTINUATION은 아직 지원하지 않는다. custom BIO live gate도
-현재 HTTP/1.x client path까지만 검증됐다.
+`SSL_set0_wbio` client path를 검증한다. 통합 gate는 같은 custom BIO client에서 HTTP/1.x와
+HTTP/2 gRPC, TLS 호출 사이에 분할된 preface/frame, HEADERS/CONTINUATION 재조립을 함께
+검증한다. custom BIO는 같은 스레드의 `sendto`/`sendmsg`/`recvfrom`/`recvmsg`에서 단일
+socket fd가 확인되거나, fork 상속 또는 PID 미등록 cgroup 허용 process에서 connected IPv4
+socket이 정확히 하나인 경우만 지원한다. scanner가 직접 등록한 장기 실행 PID에는 이 추론을
+적용하지 않고, 두 번째 fd가 보이면 해당 process의 fallback은 fail-closed한다.
+plain `read/write`만 쓰는 BIO, 한 process의 여러 fd, 비동기·다중 스레드 BIO, IPv6 client
+endpoint, Go TLS, BoringSSL까지 지원하는 것으로 해석하면 안 된다. HTTP/2 parser는
+frame payload/header block 각각 16KiB, cache 1024개 connection-direction, TTL 30초를
+한도로 사용하며, 4096-byte BPF capture가 잘리거나 한도를 넘은 입력은 폐기한다.
 
 세부 확장 계획은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md),
 edge 기대값은 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)를 기준으로
