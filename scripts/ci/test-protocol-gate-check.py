@@ -1095,6 +1095,51 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     ),
                 )
 
+    def test_overhead_allows_explicit_single_connected_agent_with_stale_registry_entry(self):
+        spec = gate.PROTOCOLS["kafka"]
+        overhead = valid_overhead(spec)
+        overhead["expected_connected_agents"] = 1
+        overhead["agents"].update(
+            {
+                "before_total": 2,
+                "before_nodes": ["node-a", "node-b"],
+                "after_total": 2,
+                "after_nodes": ["node-a", "node-b"],
+            },
+        )
+        disconnected = copy.deepcopy(overhead["agents"]["by_node"]["node-a"])
+        disconnected["connected"] = False
+        for section in ("delta", "rates"):
+            disconnected[section] = {key: 0 for key in disconnected[section]}
+        overhead["agents"]["by_node"]["node-b"] = disconnected
+
+        self.assertEqual(
+            gate.validate_overhead(
+                overhead,
+                spec,
+                max_drop_delta=0,
+                allow_ssl_events=False,
+                require_resource_thresholds=True,
+            ),
+            [],
+        )
+
+    def test_overhead_rejects_invalid_explicit_connected_agent_count(self):
+        spec = gate.PROTOCOLS["kafka"]
+        overhead = valid_overhead(spec)
+        overhead["expected_connected_agents"] = 0
+
+        self.assertIn(
+            "overhead expected_connected_agents is not a positive integer",
+            gate.validate_overhead(
+                overhead,
+                spec,
+                max_drop_delta=0,
+                allow_ssl_events=False,
+                require_resource_thresholds=True,
+            ),
+        )
+
     def test_overhead_rejects_boolean_numeric_telemetry(self):
         spec = gate.PROTOCOLS["kafka"]
         overhead = valid_overhead(spec)

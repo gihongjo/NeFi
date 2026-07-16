@@ -998,18 +998,34 @@ def validate_overhead(
         if value is not None and value <= 0:
             failures.append(f"overhead agents.{key} is not positive")
 
+    expected_connected_agents = None
+    if overhead.get("expected_connected_agents") is not None:
+        expected_connected_agents = required_int_for(overhead, "expected_connected_agents")
+        if expected_connected_agents is None or expected_connected_agents <= 0:
+            failures.append("overhead expected_connected_agents is not a positive integer")
+            expected_connected_agents = None
+
+    before_expected = expected_connected_agents or agent_counts.get("before_total")
+    after_expected = expected_connected_agents or agent_counts.get("after_total")
     if (
         agent_counts.get("before_connected") is not None
-        and agent_counts.get("before_total") is not None
-        and agent_counts.get("before_connected") != agent_counts.get("before_total")
+        and before_expected is not None
+        and agent_counts.get("before_connected") != before_expected
     ):
-        failures.append("overhead before_connected does not match before_total")
+        expected_label = "expected_connected_agents" if expected_connected_agents is not None else "before_total"
+        failures.append(f"overhead before_connected does not match {expected_label}")
     if (
         agent_counts.get("after_connected") is not None
-        and agent_counts.get("after_total") is not None
-        and agent_counts.get("after_connected") != agent_counts.get("after_total")
+        and after_expected is not None
+        and agent_counts.get("after_connected") != after_expected
     ):
-        failures.append("overhead after_connected does not match after_total")
+        expected_label = "expected_connected_agents" if expected_connected_agents is not None else "after_total"
+        failures.append(f"overhead after_connected does not match {expected_label}")
+    if expected_connected_agents is not None:
+        for key in ("before_total", "after_total"):
+            total = agent_counts.get(key)
+            if total is not None and expected_connected_agents > total:
+                failures.append(f"overhead expected_connected_agents exceeds agents.{key}")
     if (
         agent_counts.get("before_total") is not None
         and agent_counts.get("after_total") is not None
@@ -1054,11 +1070,17 @@ def validate_overhead(
             "overhead agents.by_node nodes do not match after_nodes: "
             f"by_node={sorted(by_node)!r}, after_nodes={sorted(after_nodes)!r}",
         )
+    connected_nodes: set[str] = set()
     for node, detail in by_node.items():
         if not isinstance(detail, dict):
             failures.append(f"overhead agent {node} detail is not an object")
             continue
-        if detail.get("connected") is not True:
+        connected = detail.get("connected")
+        if not isinstance(connected, bool):
+            failures.append(f"overhead agent {node} connected is not boolean")
+        elif connected:
+            connected_nodes.add(node)
+        elif expected_connected_agents is None:
             failures.append(f"overhead agent {node} is not connected")
         delta = detail.get("delta") or {}
         if not isinstance(delta, dict):
@@ -1094,6 +1116,15 @@ def validate_overhead(
             elif value < 0:
                 failures.append(f"overhead agent {node} rates.{key}={rates.get(key)}, want >= 0")
 
+    if (
+        agent_counts.get("after_connected") is not None
+        and len(connected_nodes) != agent_counts["after_connected"]
+    ):
+        failures.append(
+            f"overhead agents.by_node connected count={len(connected_nodes)}, "
+            f"want after_connected={agent_counts['after_connected']}",
+        )
+
     delta_totals = summed_agent_section_values(by_node, "delta", POSITIVE_OVERHEAD_DELTA_KEYS)
     for key, total in delta_totals.items():
         if total <= 0:
@@ -1122,12 +1153,16 @@ def validate_overhead(
     if require_resource_thresholds and not has_resource_thresholds(thresholds):
         failures.append("overhead resources.thresholds missing required CPU/memory budget")
     if require_resource_thresholds:
+        expected_resource_agents = expected_connected_agents or agent_counts.get("after_total")
+        expected_resource_nodes = connected_nodes if expected_connected_agents is not None else (
+            set(after_nodes) if after_nodes is not None else None
+        )
         failures.extend(
             validate_resource_samples(
                 raw_resources,
                 "overhead",
-                expected_agent_count=agent_counts.get("after_total"),
-                expected_agent_nodes=set(after_nodes) if after_nodes is not None else None,
+                expected_agent_count=expected_resource_agents,
+                expected_agent_nodes=expected_resource_nodes,
             ),
         )
     if resources.get("failures"):

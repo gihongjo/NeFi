@@ -1784,6 +1784,44 @@ grep -Fq '"telemetry_dropped"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"max_drop_delta"' "$tmp_dir/overhead-compare-pass.out"
 grep -Fq '"hub_client_drops"' "$tmp_dir/overhead-compare-pass.out"
 
+python3 - \
+  "$tmp_dir/overhead-base.log" \
+  "$tmp_dir/overhead-kafka.log" \
+  "$tmp_dir/overhead-base-single-node.log" \
+  "$tmp_dir/overhead-kafka-single-node.log" <<'PY'
+from copy import deepcopy
+import json
+from pathlib import Path
+import sys
+
+for source_name, destination_name in ((sys.argv[1], sys.argv[3]), (sys.argv[2], sys.argv[4])):
+    source = Path(source_name).read_text(encoding="utf-8")
+    json_start = source.index("{")
+    data = json.loads(source[json_start:])
+    data["expected_connected_agents"] = 1
+    data["agents"].update({
+        "before_total": 2,
+        "before_nodes": ["node-a", "node-b"],
+        "after_total": 2,
+        "after_nodes": ["node-a", "node-b"],
+    })
+    disconnected = deepcopy(data["agents"]["by_node"]["node-a"])
+    disconnected["connected"] = False
+    for section in ("delta", "rates"):
+        disconnected[section] = {key: 0 for key in disconnected[section]}
+    data["agents"]["by_node"]["node-b"] = disconnected
+    Path(destination_name).write_text(
+        source[:json_start] + json.dumps(data, indent=2) + "\n",
+        encoding="utf-8",
+    )
+PY
+python3 scripts/protocol-overhead-compare.py \
+  --baseline "$tmp_dir/overhead-base-single-node.log" \
+  --candidate "$tmp_dir/overhead-kafka-single-node.log" \
+  --candidate-protocol kafka >"$tmp_dir/overhead-compare-single-node-pass.out"
+grep -Fq "[overhead-compare] PASS" "$tmp_dir/overhead-compare-single-node-pass.out"
+grep -Fq '"baseline": 1' "$tmp_dir/overhead-compare-single-node-pass.out"
+
 python3 - "$tmp_dir/overhead-kafka.log" "$tmp_dir/overhead-kafka-missing-verdict-action.log" <<'PY'
 from pathlib import Path
 import json

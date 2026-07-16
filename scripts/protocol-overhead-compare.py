@@ -402,18 +402,35 @@ def add_summary_schema_failures(label: str, summary: dict[str, Any], failures: l
         value = agent_counts.get(key)
         if value is not None and value <= 0:
             failures.append(f"{label} agents.{key} is not positive")
+
+    expected_connected_agents = None
+    if summary.get("expected_connected_agents") is not None:
+        expected_connected_agents = required_mapping_int(summary, "expected_connected_agents")
+        if expected_connected_agents is None or expected_connected_agents <= 0:
+            failures.append(f"{label} expected_connected_agents is not a positive integer")
+            expected_connected_agents = None
+
+    before_expected = expected_connected_agents or agent_counts.get("before_total")
+    after_expected = expected_connected_agents or agent_counts.get("after_total")
     if (
         agent_counts.get("before_connected") is not None
-        and agent_counts.get("before_total") is not None
-        and agent_counts.get("before_connected") != agent_counts.get("before_total")
+        and before_expected is not None
+        and agent_counts.get("before_connected") != before_expected
     ):
-        failures.append(f"{label} before_connected does not match before_total")
+        expected_label = "expected_connected_agents" if expected_connected_agents is not None else "before_total"
+        failures.append(f"{label} before_connected does not match {expected_label}")
     if (
         agent_counts.get("after_connected") is not None
-        and agent_counts.get("after_total") is not None
-        and agent_counts.get("after_connected") != agent_counts.get("after_total")
+        and after_expected is not None
+        and agent_counts.get("after_connected") != after_expected
     ):
-        failures.append(f"{label} after_connected does not match after_total")
+        expected_label = "expected_connected_agents" if expected_connected_agents is not None else "after_total"
+        failures.append(f"{label} after_connected does not match {expected_label}")
+    if expected_connected_agents is not None:
+        for key in ("before_total", "after_total"):
+            total = agent_counts.get(key)
+            if total is not None and expected_connected_agents > total:
+                failures.append(f"{label} expected_connected_agents exceeds agents.{key}")
     if (
         agent_counts.get("before_total") is not None
         and agent_counts.get("after_total") is not None
@@ -459,10 +476,16 @@ def add_summary_schema_failures(label: str, summary: dict[str, Any], failures: l
                 f"{label} agents.by_node nodes do not match after_nodes: "
                 f"by_node={sorted(by_node)!r}, after_nodes={sorted(after_nodes)!r}",
             )
+        connected_nodes: set[str] = set()
         for node, detail in by_node.items():
             if not isinstance(detail, dict):
                 failures.append(f"{label} agent {node} detail is not an object")
                 continue
+            connected = detail.get("connected")
+            if not isinstance(connected, bool):
+                failures.append(f"{label} agent {node} connected is not boolean")
+            elif connected:
+                connected_nodes.add(node)
             for section, keys in (("delta", DELTA_KEYS), ("rates", RATE_KEYS)):
                 values = detail.get(section)
                 if not isinstance(values, dict):
@@ -474,6 +497,14 @@ def add_summary_schema_failures(label: str, summary: dict[str, Any], failures: l
                         failures.append(f"{label} agent {node} {section}.{key} is missing or not numeric")
                     elif value < 0:
                         failures.append(f"{label} agent {node} {section}.{key}={values.get(key)}, want >= 0")
+        if (
+            agent_counts.get("after_connected") is not None
+            and len(connected_nodes) != agent_counts["after_connected"]
+        ):
+            failures.append(
+                f"{label} agents.by_node connected count={len(connected_nodes)}, "
+                f"want after_connected={agent_counts['after_connected']}",
+            )
 
     server_delta = summary.get("server_delta")
     if not isinstance(server_delta, dict):
@@ -492,10 +523,19 @@ def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: 
     expected_agent_nodes = None
     agents = summary.get("agents")
     if isinstance(agents, dict):
-        expected_agent_count = required_mapping_int(agents, "after_total")
-        after_nodes = required_mapping_string_list(agents, "after_nodes")
-        if after_nodes is not None:
-            expected_agent_nodes = set(after_nodes)
+        explicit_expected = required_mapping_int(summary, "expected_connected_agents")
+        expected_agent_count = explicit_expected or required_mapping_int(agents, "after_total")
+        by_node = agents.get("by_node")
+        if explicit_expected is not None and isinstance(by_node, dict):
+            expected_agent_nodes = {
+                str(node)
+                for node, detail in by_node.items()
+                if isinstance(detail, dict) and detail.get("connected") is True
+            }
+        else:
+            after_nodes = required_mapping_string_list(agents, "after_nodes")
+            if after_nodes is not None:
+                expected_agent_nodes = set(after_nodes)
 
     resources = summary.get("resources")
     if not isinstance(resources, dict):
@@ -546,14 +586,16 @@ def add_resource_sample_failures(label: str, summary: dict[str, Any], failures: 
         and "agent" in seen_roles
         and role_counts["agent"] != expected_agent_count
     ):
+        expected_label = "expected_connected_agents" if required_mapping_int(summary, "expected_connected_agents") else "after_total"
         failures.append(
             f"{label} resources.after.pods agent sample count={role_counts['agent']}, "
-            f"want after_total={expected_agent_count}",
+            f"want {expected_label}={expected_agent_count}",
         )
     if expected_agent_nodes is not None and agent_nodes and agent_nodes != expected_agent_nodes:
+        expected_label = "connected agent nodes" if required_mapping_int(summary, "expected_connected_agents") else "after_nodes"
         failures.append(
             f"{label} resources.after.pods agent node set={sorted(agent_nodes)!r}, "
-            f"want after_nodes={sorted(expected_agent_nodes)!r}",
+            f"want {expected_label}={sorted(expected_agent_nodes)!r}",
         )
 
 
@@ -565,6 +607,27 @@ def after_total(summary: dict[str, Any]) -> int | None:
     if value is None or value <= 0:
         return None
     return value
+
+
+def expected_connected_agents(summary: dict[str, Any]) -> int | None:
+    value = required_mapping_int(summary, "expected_connected_agents")
+    if value is not None and value > 0:
+        return value
+    return after_total(summary)
+
+
+def connected_agent_node_set(summary: dict[str, Any]) -> set[str] | None:
+    agents = summary.get("agents")
+    if not isinstance(agents, dict):
+        return None
+    by_node = agents.get("by_node")
+    if not isinstance(by_node, dict) or not by_node:
+        return None
+    return {
+        str(node)
+        for node, detail in by_node.items()
+        if isinstance(detail, dict) and detail.get("connected") is True
+    }
 
 
 def agent_node_set(summary: dict[str, Any]) -> set[str] | None:
@@ -666,12 +729,34 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
         and baseline_after_total != candidate_after_total
     ):
         failures.append(f"agent after_total mismatch: baseline={baseline_after_total}, candidate={candidate_after_total}")
+    baseline_expected_connected = expected_connected_agents(baseline)
+    candidate_expected_connected = expected_connected_agents(candidate)
+    if (
+        baseline_expected_connected is not None
+        and candidate_expected_connected is not None
+        and baseline_expected_connected != candidate_expected_connected
+    ):
+        failures.append(
+            "expected connected agent count mismatch: "
+            f"baseline={baseline_expected_connected}, candidate={candidate_expected_connected}",
+        )
     baseline_nodes = agent_node_set(baseline)
     candidate_nodes = agent_node_set(candidate)
     if baseline_nodes is not None and candidate_nodes is not None and baseline_nodes != candidate_nodes:
         failures.append(
             "agent node set mismatch: "
             f"baseline={sorted(baseline_nodes)!r}, candidate={sorted(candidate_nodes)!r}",
+        )
+    baseline_connected_nodes = connected_agent_node_set(baseline)
+    candidate_connected_nodes = connected_agent_node_set(candidate)
+    if (
+        baseline_connected_nodes is not None
+        and candidate_connected_nodes is not None
+        and baseline_connected_nodes != candidate_connected_nodes
+    ):
+        failures.append(
+            "connected agent node set mismatch: "
+            f"baseline={sorted(baseline_connected_nodes)!r}, candidate={sorted(candidate_connected_nodes)!r}",
         )
     baseline_max_drop_delta = required_mapping_number(baseline, "max_drop_delta")
     candidate_max_drop_delta = required_mapping_number(candidate, "max_drop_delta")
@@ -702,6 +787,10 @@ def build_report(args: argparse.Namespace, baseline: dict[str, Any], candidate: 
         "candidate_protocol": candidate.get("protocol"),
         "baseline_duration_seconds": baseline_duration,
         "candidate_duration_seconds": candidate_duration,
+        "expected_connected_agents": {
+            "baseline": baseline_expected_connected,
+            "candidate": candidate_expected_connected,
+        },
         "max_drop_delta": compared_values(
             {"max_drop_delta": baseline_max_drop_delta or 0.0},
             {"max_drop_delta": candidate_max_drop_delta or 0.0},
