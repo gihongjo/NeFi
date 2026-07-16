@@ -145,6 +145,21 @@ TLS plaintext 관측은 기본 protocol opt-in보다 민감하므로 기본 mani
 
 canary에서는 한 노드와 한 workload로 시작해 `bpf_ssl_events_submitted`, `bpf_ssl_ringbuf_reserve_failed`, `events_dropped`, agent/server CPU와 memory, attach 수, 예상하지 않은 edge를 확인한다. 검증 후 OpenSSL flag와 workload metadata/target을 모두 원복한다.
 
+현재 checkout에서 build/push한 immutable image와 정확히 하나의
+`nefi-agent=enabled` Ready node가 있으면 아래 gated runner를 사용한다.
+
+```bash
+RUN_SOAK=1 make demo-openssl-http-validate \
+  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-<date>-<current-short-sha>
+```
+
+runner는 같은 OpenSSL image를 쓰는 target/control workload로 PID filter를 검증하고,
+TLS off baseline과 target-only TLS candidate의 5초 간격 resource 중앙값을 비교한 뒤
+60초 soak와 원복까지 수행한다. 절대 budget은 측정 sample의 최대 CPU/memory로 검사한다.
+현재 fd 연결은 `SSL_set_fd` 호출 경로만 지원한다. `SSL_set0_rbio`/`SSL_set0_wbio`를
+쓰는 custom BIO client, Go TLS, BoringSSL은 별도 connection-safe fd 수명주기 설계가
+끝날 때까지 지원 대상으로 보지 않는다.
+
 ## 운영 튜닝 설정
 
 운영자가 workload 규모에 맞춰 조정할 수 있는 값은 manifest ConfigMap과 binary flag가 일치해야 한다. `make deploy-verify`는 렌더된 base/canary/prod manifest에 아래 설정과 args가 모두 있는지 확인한다.

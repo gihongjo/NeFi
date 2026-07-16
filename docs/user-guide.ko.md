@@ -260,12 +260,18 @@ candidate 모두 agent 전체 합산 `events_read`, `events_enqueued`, `events_s
 `bpf_main_events_submitted`와 대응 rate가 양수여야 하며, agent `delta`/`rates`
 전체 schema, server `hub_client_drops`, `store_subscriber_drops`가 양쪽 로그에
 모두 있어야 한다. resource delta threshold를 지정하지 않아도 baseline과
-candidate 양쪽의 `resources.after.available=true`, `agents.after_total`과 일치하는
-agent pod별 `node_name`/`cpu_millicores`/`memory_mib` sample, server pod별
+candidate 양쪽의 `resources.after.available=true`, 기본 검증에서는
+`agents.after_total`, 명시적 단일 노드 canary에서는 `expected_connected_agents`와
+일치하는 agent pod별 `node_name`/`cpu_millicores`/`memory_mib` sample, server pod별
 `cpu_millicores`/`memory_mib` sample은 필수다. 이 sample이 없으면 CPU/memory
 증가가 0이라는 뜻이 아니라 resource evidence가 빠진 stale/incomplete 로그로
 보고 다시 캡처한다. agent CPU/memory delta는 같은 `node_name`의 agent sample끼리
-비교한 증가분 중 최댓값으로 판단한다.
+비교한 증가분 중 최댓값으로 판단한다. 현재 overhead 수집기는 metrics-server가
+rollout 직후 sample을 만들 때까지 기본 60초를 기다리고, 측정 창에서 기본 5초
+간격으로 수집한 중앙값을 `cpu_millicores`/`memory_mib`에 기록한다. 절대 resource
+budget은 `cpu_millicores_max`/`memory_mib_max`로 검사하므로 순간 최대값을 숨기지 않는다.
+대기와 표본 간격은 `NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS`,
+`NEFI_OVERHEAD_RESOURCE_SAMPLE_INTERVAL_SECONDS`로 조정한다.
 
 ```bash
 make protocol-overhead-compare \
@@ -395,6 +401,21 @@ OpenSSL HTTP/1.x TLS 관측은 아직 별도 canary 단계다. 기본 manifest�
 TLS plaintext는 unsafe payload debug 모드에서도 agent 밖으로 보내지 않는다.
 구체적인 설정과 검증 기준은 [configuration.ko.md](configuration.ko.md)의
 `TLS Uprobe Canary`를 따른다.
+
+한 노드에서 baseline, target/control 격리, overhead 비교, 60초 soak, 원복을
+한 번에 검증하려면 현재 checkout short SHA가 포함된 immutable agent image를 사용한다.
+`nefi-agent=enabled` label이 붙은 Ready node는 정확히 하나여야 한다.
+
+```bash
+RUN_SOAK=1 make demo-openssl-http-validate \
+  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-<date>-<current-short-sha>
+```
+
+runner는 원래 DaemonSet image, args, node selector를 저장하고 성공/실패 모두에서
+OpenSSL demo resource를 삭제한 뒤 복구한다. 현재 검증 범위는 Nginx의
+`SSL_set_fd` server path다. curl/OpenSSL custom BIO처럼 `SSL_set0_rbio` 또는
+`SSL_set0_wbio`를 사용하는 client path는 아직 지원하지 않으므로, canary 통과를
+모든 OpenSSL workload 지원으로 해석하면 안 된다.
 
 세부 확장 계획은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md),
 edge 기대값은 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)를 기준으로

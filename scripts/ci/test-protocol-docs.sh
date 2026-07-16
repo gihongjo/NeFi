@@ -241,6 +241,17 @@ require("roadmap", "gate checker required attribute drift", "gate required attri
 require("roadmap", "p50_ms", "edge latency P50 field")
 require("matrix", "p50_ms", "edge latency P50 field")
 require("user_guide", "NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT", "latency schema preflight escape hatch")
+for doc in ("roadmap", "matrix", "user_guide", "configuration"):
+    require(doc, "SSL_set0_rbio", "OpenSSL custom BIO limitation")
+    require(doc, "SSL_set0_wbio", "OpenSSL custom BIO limitation")
+for doc in ("roadmap", "user_guide", "configuration"):
+    require(doc, "demo-openssl-http-validate", "OpenSSL gated canary command")
+require("roadmap", "openssl-20260716-d3b6dc6", "current OpenSSL live canary evidence")
+for doc in ("user_guide", "troubleshooting"):
+    require(doc, "NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS", "metrics-server resource wait guidance")
+    require(doc, "NEFI_OVERHEAD_RESOURCE_SAMPLE_INTERVAL_SECONDS", "resource sample interval guidance")
+    require(doc, "cpu_millicores_max", "peak CPU budget evidence")
+    require(doc, "memory_mib_max", "peak memory budget evidence")
 
 require("matrix", "2026-07-15 기준 SQL, MySQL live, Kafka, Kafka live, AMQP, NATS, MongoDB,", "optional protocol evidence status")
 require("matrix", "Cassandra CQL, Cassandra live가 현재 attribute evidence gate를 통과했다", "Cassandra optional evidence status")

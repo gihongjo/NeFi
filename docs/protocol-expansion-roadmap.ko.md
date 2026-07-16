@@ -226,8 +226,11 @@ TLS는 별도 protocol badge가 아니라 plaintext protocol parsing을 가능�
 - fd가 0인 이벤트는 connection-safe correlation과 endpoint 해석을 보장할 수 없으므로 semantic으로 승격하지 않는다. 따라서 현재 Go TLS uprobe 평문은 server/store/API/WebSocket으로 보내지 않는다.
 - HTTP request는 agent correlation cache에만 남기고, method/path/status/latency가 완성된 response만 payload-free 구조화 metadata로 전송한다.
 - `--send-payload=true` unsafe compatibility 모드가 켜져 있어도 `ProtoTLS` payload는 sender에서 무조건 제거한다.
-- 이 단계는 코드와 Linux package test 기준의 1차 구현이다. 기본 활성화 후보가 되려면 OpenSSL demo workload에서 endpoint 방향, 중복 이벤트, attach 수, CPU/memory, `bpf_ssl_ringbuf_reserve_failed`, sender/store/hub drop을 별도 gated canary로 검증해야 한다.
-- 후속 순서는 OpenSSL HTTP/1 live canary -> HTTP/2/gRPC connection-safe correlation -> protocol별 DB/queue TLS canary -> Go TLS/BoringSSL fd 연결 설계 순으로 둔다.
+- `make demo-openssl-http-validate AGENT_IMAGE=<current-source-image> RUN_SOAK=1`은 같은 OpenSSL image의 target/control Nginx와 curl traffic generator를 한 canary node에 배치하고, TLS off baseline -> target workload만 TLS on -> semantic smoke -> overhead compare -> 60초 soak -> 최종 smoke -> 원복 순서로 검증한다. target과 control은 같은 `libssl` inode를 사용하므로 control event/edge 0은 PID allowlist가 inode attach 범위와 별개로 동작한다는 필수 증거다.
+- 2026-07-16 `ghcr.io/gihongjo/nefi-agent:openssl-20260716-d3b6dc6` 단일 노드 live gate가 통과했다. final smoke는 `nefi-demo/openssl-http-client -> nefi-demo/openssl-http-target` HTTP edge 1개, semantic total 20, HTTP 200 success 20, target TLS event 99, `p50_ms=0.129539`, `p95_ms=0.187956`, control event/semantic edge 0, query token과 payload 미노출을 확인했다. 30초 candidate는 `bpf_ssl_events_submitted=100`(3.33/s), drop/reserve/server drop 0이었고, 5초 간격 8개 resource sample 중앙값은 agent `143m/106Mi`, server `23m/51Mi`였다. 같은 node의 TLS off baseline은 agent `158m/90Mi`, server `13m/43Mi`로 비교 delta는 agent CPU `-15m`, memory `+16Mi`, server CPU `+10m`, memory `+8Mi`였다. 60초 soak는 TLS 152건(2.53/s), agent CPU 중앙값 `47m`/최대 `143m`, memory 중앙값 `104Mi`/최대 `106Mi`, 모든 drop/reserve failure 0으로 통과했고 종료 후 기존 2-node DaemonSet image/args/node selector가 복구됐다. 이는 짧은 단일 노드 canary evidence이며 운영 전체 overhead 상한으로 일반화하지 않는다.
+- 이 live evidence가 증명하는 범위는 Nginx가 호출하는 `SSL_set_fd` server path다. 현재 curl 8.13/OpenSSL 3.3 client는 `SSL_set_fd` 대신 custom BIO의 `SSL_set0_rbio`/`SSL_set0_wbio`를 사용하므로 현재 fd map으로는 client-side plaintext를 연결하지 못한다. server event의 direction/remote fd로 client -> target edge를 복원했을 뿐, 모든 OpenSSL application parity를 달성한 것은 아니다.
+- custom BIO 지원은 `SSL* -> BIO* -> fd` 수명주기를 connection-safe하게 추적하는 별도 설계와 canary가 필요하다. PID당 최근 socket 하나를 추정하는 방식은 동시 연결에서 잘못된 endpoint를 만들 수 있으므로 허용하지 않는다.
+- 후속 순서는 OpenSSL custom BIO fd 연결 -> HTTP/2/gRPC connection-safe correlation -> protocol별 DB/queue TLS canary -> Go TLS/BoringSSL fd 연결 설계 순으로 둔다.
 
 ## UI 시각화 계획
 

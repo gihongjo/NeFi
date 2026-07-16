@@ -40,6 +40,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 
 - `traffic_metric` edge는 완료된 semantic response event에서만 생성한다. HTTP/gRPC는 기존 전용 필드를, DNS 이후 protocol은 generic semantic metadata를 사용한다.
 - TLS는 transport capture source이며 별도 topology protocol이 아니다. OpenSSL HTTP/1.x canary도 `protocols[]`에는 `http`만 넣고 fd가 없거나 parser가 확신하지 못한 평문은 edge로 만들지 않는다.
+- `TM-HTTP-OPENSSL`의 현재 live evidence는 Nginx `SSL_set_fd` server event의 fd/remote/direction으로 client -> target edge를 복원한 범위다. `SSL_set0_rbio`/`SSL_set0_wbio` custom BIO client는 connection-safe fd 연결을 구현하기 전까지 이 행의 지원 범위에 포함하지 않는다.
 - `tcp_hint` edge는 method/status/latency metric을 갖지 않는다.
 - `service_backend` edge는 관측된 Service node가 있을 때만 표시한다.
 - `workload` endpoint는 K8s ownerReference resolver가 있으면 semantic edge, TCP hint edge, service backend edge, event-only node 모두 같은 workload ID를 사용한다.
