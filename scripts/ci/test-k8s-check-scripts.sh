@@ -882,6 +882,8 @@ require_text Makefile "demo-cassandra-live-soak:"
 require_text Makefile "demo-openssl-http-validate:"
 require_text Makefile "demo-openssl-http-overhead:"
 require_text Makefile "demo-openssl-http-soak:"
+require_text Makefile "demo-openssl-custom-bio-test:"
+require_text Makefile "demo-openssl-custom-bio-validate:"
 reject_text Makefile "delete -f deploy/demo-openssl-http-workloads.yaml"
 require_text Makefile "demo-protocol-check:"
 require_text Makefile "demo-protocol-require-enabled:"
@@ -940,9 +942,11 @@ require_text scripts/k8s-demo-openssl-http-validate.sh "--enable-openssl-uprobe=
 require_text scripts/k8s-demo-openssl-http-validate.sh "--tls-uprobe-targets="
 require_text scripts/k8s-demo-openssl-http-validate.sh "expected exactly one Ready nefi-agent=enabled node"
 require_text scripts/k8s-demo-openssl-http-validate.sh "protocol-overhead-compare.py"
+require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE"'
 require_text scripts/k8s-openssl-http-smoke.sh "control_semantic_edge_count"
 require_text scripts/k8s-openssl-http-smoke.sh "bpf_ssl_ringbuf_reserve_failed"
 require_text scripts/k8s-openssl-http-smoke.sh "must-not-leak"
+require_text scripts/k8s-openssl-http-smoke.sh 'expected_direction = 0 if capture_side == "server" else 1'
 require_text scripts/k8s-latency-schema-check.sh "p50_ms"
 require_text scripts/k8s-latency-schema-check.sh "latency_schema_check"
 require_text scripts/k8s-latency-schema-check.sh "/api/v1/topology/edge/latency"
@@ -1087,6 +1091,11 @@ require_invalid_output_mode \
   env NEFI_OPENSSL_HTTP_OUTPUT=bad scripts/k8s-openssl-http-smoke.sh
 
 require_invalid_output_mode \
+  openssl-http-smoke-capture-side \
+  "NEFI_OPENSSL_HTTP_CAPTURE_SIDE must be server or client" \
+  env NEFI_OPENSSL_HTTP_CAPTURE_SIDE=bad scripts/k8s-openssl-http-smoke.sh
+
+require_invalid_output_mode \
   openssl-http-latest-image \
   "AGENT_IMAGE must use an immutable non-latest tag or digest" \
   env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:latest scripts/k8s-demo-openssl-http-validate.sh
@@ -1095,6 +1104,11 @@ require_invalid_output_mode \
   openssl-http-run-soak \
   "RUN_SOAK must be 0/1 or true/false" \
   env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:canary RUN_SOAK=bad scripts/k8s-demo-openssl-http-validate.sh
+
+require_invalid_output_mode \
+  openssl-http-capture-side \
+  "NEFI_OPENSSL_HTTP_CAPTURE_SIDE must be server or client" \
+  env AGENT_IMAGE=ghcr.io/gihongjo/nefi-agent:canary NEFI_OPENSSL_HTTP_CAPTURE_SIDE=bad scripts/k8s-demo-openssl-http-validate.sh
 
 require_invalid_output_mode \
   demo-protocol-action \

@@ -9,6 +9,7 @@ WAIT_SECONDS="${NEFI_OPENSSL_HTTP_WAIT_SECONDS:-120}"
 WINDOW_SECONDS="${NEFI_OPENSSL_HTTP_WINDOW_SECONDS:-300}"
 OUTPUT="${NEFI_OPENSSL_HTTP_OUTPUT:-full}"
 CANARY_NODE="${NEFI_OPENSSL_HTTP_CANARY_NODE:-}"
+CAPTURE_SIDE="${NEFI_OPENSSL_HTTP_CAPTURE_SIDE:-server}"
 
 validate_positive_integer() {
   local name="$1"
@@ -23,6 +24,13 @@ case "$OUTPUT" in
   full|summary) ;;
   *)
     echo "[openssl-http] NEFI_OPENSSL_HTTP_OUTPUT must be full or summary, got: ${OUTPUT}" >&2
+    exit 2
+    ;;
+esac
+case "$CAPTURE_SIDE" in
+  server|client) ;;
+  *)
+    echo "[openssl-http] NEFI_OPENSSL_HTTP_CAPTURE_SIDE must be server or client, got: ${CAPTURE_SIDE}" >&2
     exit 2
     ;;
 esac
@@ -60,14 +68,14 @@ for _ in $(seq 1 30); do
 done
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$WINDOW_SECONDS" "$OUTPUT" "$CANARY_NODE" <<'PY'
+python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$WINDOW_SECONDS" "$OUTPUT" "$CANARY_NODE" "$CAPTURE_SIDE" <<'PY'
 import json
 import sys
 import time
 import urllib.parse
 import urllib.request
 
-port, demo_ns, wait_raw, window_raw, output, canary_node = sys.argv[1:]
+port, demo_ns, wait_raw, window_raw, output, canary_node, capture_side = sys.argv[1:]
 wait_seconds = int(wait_raw)
 window_seconds = int(window_raw)
 base = f"http://127.0.0.1:{port}"
@@ -76,6 +84,9 @@ target_src = f"{demo_ns}/openssl-http-client"
 target_dst = f"{demo_ns}/openssl-http-target"
 control_src = f"{demo_ns}/openssl-http-control-client"
 control_dst = f"{demo_ns}/openssl-http-control"
+target_event_pod_prefix = f"openssl-http-{'target' if capture_side == 'server' else 'client'}-"
+control_event_pod_prefix = f"openssl-http-{'control' if capture_side == 'server' else 'control-client'}-"
+expected_direction = 0 if capture_side == "server" else 1
 
 
 def fetch(path, params=None):
@@ -97,7 +108,8 @@ def target_event(event):
     return (
         event.get("protocol") == 13
         and event.get("namespace") == demo_ns
-        and (event.get("pod_name") or "").startswith("openssl-http-target-")
+        and (event.get("pod_name") or "").startswith(target_event_pod_prefix)
+        and event.get("direction") == expected_direction
         and event.get("http_method") == "GET"
         and event.get("http_path") == "/tls-target"
         and event.get("http_status") == 200
@@ -110,7 +122,7 @@ def control_event(event):
     return (
         event.get("protocol") == 13
         and (
-            (event.get("pod_name") or "").startswith("openssl-http-control-")
+            (event.get("pod_name") or "").startswith(control_event_pod_prefix)
             or event.get("http_path") == "/tls-control"
         )
     )
@@ -203,6 +215,8 @@ while time.time() < deadline:
         )
         server = agents_response.get("server") or {}
         last = {
+            "capture_side": capture_side,
+            "expected_direction": expected_direction,
             "target_event_count": len(matching_events),
             "target_edge_count": len(matching_edges),
             "control_event_count": len(control_events),

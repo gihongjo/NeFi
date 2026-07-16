@@ -18,7 +18,7 @@
         demo-mongo-up demo-mongo-test demo-mongo-overhead demo-mongo-soak demo-mongo-down \
         demo-cassandra-up demo-cassandra-test demo-cassandra-overhead demo-cassandra-soak demo-cassandra-down \
         demo-cassandra-live-up demo-cassandra-live-test demo-cassandra-live-overhead demo-cassandra-live-soak demo-cassandra-live-down \
-        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate \
+        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate demo-openssl-custom-bio-test demo-openssl-custom-bio-validate \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -635,6 +635,12 @@ demo-openssl-http-down:
 demo-openssl-http-validate:
 	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) RUN_SOAK=$(RUN_SOAK) scripts/k8s-demo-openssl-http-validate.sh
 
+demo-openssl-custom-bio-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) NEFI_OPENSSL_HTTP_CAPTURE_SIDE=client scripts/k8s-openssl-http-smoke.sh
+
+demo-openssl-custom-bio-validate:
+	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_CAPTURE_SIDE=client scripts/k8s-demo-openssl-http-validate.sh
+
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
 	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
@@ -807,6 +813,8 @@ help:
 	@echo "  make demo-openssl-http-overhead  Check TLS canary drop/reserve/resource budget"
 	@echo "  make demo-openssl-http-soak      Run a 60s TLS overhead interval and repeat smoke validation"
 	@echo "  make demo-openssl-http-down      Delete only OpenSSL HTTP demo resources"
+	@echo "  make demo-openssl-custom-bio-test  Verify curl custom-BIO client capture after demo deployment"
+	@echo "  make demo-openssl-custom-bio-validate AGENT_IMAGE=...  Run the full one-node custom-BIO client gate"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"

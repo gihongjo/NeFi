@@ -11,7 +11,7 @@ DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
 AGENT_DAEMONSET="${NEFI_AGENT_DAEMONSET:-nefi-agent}"
 AGENT_CONTAINER="${NEFI_AGENT_CONTAINER:-nefi-agent}"
 AGENT_IMAGE="${AGENT_IMAGE:-}"
-TARGET_WORKLOAD="${NEFI_OPENSSL_HTTP_TARGET:-${DEMO_NAMESPACE}/openssl-http-target}"
+CAPTURE_SIDE="${NEFI_OPENSSL_HTTP_CAPTURE_SIDE:-server}"
 RUN_SOAK="${RUN_SOAK:-1}"
 OVERHEAD_DURATION_SECONDS="${NEFI_OPENSSL_HTTP_OVERHEAD_DURATION_SECONDS:-30}"
 SOAK_DURATION_SECONDS="${NEFI_OPENSSL_HTTP_SOAK_DURATION_SECONDS:-60}"
@@ -23,6 +23,16 @@ MAX_AGENT_CPU_DELTA="${NEFI_OPENSSL_HTTP_MAX_AGENT_CPU_DELTA_MILLICORES:-100}"
 MAX_AGENT_MEMORY_DELTA="${NEFI_OPENSSL_HTTP_MAX_AGENT_MEMORY_DELTA_MIB:-64}"
 MAX_SERVER_CPU_DELTA="${NEFI_OPENSSL_HTTP_MAX_SERVER_CPU_DELTA_MILLICORES:-100}"
 MAX_SERVER_MEMORY_DELTA="${NEFI_OPENSSL_HTTP_MAX_SERVER_MEMORY_DELTA_MIB:-64}"
+
+case "$CAPTURE_SIDE" in
+  server) default_target="${DEMO_NAMESPACE}/openssl-http-target" ;;
+  client) default_target="${DEMO_NAMESPACE}/openssl-http-client" ;;
+  *)
+    echo "[openssl-http] NEFI_OPENSSL_HTTP_CAPTURE_SIDE must be server or client, got: ${CAPTURE_SIDE}" >&2
+    exit 2
+    ;;
+esac
+TARGET_WORKLOAD="${NEFI_OPENSSL_HTTP_TARGET:-$default_target}"
 
 bool_enabled() {
   case "${2,,}" in
@@ -256,7 +266,7 @@ if (( attached == 0 )); then
   exit 1
 fi
 
-NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" NEFI_OPENSSL_HTTP_OUTPUT=summary \
+NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE" NEFI_OPENSSL_HTTP_OUTPUT=summary \
   KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" DEMO_NAMESPACE="$DEMO_NAMESPACE" \
   scripts/k8s-openssl-http-smoke.sh
 
@@ -293,11 +303,11 @@ if (( run_soak )); then
   NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB="$MAX_SERVER_MEMORY" \
   KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" \
     scripts/k8s-overhead-check.sh | tee "$soak_log"
-  NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" NEFI_OPENSSL_HTTP_OUTPUT=summary \
+  NEFI_OPENSSL_HTTP_CANARY_NODE="$canary_node" NEFI_OPENSSL_HTTP_CAPTURE_SIDE="$CAPTURE_SIDE" NEFI_OPENSSL_HTTP_OUTPUT=summary \
     KUBECTL="$KUBECTL" NEFI_NAMESPACE="$NEFI_NAMESPACE" DEMO_NAMESPACE="$DEMO_NAMESPACE" \
     scripts/k8s-openssl-http-smoke.sh
 else
   echo "[openssl-http] skipping short soak because RUN_SOAK=${RUN_SOAK}"
 fi
 
-echo "[openssl-http] PASS image=${AGENT_IMAGE} node=${canary_node} target=${TARGET_WORKLOAD}"
+echo "[openssl-http] PASS image=${AGENT_IMAGE} node=${canary_node} capture_side=${CAPTURE_SIDE} target=${TARGET_WORKLOAD}"
