@@ -94,6 +94,7 @@ type sslTraceSpecs struct {
 // It can be passed ebpf.CollectionSpec.Assign.
 type sslTraceProgramSpecs struct {
 	TpSchedProcessExitSsl *ebpf.ProgramSpec `ebpf:"tp_sched_process_exit_ssl"`
+	TpSchedProcessForkSsl *ebpf.ProgramSpec `ebpf:"tp_sched_process_fork_ssl"`
 	TpSysEnterSslConnect  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_connect"`
 	TpSysEnterSslRecvfrom *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_recvfrom"`
 	TpSysEnterSslRecvmsg  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_recvmsg"`
@@ -127,6 +128,7 @@ type sslTraceMapSpecs struct {
 	ConnInfo              *ebpf.MapSpec `ebpf:"conn_info"`
 	EventStats            *ebpf.MapSpec `ebpf:"event_stats"`
 	Events                *ebpf.MapSpec `ebpf:"events"`
+	InheritedAllowedPids  *ebpf.MapSpec `ebpf:"inherited_allowed_pids"`
 	SslCgroupChildSockets *ebpf.MapSpec `ebpf:"ssl_cgroup_child_sockets"`
 	SslConnEndpoints      *ebpf.MapSpec `ebpf:"ssl_conn_endpoints"`
 	SslConnFds            *ebpf.MapSpec `ebpf:"ssl_conn_fds"`
@@ -168,6 +170,7 @@ type sslTraceMaps struct {
 	ConnInfo              *ebpf.Map `ebpf:"conn_info"`
 	EventStats            *ebpf.Map `ebpf:"event_stats"`
 	Events                *ebpf.Map `ebpf:"events"`
+	InheritedAllowedPids  *ebpf.Map `ebpf:"inherited_allowed_pids"`
 	SslCgroupChildSockets *ebpf.Map `ebpf:"ssl_cgroup_child_sockets"`
 	SslConnEndpoints      *ebpf.Map `ebpf:"ssl_conn_endpoints"`
 	SslConnFds            *ebpf.Map `ebpf:"ssl_conn_fds"`
@@ -185,6 +188,7 @@ func (m *sslTraceMaps) Close() error {
 		m.ConnInfo,
 		m.EventStats,
 		m.Events,
+		m.InheritedAllowedPids,
 		m.SslCgroupChildSockets,
 		m.SslConnEndpoints,
 		m.SslConnFds,
@@ -202,6 +206,7 @@ type sslTraceVariables struct {
 // It can be passed to loadSslTraceObjects or ebpf.CollectionSpec.LoadAndAssign.
 type sslTracePrograms struct {
 	TpSchedProcessExitSsl *ebpf.Program `ebpf:"tp_sched_process_exit_ssl"`
+	TpSchedProcessForkSsl *ebpf.Program `ebpf:"tp_sched_process_fork_ssl"`
 	TpSysEnterSslConnect  *ebpf.Program `ebpf:"tp_sys_enter_ssl_connect"`
 	TpSysEnterSslRecvfrom *ebpf.Program `ebpf:"tp_sys_enter_ssl_recvfrom"`
 	TpSysEnterSslRecvmsg  *ebpf.Program `ebpf:"tp_sys_enter_ssl_recvmsg"`
@@ -224,6 +229,7 @@ type sslTracePrograms struct {
 func (p *sslTracePrograms) Close() error {
 	return _SslTraceClose(
 		p.TpSchedProcessExitSsl,
+		p.TpSchedProcessForkSsl,
 		p.TpSysEnterSslConnect,
 		p.TpSysEnterSslRecvfrom,
 		p.TpSysEnterSslRecvmsg,

@@ -294,6 +294,7 @@ func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 			{"syscalls", "sys_enter_sendmsg", s.objs.TpSysEnterSslSendmsg},
 			{"syscalls", "sys_enter_recvfrom", s.objs.TpSysEnterSslRecvfrom},
 			{"syscalls", "sys_enter_recvmsg", s.objs.TpSysEnterSslRecvmsg},
+			{"sched", "sched_process_fork", s.objs.TpSchedProcessForkSsl},
 			{"sched", "sched_process_exit", s.objs.TpSchedProcessExitSsl},
 		}
 		for _, entry := range entries {

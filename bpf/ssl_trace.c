@@ -50,6 +50,17 @@ struct trace_event_raw_sys_enter {
 	unsigned long  args[6];
 };
 
+struct trace_event_raw_sched_process_fork {
+	unsigned short common_type;
+	unsigned char  common_flags;
+	unsigned char  common_preempt_count;
+	int            common_pid;
+	char           parent_comm[16];
+	int            parent_pid;
+	char           child_comm[16];
+	int            child_pid;
+};
+
 #define AF_INET 2
 struct sockaddr_in {
 	u16 sin_family;
@@ -179,6 +190,16 @@ struct {
 	__type(value, u8);
 } allowed_cgroups SEC(".maps");
 
+// Marks short-lived child processes inherited from an explicitly allowed
+// parent. Unlike scanner-added PIDs, these processes are observed from fork and
+// may safely use the single-observed-socket custom BIO fallback.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 65536);
+	__type(key, u32);
+	__type(value, u8);
+} inherited_allowed_pids SEC(".maps");
+
 // OpenSSL: buf pointer saved between SSL_write entry and ret
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
@@ -266,6 +287,12 @@ static __always_inline int is_allowed_cgroup(void)
 	return allowed && *allowed;
 }
 
+static __always_inline int is_inherited_allowed_pid(u32 pid)
+{
+	u8 *allowed = bpf_map_lookup_elem(&inherited_allowed_pids, &pid);
+	return allowed && *allowed;
+}
+
 static __always_inline int is_allowed_target(u32 pid)
 {
 	if (is_allowed_pid(pid))
@@ -321,7 +348,7 @@ static __always_inline u32 ssl_fd(u32 pid, u64 ssl)
 	u32 *fd = bpf_map_lookup_elem(&ssl_conn_fds, &key);
 	if (fd)
 		return *fd;
-	if (is_allowed_pid(pid))
+	if (is_allowed_pid(pid) && !is_inherited_allowed_pid(pid))
 		return 0;
 	struct ssl_pid_socket_t *socket = bpf_map_lookup_elem(&ssl_cgroup_child_sockets, &pid);
 	if (socket && socket->seen && !socket->ambiguous && socket->fd > 2)
@@ -617,7 +644,7 @@ int tp_sys_enter_ssl_connect(struct trace_event_raw_sys_enter *ctx)
 	};
 	bpf_map_update_elem(&ssl_conn_endpoints, &conn_key, &endpoint, BPF_ANY);
 
-	if (!is_allowed_pid(pid) && is_allowed_cgroup()) {
+	if (is_inherited_allowed_pid(pid) || (!is_allowed_pid(pid) && is_allowed_cgroup())) {
 		struct ssl_pid_socket_t *state = bpf_map_lookup_elem(&ssl_cgroup_child_sockets, &pid);
 		if (!state) {
 			struct ssl_pid_socket_t initial = {
@@ -634,6 +661,19 @@ int tp_sys_enter_ssl_connect(struct trace_event_raw_sys_enter *ctx)
 	return 0;
 }
 
+SEC("tracepoint/sched/sched_process_fork")
+int tp_sched_process_fork_ssl(struct trace_event_raw_sched_process_fork *ctx)
+{
+	u32 parent_pid = (u32)ctx->parent_pid;
+	u32 child_pid = (u32)ctx->child_pid;
+	if (!child_pid || !is_allowed_target(parent_pid))
+		return 0;
+	u8 value = 1;
+	bpf_map_update_elem(&allowed_pids, &child_pid, &value, BPF_ANY);
+	bpf_map_update_elem(&inherited_allowed_pids, &child_pid, &value, BPF_ANY);
+	return 0;
+}
+
 SEC("tracepoint/sched/sched_process_exit")
 int tp_sched_process_exit_ssl(void *ctx)
 {
@@ -647,6 +687,8 @@ int tp_sched_process_exit_ssl(void *ctx)
 		bpf_map_delete_elem(&ssl_conn_endpoints, &conn_key);
 	}
 	bpf_map_delete_elem(&ssl_cgroup_child_sockets, &pid);
+	bpf_map_delete_elem(&inherited_allowed_pids, &pid);
+	bpf_map_delete_elem(&allowed_pids, &pid);
 	return 0;
 }
 
