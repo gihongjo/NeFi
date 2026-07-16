@@ -14,6 +14,7 @@ MAX_SERVER_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES:-}"
 MAX_SERVER_MEMORY_MIB="${NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB:-}"
 EXPECTED_CONNECTED_AGENTS="${NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS:-}"
 RESOURCE_WAIT_SECONDS="${NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS:-60}"
+RESOURCE_SAMPLE_INTERVAL_SECONDS="${NEFI_OVERHEAD_RESOURCE_SAMPLE_INTERVAL_SECONDS:-5}"
 
 case "$OUTPUT" in
   full|summary)
@@ -80,6 +81,7 @@ validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES" "
 validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB" "$MAX_SERVER_MEMORY_MIB"
 validate_optional_positive_integer "NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS" "$EXPECTED_CONNECTED_AGENTS"
 validate_nonnegative_integer "NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS" "$RESOURCE_WAIT_SECONDS"
+validate_positive_integer "NEFI_OVERHEAD_RESOURCE_SAMPLE_INTERVAL_SECONDS" "$RESOURCE_SAMPLE_INTERVAL_SECONDS"
 
 pf_log="${TMPDIR:-/tmp}/nefi-overhead-port-forward.$$"
 pf_pid=""
@@ -118,9 +120,10 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" "$KUBECTL" "$NEFI_NAMESPACE" "$PROTOCOL_CONTEXT" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" "$EXPECTED_CONNECTED_AGENTS" "$RESOURCE_WAIT_SECONDS" <<'PY'
+python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" "$KUBECTL" "$NEFI_NAMESPACE" "$PROTOCOL_CONTEXT" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" "$EXPECTED_CONNECTED_AGENTS" "$RESOURCE_WAIT_SECONDS" "$RESOURCE_SAMPLE_INTERVAL_SECONDS" <<'PY'
 import json
 import math
+import statistics
 import subprocess
 import sys
 import time
@@ -135,6 +138,7 @@ namespace = sys.argv[6]
 protocol_context = sys.argv[7]
 expected_connected_agents = int(sys.argv[12]) if sys.argv[12] else None
 resource_wait_seconds = int(sys.argv[13])
+resource_sample_interval_seconds = int(sys.argv[14])
 base = f"http://127.0.0.1:{port}"
 
 if output not in ("full", "summary"):
@@ -364,6 +368,54 @@ def fetch_resources_with_wait(agent_snapshot):
     return resources
 
 
+def aggregate_resource_samples(samples):
+    available_samples = [sample for sample in samples if sample.get("available")]
+    if not available_samples:
+        return samples[-1] if samples else {"available": False, "pods": {}}
+
+    pod_names = sorted({
+        pod_name
+        for sample in available_samples
+        for pod_name in (sample.get("pods") or {})
+    })
+    pods = {}
+    for pod_name in pod_names:
+        entries = [
+            sample["pods"][pod_name]
+            for sample in available_samples
+            if pod_name in (sample.get("pods") or {})
+        ]
+        cpu_values = [entry.get("cpu_millicores") for entry in entries]
+        memory_values = [entry.get("memory_mib") for entry in entries]
+        if (
+            not entries
+            or any(not isinstance(value, (int, float)) or isinstance(value, bool) for value in cpu_values)
+            or any(not isinstance(value, (int, float)) or isinstance(value, bool) for value in memory_values)
+        ):
+            pods[pod_name] = dict(entries[-1]) if entries else {"parse_error": True}
+            pods[pod_name]["parse_error"] = True
+            continue
+
+        cpu_p50 = float(statistics.median(cpu_values))
+        memory_p50 = float(statistics.median(memory_values))
+        pods[pod_name] = {
+            **entries[-1],
+            "cpu": f"{cpu_p50:g}m",
+            "memory": f"{memory_p50:g}Mi",
+            "cpu_millicores": cpu_p50,
+            "cpu_millicores_max": float(max(cpu_values)),
+            "memory_mib": memory_p50,
+            "memory_mib_max": float(max(memory_values)),
+            "sample_count": len(entries),
+        }
+    return {
+        "available": True,
+        "pods": pods,
+        "sample_count": len(available_samples),
+        "sample_interval_seconds": resource_sample_interval_seconds,
+    }
+
+
 def compact_thresholds():
     return {key: value for key, value in resource_thresholds.items() if value is not None}
 
@@ -394,10 +446,12 @@ def resource_failures(resources):
             continue
         if role == "agent" and not values.get("node_name"):
             failures.append(f"{pod}:resource_node_missing")
-        if cpu_limit is not None and values.get("cpu_millicores", 0) > cpu_limit:
-            failures.append(f"{pod}:cpu_millicores={values['cpu_millicores']:.3f}>{cpu_limit:.3f}")
-        if memory_limit is not None and values.get("memory_mib", 0) > memory_limit:
-            failures.append(f"{pod}:memory_mib={values['memory_mib']:.3f}>{memory_limit:.3f}")
+        cpu_value = values.get("cpu_millicores_max", values.get("cpu_millicores", 0))
+        memory_value = values.get("memory_mib_max", values.get("memory_mib", 0))
+        if cpu_limit is not None and cpu_value > cpu_limit:
+            failures.append(f"{pod}:cpu_millicores={cpu_value:.3f}>{cpu_limit:.3f}")
+        if memory_limit is not None and memory_value > memory_limit:
+            failures.append(f"{pod}:memory_mib={memory_value:.3f}>{memory_limit:.3f}")
     if "agent" not in seen_roles:
         failures.append("resources:agent_sample_missing")
     if "server" not in seen_roles:
@@ -575,10 +629,22 @@ if not expected_agents_connected(before):
     sys.exit(1)
 resources_before = fetch_resources_with_wait(before)
 
-time.sleep(duration)
+resource_samples = [resources_before]
+resource_deadline = time.monotonic() + duration
+while True:
+    remaining = resource_deadline - time.monotonic()
+    if remaining <= 0:
+        break
+    time.sleep(min(resource_sample_interval_seconds, remaining))
+    sample = fetch_resources()
+    if resource_samples_ready(sample, before):
+        resource_samples.append(sample)
 
 after = fetch_agents()
-resources_after = fetch_resources_with_wait(after)
+resources_end = fetch_resources_with_wait(after)
+if resource_samples_ready(resources_end, after):
+    resource_samples.append(resources_end)
+resources_after = aggregate_resource_samples(resource_samples)
 delta = deltas(before, after)
 rate = rates(delta, duration)
 server_delta = server_deltas(before, after)

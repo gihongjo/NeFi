@@ -1520,6 +1520,11 @@ require_invalid_output_mode \
   env NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS=-1 scripts/k8s-overhead-check.sh
 
 require_invalid_output_mode \
+  overhead-resource-sample-interval \
+  "NEFI_OVERHEAD_RESOURCE_SAMPLE_INTERVAL_SECONDS must be a positive integer" \
+  env NEFI_OVERHEAD_RESOURCE_SAMPLE_INTERVAL_SECONDS=0 scripts/k8s-overhead-check.sh
+
+require_invalid_output_mode \
   overhead-protocol-context \
   "NEFI_OVERHEAD_PROTOCOL must be a safe label" \
   env NEFI_OVERHEAD_PROTOCOL='bad/protocol' scripts/k8s-overhead-check.sh
@@ -1530,7 +1535,9 @@ require_text scripts/k8s-overhead-check.sh 'validate_nonnegative_integer "NEFI_O
 require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_PROTOCOL'
 require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS'
 require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS'
+require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_RESOURCE_SAMPLE_INTERVAL_SECONDS'
 require_text scripts/k8s-overhead-check.sh 'fetch_resources_with_wait'
+require_text scripts/k8s-overhead-check.sh 'aggregate_resource_samples'
 require_text scripts/k8s-overhead-check.sh '"protocol": protocol_context'
 require_text scripts/k8s-overhead-check.sh '"protocol": summary["protocol"]'
 require_text scripts/k8s-overhead-check.sh '"events_filtered"'
@@ -1560,6 +1567,7 @@ echo "[ci] overhead resource helpers require finite agent/server samples"
 python3 - <<'PY'
 import ast
 import math
+import statistics
 from pathlib import Path
 
 text = Path("scripts/k8s-overhead-check.sh").read_text(encoding="utf-8")
@@ -1572,6 +1580,7 @@ wanted = {
     "compact_thresholds",
     "resource_failures",
     "resource_samples_ready",
+    "aggregate_resource_samples",
 }
 nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
 found = {node.name for node in nodes}
@@ -1582,6 +1591,8 @@ module = ast.Module(body=nodes, type_ignores=[])
 ast.fix_missing_locations(module)
 namespace = {
     "math": math,
+    "statistics": statistics,
+    "resource_sample_interval_seconds": 5,
     "resource_thresholds": {
         "agent_cpu_millicores": 250,
         "agent_memory_mib": 256,
@@ -1668,6 +1679,34 @@ missing_agent_samples = {
 }
 if namespace["resource_samples_ready"](missing_agent_samples, agent_snapshot):
     raise SystemExit("missing connected-agent resource samples were accepted")
+
+resource_samples = []
+for cpu, memory in ((0, 89), (159, 105), (40, 92)):
+    sample = {
+        "available": True,
+        "pods": {
+            name: dict(values)
+            for name, values in complete_samples["pods"].items()
+        },
+    }
+    sample["pods"]["nefi-agent-a"].update({
+        "cpu_millicores": cpu,
+        "memory_mib": memory,
+    })
+    resource_samples.append(sample)
+representative = namespace["aggregate_resource_samples"](resource_samples)
+agent_sample = representative["pods"]["nefi-agent-a"]
+if agent_sample["cpu_millicores"] != 40 or agent_sample["cpu_millicores_max"] != 159:
+    raise SystemExit(f"unexpected aggregate CPU sample: {agent_sample!r}")
+if agent_sample["memory_mib"] != 92 or agent_sample["memory_mib_max"] != 105:
+    raise SystemExit(f"unexpected aggregate memory sample: {agent_sample!r}")
+if agent_sample["sample_count"] != 3 or representative["sample_count"] != 3:
+    raise SystemExit(f"unexpected aggregate sample count: {representative!r}")
+
+namespace["resource_thresholds"]["agent_cpu_millicores"] = 100
+peak_failures = namespace["resource_failures"](representative)
+if "nefi-agent-a:cpu_millicores=159.000>100.000" not in peak_failures:
+    raise SystemExit(f"peak CPU budget violation was not reported: {peak_failures!r}")
 PY
 
 echo "[ci] protocol overhead compare validates base/canary deltas"
