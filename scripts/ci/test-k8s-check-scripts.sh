@@ -68,6 +68,65 @@ for script in scripts:
         pos = end + len("\nPY\n")
 PY
 
+echo "[ci] OpenSSL smoke validates client service ports and server ephemeral ports"
+python3 - <<'PY'
+import ast
+from pathlib import Path
+
+text = Path("scripts/k8s-openssl-http-smoke.sh").read_text(encoding="utf-8")
+start = text.index("<<'PY'\n") + len("<<'PY'\n")
+end = text.index("\nPY\n", start)
+tree = ast.parse(text[start:end], filename="scripts/k8s-openssl-http-smoke.sh:embedded-python")
+wanted_assignments = {
+    "target_event_pod_prefix",
+    "expected_direction",
+    "expected_remote_kind",
+    "expected_remote_port",
+}
+nodes = []
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(
+        isinstance(target, ast.Name) and target.id in wanted_assignments
+        for target in node.targets
+    ):
+        nodes.append(node)
+    elif isinstance(node, ast.FunctionDef) and node.name == "target_event":
+        nodes.append(node)
+
+module = ast.Module(body=nodes, type_ignores=[])
+ast.fix_missing_locations(module)
+
+
+def target_event_for(capture_side, remote_port):
+    namespace = {"capture_side": capture_side, "demo_ns": "nefi-demo"}
+    exec(compile(module, "openssl-http-target-event-test", "exec"), namespace)
+    pod = "openssl-http-target-abc" if capture_side == "server" else "openssl-http-client-abc"
+    return namespace["target_event"]({
+        "protocol": 13,
+        "namespace": "nefi-demo",
+        "pod_name": pod,
+        "direction": 0 if capture_side == "server" else 1,
+        "remote_kind": "workload" if capture_side == "server" else "service",
+        "remote_ip": 0x0A000001,
+        "remote_port": remote_port,
+        "http_method": "GET",
+        "http_path": "/tls-target",
+        "http_status": 200,
+        "latency_ms": 1.0,
+        "fd": 4,
+    })
+
+
+if not target_event_for("server", 49152):
+    raise SystemExit("server event with a positive ephemeral remote port was rejected")
+if target_event_for("server", 0):
+    raise SystemExit("server event without a remote port was accepted")
+if not target_event_for("client", 8443):
+    raise SystemExit("client event with the target service port was rejected")
+if target_event_for("client", 49152):
+    raise SystemExit("client event with a non-service remote port was accepted")
+PY
+
 python3 - <<'PY'
 from pathlib import Path
 
@@ -954,7 +1013,9 @@ require_text scripts/k8s-openssl-http-smoke.sh "bpf_ssl_ringbuf_reserve_failed"
 require_text scripts/k8s-openssl-http-smoke.sh "must-not-leak"
 require_text scripts/k8s-openssl-http-smoke.sh 'expected_direction = 0 if capture_side == "server" else 1'
 require_text scripts/k8s-openssl-http-smoke.sh 'expected_remote_kind = "workload" if capture_side == "server" else "service"'
-require_text scripts/k8s-openssl-http-smoke.sh 'event.get("remote_port") == 8443'
+require_text scripts/k8s-openssl-http-smoke.sh 'expected_remote_port = None if capture_side == "server" else 8443'
+require_text scripts/k8s-openssl-http-smoke.sh '(event.get("remote_port") or 0) > 0'
+require_text scripts/k8s-openssl-http-smoke.sh 'event.get("remote_port") == expected_remote_port'
 require_text scripts/k8s-latency-schema-check.sh "p50_ms"
 require_text scripts/k8s-latency-schema-check.sh "latency_schema_check"
 require_text scripts/k8s-latency-schema-check.sh "/api/v1/topology/edge/latency"

@@ -88,6 +88,7 @@ target_event_pod_prefix = f"openssl-http-{'target' if capture_side == 'server' e
 control_event_pod_prefix = f"openssl-http-{'control' if capture_side == 'server' else 'control-client'}-"
 expected_direction = 0 if capture_side == "server" else 1
 expected_remote_kind = "workload" if capture_side == "server" else "service"
+expected_remote_port = None if capture_side == "server" else 8443
 
 
 def fetch(path, params=None):
@@ -113,7 +114,11 @@ def target_event(event):
         and event.get("direction") == expected_direction
         and event.get("remote_kind") == expected_remote_kind
         and (event.get("remote_ip") or 0) > 0
-        and event.get("remote_port") == 8443
+        and (
+            (event.get("remote_port") or 0) > 0
+            if expected_remote_port is None
+            else event.get("remote_port") == expected_remote_port
+        )
         and event.get("http_method") == "GET"
         and event.get("http_path") == "/tls-target"
         and event.get("http_status") == 200
@@ -222,6 +227,7 @@ while time.time() < deadline:
             "capture_side": capture_side,
             "expected_direction": expected_direction,
             "expected_remote_kind": expected_remote_kind,
+            "expected_remote_port": expected_remote_port,
             "target_event_count": len(matching_events),
             "target_edge_count": len(matching_edges),
             "control_event_count": len(control_events),
