@@ -13,7 +13,7 @@ import (
 type SSLLoader struct{}
 
 // NewSSLLoader always returns an error on non-Linux platforms.
-func NewSSLLoader(_, _, _ *ciliumebpf.Map) (*SSLLoader, error) {
+func NewSSLLoader(_, _ *ciliumebpf.Map) (*SSLLoader, error) {
 	return nil, fmt.Errorf("SSL tracing requires Linux")
 }
 

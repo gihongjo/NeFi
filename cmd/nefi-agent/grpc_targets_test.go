@@ -133,6 +133,60 @@ func TestGRPCUprobePIDFilterEmptyTargetsFailClosed(t *testing.T) {
 	}
 }
 
+func TestTLSUprobePIDFilterAllowsOnlyTargetWorkload(t *testing.T) {
+	targets, err := newWorkloadTargetSet([]string{"nefi-demo/openssl-client"})
+	if err != nil {
+		t.Fatalf("newWorkloadTargetSet: %v", err)
+	}
+	filter := newTLSUprobePIDFilter(stubPodResolver{
+		101: &agentk8s.PodInfo{Namespace: "nefi-demo", PodName: "openssl-client-fb6747c95-lzwmd"},
+		102: &agentk8s.PodInfo{Namespace: "nefi-demo", PodName: "catalog-656958cd59-9vd82"},
+	}, agentpolicy.New(agentpolicy.Config{}), targets)
+
+	if !filter(101, "/usr/local/bin/openssl-client", "openssl-client") {
+		t.Fatal("explicit TLS target should be allowed")
+	}
+	if filter(102, "/app/catalog", "catalog") {
+		t.Fatal("non-target TLS workload should be denied")
+	}
+}
+
+func TestTLSUprobePIDFilterAllowsTLSMetadataOptInOnly(t *testing.T) {
+	filter := newTLSUprobePIDFilter(stubPodResolver{
+		101: &agentk8s.PodInfo{
+			Namespace: "nefi-demo",
+			PodName:   "openssl-client-fb6747c95-lzwmd",
+			Annotations: map[string]string{
+				tlsUprobeOptInKey: "enabled",
+			},
+		},
+		102: &agentk8s.PodInfo{
+			Namespace: "nefi-demo",
+			PodName:   "grpcbin-fb6747c95-lzwmd",
+			Annotations: map[string]string{
+				grpcUprobeOptInKey: "enabled",
+			},
+		},
+	}, agentpolicy.New(agentpolicy.Config{}), nil)
+
+	if !filter(101, "/usr/local/bin/openssl-client", "openssl-client") {
+		t.Fatal("TLS annotation opt-in should be allowed")
+	}
+	if filter(102, "/usr/local/bin/grpcbin", "grpcbin") {
+		t.Fatal("gRPC-only annotation must not opt a workload into TLS capture")
+	}
+}
+
+func TestTLSUprobePIDFilterEmptyTargetsFailClosed(t *testing.T) {
+	filter := newTLSUprobePIDFilter(stubPodResolver{
+		101: &agentk8s.PodInfo{Namespace: "nefi-demo", PodName: "openssl-client-fb6747c95-lzwmd"},
+	}, agentpolicy.New(agentpolicy.Config{}), nil)
+
+	if filter(101, "/usr/local/bin/openssl-client", "openssl-client") {
+		t.Fatal("empty TLS target set without metadata opt-in should fail closed")
+	}
+}
+
 func TestGRPCUprobeOptInValues(t *testing.T) {
 	enabled := []string{"1", "true", "yes", "enabled", " TRUE "}
 	for _, value := range enabled {

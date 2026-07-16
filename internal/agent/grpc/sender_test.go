@@ -80,6 +80,61 @@ func TestSenderSendsMetadataWithoutPayloadByDefault(t *testing.T) {
 	}
 }
 
+func TestSenderNeverForwardsTLSPlaintext(t *testing.T) {
+	counters := &agentmetrics.Counters{}
+	rawPayload := []byte("GET /secret HTTP/1.1\r\nAuthorization: bearer-token\r\n\r\n")
+	ev := &model.DataEvent{
+		TimestampNs: 123,
+		PID:         42,
+		FD:          7,
+		MsgSize:     uint32(len(rawPayload)),
+		Protocol:    model.ProtoTLS,
+	}
+	copy(ev.Msg[:], rawPayload)
+	s := &Sender{
+		nodeName:    "node-a",
+		ch:          make(chan *nefiv1.TraceEvent, 1),
+		sendPayload: true,
+		metrics:     counters,
+	}
+
+	s.SendWithMetadata(ev, "default", "client", "default", "server", model.EndpointKindWorkload, EventMetadata{
+		HTTPMethod: "GET",
+		HTTPPath:   "/secret",
+		HTTPStatus: 200,
+		LatencyNs:  10_000,
+	})
+
+	got := <-s.ch
+	if len(got.Payload) != 0 {
+		t.Fatalf("TLS payload length = %d, want 0", len(got.Payload))
+	}
+	if got.HttpMethod != "GET" || got.HttpPath != "/secret" || got.HttpStatus != 200 {
+		t.Fatalf("TLS semantic metadata not propagated: %+v", got)
+	}
+}
+
+func TestSenderCompatibilityPayloadStillRequiresNonTLSProtocol(t *testing.T) {
+	counters := &agentmetrics.Counters{}
+	rawPayload := []byte("GET /debug HTTP/1.1\r\n\r\n")
+	ev := &model.DataEvent{
+		MsgSize:  uint32(len(rawPayload)),
+		Protocol: model.ProtoHTTP,
+	}
+	copy(ev.Msg[:], rawPayload)
+	s := &Sender{
+		ch:          make(chan *nefiv1.TraceEvent, 1),
+		sendPayload: true,
+		metrics:     counters,
+	}
+
+	s.Send(ev, "default", "client", "default", "server", model.EndpointKindWorkload)
+	got := <-s.ch
+	if string(got.Payload) != string(rawPayload) {
+		t.Fatalf("HTTP compatibility payload = %q, want %q", got.Payload, rawPayload)
+	}
+}
+
 func TestSenderSendsGenericSemanticMetadata(t *testing.T) {
 	counters := &agentmetrics.Counters{}
 	ev := &model.DataEvent{

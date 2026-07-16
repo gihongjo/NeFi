@@ -340,12 +340,17 @@ func (e *semanticEnricher) enrich(ev *model.DataEvent, podName string) agentgrpc
 		return e.enrichMongo(ev, podName)
 	case model.ProtoCQL:
 		return e.enrichCQL(ev, podName)
+	case model.ProtoTLS:
+		return e.enrichTLS(ev, podName)
 	default:
 		return agentgrpc.EventMetadata{}
 	}
 }
 
 func shouldSendTraceEvent(protocol model.Protocol, metadata agentgrpc.EventMetadata) bool {
+	if protocol == model.ProtoTLS {
+		return hasCompletedTLSMetadata(metadata)
+	}
 	if requiresSemanticTraceMetadata(protocol) {
 		return hasSemanticTraceMetadata(metadata)
 	}
@@ -384,6 +389,16 @@ func hasUsefulSemanticAttributes(protocol string, attrs map[string]string) bool 
 	return false
 }
 
+func hasCompletedTLSMetadata(metadata agentgrpc.EventMetadata) bool {
+	if metadata.HTTPStatus > 0 && metadata.HTTPMethod != "" && model.FilterHTTPPath(metadata.HTTPPath) != "" {
+		return true
+	}
+	if model.IsValidGRPCStatus(metadata.GRPCStatus) && model.FilterGRPCPath(metadata.GRPCPath) != "" {
+		return true
+	}
+	return metadata.SemanticResult != model.SemanticResultUnknown && hasSemanticTraceMetadata(metadata)
+}
+
 func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
 	parsed := httpparse.Parse(ev.Payload())
 	if parsed == nil {
@@ -419,6 +434,18 @@ func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agent
 		}
 	}
 	return md
+}
+
+// enrichTLS handles plaintext emitted by TLS uprobes. OpenSSL events are only
+// eligible when SSL_set_fd supplied a real socket descriptor; this keeps
+// request/response correlation and remote endpoint resolution connection-safe.
+// The first canary stage deliberately supports HTTP/1.x only. Other protocols
+// remain filtered until they have protocol-specific TLS validation.
+func (e *semanticEnricher) enrichTLS(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
+	if ev.FD == 0 {
+		return agentgrpc.EventMetadata{}
+	}
+	return e.enrichHTTP(ev, podName)
 }
 
 func (e *semanticEnricher) enrichHTTP2(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {

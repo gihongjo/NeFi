@@ -18,7 +18,7 @@
 //     - ssl_trace.c BPF 프로그램을 로드한다.
 //     - loader.go의 ringbuf를 공유(MapReplacements)해서 uprobe 이벤트도
 //       같은 Read() 루프에서 처리된다.
-//     - AttachOpenSSL(path): libssl.so에 SSL_write/SSL_read uprobe 연결
+//     - AttachOpenSSL(path): libssl.so에 SSL_set_fd/SSL_free와 SSL_write/SSL_read uprobe 연결
 //     - AttachGoTLS(path, writeOff, readOff): Go 바이너리에 파일 오프셋 기반 uprobe 연결
 //
 //   ProcScanner
@@ -67,17 +67,14 @@ type SSLLoader struct {
 	goTLS   *attachTracker
 }
 
-// NewSSLLoader initialises the SSL uprobe BPF programs, replacing shared maps
-// with the ones owned by the main Loader.
-func NewSSLLoader(sharedEvents, sharedStats, allowedPids *ciliumebpf.Map) (*SSLLoader, error) {
+// NewSSLLoader initialises the SSL uprobe BPF programs. Events and counters are
+// shared with the main loader; the TLS allowed_pids map remains private.
+func NewSSLLoader(sharedEvents, sharedStats *ciliumebpf.Map) (*SSLLoader, error) {
 	replacements := map[string]*ciliumebpf.Map{
 		"events": sharedEvents,
 	}
 	if sharedStats != nil {
 		replacements["event_stats"] = sharedStats
-	}
-	if allowedPids != nil {
-		replacements["allowed_pids"] = allowedPids
 	}
 	opts := &ciliumebpf.CollectionOptions{
 		MapReplacements: replacements,
@@ -95,8 +92,15 @@ func NewSSLLoader(sharedEvents, sharedStats, allowedPids *ciliumebpf.Map) (*SSLL
 	return l, nil
 }
 
-// AttachOpenSSL attaches SSL_write / SSL_read uprobe+uretprobe to libssl at
-// libsslPath. Calls for the same path are silently deduplicated.
+// ReplaceAllowedPIDs atomically reconciles the TLS uprobe PID allowlist. TLS
+// uses a dedicated map so a shared libssl attachment cannot capture non-opt-in
+// application processes that happen to map the same library inode.
+func (s *SSLLoader) ReplaceAllowedPIDs(pids []uint32) error {
+	return replaceAllowedPIDs(s.objs.AllowedPids, pids)
+}
+
+// AttachOpenSSL attaches connection lifecycle and SSL_write/SSL_read probes to
+// libssl at libsslPath. Calls for the same path are silently deduplicated.
 func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -118,8 +122,29 @@ func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 		}
 	}
 
+	setFDEntry, err := ex.Uprobe("SSL_set_fd", s.objs.UprobeSslSetFdEntry, nil)
+	if err != nil {
+		return fmt.Errorf("uprobe SSL_set_fd: %w", err)
+	}
+	newLinks = append(newLinks, setFDEntry)
+
+	setFDRet, err := ex.Uretprobe("SSL_set_fd", s.objs.UretprobeSslSetFd, nil)
+	if err != nil {
+		rollback()
+		return fmt.Errorf("uretprobe SSL_set_fd: %w", err)
+	}
+	newLinks = append(newLinks, setFDRet)
+
+	freeEntry, err := ex.Uprobe("SSL_free", s.objs.UprobeSslFree, nil)
+	if err != nil {
+		rollback()
+		return fmt.Errorf("uprobe SSL_free: %w", err)
+	}
+	newLinks = append(newLinks, freeEntry)
+
 	wEntry, err := ex.Uprobe("SSL_write", s.objs.UprobeSslWriteEntry, nil)
 	if err != nil {
+		rollback()
 		return fmt.Errorf("uprobe SSL_write: %w", err)
 	}
 	newLinks = append(newLinks, wEntry)

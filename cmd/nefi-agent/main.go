@@ -98,6 +98,7 @@ type agentConfig struct {
 	excludeNamespaces            []string
 	denyProcesses                []string
 	grpcUprobeTargets            []string
+	tlsUprobeTargets             []string
 	enableGRPCUprobe             bool
 	enableSQLSemantic            bool
 	enableKafkaSemantic          bool
@@ -124,6 +125,7 @@ func parseConfig() agentConfig {
 	var excludeNamespaces string
 	var denyProcesses string
 	var grpcUprobeTargets string
+	var tlsUprobeTargets string
 
 	flag.StringVar(&cfg.serverAddr, "server-addr", "", "nefi collector gRPC address (e.g. nefi-collector:9090); empty = stdout only")
 	flag.StringVar(&cfg.traceScope, "trace-scope", agentpolicy.TraceScopeAllAppNamespaces, "trace scope: all-app-namespaces or namespaces")
@@ -132,6 +134,7 @@ func parseConfig() agentConfig {
 	flag.StringVar(&denyProcesses, "deny-processes", strings.Join(agentpolicy.DefaultDenyProcesses(), ","), "comma-separated process name/path patterns excluded from tracing")
 	flag.BoolVar(&cfg.enableGRPCUprobe, "enable-grpc-uprobe", false, "enable Go gRPC semantic uprobes for opt-in application workloads")
 	flag.StringVar(&grpcUprobeTargets, "grpc-uprobe-targets", "", "comma-separated namespace/workload targets for Go gRPC semantic uprobes; metadata opt-in key nefi.io/grpc-uprobe=true is also supported")
+	flag.StringVar(&tlsUprobeTargets, "tls-uprobe-targets", "", "comma-separated namespace/workload targets for TLS uprobes; metadata opt-in key nefi.io/tls-uprobe=true is also supported")
 	flag.BoolVar(&cfg.enableSQLSemantic, "enable-sql-semantic", false, "enable PostgreSQL/MySQL semantic parsing for allowed application workloads")
 	flag.BoolVar(&cfg.enableKafkaSemantic, "enable-kafka-semantic", false, "enable Kafka semantic parsing for allowed application workloads")
 	flag.BoolVar(&cfg.enableAMQPSemantic, "enable-amqp-semantic", false, "enable AMQP semantic parsing for allowed application workloads")
@@ -155,6 +158,7 @@ func parseConfig() agentConfig {
 	cfg.excludeNamespaces = splitCSV(excludeNamespaces)
 	cfg.denyProcesses = splitCSV(denyProcesses)
 	cfg.grpcUprobeTargets = splitCSV(grpcUprobeTargets)
+	cfg.tlsUprobeTargets = splitCSV(tlsUprobeTargets)
 	if err := validateAgentConfig(cfg); err != nil {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
@@ -355,6 +359,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("Invalid --grpc-uprobe-targets: %v", err)
 	}
+	tlsUprobeTargets, err := newWorkloadTargetSet(cfg.tlsUprobeTargets)
+	if err != nil {
+		log.Fatalf("Invalid --tls-uprobe-targets: %v", err)
+	}
 
 	// K8s pod resolver must be ready before any tracing target is selected.
 	resolver, err := agentk8s.NewResolver()
@@ -396,21 +404,32 @@ func main() {
 	}
 
 	if cfg.enableOpenSSLUprobe || cfg.dangerouslyEnableGoTLSUprobe {
-		sslLoader, err := agentebpf.NewSSLLoader(loader.EventsMap(), loader.EventStatsMap(), loader.AllowedPidsMap())
+		tlsPIDFilter := newTLSUprobePIDFilter(resolver, targetPolicy, tlsUprobeTargets)
+		sslLoader, err := agentebpf.NewSSLLoader(loader.EventsMap(), loader.EventStatsMap())
 		if err != nil {
 			log.Printf("[WARN] SSL/TLS tracing disabled: %v", err)
 		} else {
 			defer sslLoader.Close()
+			if n, err := syncAllowedPIDs(sslLoader, tlsPIDFilter, selfPID); err != nil {
+				log.Printf("[WARN] initial TLS uprobe allowed PID sync failed: %v", err)
+			} else {
+				fmt.Printf("[+] TLS uprobe allowed PID map initialised: %d process(es)\n", n)
+			}
+			go runAllowedPIDRefresh(sslLoader, tlsPIDFilter, selfPID, cfg.allowedPIDRefreshInterval)
 			scanner := agentebpf.NewProcScanner(
 				sslLoader,
 				5*time.Second,
-				pidFilter,
+				tlsPIDFilter,
 				cfg.enableOpenSSLUprobe,
 				cfg.dangerouslyEnableGoTLSUprobe,
 			)
 			scanner.Start()
 			defer scanner.Stop()
-			fmt.Println("[+] SSL/TLS uprobe scanner active for allowed application workloads")
+			fmt.Printf("[+] SSL/TLS uprobe scanner active for opt-in key %s=true|enabled", tlsUprobeOptInKey)
+			if !tlsUprobeTargets.empty() {
+				fmt.Printf(" and targets: %s", tlsUprobeTargets.String())
+			}
+			fmt.Println()
 		}
 	} else {
 		fmt.Println("[+] SSL/TLS uprobes disabled")

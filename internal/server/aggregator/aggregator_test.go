@@ -51,6 +51,24 @@ func feedAndWait(s *fakeStore, events []*nefiv1.TraceEvent) {
 	time.Sleep(5 * time.Millisecond)
 }
 
+func TestSemanticRecordFieldsTreatsTLSHTTPMetadataAsHTTP(t *testing.T) {
+	ev := &nefiv1.TraceEvent{
+		Protocol:   uint32(model.ProtoTLS),
+		HttpMethod: "GET",
+		HttpPath:   "/secure/orders",
+		HttpStatus: 200,
+		LatencyNs:  5_000_000,
+	}
+
+	protocol, method, path, success, failed, ok := semanticRecordFields(ev)
+	if !ok || protocol != model.SemanticProtocolHTTP || method != "GET" || path != "/secure/orders" {
+		t.Fatalf("TLS HTTP semantic fields = %q/%q/%q ok=%v", protocol, method, path, ok)
+	}
+	if !success || failed {
+		t.Fatalf("TLS HTTP result = success=%v failed=%v", success, failed)
+	}
+}
+
 func TestAggregator_GRPCSuccess(t *testing.T) {
 	s := newFakeStore()
 	a := New(s)

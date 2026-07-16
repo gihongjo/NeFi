@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -891,6 +892,77 @@ func TestSemanticEnricherHTTPResponseLatency(t *testing.T) {
 	}
 	if respMD.LatencyNs != 4_000_000 {
 		t.Fatalf("LatencyNs = %d, want 4000000", respMD.LatencyNs)
+	}
+}
+
+func TestSemanticEnricherTLSHTTPResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "client-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoTLS,
+		101,
+		8,
+		1_000_000,
+		[]byte("GET /secure/orders?token=secret HTTP/1.1\r\nHost: example.com\r\nAuthorization: Bearer secret\r\n\r\n"),
+	)
+	reqMD := enricher.enrich(req, podName)
+	if reqMD.HTTPMethod != "GET" || reqMD.HTTPPath != "/secure/orders" {
+		t.Fatalf("TLS request metadata = method=%q path=%q", reqMD.HTTPMethod, reqMD.HTTPPath)
+	}
+	if shouldSendTraceEvent(model.ProtoTLS, reqMD) {
+		t.Fatal("incomplete TLS request should stay agent-side for correlation")
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoTLS,
+		101,
+		8,
+		6_000_000,
+		[]byte("HTTP/1.1 204 No Content\r\nContent-Type: application/json\r\n\r\n"),
+	)
+	resp.Direction = 1
+	respMD := enricher.enrich(resp, podName)
+	if respMD.HTTPStatus != 204 || respMD.HTTPMethod != "GET" || respMD.HTTPPath != "/secure/orders" {
+		t.Fatalf("TLS response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 5_000_000 {
+		t.Fatalf("TLS response LatencyNs = %d, want 5000000", respMD.LatencyNs)
+	}
+	if !shouldSendTraceEvent(model.ProtoTLS, respMD) {
+		t.Fatal("completed TLS HTTP response should be sent as metadata")
+	}
+}
+
+func TestSemanticEnricherTLSRequiresConnectionFD(t *testing.T) {
+	enricher := newSemanticEnricher()
+	ev := dataEventWithPayload(
+		model.ProtoTLS,
+		102,
+		0,
+		1_000_000,
+		[]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"),
+	)
+
+	md := enricher.enrich(ev, "server-abc12-def34")
+	if !reflect.DeepEqual(md, agentgrpc.EventMetadata{}) {
+		t.Fatalf("fd-less TLS metadata = %+v, want empty", md)
+	}
+	if shouldSendTraceEvent(model.ProtoTLS, md) {
+		t.Fatal("fd-less TLS event should not be sent")
+	}
+}
+
+func TestSemanticEnricherTLSFiltersUnsupportedPlaintext(t *testing.T) {
+	enricher := newSemanticEnricher()
+	ev := dataEventWithPayload(model.ProtoTLS, 103, 9, 1_000_000, []byte("not-an-http-frame"))
+
+	md := enricher.enrich(ev, "client-abc12-def34")
+	if !reflect.DeepEqual(md, agentgrpc.EventMetadata{}) {
+		t.Fatalf("unsupported TLS metadata = %+v, want empty", md)
+	}
+	if shouldSendTraceEvent(model.ProtoTLS, md) {
+		t.Fatal("unsupported TLS plaintext should not be sent")
 	}
 }
 

@@ -85,6 +85,20 @@ _Static_assert(__builtin_offsetof(struct data_event_t, msg) == 47, "data_event_t
 
 struct ssl_buf_args_t {
 	u64 buf; // userspace buffer pointer saved at uprobe entry
+	u32 fd;
+	u32 _pad;
+};
+
+struct ssl_conn_key_t {
+	u32 pid;
+	u32 _pad;
+	u64 ssl;
+};
+
+struct ssl_set_fd_args_t {
+	u64 ssl;
+	u32 fd;
+	u32 _pad;
 };
 
 // ─── BPF Maps ───────────────────────────────────────────────────
@@ -125,6 +139,22 @@ struct {
 	__type(key, u64);
 	__type(value, struct ssl_buf_args_t);
 } active_ssl_read_args SEC(".maps");
+
+// OpenSSL exposes the socket descriptor through SSL_set_fd(). Track it by
+// process and SSL* so plaintext events can be joined with /proc/<pid>/fd.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 8192);
+	__type(key, struct ssl_conn_key_t);
+	__type(value, u32);
+} ssl_conn_fds SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 8192);
+	__type(key, u64);
+	__type(value, struct ssl_set_fd_args_t);
+} active_ssl_set_fd_args SEC(".maps");
 
 // Go TLS: slice data pointer saved between Read entry and ret uprobe.
 // Write does not need a map — the full buffer is available at entry.
@@ -180,7 +210,17 @@ static __always_inline void inc_event_stat(u32 key)
 
 // ─── Emit helper ─────────────────────────────────────────────────
 
-static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction)
+static __always_inline u32 ssl_fd(u32 pid, u64 ssl)
+{
+	struct ssl_conn_key_t key = {
+		.pid = pid,
+		.ssl = ssl,
+	};
+	u32 *fd = bpf_map_lookup_elem(&ssl_conn_fds, &key);
+	return fd ? *fd : 0;
+}
+
+static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction, u32 fd)
 {
 	if (bytes <= 0)
 		return 0;
@@ -198,7 +238,7 @@ static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction
 
 	event->timestamp_ns = bpf_ktime_get_ns();
 	event->pid          = pid;
-	event->fd           = 0;  // FD not available in uprobe context
+	event->fd           = fd;
 	event->direction    = direction;
 	event->msg_size     = (u32)bytes;
 	event->protocol     = PROTO_TLS;
@@ -220,9 +260,56 @@ static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction
 	return 0;
 }
 
+// SSL_set_fd records the public SSL* -> socket descriptor relationship. The
+// map is updated only when OpenSSL reports success and is removed on SSL_free.
+SEC("uprobe/SSL_set_fd")
+int uprobe_ssl_set_fd_entry(struct pt_regs *ctx)
+{
+	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_pid(pid))
+		return 0;
+
+	struct ssl_set_fd_args_t args = {
+		.ssl = PT_REGS_PARM1(ctx),
+		.fd = (u32)PT_REGS_PARM2(ctx),
+	};
+	bpf_map_update_elem(&active_ssl_set_fd_args, &id, &args, BPF_ANY);
+	return 0;
+}
+
+SEC("uretprobe/SSL_set_fd")
+int uretprobe_ssl_set_fd(struct pt_regs *ctx)
+{
+	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	struct ssl_set_fd_args_t *args = bpf_map_lookup_elem(&active_ssl_set_fd_args, &id);
+	if (args && PT_REGS_RC(ctx) == 1 && is_allowed_pid(pid)) {
+		struct ssl_conn_key_t key = {
+			.pid = pid,
+			.ssl = args->ssl,
+		};
+		bpf_map_update_elem(&ssl_conn_fds, &key, &args->fd, BPF_ANY);
+	}
+	bpf_map_delete_elem(&active_ssl_set_fd_args, &id);
+	return 0;
+}
+
+SEC("uprobe/SSL_free")
+int uprobe_ssl_free(struct pt_regs *ctx)
+{
+	u64 id = bpf_get_current_pid_tgid();
+	struct ssl_conn_key_t key = {
+		.pid = id >> 32,
+		.ssl = PT_REGS_PARM1(ctx),
+	};
+	bpf_map_delete_elem(&ssl_conn_fds, &key);
+	return 0;
+}
+
 // ─── OpenSSL: SSL_write ──────────────────────────────────────────
 // Signature: int SSL_write(SSL *ssl, const void *buf, int num)
-//   PARM1 = ssl (ignored)
+//   PARM1 = ssl (used to recover fd)
 //   PARM2 = buf (plaintext to encrypt)
 //   PARM3 = num
 //   RC    = bytes written (on ret)
@@ -237,6 +324,7 @@ int uprobe_ssl_write_entry(struct pt_regs *ctx)
 
 	struct ssl_buf_args_t a = {};
 	a.buf = PT_REGS_PARM2(ctx);
+	a.fd = ssl_fd(pid, PT_REGS_PARM1(ctx));
 	bpf_map_update_elem(&active_ssl_write_args, &id, &a, BPF_ANY);
 	return 0;
 }
@@ -248,14 +336,14 @@ int uretprobe_ssl_write(struct pt_regs *ctx)
 	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_ssl_write_args, &id);
 	if (a && is_allowed_pid(pid))
-		emit_ssl_event(a->buf, PT_REGS_RC(ctx), 0);
+		emit_ssl_event(a->buf, PT_REGS_RC(ctx), 0, a->fd);
 	bpf_map_delete_elem(&active_ssl_write_args, &id);
 	return 0;
 }
 
 // ─── OpenSSL: SSL_read ───────────────────────────────────────────
 // Signature: int SSL_read(SSL *s, void *buf, int num)
-//   PARM1 = ssl (ignored)
+//   PARM1 = ssl (used to recover fd)
 //   PARM2 = buf (decrypted data destination)
 //   RC    = bytes read (on ret)
 
@@ -269,6 +357,7 @@ int uprobe_ssl_read_entry(struct pt_regs *ctx)
 
 	struct ssl_buf_args_t a = {};
 	a.buf = PT_REGS_PARM2(ctx);
+	a.fd = ssl_fd(pid, PT_REGS_PARM1(ctx));
 	bpf_map_update_elem(&active_ssl_read_args, &id, &a, BPF_ANY);
 	return 0;
 }
@@ -280,7 +369,7 @@ int uretprobe_ssl_read(struct pt_regs *ctx)
 	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_ssl_read_args, &id);
 	if (a && is_allowed_pid(pid))
-		emit_ssl_event(a->buf, PT_REGS_RC(ctx), 1);
+		emit_ssl_event(a->buf, PT_REGS_RC(ctx), 1, a->fd);
 	bpf_map_delete_elem(&active_ssl_read_args, &id);
 	return 0;
 }
@@ -303,7 +392,7 @@ int uprobe_go_tls_write_entry(struct pt_regs *ctx)
 
 	u64 buf = GO_ARG1(ctx);
 	long len = (long)GO_ARG2(ctx);
-	emit_ssl_event(buf, len, 0);
+	emit_ssl_event(buf, len, 0, 0);
 	return 0;
 }
 
@@ -340,7 +429,7 @@ int uprobe_go_tls_read_ret(struct pt_regs *ctx)
 	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_go_tls_read_args, &id);
 	if (a && is_allowed_pid(pid))
-		emit_ssl_event(a->buf, GO_RC0(ctx), 1);
+		emit_ssl_event(a->buf, GO_RC0(ctx), 1, 0);
 	bpf_map_delete_elem(&active_go_tls_read_args, &id);
 	return 0;
 }

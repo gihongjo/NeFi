@@ -138,7 +138,9 @@ func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remot
 		SemanticAttributes: model.FilterSemanticProtocolAttributes(metadata.SemanticProtocol, metadata.SemanticAttributes),
 		SemanticTruncated:  metadata.SemanticTruncated,
 	}
-	if s.sendPayload {
+	// TLS uprobes expose decrypted plaintext. Never forward those bytes, even
+	// when the unsafe compatibility payload flag is enabled for parser debugging.
+	if s.sendPayload && ev.Protocol != model.ProtoTLS {
 		proto.Payload = ev.Payload()
 	}
 

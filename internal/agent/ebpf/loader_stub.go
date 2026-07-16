@@ -25,8 +25,6 @@ func (l *Loader) EventsMap() *ciliumebpf.Map { return nil }
 
 func (l *Loader) EventStatsMap() *ciliumebpf.Map { return nil }
 
-func (l *Loader) AllowedPidsMap() *ciliumebpf.Map { return nil }
-
 func (l *Loader) AllowedCgroupsMap() *ciliumebpf.Map { return nil }
 
 func (l *Loader) BPFStats() (BPFStatsSnapshot, error) { return BPFStatsSnapshot{}, nil }

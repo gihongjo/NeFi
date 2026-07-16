@@ -65,6 +65,19 @@ func TestParseConfigOperationalTuningFlags(t *testing.T) {
 	}
 }
 
+func TestParseConfigTLSUprobeTargets(t *testing.T) {
+	cfg := parseConfigForTest(t, "--tls-uprobe-targets=nefi-demo/openssl-client,payments/api")
+	want := []string{"nefi-demo/openssl-client", "payments/api"}
+	if len(cfg.tlsUprobeTargets) != len(want) {
+		t.Fatalf("tlsUprobeTargets = %v, want %v", cfg.tlsUprobeTargets, want)
+	}
+	for i := range want {
+		if cfg.tlsUprobeTargets[i] != want[i] {
+			t.Fatalf("tlsUprobeTargets[%d] = %q, want %q", i, cfg.tlsUprobeTargets[i], want[i])
+		}
+	}
+}
+
 func TestValidateAgentConfigRejectsSendPayloadWithoutUnsafeEnv(t *testing.T) {
 	t.Setenv(unsafeSendPayloadEnv, "")
 

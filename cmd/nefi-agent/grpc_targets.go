@@ -18,7 +18,10 @@ var (
 	statefulSetPodPattern = regexp.MustCompile(`^(.+)-\d+$`)
 )
 
-const grpcUprobeOptInKey = "nefi.io/grpc-uprobe"
+const (
+	grpcUprobeOptInKey = "nefi.io/grpc-uprobe"
+	tlsUprobeOptInKey  = "nefi.io/tls-uprobe"
+)
 
 type podResolver interface {
 	Resolve(pid uint32) *agentk8s.PodInfo
@@ -83,14 +86,14 @@ func workloadNameForPod(podName string) string {
 	return podName
 }
 
-func grpcUprobeOptedIn(pod *agentk8s.PodInfo) bool {
+func uprobeOptedIn(pod *agentk8s.PodInfo, key string) bool {
 	if pod == nil {
 		return false
 	}
-	if optInValueEnabled(pod.Annotations[grpcUprobeOptInKey]) {
+	if optInValueEnabled(pod.Annotations[key]) {
 		return true
 	}
-	return optInValueEnabled(pod.Labels[grpcUprobeOptInKey])
+	return optInValueEnabled(pod.Labels[key])
 }
 
 func optInValueEnabled(value string) bool {
@@ -103,12 +106,20 @@ func optInValueEnabled(value string) bool {
 }
 
 func newGRPCUprobePIDFilter(resolver podResolver, targetPolicy *agentpolicy.Policy, targets workloadTargetSet) agentebpf.PIDFilter {
+	return newOptInUprobePIDFilter(resolver, targetPolicy, targets, grpcUprobeOptInKey)
+}
+
+func newTLSUprobePIDFilter(resolver podResolver, targetPolicy *agentpolicy.Policy, targets workloadTargetSet) agentebpf.PIDFilter {
+	return newOptInUprobePIDFilter(resolver, targetPolicy, targets, tlsUprobeOptInKey)
+}
+
+func newOptInUprobePIDFilter(resolver podResolver, targetPolicy *agentpolicy.Policy, targets workloadTargetSet, optInKey string) agentebpf.PIDFilter {
 	return func(pid uint32, exePath, comm string) bool {
 		if resolver == nil {
 			return false
 		}
 		pod := resolver.Resolve(pid)
-		if !targets.allowsPod(pod) && !grpcUprobeOptedIn(pod) {
+		if !targets.allowsPod(pod) && !uprobeOptedIn(pod, optInKey) {
 			return false
 		}
 		return targetPolicy.Allow(

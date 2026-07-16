@@ -160,12 +160,6 @@ func (l *Loader) EventStatsMap() *ciliumebpf.Map {
 	return l.objs.EventStats
 }
 
-// AllowedPidsMap returns the main tracepoint PID allowlist map.
-// Uprobe loaders may either share it or keep their own narrower map.
-func (l *Loader) AllowedPidsMap() *ciliumebpf.Map {
-	return l.objs.AllowedPids
-}
-
 // AllowedCgroupsMap returns the main tracepoint cgroup allowlist map.
 func (l *Loader) AllowedCgroupsMap() *ciliumebpf.Map {
 	return l.objs.AllowedCgroups

@@ -12,7 +12,23 @@ import (
 	"github.com/cilium/ebpf"
 )
 
-type sslTraceSslBufArgsT struct{ Buf uint64 }
+type sslTraceSslBufArgsT struct {
+	Buf uint64
+	Fd  uint32
+	Pad uint32
+}
+
+type sslTraceSslConnKeyT struct {
+	Pid uint32
+	Pad uint32
+	Ssl uint64
+}
+
+type sslTraceSslSetFdArgsT struct {
+	Ssl uint64
+	Fd  uint32
+	Pad uint32
+}
 
 // loadSslTrace returns the embedded CollectionSpec for sslTrace.
 func loadSslTrace() (*ebpf.CollectionSpec, error) {
@@ -59,9 +75,12 @@ type sslTraceProgramSpecs struct {
 	UprobeGoTlsReadEntry  *ebpf.ProgramSpec `ebpf:"uprobe_go_tls_read_entry"`
 	UprobeGoTlsReadRet    *ebpf.ProgramSpec `ebpf:"uprobe_go_tls_read_ret"`
 	UprobeGoTlsWriteEntry *ebpf.ProgramSpec `ebpf:"uprobe_go_tls_write_entry"`
+	UprobeSslFree         *ebpf.ProgramSpec `ebpf:"uprobe_ssl_free"`
 	UprobeSslReadEntry    *ebpf.ProgramSpec `ebpf:"uprobe_ssl_read_entry"`
+	UprobeSslSetFdEntry   *ebpf.ProgramSpec `ebpf:"uprobe_ssl_set_fd_entry"`
 	UprobeSslWriteEntry   *ebpf.ProgramSpec `ebpf:"uprobe_ssl_write_entry"`
 	UretprobeSslRead      *ebpf.ProgramSpec `ebpf:"uretprobe_ssl_read"`
+	UretprobeSslSetFd     *ebpf.ProgramSpec `ebpf:"uretprobe_ssl_set_fd"`
 	UretprobeSslWrite     *ebpf.ProgramSpec `ebpf:"uretprobe_ssl_write"`
 }
 
@@ -71,10 +90,12 @@ type sslTraceProgramSpecs struct {
 type sslTraceMapSpecs struct {
 	ActiveGoTlsReadArgs *ebpf.MapSpec `ebpf:"active_go_tls_read_args"`
 	ActiveSslReadArgs   *ebpf.MapSpec `ebpf:"active_ssl_read_args"`
+	ActiveSslSetFdArgs  *ebpf.MapSpec `ebpf:"active_ssl_set_fd_args"`
 	ActiveSslWriteArgs  *ebpf.MapSpec `ebpf:"active_ssl_write_args"`
 	AllowedPids         *ebpf.MapSpec `ebpf:"allowed_pids"`
 	EventStats          *ebpf.MapSpec `ebpf:"event_stats"`
 	Events              *ebpf.MapSpec `ebpf:"events"`
+	SslConnFds          *ebpf.MapSpec `ebpf:"ssl_conn_fds"`
 }
 
 // sslTraceVariableSpecs contains global variables before they are loaded into the kernel.
@@ -105,20 +126,24 @@ func (o *sslTraceObjects) Close() error {
 type sslTraceMaps struct {
 	ActiveGoTlsReadArgs *ebpf.Map `ebpf:"active_go_tls_read_args"`
 	ActiveSslReadArgs   *ebpf.Map `ebpf:"active_ssl_read_args"`
+	ActiveSslSetFdArgs  *ebpf.Map `ebpf:"active_ssl_set_fd_args"`
 	ActiveSslWriteArgs  *ebpf.Map `ebpf:"active_ssl_write_args"`
 	AllowedPids         *ebpf.Map `ebpf:"allowed_pids"`
 	EventStats          *ebpf.Map `ebpf:"event_stats"`
 	Events              *ebpf.Map `ebpf:"events"`
+	SslConnFds          *ebpf.Map `ebpf:"ssl_conn_fds"`
 }
 
 func (m *sslTraceMaps) Close() error {
 	return _SslTraceClose(
 		m.ActiveGoTlsReadArgs,
 		m.ActiveSslReadArgs,
+		m.ActiveSslSetFdArgs,
 		m.ActiveSslWriteArgs,
 		m.AllowedPids,
 		m.EventStats,
 		m.Events,
+		m.SslConnFds,
 	)
 }
 
@@ -135,9 +160,12 @@ type sslTracePrograms struct {
 	UprobeGoTlsReadEntry  *ebpf.Program `ebpf:"uprobe_go_tls_read_entry"`
 	UprobeGoTlsReadRet    *ebpf.Program `ebpf:"uprobe_go_tls_read_ret"`
 	UprobeGoTlsWriteEntry *ebpf.Program `ebpf:"uprobe_go_tls_write_entry"`
+	UprobeSslFree         *ebpf.Program `ebpf:"uprobe_ssl_free"`
 	UprobeSslReadEntry    *ebpf.Program `ebpf:"uprobe_ssl_read_entry"`
+	UprobeSslSetFdEntry   *ebpf.Program `ebpf:"uprobe_ssl_set_fd_entry"`
 	UprobeSslWriteEntry   *ebpf.Program `ebpf:"uprobe_ssl_write_entry"`
 	UretprobeSslRead      *ebpf.Program `ebpf:"uretprobe_ssl_read"`
+	UretprobeSslSetFd     *ebpf.Program `ebpf:"uretprobe_ssl_set_fd"`
 	UretprobeSslWrite     *ebpf.Program `ebpf:"uretprobe_ssl_write"`
 }
 
@@ -146,9 +174,12 @@ func (p *sslTracePrograms) Close() error {
 		p.UprobeGoTlsReadEntry,
 		p.UprobeGoTlsReadRet,
 		p.UprobeGoTlsWriteEntry,
+		p.UprobeSslFree,
 		p.UprobeSslReadEntry,
+		p.UprobeSslSetFdEntry,
 		p.UprobeSslWriteEntry,
 		p.UretprobeSslRead,
+		p.UretprobeSslSetFd,
 		p.UretprobeSslWrite,
 	)
 }
