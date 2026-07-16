@@ -72,7 +72,7 @@ nefi takes none of these approaches. By attaching eBPF probes to kernel syscalls
 
 - [x] **nefi-agent** (DaemonSet)
   - eBPF syscall tracepoints (`write` / `read` / `sendto` / `recvfrom`)
-  - Optional TLS uprobes — OpenSSL HTTP/1 metadata canary with `SSL_set_fd` and socket-specific custom BIO fd discovery; experimental Go `crypto/tls` capture remains disabled in default manifests
+  - Optional TLS uprobes — OpenSSL HTTP/1 and HTTP/2 gRPC metadata canaries with `SSL_set_fd` and socket-specific custom BIO fd discovery; experimental Go `crypto/tls` capture remains disabled in default manifests
   - K8s metadata enrichment: PID → Pod, IP → Pod/Service
   - gRPC client-streaming sender with exponential backoff
   - TCP connection hints from established sockets for topology visibility before request parsing

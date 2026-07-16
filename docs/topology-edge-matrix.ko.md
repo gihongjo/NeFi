@@ -22,6 +22,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 | `TM-HTTP-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `http` | 있음 | 없음 | HTTP total/success/error/method_count/latency |
 | `TM-HTTP-OPENSSL` | workload -> workload/service/external_ip | `traffic_metric` | `metrics` | `http` | 있음 | 선택 | OpenSSL `SSL_set_fd` 또는 socket-specific custom BIO syscall로 fd/remote를 복원한 HTTP/1.x response만 method/path/status/latency로 집계. TLS badge나 plaintext payload는 노출하지 않으며 기본 off canary |
 | `TM-GRPC-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `grpc` | 있음 | 없음 | gRPC status/path/latency, pending status 제외 |
+| `TM-GRPC-OPENSSL` | workload -> workload/service/external_ip | `traffic_metric` | `metrics` | `grpc` | 있음 | 선택 | OpenSSL에서 fd를 복원하고 완전한 HTTP/2 HEADERS를 디코딩한 완료 gRPC response만 path/status/stream/latency로 집계. TLS badge, query, plaintext payload는 노출하지 않으며 기본 off canary |
 | `TM-DNS-SERVER` | workload -> workload/service/external_ip | `traffic_metric` | `metrics` | `dns` | 있음 | 선택 | DNS qtype/rcode/capped query summary, request-only event 제외 |
 | `TM-REDIS-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `redis` | 있음 | 선택 | Redis command/OK/ERR/redacted `key_shape`/`key_count`, value/key 원문 미노출 |
 | `TM-SQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `postgresql` 또는 `mysql` | 있음 | 선택 | SQL operation/query fingerprint/table/status, SQL 원문/bind value 미노출, 기본 off gate |
@@ -39,8 +40,9 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 ## 공통 불변 조건
 
 - `traffic_metric` edge는 완료된 semantic response event에서만 생성한다. HTTP/gRPC는 기존 전용 필드를, DNS 이후 protocol은 generic semantic metadata를 사용한다.
-- TLS는 transport capture source이며 별도 topology protocol이 아니다. OpenSSL HTTP/1.x canary도 `protocols[]`에는 `http`만 넣고 fd가 없거나 parser가 확신하지 못한 평문은 edge로 만들지 않는다.
+- TLS는 transport capture source이며 별도 topology protocol이 아니다. OpenSSL HTTP/1.x와 HTTP/2 gRPC canary도 `protocols[]`에는 각각 `http`, `grpc`만 넣고 fd가 없거나 parser가 확신하지 못한 평문은 edge로 만들지 않는다.
 - `TM-HTTP-OPENSSL`의 live evidence는 Nginx `SSL_set_fd` server event의 workload -> workload edge와 curl/OpenSSL 3.3 `SSL_set0_rbio`/`SSL_set0_wbio` custom BIO client event의 workload -> service edge를 포함한다. custom BIO는 같은 스레드의 socket-specific syscall에서 단일 fd를 확인한 IPv4 client path만 이 행의 지원 범위에 포함한다.
+- `TM-GRPC-OPENSSL`의 live evidence는 Nginx `SSL_set_fd` server event의 workload -> workload edge를 포함한다. custom BIO HTTP/2 client, TLS 호출 사이에 분할된 frame, CONTINUATION frame은 아직 이 행의 검증 범위에 포함하지 않는다.
 - `tcp_hint` edge는 method/status/latency metric을 갖지 않는다.
 - `service_backend` edge는 관측된 Service node가 있을 때만 표시한다.
 - `workload` endpoint는 K8s ownerReference resolver가 있으면 semantic edge, TCP hint edge, service backend edge, event-only node 모두 같은 workload ID를 사용한다.
