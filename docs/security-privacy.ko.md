@@ -64,7 +64,7 @@ gRPC collector `9090`은 조회 API가 아니라 쓰기 경로다. 인증 없는
 - agent 바이너리는 `--log-payload=true`가 지정돼도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1`이 없으면 시작을 거부한다.
 - agent sender는 `SendPayload=false`일 때 `TraceEvent.Payload`를 전송하지 않는다.
 - TLS uprobe가 캡처한 복호화 평문은 `SendPayload=true` unsafe debug 경로에서도 전송하지 않는다. OpenSSL HTTP/1.x canary는 구조화된 method/path/status/latency만 전송한다.
-- TLS uprobe는 기능 flag 외에도 `nefi.io/tls-uprobe=enabled` metadata 또는 `--tls-uprobe-targets=namespace/workload`가 필요하다. scanner와 독립 BPF PID allowlist가 같은 opt-in 범위를 적용하며, 빈 target은 fail-closed다.
+- TLS uprobe는 기능 flag 외에도 `nefi.io/tls-uprobe=enabled` metadata 또는 `--tls-uprobe-targets=namespace/workload`가 필요하다. scanner와 독립 BPF PID/cgroup allowlist가 같은 opt-in 범위를 적용하며, 빈 target은 fail-closed다.
 - agent sender, collector 저장 경로, REST API, WebSocket event serialization은 protocol registry의 semantic attribute allowlist를 적용해 `payload`, `body`, `query`, `document`, `headers` 같은 원문성 key를 노출하지 않는다.
 - protocol registry의 redaction policy는 HTTP/gRPC path-only와 non-HTTP metadata-only 노출 기준을 구분하며, 새 protocol은 redaction policy 없이 semantic protocol로 추가하지 않는다.
 - agent sender, collector 저장 경로, topology aggregation, REST API, WebSocket event serialization은 `semantic_operation`, `semantic_resource`, `semantic_status` 값을 trim하고 최대 256바이트 + `...` suffix로 제한한다.

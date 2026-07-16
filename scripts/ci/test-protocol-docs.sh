@@ -17,6 +17,7 @@ FILES = {
     "user_guide": Path("docs/user-guide.ko.md"),
     "troubleshooting": Path("docs/troubleshooting.ko.md"),
     "configuration": Path("docs/configuration.ko.md"),
+    "architecture": Path("docs/architecture-runtime.ko.md"),
 }
 
 texts = {name: path.read_text(encoding="utf-8") for name, path in FILES.items()}
@@ -241,12 +242,19 @@ require("roadmap", "gate checker required attribute drift", "gate required attri
 require("roadmap", "p50_ms", "edge latency P50 field")
 require("matrix", "p50_ms", "edge latency P50 field")
 require("user_guide", "NEFI_PROTOCOL_GATE_SCHEMA_PREFLIGHT", "latency schema preflight escape hatch")
-for doc in ("roadmap", "matrix", "user_guide", "configuration"):
-    require(doc, "SSL_set0_rbio", "OpenSSL custom BIO limitation")
-    require(doc, "SSL_set0_wbio", "OpenSSL custom BIO limitation")
+for doc in ("roadmap", "matrix", "user_guide", "configuration", "architecture"):
+    require(doc, "SSL_set0_rbio", "OpenSSL custom BIO support boundary")
+    require(doc, "SSL_set0_wbio", "OpenSSL custom BIO support boundary")
 for doc in ("roadmap", "user_guide", "configuration"):
     require(doc, "demo-openssl-http-validate", "OpenSSL gated canary command")
-require("roadmap", "openssl-20260716-d3b6dc6", "current OpenSSL live canary evidence")
+    require(doc, "demo-openssl-custom-bio-validate", "OpenSSL custom BIO gated canary command")
+    require(doc, "SERVER_IMAGE", "matching OpenSSL server image requirement")
+require("roadmap", "openssl-20260716-d3b6dc6", "historical SSL_set_fd live canary evidence")
+require("roadmap", "openssl-bio-20260716-f3bef7d", "current custom BIO live canary evidence")
+require("roadmap", "remote_port=8443", "custom BIO remote endpoint evidence")
+require("matrix", "IPv4 client path", "custom BIO topology support boundary")
+require("architecture", "allowed_cgroups", "TLS cgroup allowlist architecture")
+require("architecture", "IPv4 `connect`", "custom BIO client endpoint cache boundary")
 for doc in ("user_guide", "troubleshooting"):
     require(doc, "NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS", "metrics-server resource wait guidance")
     require(doc, "NEFI_OVERHEAD_RESOURCE_SAMPLE_INTERVAL_SECONDS", "resource sample interval guidance")

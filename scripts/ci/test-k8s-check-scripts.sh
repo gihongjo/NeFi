@@ -954,6 +954,7 @@ require_text scripts/k8s-openssl-http-smoke.sh "bpf_ssl_ringbuf_reserve_failed"
 require_text scripts/k8s-openssl-http-smoke.sh "must-not-leak"
 require_text scripts/k8s-openssl-http-smoke.sh 'expected_direction = 0 if capture_side == "server" else 1'
 require_text scripts/k8s-openssl-http-smoke.sh 'expected_remote_kind = "workload" if capture_side == "server" else "service"'
+require_text scripts/k8s-openssl-http-smoke.sh 'event.get("remote_port") == 8443'
 require_text scripts/k8s-latency-schema-check.sh "p50_ms"
 require_text scripts/k8s-latency-schema-check.sh "latency_schema_check"
 require_text scripts/k8s-latency-schema-check.sh "/api/v1/topology/edge/latency"

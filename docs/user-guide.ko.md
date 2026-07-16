@@ -396,26 +396,33 @@ live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서�
 OpenSSL HTTP/1.x TLS 관측은 아직 별도 canary 단계다. 기본 manifest의
 `--enable-openssl-uprobe=false`는 유지하고, custom canary에서 한 workload에만
 `nefi.io/tls-uprobe=enabled`를 붙이거나 `--tls-uprobe-targets=namespace/workload`를
-명시한다. target이 없으면 TLS scanner와 전용 BPF PID map이 fail-closed다.
+명시한다. target이 없으면 TLS scanner와 전용 BPF PID/cgroup map이 fail-closed다.
 현재는 fd가 복원된 완료 HTTP response의 method/path/status/latency만 전송하며,
 TLS plaintext는 unsafe payload debug 모드에서도 agent 밖으로 보내지 않는다.
 구체적인 설정과 검증 기준은 [configuration.ko.md](configuration.ko.md)의
 `TLS Uprobe Canary`를 따른다.
 
 한 노드에서 baseline, target/control 격리, overhead 비교, 60초 soak, 원복을
-한 번에 검증하려면 현재 checkout short SHA가 포함된 immutable agent image를 사용한다.
+한 번에 검증하려면 현재 checkout short SHA가 포함된 immutable agent/server image를 사용한다.
 `nefi-agent=enabled` label이 붙은 Ready node는 정확히 하나여야 한다.
 
 ```bash
 RUN_SOAK=1 make demo-openssl-http-validate \
-  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-<date>-<current-short-sha>
+  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-<date>-<current-short-sha> \
+  SERVER_IMAGE=ghcr.io/<owner>/nefi-server:openssl-<date>-<current-short-sha>
+
+RUN_SOAK=1 make demo-openssl-custom-bio-validate \
+  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-bio-<date>-<current-short-sha> \
+  SERVER_IMAGE=ghcr.io/<owner>/nefi-server:openssl-bio-<date>-<current-short-sha>
 ```
 
-runner는 원래 DaemonSet image, args, node selector를 저장하고 성공/실패 모두에서
-OpenSSL demo resource를 삭제한 뒤 복구한다. 현재 검증 범위는 Nginx의
-`SSL_set_fd` server path다. curl/OpenSSL custom BIO처럼 `SSL_set0_rbio` 또는
-`SSL_set0_wbio`를 사용하는 client path는 아직 지원하지 않으므로, canary 통과를
-모든 OpenSSL workload 지원으로 해석하면 안 된다.
+runner는 원래 agent DaemonSet image, args, node selector와 server Deployment image를
+저장하고 성공/실패 모두에서 OpenSSL demo resource를 삭제한 뒤 복구한다. server gate는
+Nginx의 `SSL_set_fd` path를, custom BIO gate는 curl/OpenSSL 3.3의 `SSL_set0_rbio`와
+`SSL_set0_wbio` client path를 검증한다. custom BIO는 같은 스레드의
+`sendto`/`sendmsg`/`recvfrom`/`recvmsg`에서 단일 socket fd가 확인되는 경우만 지원한다.
+plain `read/write`만 쓰는 BIO, 여러 fd를 쓰는 BIO, 비동기·다중 스레드 BIO, IPv6 client
+endpoint, Go TLS, BoringSSL까지 지원하는 것으로 해석하면 안 된다.
 
 세부 확장 계획은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md),
 edge 기대값은 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)를 기준으로

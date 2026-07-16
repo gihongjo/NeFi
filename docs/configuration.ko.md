@@ -139,7 +139,7 @@ TLS plaintext 관측은 기본 protocol opt-in보다 민감하므로 기본 mani
 - workload Pod template에 `nefi.io/tls-uprobe=enabled` annotation 또는 label을 추가한다.
 - agent에 `--tls-uprobe-targets=nefi-demo/openssl-client,payments/api`처럼 `namespace/workload` allowlist를 전달한다.
 
-기본 manifest는 `--tls-uprobe-targets=`도 명시한다. 빈 target이고 metadata opt-in도 없으면 scanner와 TLS 전용 BPF PID allowlist가 fail-closed이므로, 기능 flag만 실수로 켜도 application process에 attach하지 않는다. system/CNI namespace는 base trace policy가 계속 거부한다.
+기본 manifest는 `--tls-uprobe-targets=`도 명시한다. 빈 target이고 metadata opt-in도 없으면 scanner와 TLS 전용 BPF PID/cgroup allowlist가 fail-closed이므로, 기능 flag만 실수로 켜도 application process에 attach하지 않는다. system/CNI namespace는 base trace policy가 계속 거부한다.
 
 현재 제품 경로는 fd를 복원할 수 있는 OpenSSL HTTP/1.x canary만 지원한다. HTTP request는 agent correlation에만 쓰고 method/path/status/latency가 완성된 response metadata만 전송한다. TLS plaintext는 `--send-payload=true` unsafe debug 모드에서도 agent 밖으로 보내지 않는다. Go TLS와 TLS 위 HTTP/2/gRPC, DB/queue protocol은 아직 semantic 전송 대상이 아니다.
 
@@ -150,15 +150,21 @@ canary에서는 한 노드와 한 workload로 시작해 `bpf_ssl_events_submitte
 
 ```bash
 RUN_SOAK=1 make demo-openssl-http-validate \
-  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-<date>-<current-short-sha>
+  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-<date>-<current-short-sha> \
+  SERVER_IMAGE=ghcr.io/<owner>/nefi-server:openssl-<date>-<current-short-sha>
+
+RUN_SOAK=1 make demo-openssl-custom-bio-validate \
+  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-bio-<date>-<current-short-sha> \
+  SERVER_IMAGE=ghcr.io/<owner>/nefi-server:openssl-bio-<date>-<current-short-sha>
 ```
 
-runner는 같은 OpenSSL image를 쓰는 target/control workload로 PID filter를 검증하고,
-TLS off baseline과 target-only TLS candidate의 5초 간격 resource 중앙값을 비교한 뒤
-60초 soak와 원복까지 수행한다. 절대 budget은 측정 sample의 최대 CPU/memory로 검사한다.
-현재 fd 연결은 `SSL_set_fd` 호출 경로만 지원한다. `SSL_set0_rbio`/`SSL_set0_wbio`를
-쓰는 custom BIO client, Go TLS, BoringSSL은 별도 connection-safe fd 수명주기 설계가
-끝날 때까지 지원 대상으로 보지 않는다.
+runner는 같은 OpenSSL image를 쓰는 target/control workload로 PID/cgroup filter를 검증하고,
+TLS off baseline과 target-only TLS candidate의 5초 간격 resource sample 최대값을 비교한 뒤
+60초 soak와 agent/server 원복까지 수행한다. 절대 budget은 측정 sample의 최대 CPU/memory로 검사한다.
+`SSL_set_fd` path와 `SSL_set0_rbio`/`SSL_set0_wbio` custom BIO client는 각각 전용 gate가
+있다. custom BIO는 같은 스레드의 socket-specific syscall에서 단일 fd가 확인되고 IPv4
+`connect` endpoint가 있는 범위만 지원한다. plain `read/write` BIO, 비동기·다중 스레드
+BIO, IPv6 client endpoint, Go TLS, BoringSSL은 아직 지원 대상으로 보지 않는다.
 
 ## 운영 튜닝 설정
 

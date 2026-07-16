@@ -92,6 +92,9 @@ require_text internal/agent/ebpf/ssl_loader.go "purgeSSLEndpoints"
 require_text internal/agent/ebpf/ssl_loader.go "ReplaceAllowedCgroups"
 require_text cmd/nefi-agent/main.go "syncAllowedTargets(sslLoader"
 require_text cmd/nefi-agent/main.go "runAllowedTargetRefresh(sslLoader"
+require_text internal/server/api/handler.go 'RemotePort      uint32  `json:"remote_port,omitempty"`'
+require_text internal/server/api/handler.go "RemotePort:         ev.RemotePort"
+require_text internal/server/api/handler_test.go "ev.RemoteIp != 0x0a000001 || ev.RemotePort != 8443"
 require_text internal/agent/ebpf/ssl_loader.go '"conn_info": sharedConnInfo'
 require_text internal/agent/ebpf/ssl_loader.go "shared conn_info map is required"
 require_text internal/agent/ebpf/ssl_loader.go "UretprobeSslSetFd"

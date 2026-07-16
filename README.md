@@ -72,7 +72,7 @@ nefi takes none of these approaches. By attaching eBPF probes to kernel syscalls
 
 - [x] **nefi-agent** (DaemonSet)
   - eBPF syscall tracepoints (`write` / `read` / `sendto` / `recvfrom`)
-  - Optional TLS uprobes — OpenSSL HTTP/1 metadata canary (`SSL_set_fd` / `SSL_write` / `SSL_read`) and experimental Go `crypto/tls` capture, disabled in default manifests
+  - Optional TLS uprobes — OpenSSL HTTP/1 metadata canary with `SSL_set_fd` and socket-specific custom BIO fd discovery; experimental Go `crypto/tls` capture remains disabled in default manifests
   - K8s metadata enrichment: PID → Pod, IP → Pod/Service
   - gRPC client-streaming sender with exponential backoff
   - TCP connection hints from established sockets for topology visibility before request parsing
@@ -146,7 +146,7 @@ items are tracked in [docs/release-readiness.ko.md](docs/release-readiness.ko.md
 
 The default observation scope is all application namespaces. System/CNI namespaces such as `kube-system`, `nefi`, `calico-system`, and `tigera-operator`, plus core processes such as `calico*`, `kubelet`, and `containerd*`, are excluded by default. gRPC method/status/latency collection is not attached globally; it requires `nefi.io/grpc-uprobe=enabled` on the workload or an explicit target allowlist.
 
-TLS uprobes stay disabled in the default manifests and also fail closed at the workload boundary. A custom canary must opt in a workload with `nefi.io/tls-uprobe=enabled` or `--tls-uprobe-targets=namespace/workload`; the scanner and a dedicated BPF PID allowlist enforce the same scope.
+TLS uprobes stay disabled in the default manifests and also fail closed at the workload boundary. A custom canary must opt in a workload with `nefi.io/tls-uprobe=enabled` or `--tls-uprobe-targets=namespace/workload`; the scanner and dedicated BPF PID/cgroup allowlists enforce the same scope.
 
 Raw payload forwarding is disabled by default in both the agent binary and the Kubernetes manifests. The agent derives HTTP/HTTP2/gRPC/DNS/Redis and enabled opt-in protocol semantic metadata as structured fields before sending events to the server; `--send-payload=true` is reserved for temporary parser regression debugging and is rejected unless `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1` is also set. Raw payload stdout logging also requires the separate `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` guard.
 
