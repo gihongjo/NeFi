@@ -1,0 +1,272 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nefi-demo
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openssl-postgres-target
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  selector:
+    app: openssl-postgres-target
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: postgresql
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openssl-postgres-control
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  selector:
+    app: openssl-postgres-control
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: postgresql
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openssl-postgres-target
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openssl-postgres-target
+  template:
+    metadata:
+      labels:
+        app: openssl-postgres-target
+    spec:
+      nodeSelector:
+        nefi-agent: enabled
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres@sha256:16bc17c64a573ef34162af9298258d1aec548232985b33ed7b1eac33ba35c229
+          imagePullPolicy: IfNotPresent
+          args:
+            - -c
+            - ssl=on
+            - -c
+            - ssl_cert_file=/etc/nefi-tls/tls.crt
+            - -c
+            - ssl_key_file=/etc/nefi-tls/tls.key
+          env:
+            - name: POSTGRES_DB
+              value: nefi
+            - name: POSTGRES_USER
+              value: nefi
+            - name: POSTGRES_PASSWORD
+              value: nefi-demo
+          ports:
+            - name: postgresql
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "pg_isready -U nefi -d nefi"]
+            initialDelaySeconds: 3
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 30m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/nefi-tls
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: tls
+          secret:
+            secretName: openssl-postgres-tls
+            defaultMode: 288
+        - name: data
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openssl-postgres-control
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openssl-postgres-control
+  template:
+    metadata:
+      labels:
+        app: openssl-postgres-control
+    spec:
+      nodeSelector:
+        nefi-agent: enabled
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres@sha256:16bc17c64a573ef34162af9298258d1aec548232985b33ed7b1eac33ba35c229
+          imagePullPolicy: IfNotPresent
+          args:
+            - -c
+            - ssl=on
+            - -c
+            - ssl_cert_file=/etc/nefi-tls/tls.crt
+            - -c
+            - ssl_key_file=/etc/nefi-tls/tls.key
+          env:
+            - name: POSTGRES_DB
+              value: nefi
+            - name: POSTGRES_USER
+              value: nefi
+            - name: POSTGRES_PASSWORD
+              value: nefi-demo
+          ports:
+            - name: postgresql
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "pg_isready -U nefi -d nefi"]
+            initialDelaySeconds: 3
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 30m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/nefi-tls
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: tls
+          secret:
+            secretName: openssl-postgres-tls
+            defaultMode: 288
+        - name: data
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openssl-postgres-client
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openssl-postgres-client
+  template:
+    metadata:
+      labels:
+        app: openssl-postgres-client
+    spec:
+      nodeSelector:
+        nefi-agent: enabled
+      containers:
+        - name: trafficgen
+          image: docker.io/library/postgres@sha256:16bc17c64a573ef34162af9298258d1aec548232985b33ed7b1eac33ba35c229
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PGPASSWORD
+              value: nefi-demo
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              conn="host=openssl-postgres-target port=5432 dbname=nefi user=nefi sslmode=require"
+              until psql "$conn" -c "SELECT 1" >/dev/null 2>&1; do
+                sleep 1
+              done
+              count=0
+              while true; do
+                if psql "$conn" -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS tls_demo_items (id integer primary key, note text);" >/dev/null &&
+                   psql "$conn" -v ON_ERROR_STOP=1 -c "INSERT INTO tls_demo_items (id, note) VALUES (1, 'secret-token-value') ON CONFLICT (id) DO UPDATE SET note = EXCLUDED.note;" >/dev/null &&
+                   psql "$conn" -v ON_ERROR_STOP=1 -c "SELECT id FROM tls_demo_items WHERE id = 1 AND 'tenant-12345' = 'tenant-12345';" >/dev/null; then
+                  count=$((count + 1))
+                  echo "openssl postgres target traffic count=${count}"
+                fi
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 150m
+              memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openssl-postgres-control-client
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openssl-postgres-control-client
+  template:
+    metadata:
+      labels:
+        app: openssl-postgres-control-client
+    spec:
+      nodeSelector:
+        nefi-agent: enabled
+      containers:
+        - name: trafficgen
+          image: docker.io/library/postgres@sha256:16bc17c64a573ef34162af9298258d1aec548232985b33ed7b1eac33ba35c229
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PGPASSWORD
+              value: nefi-demo
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              conn="host=openssl-postgres-control port=5432 dbname=nefi user=nefi sslmode=require"
+              until psql "$conn" -c "SELECT 1" >/dev/null 2>&1; do
+                sleep 1
+              done
+              count=0
+              while true; do
+                if psql "$conn" -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS tls_control_items (id integer primary key, note text);" >/dev/null &&
+                   psql "$conn" -v ON_ERROR_STOP=1 -c "INSERT INTO tls_control_items (id, note) VALUES (1, 'control-secret-value') ON CONFLICT (id) DO UPDATE SET note = EXCLUDED.note;" >/dev/null &&
+                   psql "$conn" -v ON_ERROR_STOP=1 -c "SELECT id FROM tls_control_items WHERE id = 1;" >/dev/null; then
+                  count=$((count + 1))
+                  echo "openssl postgres control traffic count=${count}"
+                fi
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 150m
+              memory: 128Mi

@@ -32,6 +32,7 @@ bash -n \
   scripts/k8s-demo-openssl-http-validate.sh \
   scripts/k8s-openssl-http-smoke.sh \
   scripts/k8s-openssl-redis-smoke.sh \
+  scripts/k8s-openssl-postgres-smoke.sh \
   scripts/k8s-soak-test.sh
 
 scripts/ci/test-protocol-gate-check.sh
@@ -52,6 +53,7 @@ scripts = [
     "scripts/k8s-demo-openssl-http-validate.sh",
     "scripts/k8s-openssl-http-smoke.sh",
     "scripts/k8s-openssl-redis-smoke.sh",
+    "scripts/k8s-openssl-postgres-smoke.sh",
     "scripts/k8s-soak-test.sh",
 ]
 
@@ -223,6 +225,77 @@ if not namespace["metadata_clean"]({"events": [event]}):
 leaky = dict(event, semantic_resource="customer:tenant-12345")
 if namespace["metadata_clean"]({"events": [leaky]}):
     raise SystemExit("raw Redis key evidence was accepted")
+PY
+
+echo "[ci] OpenSSL PostgreSQL smoke validates completed metadata-only server evidence"
+python3 - <<'PY'
+import ast
+from pathlib import Path
+
+text = Path("scripts/k8s-openssl-postgres-smoke.sh").read_text(encoding="utf-8")
+start = text.index("<<'PY'\n") + len("<<'PY'\n")
+end = text.index("\nPY\n", start)
+tree = ast.parse(text[start:end], filename="scripts/k8s-openssl-postgres-smoke.sh:embedded-python")
+wanted_assignments = {
+    "target_pod_prefix",
+    "control_pod_prefix",
+    "operations",
+    "allowed_attributes",
+    "forbidden_values",
+}
+wanted_functions = {"target_event", "control_event", "metadata_clean"}
+nodes = []
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(
+        isinstance(target, ast.Name) and target.id in wanted_assignments
+        for target in node.targets
+    ):
+        nodes.append(node)
+    elif isinstance(node, ast.FunctionDef) and node.name in wanted_functions:
+        nodes.append(node)
+
+module = ast.Module(body=nodes, type_ignores=[])
+ast.fix_missing_locations(module)
+namespace = {"demo_ns": "nefi-demo", "json": __import__("json")}
+exec(compile(module, "openssl-postgres-evidence-test", "exec"), namespace)
+
+event = {
+    "protocol": 13,
+    "namespace": "nefi-demo",
+    "pod_name": "openssl-postgres-target-abc",
+    "direction": 0,
+    "remote_kind": "workload",
+    "remote_ip": 0x0A000001,
+    "remote_port": 49152,
+    "fd": 4,
+    "semantic_protocol": "postgresql",
+    "semantic_operation": "SELECT",
+    "semantic_resource": "query:0123456789abcdef",
+    "semantic_status": "OK",
+    "semantic_result": 1,
+    "semantic_attributes": {
+        "operation": "SELECT",
+        "command": "QUERY",
+        "table": "tls_demo_items",
+        "status": "OK",
+    },
+    "latency_ms": 0.25,
+}
+if not namespace["target_event"](event):
+    raise SystemExit("valid PostgreSQL-over-TLS server event was rejected")
+if namespace["target_event"](dict(event, direction=1)):
+    raise SystemExit("same-direction PostgreSQL-over-TLS response evidence was accepted")
+if namespace["target_event"](dict(event, semantic_result=0)):
+    raise SystemExit("incomplete PostgreSQL-over-TLS request evidence was accepted")
+if namespace["target_event"](dict(event, semantic_status_code=1)):
+    raise SystemExit("error PostgreSQL-over-TLS response evidence was accepted as success")
+if not namespace["control_event"](dict(event, pod_name="openssl-postgres-control-abc")):
+    raise SystemExit("control PostgreSQL-over-TLS event was not detected")
+if not namespace["metadata_clean"]({"events": [event]}):
+    raise SystemExit("valid PostgreSQL metadata-only event was rejected")
+leaky = dict(event, semantic_resource="SELECT id FROM tls_demo_items WHERE id = 1")
+if namespace["metadata_clean"]({"events": [leaky]}):
+    raise SystemExit("raw PostgreSQL query evidence was accepted")
 PY
 
 python3 - <<'PY'
@@ -1008,6 +1081,14 @@ require_text deploy/demo-openssl-redis-workloads.yaml "openssl-redis-control"
 require_text deploy/demo-openssl-redis-workloads.yaml "openssl redis target traffic count="
 require_text deploy/demo-openssl-redis-workloads.yaml "openssl redis control traffic count="
 require_text deploy/demo-openssl-redis-workloads.yaml "secret-token-value"
+require_text deploy/demo-openssl-postgres-workloads.yaml "docker.io/library/postgres@sha256:"
+require_text deploy/demo-openssl-postgres-workloads.yaml "ssl=on"
+require_text deploy/demo-openssl-postgres-workloads.yaml "sslmode=require"
+require_text deploy/demo-openssl-postgres-workloads.yaml "openssl-postgres-target"
+require_text deploy/demo-openssl-postgres-workloads.yaml "openssl-postgres-control"
+require_text deploy/demo-openssl-postgres-workloads.yaml "openssl postgres target traffic count="
+require_text deploy/demo-openssl-postgres-workloads.yaml "openssl postgres control traffic count="
+require_text deploy/demo-openssl-postgres-workloads.yaml "secret-token-value"
 require_text deploy/demo-sql-workloads.yaml "postgres trafficgen query count="
 require_text deploy/demo-sql-workloads.yaml "mysql trafficgen query count="
 require_text deploy/demo-mysql-live-workloads.yaml "mysql live trafficgen query count="
@@ -1077,8 +1158,17 @@ require_text Makefile "demo-openssl-redis-down:"
 require_text Makefile "demo-openssl-redis-validate:"
 require_text Makefile "NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-redis"
 require_text Makefile "NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-redis-smoke.sh"
+require_text Makefile "demo-openssl-postgres-up:"
+require_text Makefile "demo-openssl-postgres-test:"
+require_text Makefile "demo-openssl-postgres-overhead:"
+require_text Makefile "demo-openssl-postgres-soak:"
+require_text Makefile "demo-openssl-postgres-down:"
+require_text Makefile "demo-openssl-postgres-validate:"
+require_text Makefile "NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-postgres"
+require_text Makefile "NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-postgres-smoke.sh"
 reject_text Makefile "delete -f deploy/demo-openssl-http-workloads.yaml"
 reject_text Makefile "delete -f deploy/demo-openssl-redis-workloads.yaml"
+reject_text Makefile "delete -f deploy/demo-openssl-postgres-workloads.yaml"
 require_text Makefile "demo-protocol-check:"
 require_text Makefile "demo-protocol-require-enabled:"
 require_text Makefile "demo-protocol-enable:"
@@ -1161,6 +1251,13 @@ require_text scripts/k8s-openssl-redis-smoke.sh 'event.get("remote_kind") == "wo
 require_text scripts/k8s-openssl-redis-smoke.sh 'control_semantic_edge_count'
 require_text scripts/k8s-openssl-redis-smoke.sh 'bpf_ssl_ringbuf_reserve_failed'
 require_text scripts/k8s-openssl-redis-smoke.sh 'secret-token-value'
+require_text scripts/k8s-openssl-postgres-smoke.sh 'event.get("semantic_protocol") == "postgresql"'
+require_text scripts/k8s-openssl-postgres-smoke.sh 'event.get("semantic_result") == 1'
+require_text scripts/k8s-openssl-postgres-smoke.sh 'event.get("direction") == 0'
+require_text scripts/k8s-openssl-postgres-smoke.sh 'event.get("remote_kind") == "workload"'
+require_text scripts/k8s-openssl-postgres-smoke.sh 'control_semantic_edge_count'
+require_text scripts/k8s-openssl-postgres-smoke.sh 'bpf_ssl_ringbuf_reserve_failed'
+require_text scripts/k8s-openssl-postgres-smoke.sh 'secret-token-value'
 require_text scripts/k8s-latency-schema-check.sh "p50_ms"
 require_text scripts/k8s-latency-schema-check.sh "latency_schema_check"
 require_text scripts/k8s-latency-schema-check.sh "/api/v1/topology/edge/latency"
@@ -1281,7 +1378,7 @@ checks = [
     (canonical_gate_labels, overhead_labels, "canonical gate/overhead labels"),
     (
         overhead_only_labels,
-        {"openssl-http", "openssl-h2-grpc", "openssl-h2-grpc-custom-bio", "openssl-redis"},
+        {"openssl-http", "openssl-h2-grpc", "openssl-h2-grpc-custom-bio", "openssl-redis", "openssl-postgres"},
         "overhead-only protocol labels",
     ),
 ]
@@ -1317,6 +1414,11 @@ require_invalid_output_mode \
   openssl-redis-smoke-output \
   "NEFI_OPENSSL_REDIS_OUTPUT must be full or summary" \
   env NEFI_OPENSSL_REDIS_OUTPUT=bad scripts/k8s-openssl-redis-smoke.sh
+
+require_invalid_output_mode \
+  openssl-postgres-smoke-output \
+  "NEFI_OPENSSL_POSTGRES_OUTPUT must be full or summary" \
+  env NEFI_OPENSSL_POSTGRES_OUTPUT=bad scripts/k8s-openssl-postgres-smoke.sh
 
 require_invalid_output_mode \
   openssl-http-smoke-capture-side \

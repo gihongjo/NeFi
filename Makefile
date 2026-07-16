@@ -18,7 +18,7 @@
         demo-mongo-up demo-mongo-test demo-mongo-overhead demo-mongo-soak demo-mongo-down \
         demo-cassandra-up demo-cassandra-test demo-cassandra-overhead demo-cassandra-soak demo-cassandra-down \
         demo-cassandra-live-up demo-cassandra-live-test demo-cassandra-live-overhead demo-cassandra-live-soak demo-cassandra-live-down \
-        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate demo-openssl-h2-grpc-test demo-openssl-h2-grpc-validate demo-openssl-h2-grpc-custom-bio-test demo-openssl-h2-grpc-custom-bio-validate demo-openssl-custom-bio-test demo-openssl-custom-bio-validate demo-openssl-redis-up demo-openssl-redis-test demo-openssl-redis-overhead demo-openssl-redis-soak demo-openssl-redis-down demo-openssl-redis-validate \
+        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate demo-openssl-h2-grpc-test demo-openssl-h2-grpc-validate demo-openssl-h2-grpc-custom-bio-test demo-openssl-h2-grpc-custom-bio-validate demo-openssl-custom-bio-test demo-openssl-custom-bio-validate demo-openssl-redis-up demo-openssl-redis-test demo-openssl-redis-overhead demo-openssl-redis-soak demo-openssl-redis-down demo-openssl-redis-validate demo-openssl-postgres-up demo-openssl-postgres-test demo-openssl-postgres-overhead demo-openssl-postgres-soak demo-openssl-postgres-down demo-openssl-postgres-validate \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -686,6 +686,34 @@ demo-openssl-redis-down:
 demo-openssl-redis-validate:
 	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_TARGET=$(DEMO_NAMESPACE)/openssl-redis-target NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-redis NEFI_OPENSSL_DEMO_UP_TARGET=demo-openssl-redis-up NEFI_OPENSSL_DEMO_DOWN_TARGET=demo-openssl-redis-down NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-redis-smoke.sh scripts/k8s-demo-openssl-http-validate.sh
 
+demo-openssl-postgres-up:
+	$(KUBECTL) apply -f deploy/demo-openssl-postgres-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-postgres-target --timeout=240s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-postgres-control --timeout=240s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-postgres-client --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-postgres-control-client --timeout=180s
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-postgres-client LOG_PATTERN="openssl postgres target traffic count=" LABEL="OpenSSL PostgreSQL target" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-postgres-control-client LOG_PATTERN="openssl postgres control traffic count=" LABEL="OpenSSL PostgreSQL control" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+
+demo-openssl-postgres-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-openssl-postgres-smoke.sh
+
+demo-openssl-postgres-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=openssl-postgres NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS=1 scripts/k8s-overhead-check.sh
+
+demo-openssl-postgres-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=openssl-postgres NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS=1 NEFI_OVERHEAD_DURATION_SECONDS=$${NEFI_OPENSSL_POSTGRES_SOAK_DURATION_SECONDS:-60} scripts/k8s-overhead-check.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-openssl-postgres-smoke.sh
+
+demo-openssl-postgres-down:
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment openssl-postgres-target openssl-postgres-control openssl-postgres-client openssl-postgres-control-client --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) wait --for=delete pod -l 'app in (openssl-postgres-target,openssl-postgres-control,openssl-postgres-client,openssl-postgres-control-client)' --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service openssl-postgres-target openssl-postgres-control --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete secret openssl-postgres-tls --ignore-not-found
+
+demo-openssl-postgres-validate:
+	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_TARGET=$(DEMO_NAMESPACE)/openssl-postgres-target NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-postgres NEFI_OPENSSL_DEMO_UP_TARGET=demo-openssl-postgres-up NEFI_OPENSSL_DEMO_DOWN_TARGET=demo-openssl-postgres-down NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-postgres-smoke.sh scripts/k8s-demo-openssl-http-validate.sh
+
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
 	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
@@ -867,6 +895,10 @@ help:
 	@echo "  make demo-openssl-redis-up       Apply target/control Redis TLS workloads to the labelled canary node"
 	@echo "  make demo-openssl-redis-test     Verify Redis TLS metadata-only topology and target isolation"
 	@echo "  make demo-openssl-redis-down     Delete only Redis TLS demo resources"
+	@echo "  make demo-openssl-postgres-validate AGENT_IMAGE=... SERVER_IMAGE=...  Run one-node PostgreSQL-over-TLS metadata, isolation, overhead, soak, and rollback gate"
+	@echo "  make demo-openssl-postgres-up    Apply target/control PostgreSQL TLS workloads to the labelled canary node"
+	@echo "  make demo-openssl-postgres-test  Verify PostgreSQL TLS metadata-only topology and target isolation"
+	@echo "  make demo-openssl-postgres-down  Delete only PostgreSQL TLS demo resources"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"

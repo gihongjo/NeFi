@@ -104,10 +104,11 @@ type semanticRedisEntry struct {
 }
 
 type semanticSQLKey struct {
-	podName  string
-	pid      uint32
-	fd       uint32
-	protocol model.Protocol
+	podName          string
+	pid              uint32
+	fd               uint32
+	protocol         model.Protocol
+	semanticProtocol string
 }
 
 type semanticSQLEntry struct {
@@ -448,9 +449,9 @@ func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agent
 // eligible when SSL_set_fd or unambiguous custom-BIO syscall correlation
 // supplied a real socket descriptor; this keeps request/response correlation
 // and remote endpoint resolution connection-safe.
-// HTTP/1.x is attempted first, followed by Redis and HTTP/2/gRPC. Redis reuses
-// the plaintext parser and connection-local request/response cache; only a
-// completed response is eligible for transport.
+// HTTP/1.x is attempted first, followed by Redis, PostgreSQL, and HTTP/2/gRPC.
+// Non-HTTP protocols reuse their plaintext parser and bounded connection-local
+// request/response cache; only a completed response is eligible for transport.
 func (e *semanticEnricher) enrichTLS(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
 	if ev.FD == 0 {
 		return agentgrpc.EventMetadata{}
@@ -466,6 +467,10 @@ func (e *semanticEnricher) enrichTLS(ev *model.DataEvent, podName string) agentg
 	}
 	if parsed := redisparse.Parse(payload); parsed != nil {
 		return e.enrichParsedRedis(ev, podName, parsed)
+	}
+	pgKey := semanticSQLKeyForEvent(ev, podName, model.SemanticProtocolPostgreSQL)
+	if parsed := parsePostgreSQLEvent(ev, e.sqlHasPendingOppositeDirection(pgKey, ev.Direction)); parsed != nil {
+		return e.enrichParsedPostgreSQL(ev, pgKey, parsed)
 	}
 	return e.enrichHTTP2(ev, podName)
 }
@@ -780,12 +785,15 @@ func (e *semanticEnricher) redisHasPendingOppositeDirection(key semanticConnKey,
 }
 
 func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
-	key := semanticSQLKey{podName: podName, pid: ev.PID, fd: ev.FD, protocol: ev.Protocol}
+	key := semanticSQLKeyForEvent(ev, podName, model.SemanticProtocolPostgreSQL)
 	parsed := parsePostgreSQLEvent(ev, e.sqlHasPendingOppositeDirection(key, ev.Direction))
 	if parsed == nil {
 		return agentgrpc.EventMetadata{}
 	}
+	return e.enrichParsedPostgreSQL(ev, key, parsed)
+}
 
+func (e *semanticEnricher) enrichParsedPostgreSQL(ev *model.DataEvent, key semanticSQLKey, parsed *pgsqlparse.Message) agentgrpc.EventMetadata {
 	if parsed.Request != nil {
 		if parsed.Request.Control {
 			if parsed.Request.Command == "BIND" && parsed.Request.HasStatementKey && parsed.Request.HasPortalKey {
@@ -847,29 +855,38 @@ func (e *semanticEnricher) enrichPostgreSQL(ev *model.DataEvent, podName string)
 	return sqlResponseMetadata(entry, parsed.Response.Status, parsed.Response.StatusCode, parsed.Response.Error, parsed.Response.Truncated, ev.TimestampNs)
 }
 
+func semanticSQLKeyForEvent(ev *model.DataEvent, podName string, semanticProtocol string) semanticSQLKey {
+	key := semanticSQLKey{podName: podName, pid: ev.PID, fd: ev.FD, protocol: ev.Protocol}
+	if ev.Protocol == model.ProtoTLS {
+		key.semanticProtocol = semanticProtocol
+	}
+	return key
+}
+
 func parsePostgreSQLEvent(ev *model.DataEvent, preferResponse bool) *pgsqlparse.Message {
-	switch ev.MsgType {
-	case model.MsgRequest:
-		if req := pgsqlparse.ParseRequest(ev.Payload()); req != nil {
-			return &pgsqlparse.Message{Request: req}
-		}
-		return nil
-	case model.MsgResponse:
-		if resp := pgsqlparse.ParseResponse(ev.Payload()); resp != nil {
-			return &pgsqlparse.Message{Response: resp}
-		}
-		return nil
-	default:
-		if preferResponse {
+	if ev.Protocol != model.ProtoTLS {
+		switch ev.MsgType {
+		case model.MsgRequest:
+			if req := pgsqlparse.ParseRequest(ev.Payload()); req != nil {
+				return &pgsqlparse.Message{Request: req}
+			}
+			return nil
+		case model.MsgResponse:
 			if resp := pgsqlparse.ParseResponse(ev.Payload()); resp != nil {
 				return &pgsqlparse.Message{Response: resp}
 			}
-			if postgreSQLResponseCandidate(ev.Payload()) {
-				return nil
-			}
+			return nil
 		}
-		return pgsqlparse.Parse(ev.Payload())
 	}
+	if preferResponse {
+		if resp := pgsqlparse.ParseResponse(ev.Payload()); resp != nil {
+			return &pgsqlparse.Message{Response: resp}
+		}
+		if postgreSQLResponseCandidate(ev.Payload()) {
+			return nil
+		}
+	}
+	return pgsqlparse.Parse(ev.Payload())
 }
 
 func postgreSQLResponseCandidate(payload []byte) bool {
@@ -890,7 +907,7 @@ func (e *semanticEnricher) enrichMySQL(ev *model.DataEvent, podName string) agen
 		return agentgrpc.EventMetadata{}
 	}
 
-	key := semanticSQLKey{podName: podName, pid: ev.PID, fd: ev.FD, protocol: ev.Protocol}
+	key := semanticSQLKeyForEvent(ev, podName, model.SemanticProtocolMySQL)
 	if parsed.Request != nil {
 		if e.sqlHasPendingOppositeDirection(key, ev.Direction) && mysqlFullPacketHasNonZeroSequence(ev.Payload()) {
 			return agentgrpc.EventMetadata{}

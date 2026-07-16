@@ -176,6 +176,8 @@ require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherTLSRe
 require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherTLSFiltersUnsupportedPlaintext"
 require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherTLSRedisResponseLatency"
 require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherTLSRedisResponseRequiresOppositeDirection"
+require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherTLSPostgreSQLResponseLatency"
+require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherTLSPostgreSQLResponseRequiresOppositeDirection"
 require_text internal/server/aggregator/aggregator_test.go "TestSemanticRecordFieldsTreatsTLSRedisMetadataAsRedis"
 require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherHTTP2GRPCSeparatesConnections"
 require_text cmd/nefi-agent/semantic_enricher_test.go "TestSemanticEnricherHTTP2HPACKSeparatesDirections"

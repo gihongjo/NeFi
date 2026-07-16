@@ -90,11 +90,12 @@ SUPPORTED_PROTOCOLS = {
     "openssl-h2-grpc",
     "openssl-h2-grpc-custom-bio",
     "openssl-redis",
+    "openssl-postgres",
 }
 
 # Transport canaries use the same overhead evidence schema but are not semantic
 # protocols and therefore do not participate in protocol promotion gates.
-OVERHEAD_ONLY_PROTOCOLS = {"openssl-http", "openssl-h2-grpc", "openssl-h2-grpc-custom-bio", "openssl-redis"}
+OVERHEAD_ONLY_PROTOCOLS = {"openssl-http", "openssl-h2-grpc", "openssl-h2-grpc-custom-bio", "openssl-redis", "openssl-postgres"}
 
 
 def nonnegative_finite_float(value: str) -> float:

@@ -1051,6 +1051,98 @@ func TestSemanticEnricherTLSRedisResponseRequiresOppositeDirection(t *testing.T)
 	}
 }
 
+func TestSemanticEnricherTLSPostgreSQLResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "postgres-tls-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoTLS,
+		106,
+		12,
+		3_000,
+		pgSemanticMessage('Q', []byte("SELECT * FROM accounts WHERE token = 'secret' AND id = 123\x00")),
+	)
+	req.Direction = 1
+	req.MsgType = model.MsgResponse
+	reqMD := enricher.enrich(req, podName)
+	if reqMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		reqMD.SemanticOperation != "SELECT" ||
+		!strings.HasPrefix(reqMD.SemanticResource, "query:") ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("TLS PostgreSQL request metadata = %+v", reqMD)
+	}
+	if shouldSendTraceEvent(model.ProtoTLS, reqMD) {
+		t.Fatal("incomplete TLS PostgreSQL request should stay agent-side for correlation")
+	}
+	if len(enricher.hpackDecoders) != 0 {
+		t.Fatalf("TLS PostgreSQL request created HTTP/2 parser state: %+v", enricher.hpackDecoders)
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoTLS,
+		106,
+		12,
+		11_500,
+		pgSemanticMessage('C', []byte("SELECT 1\x00")),
+	)
+	resp.Direction = 0
+	resp.MsgType = model.MsgRequest
+	respMD := enricher.enrich(resp, podName)
+	if respMD.SemanticProtocol != model.SemanticProtocolPostgreSQL ||
+		respMD.SemanticOperation != "SELECT" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("TLS PostgreSQL response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 8_500 {
+		t.Fatalf("TLS PostgreSQL response LatencyNs = %d, want 8500", respMD.LatencyNs)
+	}
+	if !shouldSendTraceEvent(model.ProtoTLS, respMD) {
+		t.Fatal("completed TLS PostgreSQL response should be sent as metadata")
+	}
+	serialized := fmt.Sprintf("%+v", respMD)
+	for _, forbidden := range []string{"token", "secret", "123"} {
+		if strings.Contains(serialized, forbidden) {
+			t.Fatalf("TLS PostgreSQL metadata leaked %q: %s", forbidden, serialized)
+		}
+	}
+}
+
+func TestSemanticEnricherTLSPostgreSQLResponseRequiresOppositeDirection(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "postgres-tls-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoTLS,
+		107,
+		13,
+		1_000,
+		pgSemanticMessage('Q', []byte("SELECT * FROM accounts\x00")),
+	)
+	req.Direction = 1
+	_ = enricher.enrich(req, podName)
+
+	sameDirectionResp := dataEventWithPayload(
+		model.ProtoTLS,
+		107,
+		13,
+		2_000,
+		pgSemanticMessage('C', []byte("SELECT 1\x00")),
+	)
+	sameDirectionResp.Direction = 1
+	md := enricher.enrich(sameDirectionResp, podName)
+	if !reflect.DeepEqual(md, agentgrpc.EventMetadata{}) {
+		t.Fatalf("same-direction TLS PostgreSQL response metadata = %+v, want empty", md)
+	}
+	if len(enricher.hpackDecoders) != 0 {
+		t.Fatalf("recognized TLS PostgreSQL response created HTTP/2 parser state: %+v", enricher.hpackDecoders)
+	}
+	key := semanticSQLKeyForEvent(req, podName, model.SemanticProtocolPostgreSQL)
+	if got := len(enricher.sqlCache[key]); got != 1 {
+		t.Fatalf("TLS PostgreSQL pending len = %d, want 1", got)
+	}
+}
+
 func TestSemanticEnricherDNSResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 

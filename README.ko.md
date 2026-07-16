@@ -80,7 +80,7 @@ collector `9090` write 경로와 agent identity 선택 기준은 [docs/collector
 
 - [x] **nefi-agent** (DaemonSet)
   - eBPF syscall tracepoint (`write` / `read` / `sendto` / `recvfrom`)
-  - 선택형 TLS uprobe — `SSL_set_fd`와 socket-specific custom BIO fd 탐색을 지원하는 OpenSSL HTTP/1, HTTP/2 gRPC, Redis metadata canary. 실험적 Go `crypto/tls` 캡처를 포함해 기본 manifest에서는 비활성화
+  - 선택형 TLS uprobe — `SSL_set_fd`와 socket-specific custom BIO fd 탐색을 지원하는 OpenSSL HTTP/1, HTTP/2 gRPC, Redis, PostgreSQL metadata canary. 실험적 Go `crypto/tls` 캡처를 포함해 기본 manifest에서는 비활성화
   - K8s 메타데이터 enrichment: PID → Pod, IP → Pod/Service
   - 지수 백오프 적용된 gRPC client-streaming 전송
   - 요청 파싱 전에도 토폴로지를 표시하기 위한 ESTABLISHED TCP 연결 힌트
