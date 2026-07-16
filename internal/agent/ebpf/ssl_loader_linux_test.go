@@ -4,6 +4,8 @@ package ebpf
 
 import (
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -31,5 +33,40 @@ func TestSSLConnInfoMapMatchesMainTraceObject(t *testing.T) {
 	}
 	if got := uint32(binary.Size(connInfoT{})); mainMap.ValueSize != got || got != 24 {
 		t.Fatalf("conn_info value size = BPF:%d Go:%d, want 24", mainMap.ValueSize, got)
+	}
+}
+
+func TestOpenSSLIdentityDeduplicatesProcRootAliases(t *testing.T) {
+	dir := t.TempDir()
+	libssl := filepath.Join(dir, "libssl.so.3")
+	alias := filepath.Join(dir, "libssl-alias.so.3")
+	other := filepath.Join(dir, "libssl-other.so.3")
+	if err := os.WriteFile(libssl, []byte("same-object"), 0o600); err != nil {
+		t.Fatalf("write libssl fixture: %v", err)
+	}
+	if err := os.Link(libssl, alias); err != nil {
+		t.Fatalf("link libssl alias: %v", err)
+	}
+	if err := os.WriteFile(other, []byte("same-object"), 0o600); err != nil {
+		t.Fatalf("write distinct libssl fixture: %v", err)
+	}
+
+	identity, err := openSSLIdentity(libssl)
+	if err != nil {
+		t.Fatalf("identity: %v", err)
+	}
+	aliasIdentity, err := openSSLIdentity(alias)
+	if err != nil {
+		t.Fatalf("alias identity: %v", err)
+	}
+	otherIdentity, err := openSSLIdentity(other)
+	if err != nil {
+		t.Fatalf("other identity: %v", err)
+	}
+	if identity != aliasIdentity {
+		t.Fatalf("hard-link identities differ: original=%+v alias=%+v", identity, aliasIdentity)
+	}
+	if identity == otherIdentity {
+		t.Fatalf("distinct files share identity: original=%+v other=%+v", identity, otherIdentity)
 	}
 }

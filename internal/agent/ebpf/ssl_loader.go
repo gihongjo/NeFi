@@ -48,6 +48,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	ciliumebpf "github.com/cilium/ebpf"
@@ -65,9 +66,16 @@ type SSLLoader struct {
 	links                 []link.Link
 	mu                    sync.Mutex
 	openssl               *attachTracker
+	opensslAliases        map[string]openSSLObjectIdentity
+	opensslIdentities     map[openSSLObjectIdentity]string
 	goTLS                 *attachTracker
 	opensslSyscallFDLinks bool
 	allowedPIDs           map[uint32]struct{}
+}
+
+type openSSLObjectIdentity struct {
+	device uint64
+	inode  uint64
 }
 
 // NewSSLLoader initialises the SSL uprobe BPF programs. Events, counters, and
@@ -88,9 +96,11 @@ func NewSSLLoader(sharedEvents, sharedStats, sharedConnInfo *ciliumebpf.Map) (*S
 	}
 
 	l := &SSLLoader{
-		openssl:     newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
-		goTLS:       newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
-		allowedPIDs: make(map[uint32]struct{}),
+		openssl:           newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
+		opensslAliases:    make(map[string]openSSLObjectIdentity),
+		opensslIdentities: make(map[openSSLObjectIdentity]string),
+		goTLS:             newAttachTracker(defaultAttachBaseBackoff, defaultAttachMaxBackoff),
+		allowedPIDs:       make(map[uint32]struct{}),
 	}
 
 	if err := loadSslTraceObjects(&l.objs, opts); err != nil {
@@ -198,12 +208,22 @@ func purgeSSLConnFDs(m *ciliumebpf.Map, pids map[uint32]struct{}) error {
 }
 
 // AttachOpenSSL attaches connection lifecycle and SSL_write/SSL_read probes to
-// libssl at libsslPath. Calls for the same path are silently deduplicated.
+// libssl at libsslPath. Paths that resolve to the same device/inode are
+// deduplicated because /proc/<pid>/root aliases otherwise multiply identical
+// perf uprobe attachments for fork-heavy servers such as PostgreSQL.
 func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.openssl != nil && s.openssl.isAttached(libsslPath) {
+	identity, err := openSSLIdentity(libsslPath)
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", libsslPath, err)
+	}
+	if previous, ok := s.opensslAliases[libsslPath]; ok && previous == identity {
+		return nil
+	}
+	if _, ok := s.opensslIdentities[identity]; ok {
+		s.opensslAliases[libsslPath] = identity
 		return nil
 	}
 
@@ -312,8 +332,24 @@ func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 	if attachedSyscallFDLinks {
 		s.opensslSyscallFDLinks = true
 	}
+	s.opensslAliases[libsslPath] = identity
+	s.opensslIdentities[identity] = libsslPath
+	identityKey := fmt.Sprintf("%d:%d", identity.device, identity.inode)
+	s.openssl.markAttachedTarget(identityKey, libsslPath, time.Now())
 	log.Printf("[SSL] attached OpenSSL uprobe: %s", libsslPath)
 	return nil
+}
+
+func openSSLIdentity(path string) (openSSLObjectIdentity, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return openSSLObjectIdentity{}, err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return openSSLObjectIdentity{}, fmt.Errorf("unsupported stat type %T", info.Sys())
+	}
+	return openSSLObjectIdentity{device: uint64(stat.Dev), inode: stat.Ino}, nil
 }
 
 // AttachGoTLS attaches crypto/tls.(*Conn).Write and .Read uprobes to a Go
@@ -380,13 +416,17 @@ func (s *SSLLoader) AttachGoTLS(exePath string, writeOff, readOff uint64, readRe
 func (s *SSLLoader) shouldAttemptOpenSSL(path string, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if identity, err := openSSLIdentity(path); err == nil {
+		if previous, ok := s.opensslAliases[path]; ok && previous == identity {
+			return false
+		}
+		delete(s.opensslAliases, path)
+		if _, ok := s.opensslIdentities[identity]; ok {
+			s.opensslAliases[path] = identity
+			return false
+		}
+	}
 	return s.openssl.shouldAttempt(path, now)
-}
-
-func (s *SSLLoader) markOpenSSLAttached(path string, now time.Time) attachRecord {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.openssl.markAttached(path, now)
 }
 
 func (s *SSLLoader) markOpenSSLFailed(path string, reason attachReason, err error, now time.Time) attachRecord {
@@ -586,7 +626,6 @@ func (p *ProcScanner) scanMapsForSSL(pid string) {
 				attachPath, rec.Reason, rec.Attempts, rec.NextRetry.Format(time.RFC3339), err)
 			continue
 		}
-		p.loader.markOpenSSLAttached(attachPath, time.Now())
 	}
 }
 
