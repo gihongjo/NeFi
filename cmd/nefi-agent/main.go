@@ -410,12 +410,13 @@ func main() {
 			log.Printf("[WARN] SSL/TLS tracing disabled: %v", err)
 		} else {
 			defer sslLoader.Close()
-			if n, err := syncAllowedPIDs(sslLoader, tlsPIDFilter, selfPID); err != nil {
-				log.Printf("[WARN] initial TLS uprobe allowed PID sync failed: %v", err)
+			if snapshot, err := syncAllowedTargets(sslLoader, tlsPIDFilter, selfPID); err != nil {
+				log.Printf("[WARN] initial TLS uprobe allowed target sync failed: %v", err)
 			} else {
-				fmt.Printf("[+] TLS uprobe allowed PID map initialised: %d process(es)\n", n)
+				fmt.Printf("[+] TLS uprobe allowed target maps initialised: %d process(es), %d cgroup(s)\n",
+					len(snapshot.pids), len(snapshot.cgroups))
 			}
-			go runAllowedPIDRefresh(sslLoader, tlsPIDFilter, selfPID, cfg.allowedPIDRefreshInterval)
+			go runAllowedTargetRefresh(sslLoader, tlsPIDFilter, selfPID, cfg.allowedPIDRefreshInterval)
 			scanner := agentebpf.NewProcScanner(
 				sslLoader,
 				5*time.Second,

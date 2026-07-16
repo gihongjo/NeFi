@@ -131,6 +131,9 @@ func (s *SSLLoader) ReplaceAllowedPIDs(pids []uint32) error {
 	if err := purgeSSLConnFDs(s.objs.SslConnFds, changed); err != nil {
 		return err
 	}
+	if err := purgeSSLEndpoints(s.objs.SslConnEndpoints, changed); err != nil {
+		return err
+	}
 
 	value := uint8(1)
 	for pid := range desired {
@@ -140,6 +143,37 @@ func (s *SSLLoader) ReplaceAllowedPIDs(pids []uint32) error {
 	}
 	s.allowedPIDs = desired
 	return nil
+}
+
+func purgeSSLEndpoints(m *ciliumebpf.Map, pids map[uint32]struct{}) error {
+	if len(pids) == 0 {
+		return nil
+	}
+	iter := m.Iterate()
+	var key uint64
+	var endpoint sslTraceConnInfoT
+	for iter.Next(&key, &endpoint) {
+		pid := uint32(key >> 32)
+		if _, ok := pids[pid]; !ok {
+			continue
+		}
+		if err := m.Delete(key); err != nil {
+			return fmt.Errorf("deleting stale TLS endpoint cache for pid %d: %w", pid, err)
+		}
+	}
+	if err := iter.Err(); err != nil {
+		return fmt.Errorf("iterating TLS endpoint cache: %w", err)
+	}
+	return nil
+}
+
+// ReplaceAllowedCgroups reconciles the TLS-private workload cgroup allowlist.
+// It covers short-lived child processes without broadening capture beyond the
+// same explicit workload opt-in used by the PID scanner.
+func (s *SSLLoader) ReplaceAllowedCgroups(cgroups []uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return replaceAllowedCgroups(s.objs.AllowedCgroups, cgroups)
 }
 
 func purgeSSLConnFDs(m *ciliumebpf.Map, pids map[uint32]struct{}) error {
@@ -254,6 +288,7 @@ func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 			name string
 			prog *ciliumebpf.Program
 		}{
+			{"sys_enter_connect", s.objs.TpSysEnterSslConnect},
 			{"sys_enter_sendto", s.objs.TpSysEnterSslSendto},
 			{"sys_enter_sendmsg", s.objs.TpSysEnterSslSendmsg},
 			{"sys_enter_recvfrom", s.objs.TpSysEnterSslRecvfrom},

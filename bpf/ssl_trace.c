@@ -9,6 +9,7 @@
 // into the same reader loop in main.go.
 
 #include <linux/bpf.h>
+#include <bpf/bpf_endian.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 
@@ -47,6 +48,14 @@ struct trace_event_raw_sys_enter {
 	int            common_pid;
 	long           id;
 	unsigned long  args[6];
+};
+
+#define AF_INET 2
+struct sockaddr_in {
+	u16 sin_family;
+	u16 sin_port;
+	u32 sin_addr;
+	char pad[8];
 };
 
 #define MAX_MSG_SIZE 4096
@@ -156,6 +165,13 @@ struct {
 	__type(value, u8);
 } allowed_pids SEC(".maps");
 
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 131072);
+	__type(key, u64);  // current cgroup id
+	__type(value, u8);
+} allowed_cgroups SEC(".maps");
+
 // OpenSSL: buf pointer saved between SSL_write entry and ret
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
@@ -180,6 +196,16 @@ struct {
 	__type(key, struct ssl_conn_key_t);
 	__type(value, u32);
 } ssl_conn_fds SEC(".maps");
+
+// TLS-private client endpoint cache. Unlike the main conn_info map, entries
+// survive close(2); every new connect clears/overwrites its pid/fd key, and PID
+// reconciliation plus LRU eviction bound stale state.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 8192);
+	__type(key, u64);  // pid<<32 | fd
+	__type(value, struct conn_info_t);
+} ssl_conn_endpoints SEC(".maps");
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
@@ -212,6 +238,20 @@ static __always_inline int is_allowed_pid(u32 pid)
 {
 	u8 *allowed = bpf_map_lookup_elem(&allowed_pids, &pid);
 	return allowed && *allowed;
+}
+
+static __always_inline int is_allowed_cgroup(void)
+{
+	u64 cgroup_id = bpf_get_current_cgroup_id();
+	u8 *allowed = bpf_map_lookup_elem(&allowed_cgroups, &cgroup_id);
+	return allowed && *allowed;
+}
+
+static __always_inline int is_allowed_target(u32 pid)
+{
+	if (is_allowed_pid(pid))
+		return 1;
+	return is_allowed_cgroup();
 }
 
 static __always_inline void inc_event_stat(u32 key)
@@ -319,7 +359,7 @@ static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction
 
 	u64 id  = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	struct data_event_t *event = bpf_ringbuf_reserve(&events, sizeof(*event), 0);
@@ -335,7 +375,14 @@ static __always_inline int emit_ssl_event(u64 buf_addr, long bytes, u8 direction
 	event->msg_size     = (u32)bytes;
 	event->protocol     = PROTO_TLS;
 	u64 conn_key = ((u64)pid << 32) | fd;
-	struct conn_info_t *ci = bpf_map_lookup_elem(&conn_info, &conn_key);
+	struct conn_info_t *ci = 0;
+	// The private cache is sourced from connect(), so only use it for a local
+	// client's received response. Server responses continue to rely on accept
+	// data in the shared conn_info map.
+	if (direction == 1)
+		ci = bpf_map_lookup_elem(&ssl_conn_endpoints, &conn_key);
+	if (!ci)
+		ci = bpf_map_lookup_elem(&conn_info, &conn_key);
 	if (ci) {
 		event->remote_ip   = ci->remote_ip;
 		event->remote_port = ci->remote_port;
@@ -366,7 +413,7 @@ int uprobe_ssl_set_fd_entry(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	struct ssl_set_fd_args_t args = {
@@ -383,7 +430,7 @@ int uretprobe_ssl_set_fd(struct pt_regs *ctx)
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
 	struct ssl_set_fd_args_t *args = bpf_map_lookup_elem(&active_ssl_set_fd_args, &id);
-	if (args && PT_REGS_RC(ctx) == 1 && is_allowed_pid(pid))
+	if (args && PT_REGS_RC(ctx) == 1 && is_allowed_target(pid))
 		cache_ssl_fd(pid, args->ssl, args->fd);
 	bpf_map_delete_elem(&active_ssl_set_fd_args, &id);
 	return 0;
@@ -405,7 +452,7 @@ SEC("uprobe/SSL_set0_rbio")
 int uprobe_ssl_set0_rbio(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
-	if (is_allowed_pid(id >> 32))
+	if (is_allowed_target(id >> 32))
 		invalidate_ssl_fd(id >> 32, PT_REGS_PARM1(ctx));
 	return 0;
 }
@@ -414,7 +461,7 @@ SEC("uprobe/SSL_set0_wbio")
 int uprobe_ssl_set0_wbio(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
-	if (is_allowed_pid(id >> 32))
+	if (is_allowed_target(id >> 32))
 		invalidate_ssl_fd(id >> 32, PT_REGS_PARM1(ctx));
 	return 0;
 }
@@ -444,7 +491,7 @@ int uprobe_ssl_write_entry(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	struct ssl_buf_args_t a = {};
@@ -462,7 +509,7 @@ int uretprobe_ssl_write(struct pt_regs *ctx)
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_ssl_write_args, &id);
-	if (a && is_allowed_pid(pid)) {
+	if (a && is_allowed_target(pid)) {
 		u32 fd = finish_ssl_syscall_fd_discovery(id, pid, a->ssl, a->fd);
 		if (fd > 2)
 			emit_ssl_event(a->buf, PT_REGS_RC(ctx), 0, fd);
@@ -484,7 +531,7 @@ int uprobe_ssl_read_entry(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	struct ssl_buf_args_t a = {};
@@ -502,7 +549,7 @@ int uretprobe_ssl_read(struct pt_regs *ctx)
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_ssl_read_args, &id);
-	if (a && is_allowed_pid(pid)) {
+	if (a && is_allowed_target(pid)) {
 		u32 fd = finish_ssl_syscall_fd_discovery(id, pid, a->ssl, a->fd);
 		if (fd > 2)
 			emit_ssl_event(a->buf, PT_REGS_RC(ctx), 1, fd);
@@ -517,6 +564,35 @@ int uretprobe_ssl_read(struct pt_regs *ctx)
 // Plain read/write/readv/writev are deliberately excluded because they may
 // refer to regular files during an SSL call and are not socket-identifiable
 // from a portable syscall tracepoint alone.
+SEC("tracepoint/syscalls/sys_enter_connect")
+int tp_sys_enter_ssl_connect(struct trace_event_raw_sys_enter *ctx)
+{
+	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if (!is_allowed_target(pid))
+		return 0;
+
+	int fd = (int)ctx->args[0];
+	u64 addr = ctx->args[1];
+	if (fd <= 2)
+		return 0;
+	u64 conn_key = ((u64)pid << 32) | (u32)fd;
+	bpf_map_delete_elem(&ssl_conn_endpoints, &conn_key);
+	if (!addr)
+		return 0;
+
+	struct sockaddr_in sa = {};
+	if (bpf_probe_read_user(&sa, sizeof(sa), (void *)addr) < 0 || sa.sin_family != AF_INET)
+		return 0;
+
+	struct conn_info_t endpoint = {
+		.remote_ip = bpf_ntohl(sa.sin_addr),
+		.remote_port = bpf_ntohs(sa.sin_port),
+	};
+	bpf_map_update_elem(&ssl_conn_endpoints, &conn_key, &endpoint, BPF_ANY);
+	return 0;
+}
+
 SEC("tracepoint/syscalls/sys_enter_sendto")
 int tp_sys_enter_ssl_sendto(struct trace_event_raw_sys_enter *ctx)
 {
@@ -558,7 +634,7 @@ int uprobe_go_tls_write_entry(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	u64 buf = GO_ARG1(ctx);
@@ -582,7 +658,7 @@ int uprobe_go_tls_read_entry(struct pt_regs *ctx)
 {
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
-	if (!is_allowed_pid(pid))
+	if (!is_allowed_target(pid))
 		return 0;
 
 	struct ssl_buf_args_t a = {};
@@ -599,7 +675,7 @@ int uprobe_go_tls_read_ret(struct pt_regs *ctx)
 	u64 id = bpf_get_current_pid_tgid();
 	u32 pid = id >> 32;
 	struct ssl_buf_args_t *a = bpf_map_lookup_elem(&active_go_tls_read_args, &id);
-	if (a && is_allowed_pid(pid))
+	if (a && is_allowed_target(pid))
 		emit_ssl_event(a->buf, GO_RC0(ctx), 1, 0);
 	bpf_map_delete_elem(&active_go_tls_read_args, &id);
 	return 0;

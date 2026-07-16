@@ -20,6 +20,12 @@ func NewSSLLoader(_, _, _ *ciliumebpf.Map) (*SSLLoader, error) {
 // Close is a no-op.
 func (s *SSLLoader) Close() {}
 
+// ReplaceAllowedPIDs is a no-op on non-Linux platforms.
+func (s *SSLLoader) ReplaceAllowedPIDs(_ []uint32) error { return nil }
+
+// ReplaceAllowedCgroups is a no-op on non-Linux platforms.
+func (s *SSLLoader) ReplaceAllowedCgroups(_ []uint64) error { return nil }
+
 // ProcScanner is a no-op stub on non-Linux platforms.
 type ProcScanner struct{}
 

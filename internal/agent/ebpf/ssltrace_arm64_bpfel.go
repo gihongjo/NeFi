@@ -86,6 +86,7 @@ type sslTraceSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type sslTraceProgramSpecs struct {
+	TpSysEnterSslConnect  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_connect"`
 	TpSysEnterSslRecvfrom *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_recvfrom"`
 	TpSysEnterSslRecvmsg  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_recvmsg"`
 	TpSysEnterSslSendmsg  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_sendmsg"`
@@ -113,10 +114,12 @@ type sslTraceMapSpecs struct {
 	ActiveSslSetFdArgs  *ebpf.MapSpec `ebpf:"active_ssl_set_fd_args"`
 	ActiveSslSyscallFds *ebpf.MapSpec `ebpf:"active_ssl_syscall_fds"`
 	ActiveSslWriteArgs  *ebpf.MapSpec `ebpf:"active_ssl_write_args"`
+	AllowedCgroups      *ebpf.MapSpec `ebpf:"allowed_cgroups"`
 	AllowedPids         *ebpf.MapSpec `ebpf:"allowed_pids"`
 	ConnInfo            *ebpf.MapSpec `ebpf:"conn_info"`
 	EventStats          *ebpf.MapSpec `ebpf:"event_stats"`
 	Events              *ebpf.MapSpec `ebpf:"events"`
+	SslConnEndpoints    *ebpf.MapSpec `ebpf:"ssl_conn_endpoints"`
 	SslConnFds          *ebpf.MapSpec `ebpf:"ssl_conn_fds"`
 }
 
@@ -151,10 +154,12 @@ type sslTraceMaps struct {
 	ActiveSslSetFdArgs  *ebpf.Map `ebpf:"active_ssl_set_fd_args"`
 	ActiveSslSyscallFds *ebpf.Map `ebpf:"active_ssl_syscall_fds"`
 	ActiveSslWriteArgs  *ebpf.Map `ebpf:"active_ssl_write_args"`
+	AllowedCgroups      *ebpf.Map `ebpf:"allowed_cgroups"`
 	AllowedPids         *ebpf.Map `ebpf:"allowed_pids"`
 	ConnInfo            *ebpf.Map `ebpf:"conn_info"`
 	EventStats          *ebpf.Map `ebpf:"event_stats"`
 	Events              *ebpf.Map `ebpf:"events"`
+	SslConnEndpoints    *ebpf.Map `ebpf:"ssl_conn_endpoints"`
 	SslConnFds          *ebpf.Map `ebpf:"ssl_conn_fds"`
 }
 
@@ -165,10 +170,12 @@ func (m *sslTraceMaps) Close() error {
 		m.ActiveSslSetFdArgs,
 		m.ActiveSslSyscallFds,
 		m.ActiveSslWriteArgs,
+		m.AllowedCgroups,
 		m.AllowedPids,
 		m.ConnInfo,
 		m.EventStats,
 		m.Events,
+		m.SslConnEndpoints,
 		m.SslConnFds,
 	)
 }
@@ -183,6 +190,7 @@ type sslTraceVariables struct {
 //
 // It can be passed to loadSslTraceObjects or ebpf.CollectionSpec.LoadAndAssign.
 type sslTracePrograms struct {
+	TpSysEnterSslConnect  *ebpf.Program `ebpf:"tp_sys_enter_ssl_connect"`
 	TpSysEnterSslRecvfrom *ebpf.Program `ebpf:"tp_sys_enter_ssl_recvfrom"`
 	TpSysEnterSslRecvmsg  *ebpf.Program `ebpf:"tp_sys_enter_ssl_recvmsg"`
 	TpSysEnterSslSendmsg  *ebpf.Program `ebpf:"tp_sys_enter_ssl_sendmsg"`
@@ -203,6 +211,7 @@ type sslTracePrograms struct {
 
 func (p *sslTracePrograms) Close() error {
 	return _SslTraceClose(
+		p.TpSysEnterSslConnect,
 		p.TpSysEnterSslRecvfrom,
 		p.TpSysEnterSslRecvmsg,
 		p.TpSysEnterSslSendmsg,
