@@ -148,6 +148,7 @@ type eventResponse struct {
 	RemoteNs        string  `json:"remote_ns,omitempty"`
 	RemoteKind      string  `json:"remote_kind,omitempty"`
 	RemoteIp        uint32  `json:"remote_ip,omitempty"`
+	RemotePort      uint32  `json:"remote_port,omitempty"`
 	GrpcPath        string  `json:"grpc_path,omitempty"`
 	GrpcStatus      *int32  `json:"grpc_status,omitempty"`
 	GrpcStreamId    uint32  `json:"grpc_stream_id,omitempty"`
@@ -428,6 +429,7 @@ func toEventList(events []*nefiv1.TraceEvent) []eventResponse {
 			RemoteNs:           ev.RemoteNs,
 			RemoteKind:         ev.RemoteKind,
 			RemoteIp:           ev.RemoteIp,
+			RemotePort:         ev.RemotePort,
 		})
 	}
 	return result

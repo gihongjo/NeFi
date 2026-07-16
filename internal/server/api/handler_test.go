@@ -357,6 +357,8 @@ func TestGetEvents_GRPCFields(t *testing.T) {
 			GrpcPath:     "/helloworld.Greeter/SayHello?token=secret",
 			GrpcStatus:   0,
 			LatencyNs:    5_000_000,
+			RemoteIp:     0x0a000001,
+			RemotePort:   8443,
 		},
 	}}
 
@@ -391,6 +393,9 @@ func TestGetEvents_GRPCFields(t *testing.T) {
 	}
 	if ev.LatencyMs < 4.9 || ev.LatencyMs > 5.1 {
 		t.Errorf("latency_ms: got %.2f, want ~5.0", ev.LatencyMs)
+	}
+	if ev.RemoteIp != 0x0a000001 || ev.RemotePort != 8443 {
+		t.Errorf("remote endpoint: got %08x:%d, want 0a000001:8443", ev.RemoteIp, ev.RemotePort)
 	}
 }
 
