@@ -2,6 +2,7 @@ package http2parse
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"strings"
 	"testing"
@@ -30,6 +31,18 @@ func buildHeadersFrame(streamID uint32, flags uint8, headers []hpack.HeaderField
 	frame[7] = byte(streamID >> 8)
 	frame[8] = byte(streamID)
 	copy(frame[frameHeaderLen:], block)
+	return frame
+}
+
+func buildFrame(streamID uint32, typ, flags uint8, payload []byte) []byte {
+	frame := make([]byte, frameHeaderLen+len(payload))
+	frame[0] = byte(len(payload) >> 16)
+	frame[1] = byte(len(payload) >> 8)
+	frame[2] = byte(len(payload))
+	frame[3] = typ
+	frame[4] = flags
+	binary.BigEndian.PutUint32(frame[5:9], streamID&0x7fffffff)
+	copy(frame[frameHeaderLen:], payload)
 	return frame
 }
 
@@ -172,4 +185,83 @@ func TestParse_TruncatedFrame(t *testing.T) {
 	// 잘린 payload — 패닉 없이 종료되어야 함
 	results, _ := Parse(payload[:len(payload)/2], newDecoder())
 	_ = results
+}
+
+func TestStreamParserReassemblesSplitPrefaceAndFrame(t *testing.T) {
+	wire := append(append([]byte(nil), http2Preface...), buildHeadersFrame(1, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":method", Value: "POST"},
+		{Name: ":path", Value: "/pkg.Service/Split"},
+		{Name: "content-type", Value: "application/grpc"},
+	})...)
+	parser := NewStreamParser()
+
+	var results []Result
+	sawPreface := false
+	for _, b := range wire {
+		parsed, started := parser.Feed([]byte{b}, false)
+		sawPreface = sawPreface || started
+		results = append(results, parsed...)
+	}
+	if !sawPreface {
+		t.Fatal("split connection preface was not reported")
+	}
+	if len(results) != 1 || results[0].Path != "/pkg.Service/Split" || results[0].StreamID != 1 {
+		t.Fatalf("split parse results = %+v", results)
+	}
+}
+
+func TestStreamParserReassemblesContinuation(t *testing.T) {
+	var encoded bytes.Buffer
+	encoder := hpack.NewEncoder(&encoded)
+	_ = encoder.WriteField(hpack.HeaderField{Name: ":method", Value: "POST"})
+	_ = encoder.WriteField(hpack.HeaderField{Name: ":path", Value: "/pkg.Service/Continuation"})
+	_ = encoder.WriteField(hpack.HeaderField{Name: "content-type", Value: "application/grpc"})
+	block := encoded.Bytes()
+	split := len(block) / 2
+	wire := append(
+		buildFrame(3, frameTypeHeaders, 0, block[:split]),
+		buildFrame(3, frameTypeContinuation, flagEndHeaders, block[split:])...,
+	)
+
+	results, _ := NewStreamParser().Feed(wire, false)
+	if len(results) != 1 || results[0].Path != "/pkg.Service/Continuation" || results[0].StreamID != 3 {
+		t.Fatalf("continuation results = %+v", results)
+	}
+}
+
+func TestStreamParserDropsTruncatedCaptureAndRecovers(t *testing.T) {
+	parser := NewStreamParser()
+	partial := buildHeadersFrame(1, flagEndHeaders, []hpack.HeaderField{{Name: ":path", Value: "/pkg.Service/Lost"}})
+	if results, _ := parser.Feed(partial[:5], false); len(results) != 0 {
+		t.Fatalf("partial results = %+v", results)
+	}
+	if results, _ := parser.Feed(partial[5:], true); len(results) != 0 {
+		t.Fatalf("truncated results = %+v", results)
+	}
+
+	complete := buildHeadersFrame(3, flagEndHeaders, []hpack.HeaderField{{Name: ":path", Value: "/pkg.Service/Recovered"}})
+	results, _ := parser.Feed(complete, false)
+	if len(results) != 1 || results[0].Path != "/pkg.Service/Recovered" {
+		t.Fatalf("recovery results = %+v", results)
+	}
+}
+
+func TestStreamParserRejectsOversizedFrame(t *testing.T) {
+	parser := NewStreamParser()
+	header := make([]byte, frameHeaderLen)
+	length := maxFramePayloadBytes + 1
+	header[0] = byte(length >> 16)
+	header[1] = byte(length >> 8)
+	header[2] = byte(length)
+	header[3] = frameTypeHeaders
+	header[4] = flagEndHeaders
+
+	if results, _ := parser.Feed(header, false); len(results) != 0 {
+		t.Fatalf("oversized results = %+v", results)
+	}
+	complete := buildHeadersFrame(5, flagEndHeaders, []hpack.HeaderField{{Name: ":path", Value: "/pkg.Service/AfterOversize"}})
+	results, _ := parser.Feed(complete, false)
+	if len(results) != 1 || results[0].Path != "/pkg.Service/AfterOversize" {
+		t.Fatalf("post-oversize results = %+v", results)
+	}
 }

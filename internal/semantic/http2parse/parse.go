@@ -6,6 +6,7 @@
 //
 // 지원하는 프레임 타입:
 //   - HEADERS (0x01): :path, :status, grpc-status 추출
+//   - CONTINUATION (0x09): 분할된 HEADERS block 재조립
 //   - DATA    (0x00): 크기만 기록
 //
 // HPACK 디코딩:
@@ -27,11 +28,14 @@ import (
 var http2Preface = []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
 
 const (
-	frameHeaderLen = 9
+	frameHeaderLen       = 9
+	maxFramePayloadBytes = 16 * 1024
+	maxHeaderBlockBytes  = 16 * 1024
 
-	frameTypeData     = 0x00
-	frameTypeHeaders  = 0x01
-	frameTypeSettings = 0x04
+	frameTypeData         = 0x00
+	frameTypeHeaders      = 0x01
+	frameTypeSettings     = 0x04
+	frameTypeContinuation = 0x09
 
 	flagEndStream  = 0x01
 	flagEndHeaders = 0x04
@@ -40,6 +44,125 @@ const (
 
 	grpcStatusUnknown = grpcparse.StatusUnknown
 )
+
+type pendingHeaders struct {
+	frame Frame
+	block []byte
+}
+
+// StreamParser는 TLS/plaintext 호출 경계에서 분할된 HTTP/2 frame과
+// CONTINUATION header block을 connection direction별로 재조립한다.
+// 보류 데이터는 표준 초기 frame 크기와 metadata header 상한으로 제한한다.
+type StreamParser struct {
+	decoder *hpack.Decoder
+	buffer  []byte
+	pending *pendingHeaders
+}
+
+func NewStreamParser() *StreamParser {
+	return &StreamParser{decoder: hpack.NewDecoder(4096, nil)}
+}
+
+// Reset은 frame, HPACK dynamic table, CONTINUATION 상태를 모두 폐기한다.
+func (p *StreamParser) Reset() {
+	if p == nil {
+		return
+	}
+	p.decoder = hpack.NewDecoder(4096, nil)
+	p.buffer = nil
+	p.pending = nil
+}
+
+// Feed는 새 plaintext 조각을 추가하고 완성된 semantic header 결과만 반환한다.
+// truncated는 원래 호출 길이가 캡처 상한을 초과해 중간 바이트가 유실됐음을 뜻한다.
+// 두 번째 반환값은 분할 조각을 포함해 connection preface를 완성했음을 뜻한다.
+func (p *StreamParser) Feed(payload []byte, truncated bool) ([]Result, bool) {
+	if p == nil {
+		return nil, false
+	}
+	if truncated {
+		p.Reset()
+		return nil, false
+	}
+	if len(payload) == 0 {
+		return nil, false
+	}
+	if len(p.buffer)+len(payload) > frameHeaderLen+maxFramePayloadBytes {
+		p.Reset()
+		return nil, false
+	}
+	p.buffer = append(p.buffer, payload...)
+
+	if len(p.buffer) < len(http2Preface) && bytes.HasPrefix(http2Preface, p.buffer) {
+		return nil, false
+	}
+	sawPreface := false
+	if bytes.HasPrefix(p.buffer, http2Preface) {
+		sawPreface = true
+		p.decoder = hpack.NewDecoder(4096, nil)
+		p.pending = nil
+		p.buffer = p.buffer[len(http2Preface):]
+	}
+
+	results := make([]Result, 0, 1)
+	consumed := 0
+	for len(p.buffer)-consumed >= frameHeaderLen {
+		frameBytes := p.buffer[consumed:]
+		f, ok := parseFrameHeader(frameBytes)
+		if !ok {
+			break
+		}
+		if f.Length > maxFramePayloadBytes {
+			p.Reset()
+			return results, sawPreface
+		}
+		frameEnd := frameHeaderLen + int(f.Length)
+		if frameEnd > len(frameBytes) {
+			break
+		}
+
+		block := frameBytes[frameHeaderLen:frameEnd]
+		if p.pending != nil && f.Type != frameTypeContinuation {
+			p.pending = nil
+			p.decoder = hpack.NewDecoder(4096, nil)
+		}
+		switch f.Type {
+		case frameTypeHeaders:
+			headerBlock, ok := headersBlock(f, block)
+			if ok {
+				if f.Flags&flagEndHeaders != 0 {
+					if result := parseHeadersBlock(f, headerBlock, p.decoder); result != nil {
+						results = append(results, *result)
+					}
+				} else if len(headerBlock) <= maxHeaderBlockBytes {
+					p.pending = &pendingHeaders{frame: f, block: append([]byte(nil), headerBlock...)}
+				}
+			}
+		case frameTypeContinuation:
+			if p.pending != nil && p.pending.frame.StreamID == f.StreamID &&
+				len(p.pending.block)+len(block) <= maxHeaderBlockBytes {
+				p.pending.block = append(p.pending.block, block...)
+				if f.Flags&flagEndHeaders != 0 {
+					if result := parseHeadersBlock(p.pending.frame, p.pending.block, p.decoder); result != nil {
+						results = append(results, *result)
+					}
+					p.pending = nil
+				}
+			} else if p.pending != nil {
+				p.pending = nil
+				p.decoder = hpack.NewDecoder(4096, nil)
+			}
+		}
+		consumed += frameEnd
+	}
+
+	if consumed == len(p.buffer) {
+		p.buffer = nil
+	} else if consumed > 0 {
+		p.buffer = append(p.buffer[:0], p.buffer[consumed:]...)
+	}
+	return results, sawPreface
+}
 
 // Frame은 HTTP/2 프레임 헤더를 나타낸다.
 type Frame struct {
@@ -144,17 +267,25 @@ func parseFrameHeader(buf []byte) (Frame, bool) {
 
 // parseHeadersFrame은 HEADERS 프레임 payload에서 gRPC 메타데이터를 추출한다.
 func parseHeadersFrame(f Frame, payload []byte, decoder *hpack.Decoder) *Result {
+	block, ok := headersBlock(f, payload)
+	if !ok {
+		return nil
+	}
+	return parseHeadersBlock(f, block, decoder)
+}
+
+func headersBlock(f Frame, payload []byte) ([]byte, bool) {
 	block := payload
 
 	// PADDED 플래그: 패드 길이 1바이트 + 패드 제거
 	if f.Flags&flagPadded != 0 {
 		if len(block) < 1 {
-			return nil
+			return nil, false
 		}
 		padLen := int(block[0])
 		block = block[1:]
 		if padLen >= len(block) {
-			return nil
+			return nil, false
 		}
 		block = block[:len(block)-padLen]
 	}
@@ -162,11 +293,14 @@ func parseHeadersFrame(f Frame, payload []byte, decoder *hpack.Decoder) *Result 
 	// PRIORITY 플래그: 5바이트 우선순위 데이터 제거
 	if f.Flags&flagPriority != 0 {
 		if len(block) < 5 {
-			return nil
+			return nil, false
 		}
 		block = block[5:]
 	}
+	return block, true
+}
 
+func parseHeadersBlock(f Frame, block []byte, decoder *hpack.Decoder) *Result {
 	headers, err := decoder.DecodeFull(block)
 	if err != nil {
 		// HPACK 디코딩 실패 — 이 프레임만 건너뜀

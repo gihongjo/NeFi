@@ -831,7 +831,7 @@ func TestSemanticEnricherCorrelationCachesAreBounded(t *testing.T) {
 	}
 
 	for i := 0; i < semanticHPACKMaxEntries+16; i++ {
-		_ = enricher.hpackDecoder(semanticHpackKey{podName: "pod", pid: uint32(i + 1), fd: 1})
+		_ = enricher.hpackParser(semanticHpackKey{podName: "pod", pid: uint32(i + 1), fd: 1})
 	}
 	if len(enricher.hpackDecoders) > semanticHPACKMaxEntries {
 		t.Fatalf("hpack cache len = %d, want <= %d", len(enricher.hpackDecoders), semanticHPACKMaxEntries)
@@ -4525,5 +4525,60 @@ func TestSemanticEnricherTLSHTTP2GRPCResponseLatency(t *testing.T) {
 	}
 	if !shouldSendTraceEvent(model.ProtoTLS, responseMD) {
 		t.Fatalf("completed TLS HTTP/2 response should be sent: %+v", responseMD)
+	}
+}
+
+func TestSemanticEnricherTLSHTTP2ReassemblesAcrossEvents(t *testing.T) {
+	enricher := newSemanticEnricher()
+	const flagEndStream = 0x01
+	const flagEndHeaders = 0x04
+	const podName = "openssl-h2-split-client-abc12-def34"
+
+	oppositeKey := semanticHpackKey{podName: podName, pid: 304, fd: 15, direction: 1}
+	_, _ = enricher.hpackParser(oppositeKey).Feed([]byte{0}, false)
+	prefaceFirst := dataEventWithPayload(model.ProtoTLS, 304, 15, 100, http2Preface[:7])
+	if md := enricher.enrich(prefaceFirst, podName); shouldSendTraceEvent(model.ProtoTLS, md) {
+		t.Fatalf("partial preface should stay local: %+v", md)
+	}
+	prefaceRest := dataEventWithPayload(model.ProtoTLS, 304, 15, 200, http2Preface[7:])
+	if md := enricher.enrich(prefaceRest, podName); shouldSendTraceEvent(model.ProtoTLS, md) {
+		t.Fatalf("completed preface should stay local: %+v", md)
+	}
+	if _, ok := enricher.hpackDecoders[oppositeKey]; ok {
+		t.Fatal("new connection preface did not clear the opposite-direction HPACK state")
+	}
+
+	requestFrame := buildSemanticHeadersFrame(7, flagEndHeaders, []hpack.HeaderField{
+		{Name: ":method", Value: "POST"},
+		{Name: ":path", Value: "/grpcbin.GRPCBin/Split?token=secret"},
+		{Name: "content-type", Value: "application/grpc"},
+	})
+	requestFirst := dataEventWithPayload(model.ProtoTLS, 304, 15, 1_000, requestFrame[:11])
+	if md := enricher.enrich(requestFirst, podName); shouldSendTraceEvent(model.ProtoTLS, md) {
+		t.Fatalf("partial request should stay local: %+v", md)
+	}
+	requestRest := dataEventWithPayload(model.ProtoTLS, 304, 15, 2_000, requestFrame[11:])
+	requestMD := enricher.enrich(requestRest, podName)
+	if requestMD.GRPCPath != "/grpcbin.GRPCBin/Split" || requestMD.GRPCStatus != -1 {
+		t.Fatalf("reassembled request metadata = %+v", requestMD)
+	}
+
+	responseFrame := buildSemanticHeadersFrame(7, flagEndStream|flagEndHeaders, []hpack.HeaderField{
+		{Name: "grpc-status", Value: "0"},
+	})
+	responseFirst := dataEventWithPayload(model.ProtoTLS, 304, 15, 8_000, responseFrame[:4])
+	responseFirst.Direction = 1
+	if md := enricher.enrich(responseFirst, podName); shouldSendTraceEvent(model.ProtoTLS, md) {
+		t.Fatalf("partial response should stay local: %+v", md)
+	}
+	responseRest := dataEventWithPayload(model.ProtoTLS, 304, 15, 10_000, responseFrame[4:])
+	responseRest.Direction = 1
+	responseMD := enricher.enrich(responseRest, podName)
+	if responseMD.GRPCPath != "/grpcbin.GRPCBin/Split" || responseMD.GRPCStatus != 0 ||
+		responseMD.GRPCStreamID != 7 || responseMD.LatencyNs != 8_000 {
+		t.Fatalf("reassembled response metadata = %+v", responseMD)
+	}
+	if !shouldSendTraceEvent(model.ProtoTLS, responseMD) {
+		t.Fatalf("completed response should be sent: %+v", responseMD)
 	}
 }

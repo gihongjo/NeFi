@@ -21,7 +21,6 @@ import (
 	"github.com/gihongjo/nefi/internal/semantic/natsparse"
 	"github.com/gihongjo/nefi/internal/semantic/pgsqlparse"
 	"github.com/gihongjo/nefi/internal/semantic/redisparse"
-	"golang.org/x/net/http2/hpack"
 )
 
 const (
@@ -264,7 +263,7 @@ type semanticCQLEntry struct {
 }
 
 type semanticHpackEntry struct {
-	decoder   *hpack.Decoder
+	parser    *http2parse.StreamParser
 	expiresAt time.Time
 }
 
@@ -454,7 +453,10 @@ func (e *semanticEnricher) enrichTLS(ev *model.DataEvent, podName string) agentg
 	if ev.FD == 0 {
 		return agentgrpc.EventMetadata{}
 	}
-	if bytes.HasPrefix(ev.Payload(), http2Preface) {
+	payload := ev.Payload()
+	hpackKey := semanticHpackKey{podName: podName, pid: ev.PID, fd: ev.FD, direction: ev.Direction}
+	_, hasHTTP2State := e.hpackDecoders[hpackKey]
+	if hasHTTP2State || bytes.HasPrefix(http2Preface, payload) || bytes.HasPrefix(payload, http2Preface) {
 		return e.enrichHTTP2(ev, podName)
 	}
 	if md := e.enrichHTTP(ev, podName); md.HTTPMethod != "" || md.HTTPStatus != 0 {
@@ -470,12 +472,13 @@ func (e *semanticEnricher) enrichHTTP2(ev *model.DataEvent, podName string) agen
 	}
 
 	hpackKey := semanticHpackKey{podName: podName, pid: ev.PID, fd: ev.FD, direction: ev.Direction}
-	decoder := e.hpackDecoder(hpackKey)
-	if bytes.HasPrefix(payload, http2Preface) {
-		decoder = e.resetHpackDecoder(hpackKey)
+	parser := e.hpackParser(hpackKey)
+	results, sawPreface := parser.Feed(payload, ev.MsgSize > uint32(len(payload)))
+	if sawPreface {
+		oppositeKey := hpackKey
+		oppositeKey.direction ^= 1
+		delete(e.hpackDecoders, oppositeKey)
 	}
-
-	results, _ := http2parse.Parse(payload, decoder)
 	if len(results) == 0 {
 		return agentgrpc.EventMetadata{}
 	}
@@ -1807,25 +1810,15 @@ func (e *semanticEnricher) popGRPC(key semanticGRPCKey) (semanticGRPCEntry, bool
 	return entry, true
 }
 
-func (e *semanticEnricher) hpackDecoder(key semanticHpackKey) *hpack.Decoder {
+func (e *semanticEnricher) hpackParser(key semanticHpackKey) *http2parse.StreamParser {
 	entry, ok := e.hpackDecoders[key]
 	if !ok {
-		entry.decoder = hpack.NewDecoder(4096, nil)
+		entry.parser = http2parse.NewStreamParser()
 	}
 	entry.expiresAt = time.Now().Add(semanticCacheTTL)
 	evictOneIfFull(e.hpackDecoders, key, semanticHPACKMaxEntries)
 	e.hpackDecoders[key] = entry
-	return entry.decoder
-}
-
-func (e *semanticEnricher) resetHpackDecoder(key semanticHpackKey) *hpack.Decoder {
-	entry := semanticHpackEntry{
-		decoder:   hpack.NewDecoder(4096, nil),
-		expiresAt: time.Now().Add(semanticCacheTTL),
-	}
-	evictOneIfFull(e.hpackDecoders, key, semanticHPACKMaxEntries)
-	e.hpackDecoders[key] = entry
-	return entry.decoder
+	return entry.parser
 }
 
 func (e *semanticEnricher) setHTTP(key semanticConnKey, entry semanticHTTPEntry) {
