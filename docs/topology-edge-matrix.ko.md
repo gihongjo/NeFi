@@ -46,7 +46,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 - TLS는 transport capture source이며 별도 topology protocol이 아니다. OpenSSL HTTP/1.x, HTTP/2 gRPC, Redis canary도 `protocols[]`에는 각각 `http`, `grpc`, `redis`만 넣고 fd가 없거나 parser가 확신하지 못한 평문은 edge로 만들지 않는다.
 - `TM-HTTP-OPENSSL`의 live evidence는 Nginx `SSL_set_fd` server event의 workload -> workload edge와 curl/OpenSSL 3.3 `SSL_set0_rbio`/`SSL_set0_wbio` custom BIO client event의 workload -> service edge를 포함한다. custom BIO는 같은 스레드의 socket-specific syscall에서 단일 fd를 확인하거나 fork 상속/PID 미등록 cgroup 허용 process에서 connected socket이 정확히 하나인 IPv4 client path만 이 행의 지원 범위에 포함한다. 두 번째 fd가 관측되면 fail-closed한다.
 - `TM-GRPC-OPENSSL`의 live evidence는 Nginx `SSL_set_fd` server event의 workload -> workload edge와 curl/OpenSSL 3.3 custom BIO HTTP/2 client의 workload -> service edge를 포함한다. TLS 호출 사이에 분할된 preface/frame과 HEADERS/CONTINUATION 재조립까지 검증했으며, parser는 frame/header block 16KiB와 cache 1024개/30초 한도를 적용한다.
-- `TM-REDIS-OPENSSL`은 target Redis server workload만 TLS allowlist에 넣고 같은 Redis/libssl image의 control server에는 semantic event가 없어야 한다. request는 agent cache에만 남기고 반대 방향 response가 완료된 경우에만 Redis edge를 만들며, RESP로 인식된 frame은 HTTP/2 parser cache를 만들지 않는다.
+- `TM-REDIS-OPENSSL`의 live evidence는 target Redis 7.4.8/libssl server workload만 TLS allowlist에 넣은 workload -> workload edge를 포함한다. 같은 image의 control server에는 semantic event/edge가 없었다. request는 agent cache에만 남기고 반대 방향 response가 완료된 경우에만 Redis edge를 만들며, RESP로 인식된 frame은 HTTP/2 parser cache를 만들지 않는다.
 - `tcp_hint` edge는 method/status/latency metric을 갖지 않는다.
 - `service_backend` edge는 관측된 Service node가 있을 때만 표시한다.
 - `workload` endpoint는 K8s ownerReference resolver가 있으면 semantic edge, TCP hint edge, service backend edge, event-only node 모두 같은 workload ID를 사용한다.

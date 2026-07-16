@@ -264,6 +264,7 @@ require("roadmap", "openssl-20260716-d3b6dc6", "historical SSL_set_fd live canar
 require("roadmap", "openssl-bio-20260716-f3bef7d", "current custom BIO live canary evidence")
 require("roadmap", "openssl-h2-20260716-3ab5814", "current OpenSSL HTTP/2 gRPC live canary evidence")
 require("roadmap", "openssl-h2-bio-fork-20260716-337e7d7", "current custom BIO HTTP/2 gRPC live canary evidence")
+require("roadmap", "openssl-redis-20260716-b6233e9", "current OpenSSL Redis live canary evidence")
 require("roadmap", "13.5/s", "current custom BIO HTTP/2 gRPC event-rate evidence")
 require("roadmap", "remote_port=8443", "custom BIO remote endpoint evidence")
 require("roadmap", "CONTINUATION", "OpenSSL HTTP/2 frame support boundary")
