@@ -12,6 +12,7 @@ MAX_AGENT_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES:-}"
 MAX_AGENT_MEMORY_MIB="${NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB:-}"
 MAX_SERVER_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES:-}"
 MAX_SERVER_MEMORY_MIB="${NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB:-}"
+EXPECTED_CONNECTED_AGENTS="${NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS:-}"
 
 case "$OUTPUT" in
   full|summary)
@@ -47,6 +48,16 @@ validate_nonnegative_integer() {
   fi
 }
 
+validate_optional_positive_integer() {
+  local name="$1"
+  local value="$2"
+
+  if [ -z "$value" ]; then
+    return 0
+  fi
+  validate_positive_integer "$name" "$value"
+}
+
 validate_optional_nonnegative_number() {
   local name="$1"
   local value="$2"
@@ -66,6 +77,7 @@ validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES" "$
 validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB" "$MAX_AGENT_MEMORY_MIB"
 validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_CPU_MILLICORES"
 validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB" "$MAX_SERVER_MEMORY_MIB"
+validate_optional_positive_integer "NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS" "$EXPECTED_CONNECTED_AGENTS"
 
 pf_log="${TMPDIR:-/tmp}/nefi-overhead-port-forward.$$"
 pf_pid=""
@@ -104,7 +116,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" "$KUBECTL" "$NEFI_NAMESPACE" "$PROTOCOL_CONTEXT" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" <<'PY'
+python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" "$KUBECTL" "$NEFI_NAMESPACE" "$PROTOCOL_CONTEXT" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" "$EXPECTED_CONNECTED_AGENTS" <<'PY'
 import json
 import math
 import subprocess
@@ -119,6 +131,7 @@ output = sys.argv[4]
 kubectl = sys.argv[5]
 namespace = sys.argv[6]
 protocol_context = sys.argv[7]
+expected_connected_agents = int(sys.argv[12]) if sys.argv[12] else None
 base = f"http://127.0.0.1:{port}"
 
 if output not in ("full", "summary"):
@@ -185,6 +198,12 @@ def fetch_agents():
         "agents": by_node,
         "server": payload.get("server") or {},
     }
+
+
+def expected_agents_connected(snapshot):
+    if expected_connected_agents is not None:
+        return snapshot["connected"] == expected_connected_agents
+    return snapshot["total"] > 0 and snapshot["connected"] == snapshot["total"]
 
 
 def parse_cpu_millicores(raw):
@@ -457,6 +476,7 @@ def summarize_overhead(summary):
         "protocol": summary["protocol"],
         "duration_seconds": summary["duration_seconds"],
         "max_drop_delta": summary["max_drop_delta"],
+        "expected_connected_agents": summary["expected_connected_agents"],
         "verdict": summary["verdict"],
         "agents": {
             "before_connected": summary["before"]["connected"],
@@ -496,8 +516,9 @@ def print_success(summary):
 
 resources_before = fetch_resources()
 before = fetch_agents()
-if before["total"] == 0 or before["connected"] != before["total"]:
-    print("[overhead] FAIL: expected all agents to be connected")
+if not expected_agents_connected(before):
+    expectation = expected_connected_agents if expected_connected_agents is not None else f"all {before['total']}"
+    print(f"[overhead] FAIL: expected {expectation} agent(s) to be connected")
     print(json.dumps(before, indent=2, sort_keys=True))
     sys.exit(1)
 
@@ -520,7 +541,7 @@ checked_agent_delta_keys = [
     "bpf_ssl_ringbuf_reserve_failed",
 ]
 
-if after["total"] == 0 or after["connected"] != after["total"]:
+if not expected_agents_connected(after):
     failures.append("not_all_agents_connected")
 
 for node, values in delta.items():
@@ -545,6 +566,7 @@ summary = {
     "protocol": protocol_context,
     "duration_seconds": duration,
     "max_drop_delta": max_drop_delta,
+    "expected_connected_agents": expected_connected_agents,
     "before": before,
     "after": after,
     "delta": delta,

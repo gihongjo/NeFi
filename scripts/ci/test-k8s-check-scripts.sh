@@ -1510,6 +1510,11 @@ require_invalid_output_mode \
   env NEFI_OVERHEAD_MAX_DROP_DELTA=-1 scripts/k8s-overhead-check.sh
 
 require_invalid_output_mode \
+  overhead-expected-connected \
+  "NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS must be a positive integer" \
+  env NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS=0 scripts/k8s-overhead-check.sh
+
+require_invalid_output_mode \
   overhead-protocol-context \
   "NEFI_OVERHEAD_PROTOCOL must be a safe label" \
   env NEFI_OVERHEAD_PROTOCOL='bad/protocol' scripts/k8s-overhead-check.sh
@@ -1518,6 +1523,7 @@ echo "[ci] overhead script exposes protocol gate telemetry"
 require_text scripts/k8s-overhead-check.sh 'validate_positive_integer "NEFI_OVERHEAD_DURATION_SECONDS"'
 require_text scripts/k8s-overhead-check.sh 'validate_nonnegative_integer "NEFI_OVERHEAD_MAX_DROP_DELTA"'
 require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_PROTOCOL'
+require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS'
 require_text scripts/k8s-overhead-check.sh '"protocol": protocol_context'
 require_text scripts/k8s-overhead-check.sh '"protocol": summary["protocol"]'
 require_text scripts/k8s-overhead-check.sh '"events_filtered"'
