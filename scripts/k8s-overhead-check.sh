@@ -13,6 +13,7 @@ MAX_AGENT_MEMORY_MIB="${NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB:-}"
 MAX_SERVER_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES:-}"
 MAX_SERVER_MEMORY_MIB="${NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB:-}"
 EXPECTED_CONNECTED_AGENTS="${NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS:-}"
+RESOURCE_WAIT_SECONDS="${NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS:-60}"
 
 case "$OUTPUT" in
   full|summary)
@@ -78,6 +79,7 @@ validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB" "$MAX_
 validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_CPU_MILLICORES"
 validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB" "$MAX_SERVER_MEMORY_MIB"
 validate_optional_positive_integer "NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS" "$EXPECTED_CONNECTED_AGENTS"
+validate_nonnegative_integer "NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS" "$RESOURCE_WAIT_SECONDS"
 
 pf_log="${TMPDIR:-/tmp}/nefi-overhead-port-forward.$$"
 pf_pid=""
@@ -116,7 +118,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" "$KUBECTL" "$NEFI_NAMESPACE" "$PROTOCOL_CONTEXT" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" "$EXPECTED_CONNECTED_AGENTS" <<'PY'
+python3 - "$LOCAL_PORT" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$OUTPUT" "$KUBECTL" "$NEFI_NAMESPACE" "$PROTOCOL_CONTEXT" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" "$EXPECTED_CONNECTED_AGENTS" "$RESOURCE_WAIT_SECONDS" <<'PY'
 import json
 import math
 import subprocess
@@ -132,6 +134,7 @@ kubectl = sys.argv[5]
 namespace = sys.argv[6]
 protocol_context = sys.argv[7]
 expected_connected_agents = int(sys.argv[12]) if sys.argv[12] else None
+resource_wait_seconds = int(sys.argv[13])
 base = f"http://127.0.0.1:{port}"
 
 if output not in ("full", "summary"):
@@ -309,6 +312,56 @@ def fetch_resources():
                 "parse_error": True,
             }
     return {"available": True, "pods": pods}
+
+
+def resource_samples_ready(resources, agent_snapshot):
+    if not compact_thresholds() or not resources.get("available"):
+        return not compact_thresholds()
+
+    expected_agent_nodes = {
+        node
+        for node, detail in (agent_snapshot.get("agents") or {}).items()
+        if detail.get("connected") is True
+    }
+    sampled_agent_nodes = []
+    server_samples = 0
+    for values in (resources.get("pods") or {}).values():
+        role = values.get("role")
+        if role == "agent":
+            sampled_agent_nodes.append(values.get("node_name") or "")
+        elif role == "server":
+            server_samples += 1
+        else:
+            continue
+        if values.get("parse_error"):
+            return False
+        if values.get("cpu_millicores") is None or values.get("memory_mib") is None:
+            return False
+
+    return (
+        len(sampled_agent_nodes) == len(expected_agent_nodes)
+        and set(sampled_agent_nodes) == expected_agent_nodes
+        and server_samples > 0
+    )
+
+
+def fetch_resources_with_wait(agent_snapshot):
+    resources = fetch_resources()
+    if resource_samples_ready(resources, agent_snapshot) or not compact_thresholds():
+        return resources
+
+    deadline = time.monotonic() + resource_wait_seconds
+    if resource_wait_seconds > 0:
+        print(
+            f"[overhead] waiting up to {resource_wait_seconds}s for complete metrics-server pod samples",
+            file=sys.stderr,
+        )
+    while time.monotonic() < deadline:
+        time.sleep(min(2, max(0, deadline - time.monotonic())))
+        resources = fetch_resources()
+        if resource_samples_ready(resources, agent_snapshot):
+            break
+    return resources
 
 
 def compact_thresholds():
@@ -514,18 +567,18 @@ def print_success(summary):
     print(json.dumps(summary, indent=2, sort_keys=True))
 
 
-resources_before = fetch_resources()
 before = fetch_agents()
 if not expected_agents_connected(before):
     expectation = expected_connected_agents if expected_connected_agents is not None else f"all {before['total']}"
     print(f"[overhead] FAIL: expected {expectation} agent(s) to be connected")
     print(json.dumps(before, indent=2, sort_keys=True))
     sys.exit(1)
+resources_before = fetch_resources_with_wait(before)
 
 time.sleep(duration)
 
 after = fetch_agents()
-resources_after = fetch_resources()
+resources_after = fetch_resources_with_wait(after)
 delta = deltas(before, after)
 rate = rates(delta, duration)
 server_delta = server_deltas(before, after)

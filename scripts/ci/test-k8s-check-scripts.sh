@@ -1515,6 +1515,11 @@ require_invalid_output_mode \
   env NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS=0 scripts/k8s-overhead-check.sh
 
 require_invalid_output_mode \
+  overhead-resource-wait \
+  "NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS must be a non-negative integer" \
+  env NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS=-1 scripts/k8s-overhead-check.sh
+
+require_invalid_output_mode \
   overhead-protocol-context \
   "NEFI_OVERHEAD_PROTOCOL must be a safe label" \
   env NEFI_OVERHEAD_PROTOCOL='bad/protocol' scripts/k8s-overhead-check.sh
@@ -1524,6 +1529,8 @@ require_text scripts/k8s-overhead-check.sh 'validate_positive_integer "NEFI_OVER
 require_text scripts/k8s-overhead-check.sh 'validate_nonnegative_integer "NEFI_OVERHEAD_MAX_DROP_DELTA"'
 require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_PROTOCOL'
 require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS'
+require_text scripts/k8s-overhead-check.sh 'NEFI_OVERHEAD_RESOURCE_WAIT_SECONDS'
+require_text scripts/k8s-overhead-check.sh 'fetch_resources_with_wait'
 require_text scripts/k8s-overhead-check.sh '"protocol": protocol_context'
 require_text scripts/k8s-overhead-check.sh '"protocol": summary["protocol"]'
 require_text scripts/k8s-overhead-check.sh '"events_filtered"'
@@ -1564,6 +1571,7 @@ wanted = {
     "parse_memory_mib",
     "compact_thresholds",
     "resource_failures",
+    "resource_samples_ready",
 }
 nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
 found = {node.name for node in nodes}
@@ -1625,6 +1633,41 @@ missing_node = namespace["resource_failures"]({
 })
 if "nefi-agent-a:resource_node_missing" not in missing_node:
     raise SystemExit("missing agent resource node was not reported")
+
+agent_snapshot = {
+    "agents": {
+        "node-a": {"connected": True},
+        "node-b": {"connected": False},
+    },
+}
+complete_samples = {
+    "available": True,
+    "pods": {
+        "nefi-agent-a": {
+            "role": "agent",
+            "node_name": "node-a",
+            "cpu_millicores": 40,
+            "memory_mib": 89,
+        },
+        "nefi-server-a": {
+            "role": "server",
+            "node_name": "node-a",
+            "cpu_millicores": 16,
+            "memory_mib": 56,
+        },
+    },
+}
+if not namespace["resource_samples_ready"](complete_samples, agent_snapshot):
+    raise SystemExit("complete connected-agent resource samples were not accepted")
+
+missing_agent_samples = {
+    "available": True,
+    "pods": {
+        "nefi-server-a": complete_samples["pods"]["nefi-server-a"],
+    },
+}
+if namespace["resource_samples_ready"](missing_agent_samples, agent_snapshot):
+    raise SystemExit("missing connected-agent resource samples were accepted")
 PY
 
 echo "[ci] protocol overhead compare validates base/canary deltas"
