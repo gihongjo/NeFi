@@ -31,6 +31,13 @@ type sslTraceSslConnKeyT struct {
 	Ssl uint64
 }
 
+type sslTraceSslPidSocketT struct {
+	Fd        uint32
+	Seen      uint8
+	Ambiguous uint8
+	Pad       uint16
+}
+
 type sslTraceSslSetFdArgsT struct {
 	Ssl uint64
 	Fd  uint32
@@ -86,6 +93,7 @@ type sslTraceSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type sslTraceProgramSpecs struct {
+	TpSchedProcessExitSsl *ebpf.ProgramSpec `ebpf:"tp_sched_process_exit_ssl"`
 	TpSysEnterSslConnect  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_connect"`
 	TpSysEnterSslRecvfrom *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_recvfrom"`
 	TpSysEnterSslRecvmsg  *ebpf.ProgramSpec `ebpf:"tp_sys_enter_ssl_recvmsg"`
@@ -109,18 +117,19 @@ type sslTraceProgramSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type sslTraceMapSpecs struct {
-	ActiveGoTlsReadArgs *ebpf.MapSpec `ebpf:"active_go_tls_read_args"`
-	ActiveSslReadArgs   *ebpf.MapSpec `ebpf:"active_ssl_read_args"`
-	ActiveSslSetFdArgs  *ebpf.MapSpec `ebpf:"active_ssl_set_fd_args"`
-	ActiveSslSyscallFds *ebpf.MapSpec `ebpf:"active_ssl_syscall_fds"`
-	ActiveSslWriteArgs  *ebpf.MapSpec `ebpf:"active_ssl_write_args"`
-	AllowedCgroups      *ebpf.MapSpec `ebpf:"allowed_cgroups"`
-	AllowedPids         *ebpf.MapSpec `ebpf:"allowed_pids"`
-	ConnInfo            *ebpf.MapSpec `ebpf:"conn_info"`
-	EventStats          *ebpf.MapSpec `ebpf:"event_stats"`
-	Events              *ebpf.MapSpec `ebpf:"events"`
-	SslConnEndpoints    *ebpf.MapSpec `ebpf:"ssl_conn_endpoints"`
-	SslConnFds          *ebpf.MapSpec `ebpf:"ssl_conn_fds"`
+	ActiveGoTlsReadArgs   *ebpf.MapSpec `ebpf:"active_go_tls_read_args"`
+	ActiveSslReadArgs     *ebpf.MapSpec `ebpf:"active_ssl_read_args"`
+	ActiveSslSetFdArgs    *ebpf.MapSpec `ebpf:"active_ssl_set_fd_args"`
+	ActiveSslSyscallFds   *ebpf.MapSpec `ebpf:"active_ssl_syscall_fds"`
+	ActiveSslWriteArgs    *ebpf.MapSpec `ebpf:"active_ssl_write_args"`
+	AllowedCgroups        *ebpf.MapSpec `ebpf:"allowed_cgroups"`
+	AllowedPids           *ebpf.MapSpec `ebpf:"allowed_pids"`
+	ConnInfo              *ebpf.MapSpec `ebpf:"conn_info"`
+	EventStats            *ebpf.MapSpec `ebpf:"event_stats"`
+	Events                *ebpf.MapSpec `ebpf:"events"`
+	SslCgroupChildSockets *ebpf.MapSpec `ebpf:"ssl_cgroup_child_sockets"`
+	SslConnEndpoints      *ebpf.MapSpec `ebpf:"ssl_conn_endpoints"`
+	SslConnFds            *ebpf.MapSpec `ebpf:"ssl_conn_fds"`
 }
 
 // sslTraceVariableSpecs contains global variables before they are loaded into the kernel.
@@ -149,18 +158,19 @@ func (o *sslTraceObjects) Close() error {
 //
 // It can be passed to loadSslTraceObjects or ebpf.CollectionSpec.LoadAndAssign.
 type sslTraceMaps struct {
-	ActiveGoTlsReadArgs *ebpf.Map `ebpf:"active_go_tls_read_args"`
-	ActiveSslReadArgs   *ebpf.Map `ebpf:"active_ssl_read_args"`
-	ActiveSslSetFdArgs  *ebpf.Map `ebpf:"active_ssl_set_fd_args"`
-	ActiveSslSyscallFds *ebpf.Map `ebpf:"active_ssl_syscall_fds"`
-	ActiveSslWriteArgs  *ebpf.Map `ebpf:"active_ssl_write_args"`
-	AllowedCgroups      *ebpf.Map `ebpf:"allowed_cgroups"`
-	AllowedPids         *ebpf.Map `ebpf:"allowed_pids"`
-	ConnInfo            *ebpf.Map `ebpf:"conn_info"`
-	EventStats          *ebpf.Map `ebpf:"event_stats"`
-	Events              *ebpf.Map `ebpf:"events"`
-	SslConnEndpoints    *ebpf.Map `ebpf:"ssl_conn_endpoints"`
-	SslConnFds          *ebpf.Map `ebpf:"ssl_conn_fds"`
+	ActiveGoTlsReadArgs   *ebpf.Map `ebpf:"active_go_tls_read_args"`
+	ActiveSslReadArgs     *ebpf.Map `ebpf:"active_ssl_read_args"`
+	ActiveSslSetFdArgs    *ebpf.Map `ebpf:"active_ssl_set_fd_args"`
+	ActiveSslSyscallFds   *ebpf.Map `ebpf:"active_ssl_syscall_fds"`
+	ActiveSslWriteArgs    *ebpf.Map `ebpf:"active_ssl_write_args"`
+	AllowedCgroups        *ebpf.Map `ebpf:"allowed_cgroups"`
+	AllowedPids           *ebpf.Map `ebpf:"allowed_pids"`
+	ConnInfo              *ebpf.Map `ebpf:"conn_info"`
+	EventStats            *ebpf.Map `ebpf:"event_stats"`
+	Events                *ebpf.Map `ebpf:"events"`
+	SslCgroupChildSockets *ebpf.Map `ebpf:"ssl_cgroup_child_sockets"`
+	SslConnEndpoints      *ebpf.Map `ebpf:"ssl_conn_endpoints"`
+	SslConnFds            *ebpf.Map `ebpf:"ssl_conn_fds"`
 }
 
 func (m *sslTraceMaps) Close() error {
@@ -175,6 +185,7 @@ func (m *sslTraceMaps) Close() error {
 		m.ConnInfo,
 		m.EventStats,
 		m.Events,
+		m.SslCgroupChildSockets,
 		m.SslConnEndpoints,
 		m.SslConnFds,
 	)
@@ -190,6 +201,7 @@ type sslTraceVariables struct {
 //
 // It can be passed to loadSslTraceObjects or ebpf.CollectionSpec.LoadAndAssign.
 type sslTracePrograms struct {
+	TpSchedProcessExitSsl *ebpf.Program `ebpf:"tp_sched_process_exit_ssl"`
 	TpSysEnterSslConnect  *ebpf.Program `ebpf:"tp_sys_enter_ssl_connect"`
 	TpSysEnterSslRecvfrom *ebpf.Program `ebpf:"tp_sys_enter_ssl_recvfrom"`
 	TpSysEnterSslRecvmsg  *ebpf.Program `ebpf:"tp_sys_enter_ssl_recvmsg"`
@@ -211,6 +223,7 @@ type sslTracePrograms struct {
 
 func (p *sslTracePrograms) Close() error {
 	return _SslTraceClose(
+		p.TpSchedProcessExitSsl,
 		p.TpSysEnterSslConnect,
 		p.TpSysEnterSslRecvfrom,
 		p.TpSysEnterSslRecvmsg,

@@ -285,20 +285,22 @@ func (s *SSLLoader) AttachOpenSSL(libsslPath string) error {
 	attachedSyscallFDLinks := false
 	if !s.opensslSyscallFDLinks {
 		entries := []struct {
-			name string
-			prog *ciliumebpf.Program
+			category string
+			name     string
+			prog     *ciliumebpf.Program
 		}{
-			{"sys_enter_connect", s.objs.TpSysEnterSslConnect},
-			{"sys_enter_sendto", s.objs.TpSysEnterSslSendto},
-			{"sys_enter_sendmsg", s.objs.TpSysEnterSslSendmsg},
-			{"sys_enter_recvfrom", s.objs.TpSysEnterSslRecvfrom},
-			{"sys_enter_recvmsg", s.objs.TpSysEnterSslRecvmsg},
+			{"syscalls", "sys_enter_connect", s.objs.TpSysEnterSslConnect},
+			{"syscalls", "sys_enter_sendto", s.objs.TpSysEnterSslSendto},
+			{"syscalls", "sys_enter_sendmsg", s.objs.TpSysEnterSslSendmsg},
+			{"syscalls", "sys_enter_recvfrom", s.objs.TpSysEnterSslRecvfrom},
+			{"syscalls", "sys_enter_recvmsg", s.objs.TpSysEnterSslRecvmsg},
+			{"sched", "sched_process_exit", s.objs.TpSchedProcessExitSsl},
 		}
 		for _, entry := range entries {
-			lnk, err := link.Tracepoint("syscalls", entry.name, entry.prog, nil)
+			lnk, err := link.Tracepoint(entry.category, entry.name, entry.prog, nil)
 			if err != nil {
 				rollback()
-				return fmt.Errorf("tracepoint syscalls/%s: %w", entry.name, err)
+				return fmt.Errorf("tracepoint %s/%s: %w", entry.category, entry.name, err)
 			}
 			newLinks = append(newLinks, lnk)
 		}

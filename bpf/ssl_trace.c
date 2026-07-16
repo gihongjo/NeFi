@@ -115,6 +115,13 @@ struct ssl_syscall_fd_t {
 	u16 _pad;
 };
 
+struct ssl_pid_socket_t {
+	u32 fd;
+	u8 seen;
+	u8 ambiguous;
+	u16 _pad;
+};
+
 struct ssl_conn_key_t {
 	u32 pid;
 	u32 _pad;
@@ -225,6 +232,18 @@ struct {
 	__type(value, struct ssl_syscall_fd_t);
 } active_ssl_syscall_fds SEC(".maps");
 
+// Short-lived processes spawned after the cgroup allowlist is active may use
+// a custom BIO that performs socket I/O outside SSL_read/SSL_write. Keep a
+// fail-closed process-local fallback only while exactly one distinct connected
+// IPv4 socket has been observed. Explicitly PID-allowed long-lived processes
+// never use this fallback because they may have sockets predating this map.
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 8192);
+	__type(key, u32);
+	__type(value, struct ssl_pid_socket_t);
+} ssl_cgroup_child_sockets SEC(".maps");
+
 // Go TLS: slice data pointer saved between Read entry and ret uprobe.
 // Write does not need a map — the full buffer is available at entry.
 struct {
@@ -300,7 +319,14 @@ static __always_inline u32 ssl_fd(u32 pid, u64 ssl)
 		.ssl = ssl,
 	};
 	u32 *fd = bpf_map_lookup_elem(&ssl_conn_fds, &key);
-	return fd ? *fd : 0;
+	if (fd)
+		return *fd;
+	if (is_allowed_pid(pid))
+		return 0;
+	struct ssl_pid_socket_t *socket = bpf_map_lookup_elem(&ssl_cgroup_child_sockets, &pid);
+	if (socket && socket->seen && !socket->ambiguous && socket->fd > 2)
+		return socket->fd;
+	return 0;
 }
 
 static __always_inline void cache_ssl_fd(u32 pid, u64 ssl, u32 fd)
@@ -590,6 +616,37 @@ int tp_sys_enter_ssl_connect(struct trace_event_raw_sys_enter *ctx)
 		.remote_port = bpf_ntohs(sa.sin_port),
 	};
 	bpf_map_update_elem(&ssl_conn_endpoints, &conn_key, &endpoint, BPF_ANY);
+
+	if (!is_allowed_pid(pid) && is_allowed_cgroup()) {
+		struct ssl_pid_socket_t *state = bpf_map_lookup_elem(&ssl_cgroup_child_sockets, &pid);
+		if (!state) {
+			struct ssl_pid_socket_t initial = {
+				.fd = (u32)fd,
+				.seen = 1,
+			};
+			bpf_map_update_elem(&ssl_cgroup_child_sockets, &pid, &initial, BPF_NOEXIST);
+			state = bpf_map_lookup_elem(&ssl_cgroup_child_sockets, &pid);
+		}
+		if (state && state->fd != (u32)fd) {
+			state->ambiguous = 1;
+		}
+	}
+	return 0;
+}
+
+SEC("tracepoint/sched/sched_process_exit")
+int tp_sched_process_exit_ssl(void *ctx)
+{
+	u64 id = bpf_get_current_pid_tgid();
+	u32 pid = id >> 32;
+	if ((u32)id != pid)
+		return 0;
+	struct ssl_pid_socket_t *state = bpf_map_lookup_elem(&ssl_cgroup_child_sockets, &pid);
+	if (state && state->seen) {
+		u64 conn_key = ((u64)pid << 32) | state->fd;
+		bpf_map_delete_elem(&ssl_conn_endpoints, &conn_key);
+	}
+	bpf_map_delete_elem(&ssl_cgroup_child_sockets, &pid);
 	return 0;
 }
 
