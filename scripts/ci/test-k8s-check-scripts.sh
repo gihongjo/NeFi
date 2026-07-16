@@ -986,6 +986,10 @@ require_text Makefile "demo-openssl-http-overhead:"
 require_text Makefile "demo-openssl-http-soak:"
 require_text Makefile "demo-openssl-h2-grpc-test:"
 require_text Makefile "demo-openssl-h2-grpc-validate:"
+require_text Makefile "demo-openssl-h2-grpc-custom-bio-test:"
+require_text Makefile "demo-openssl-h2-grpc-custom-bio-validate:"
+require_text Makefile "NEFI_OPENSSL_HTTP_CAPTURE_SIDE=client NEFI_OPENSSL_HTTP_EXPECT_GRPC=1"
+require_text Makefile "NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-h2-grpc-custom-bio"
 require_text Makefile "demo-openssl-custom-bio-test:"
 require_text Makefile "demo-openssl-custom-bio-validate:"
 reject_text Makefile "delete -f deploy/demo-openssl-http-workloads.yaml"
@@ -1179,7 +1183,11 @@ checks = [
     (gated_labels, expected_validate_labels, "gated protocol labels"),
     (validate_labels - toggle_labels, expected_toggle_gap, "live-only protocol labels"),
     (canonical_gate_labels, overhead_labels, "canonical gate/overhead labels"),
-    (overhead_only_labels, {"openssl-http", "openssl-h2-grpc"}, "overhead-only protocol labels"),
+    (
+        overhead_only_labels,
+        {"openssl-http", "openssl-h2-grpc", "openssl-h2-grpc-custom-bio"},
+        "overhead-only protocol labels",
+    ),
 ]
 for got, want, label in checks:
     if got != want:
