@@ -387,6 +387,15 @@ live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서�
 검증 후 제거한다. Cassandra live의 server/client pod CPU/memory도 검증 workload
 비용이며, nefi 오버헤드는 agent/server resource budget으로 분리해서 판단한다.
 
+OpenSSL HTTP/1.x TLS 관측은 아직 별도 canary 단계다. 기본 manifest의
+`--enable-openssl-uprobe=false`는 유지하고, custom canary에서 한 workload에만
+`nefi.io/tls-uprobe=enabled`를 붙이거나 `--tls-uprobe-targets=namespace/workload`를
+명시한다. target이 없으면 TLS scanner와 전용 BPF PID map이 fail-closed다.
+현재는 fd가 복원된 완료 HTTP response의 method/path/status/latency만 전송하며,
+TLS plaintext는 unsafe payload debug 모드에서도 agent 밖으로 보내지 않는다.
+구체적인 설정과 검증 기준은 [configuration.ko.md](configuration.ko.md)의
+`TLS Uprobe Canary`를 따른다.
+
 세부 확장 계획은 [protocol-expansion-roadmap.ko.md](protocol-expansion-roadmap.ko.md),
 edge 기대값은 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)를 기준으로
 한다.

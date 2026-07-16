@@ -280,6 +280,7 @@ require_agent_settings() {
   require_text "$file" '--enable-cassandra-semantic=$(NEFI_ENABLE_CASSANDRA_SEMANTIC)' "agent Cassandra semantic enable arg"
   require_text "$file" '--server-addr=nefi-collector.nefi.svc.cluster.local:9090' "agent collector service address"
   require_text "$file" '--enable-openssl-uprobe=false' "agent OpenSSL uprobe disabled arg"
+  require_text "$file" '--tls-uprobe-targets=' "agent TLS uprobe fail-closed target arg"
   require_text "$file" '--dangerously-enable-gotls-uprobe=false' "agent Go TLS uprobe disabled arg"
   require_text "$file" '--log-payload=false' "agent payload logging disabled arg"
   reject_text "$file" '--server-addr=nefi-server.nefi.svc.cluster.local:9090' "agent connection to HTTP/UI service"

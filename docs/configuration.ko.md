@@ -132,6 +132,19 @@ make deploy-canary
 - Topology/Latency UI에서 새 protocol badge와 summary가 metadata-only로 표시된다.
 - Dashboard는 endpoint metric table만 protocol filter로 좁히므로 TCP-only connection hint는 빈 결과가 될 수 있다.
 
+## TLS Uprobe Canary
+
+TLS plaintext 관측은 기본 protocol opt-in보다 민감하므로 기본 manifest에서 `--enable-openssl-uprobe=false`를 고정한다. custom canary overlay에서 기능을 켜더라도 다음 두 방식 중 하나로 workload를 명시해야 한다.
+
+- workload Pod template에 `nefi.io/tls-uprobe=enabled` annotation 또는 label을 추가한다.
+- agent에 `--tls-uprobe-targets=nefi-demo/openssl-client,payments/api`처럼 `namespace/workload` allowlist를 전달한다.
+
+기본 manifest는 `--tls-uprobe-targets=`도 명시한다. 빈 target이고 metadata opt-in도 없으면 scanner와 TLS 전용 BPF PID allowlist가 fail-closed이므로, 기능 flag만 실수로 켜도 application process에 attach하지 않는다. system/CNI namespace는 base trace policy가 계속 거부한다.
+
+현재 제품 경로는 fd를 복원할 수 있는 OpenSSL HTTP/1.x canary만 지원한다. HTTP request는 agent correlation에만 쓰고 method/path/status/latency가 완성된 response metadata만 전송한다. TLS plaintext는 `--send-payload=true` unsafe debug 모드에서도 agent 밖으로 보내지 않는다. Go TLS와 TLS 위 HTTP/2/gRPC, DB/queue protocol은 아직 semantic 전송 대상이 아니다.
+
+canary에서는 한 노드와 한 workload로 시작해 `bpf_ssl_events_submitted`, `bpf_ssl_ringbuf_reserve_failed`, `events_dropped`, agent/server CPU와 memory, attach 수, 예상하지 않은 edge를 확인한다. 검증 후 OpenSSL flag와 workload metadata/target을 모두 원복한다.
+
 ## 운영 튜닝 설정
 
 운영자가 workload 규모에 맞춰 조정할 수 있는 값은 manifest ConfigMap과 binary flag가 일치해야 한다. `make deploy-verify`는 렌더된 base/canary/prod manifest에 아래 설정과 args가 모두 있는지 확인한다.

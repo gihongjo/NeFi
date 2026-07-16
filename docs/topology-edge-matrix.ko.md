@@ -20,6 +20,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 | ID | Source -> Target | Kind | Observed by | Protocols | Semantic metric | TCP hint | 주요 검증 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `TM-HTTP-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `http` | 있음 | 없음 | HTTP total/success/error/method_count/latency |
+| `TM-HTTP-OPENSSL` | workload -> workload/service/external_ip | `traffic_metric` | `metrics` | `http` | 있음 | 선택 | OpenSSL `SSL_set_fd`로 fd/remote를 복원한 HTTP/1.x response만 method/path/status/latency로 집계. TLS badge나 plaintext payload는 노출하지 않으며 기본 off canary |
 | `TM-GRPC-WORKLOAD` | workload -> workload | `traffic_metric` | `metrics` | `grpc` | 있음 | 없음 | gRPC status/path/latency, pending status 제외 |
 | `TM-DNS-SERVER` | workload -> workload/service/external_ip | `traffic_metric` | `metrics` | `dns` | 있음 | 선택 | DNS qtype/rcode/capped query summary, request-only event 제외 |
 | `TM-REDIS-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `redis` | 있음 | 선택 | Redis command/OK/ERR/redacted `key_shape`/`key_count`, value/key 원문 미노출 |
@@ -38,6 +39,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 ## 공통 불변 조건
 
 - `traffic_metric` edge는 완료된 semantic response event에서만 생성한다. HTTP/gRPC는 기존 전용 필드를, DNS 이후 protocol은 generic semantic metadata를 사용한다.
+- TLS는 transport capture source이며 별도 topology protocol이 아니다. OpenSSL HTTP/1.x canary도 `protocols[]`에는 `http`만 넣고 fd가 없거나 parser가 확신하지 못한 평문은 edge로 만들지 않는다.
 - `tcp_hint` edge는 method/status/latency metric을 갖지 않는다.
 - `service_backend` edge는 관측된 Service node가 있을 때만 표시한다.
 - `workload` endpoint는 K8s ownerReference resolver가 있으면 semantic edge, TCP hint edge, service backend edge, event-only node 모두 같은 workload ID를 사용한다.

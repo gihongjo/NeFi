@@ -60,6 +60,8 @@ require_text internal/model/protocol_test.go "TestFilterGRPCPath"
 require_text internal/agent/grpc/sender.go "FilterSemanticProtocolAttributes"
 require_text internal/agent/grpc/sender.go "FilterHTTPPath"
 require_text internal/agent/grpc/sender.go "FilterGRPCPath"
+require_text internal/agent/grpc/sender.go "ev.Protocol != model.ProtoTLS"
+require_text internal/agent/grpc/sender_test.go "TestSenderNeverForwardsTLSPlaintext"
 require_text cmd/nefi-agent/main.go "unsafeSendPayloadEnv"
 require_text cmd/nefi-agent/main.go "unsafeLogPayloadEnv"
 require_text cmd/nefi-agent/config_test.go "TestValidateAgentConfigRejectsSendPayloadWithoutUnsafeEnv"
@@ -103,6 +105,7 @@ require_text internal/model/protocol_test.go "TestSemanticProtocolParserAndRedac
 require_text docs/security-privacy.ko.md "redaction policy"
 require_text docs/security-privacy.ko.md "NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1"
 require_text docs/security-privacy.ko.md "NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1"
+require_text docs/security-privacy.ko.md "TLS uprobe가 캡처한 복호화 평문"
 require_text docs/protocol-expansion-roadmap.ko.md "Parser package와 redaction policy"
 require_text docs/security-privacy.ko.md "Dashboard protocol filter는 endpoint metric 행만 좁히며 protocol-specific attributes나 raw payload를 새로 표시하지 않는다."
 
@@ -116,6 +119,7 @@ echo "[ci] deploy verifier enforces privacy-safe manifest defaults"
 require_text scripts/ci/verify-deploy.sh 'reject_text "$file" '\''--send-payload'\'''
 require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--log-payload=false'\'''
 require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--enable-openssl-uprobe=false'\'''
+require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--tls-uprobe-targets='\'''
 require_text scripts/ci/verify-deploy.sh 'require_text "$file" '\''--dangerously-enable-gotls-uprobe=false'\'''
 require_text scripts/ci/verify-deploy.sh "websocket_max_clients"
 require_text scripts/ci/verify-deploy.sh "require_nonnegative_int"

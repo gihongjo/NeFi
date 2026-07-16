@@ -59,6 +59,9 @@ mutate_render() {
     openssl-enabled)
       sed 's/--enable-openssl-uprobe=false/--enable-openssl-uprobe=true/g'
       ;;
+    missing-tls-target-arg)
+      sed '/--tls-uprobe-targets=/d'
+      ;;
     send-payload-enabled)
       sed '/--log-payload=false/a\
             - --send-payload=true'
@@ -275,6 +278,9 @@ expect_failure "grpc-system-target" "grpc_uprobe_targets must not target system/
 
 echo "[ci] deploy verifier rejects malformed gRPC target"
 expect_failure "grpc-malformed-target" "grpc_uprobe_targets entries must be namespace/workload"
+
+echo "[ci] deploy verifier requires fail-closed TLS target arg"
+expect_failure "missing-tls-target-arg" "missing agent TLS uprobe fail-closed target arg"
 
 echo "[ci] deploy verifier rejects missing system namespace exclusion"
 expect_failure "missing-exclude-namespace" "missing excluded namespace: kube-system"

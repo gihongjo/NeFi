@@ -80,7 +80,7 @@ collector `9090` write 경로와 agent identity 선택 기준은 [docs/collector
 
 - [x] **nefi-agent** (DaemonSet)
   - eBPF syscall tracepoint (`write` / `read` / `sendto` / `recvfrom`)
-  - 선택형 TLS uprobe — OpenSSL (`SSL_write` / `SSL_read`) 및 Go `crypto/tls`, 기본 manifest에서는 비활성화
+  - 선택형 TLS uprobe — OpenSSL HTTP/1 metadata canary (`SSL_set_fd` / `SSL_write` / `SSL_read`) 및 실험적 Go `crypto/tls` 캡처, 기본 manifest에서는 비활성화
   - K8s 메타데이터 enrichment: PID → Pod, IP → Pod/Service
   - 지수 백오프 적용된 gRPC client-streaming 전송
   - 요청 파싱 전에도 토폴로지를 표시하기 위한 ESTABLISHED TCP 연결 힌트
@@ -151,6 +151,8 @@ MVP release readiness, 현재 live/manifest image 상태와 다음 hardening 항
 ### 배포
 
 기본 관측 범위는 모든 application namespace입니다. `kube-system`, `nefi`, `calico-system`, `tigera-operator` 등 시스템/CNI namespace와 `calico*`, `kubelet`, `containerd*` 같은 핵심 프로세스는 기본 제외됩니다. gRPC method/status/latency 수집은 전역 attach가 아니라 `nefi.io/grpc-uprobe=enabled` annotation/label 또는 명시 target 기반 opt-in입니다.
+
+TLS uprobe는 기본 manifest에서 비활성화되고 workload 경계에서도 fail-closed입니다. custom canary는 `nefi.io/tls-uprobe=enabled` 또는 `--tls-uprobe-targets=namespace/workload`로 대상을 명시해야 하며, scanner와 TLS 전용 BPF PID allowlist가 같은 범위를 적용합니다.
 
 agent 바이너리와 Kubernetes manifest의 raw payload forwarding 기본값은 비활성화입니다. HTTP/HTTP2/gRPC/DNS/Redis와 활성화된 opt-in protocol의 semantic metadata는 agent에서 구조화 필드로 생성해 server로 보내며, `--send-payload=true`는 parser 회귀 확인 같은 임시 디버깅 용도이고 `NEFI_UNSAFE_ALLOW_SEND_PAYLOAD=1`이 함께 설정되지 않으면 거부됩니다. raw payload stdout logging도 별도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` guard가 필요합니다.
 

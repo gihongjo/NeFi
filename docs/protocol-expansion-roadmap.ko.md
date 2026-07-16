@@ -80,10 +80,10 @@ BPF protocol enum에는 이미 Pixie-compatible 번호가 정의되어 있다.
 | 9 | Mongo | metadata-only semantic pipeline 1차 연결, `--enable-mongo-semantic` 기본 off |
 | 10 | Kafka | Produce/FETCH legacy/flexible frame metadata-only semantic pipeline 1차 연결, `--enable-kafka-semantic` 기본 off |
 | 12 | AMQP | metadata-only semantic pipeline 1차 연결, `--enable-amqp-semantic` 기본 off |
-| 13 | TLS | uprobe 구현 존재, 기본 manifest off |
+| 13 | TLS | OpenSSL `SSL_set_fd` 기반 fd/remote 연결과 HTTP/1.x metadata-only canary 경로 구현, 기본 manifest off. fd를 복원하지 못한 OpenSSL 이벤트와 Go TLS 이벤트는 semantic 전송하지 않음 |
 | 14 | GRPC_HDR | Go gRPC uprobe semantic metric 사용 |
 
-현재 agent 이벤트 루프는 HTTP, HTTP2, DNS, Redis, GRPC header를 기본 경로로 server에 보낸다. PostgreSQL/MySQL은 `--enable-sql-semantic`, Kafka는 `--enable-kafka-semantic`, AMQP는 `--enable-amqp-semantic`, NATS는 `--enable-nats-semantic`, MongoDB는 `--enable-mongo-semantic`, Cassandra는 `--enable-cassandra-semantic`을 켠 경우에만 BPF/user-space filter에 포함한다. main tracepoint BPF에는 같은 설정을 `protocol_enable_mask`로 주입해 opt-in protocol이 꺼진 경우 해당 protocol parser와 ringbuf submit을 건너뛴다. TLS는 main syscall protocol mask의 기본 대상이 아니며, OpenSSL/GoTLS uprobe를 명시적으로 켠 canary 경로에서만 별도 overhead 검증 대상으로 본다. opt-in protocol이 켜져 있어도 semantic metadata가 없는 control/state-only frame은 agent가 correlation state 갱신에만 사용하고 server/store/API/WebSocket으로 보내지 않는다. 이후 작업은 protocol별 demo, live smoke, overhead 승격 검증을 확장하는 단계다.
+현재 agent 이벤트 루프는 HTTP, HTTP2, DNS, Redis, GRPC header를 기본 경로로 server에 보낸다. PostgreSQL/MySQL은 `--enable-sql-semantic`, Kafka는 `--enable-kafka-semantic`, AMQP는 `--enable-amqp-semantic`, NATS는 `--enable-nats-semantic`, MongoDB는 `--enable-mongo-semantic`, Cassandra는 `--enable-cassandra-semantic`을 켠 경우에만 BPF/user-space filter에 포함한다. main tracepoint BPF에는 같은 설정을 `protocol_enable_mask`로 주입해 opt-in protocol이 꺼진 경우 해당 protocol parser와 ringbuf submit을 건너뛴다. TLS는 main syscall protocol mask의 기본 대상이 아니며, OpenSSL/GoTLS uprobe를 명시적으로 켠 canary 경로에서만 별도 overhead 검증 대상으로 본다. OpenSSL은 `SSL_set_fd`로 확인한 fd가 있는 HTTP/1.x 평문만 agent-side parser와 기존 endpoint resolver에 연결하고, 완성된 response metadata만 server로 보낸다. fd가 없거나 지원하지 않는 TLS 평문과 Go TLS 평문은 semantic 전송하지 않는다. opt-in protocol이 켜져 있어도 semantic metadata가 없는 control/state-only frame은 agent가 correlation state 갱신에만 사용하고 server/store/API/WebSocket으로 보내지 않는다. 이후 작업은 protocol별 demo, live smoke, overhead 승격 검증을 확장하는 단계다.
 
 ## 공통 기반 작업
 
@@ -215,9 +215,19 @@ TLS는 별도 protocol badge가 아니라 plaintext protocol parsing을 가능�
 - OpenSSL/GoTLS uprobe는 기본 off를 유지한다.
 - Pixie는 OpenSSL, Go TLS, BoringSSL 암호화 경로 지원을 문서화하지만, nefi의 parity 목표는 우선 plaintext protocol parser와 metadata redaction 안정화다.
 - plaintext HTTP/gRPC 외 protocol parser가 안정화되기 전에는 TLS 위 DB/queue parsing을 켜지 않는다.
-- TLS uprobe enable은 workload allowlist와 canary node 제한을 필수로 둔다.
+- TLS uprobe enable은 `nefi.io/tls-uprobe=enabled` annotation/label 또는 `--tls-uprobe-targets=namespace/workload` allowlist와 canary node 제한을 필수로 둔다. target이 비어 있고 metadata opt-in도 없으면 scanner와 TLS 전용 BPF PID map이 모두 fail-closed다.
 - TLS 경로에서도 raw plaintext payload forwarding은 금지한다.
 - TLS overhead 검증은 protocol별 plaintext 검증과 별도 측정으로 분리한다.
+
+현재 1차 canary 구현은 OpenSSL HTTP/1.x에만 한정한다.
+
+- `SSL_set_fd(SSL*, fd)` 성공을 BPF map에 기록하고 `SSL_free(SSL*)`에서 제거한다. `SSL_write`/`SSL_read` 이벤트는 이 map에서 복원한 fd를 싣고, agent의 기존 `/proc/<pid>/fd` remote endpoint 해석을 재사용한다.
+- TLS scanner target filter와 TLS BPF object의 독립 `allowed_pids` map을 같은 workload opt-in 기준으로 동기화한다. 공유 `libssl` inode에 uprobe가 붙어도 opt-in하지 않은 application process 이벤트는 BPF ringbuf 생성 전에 차단한다.
+- fd가 0인 이벤트는 connection-safe correlation과 endpoint 해석을 보장할 수 없으므로 semantic으로 승격하지 않는다. 따라서 현재 Go TLS uprobe 평문은 server/store/API/WebSocket으로 보내지 않는다.
+- HTTP request는 agent correlation cache에만 남기고, method/path/status/latency가 완성된 response만 payload-free 구조화 metadata로 전송한다.
+- `--send-payload=true` unsafe compatibility 모드가 켜져 있어도 `ProtoTLS` payload는 sender에서 무조건 제거한다.
+- 이 단계는 코드와 Linux package test 기준의 1차 구현이다. 기본 활성화 후보가 되려면 OpenSSL demo workload에서 endpoint 방향, 중복 이벤트, attach 수, CPU/memory, `bpf_ssl_ringbuf_reserve_failed`, sender/store/hub drop을 별도 gated canary로 검증해야 한다.
+- 후속 순서는 OpenSSL HTTP/1 live canary -> HTTP/2/gRPC connection-safe correlation -> protocol별 DB/queue TLS canary -> Go TLS/BoringSSL fd 연결 설계 순으로 둔다.
 
 ## UI 시각화 계획
 

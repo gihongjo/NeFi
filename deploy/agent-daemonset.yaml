@@ -92,6 +92,7 @@ spec:
             - --enable-mongo-semantic=$(NEFI_ENABLE_MONGO_SEMANTIC)
             - --enable-cassandra-semantic=$(NEFI_ENABLE_CASSANDRA_SEMANTIC)
             - --enable-openssl-uprobe=false
+            - --tls-uprobe-targets=
             - --dangerously-enable-gotls-uprobe=false
             - --enable-socket-seed=true
             - --log-events=false
