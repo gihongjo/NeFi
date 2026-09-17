@@ -83,7 +83,9 @@ const (
 	defaultGRPCUprobeScanInterval    = 5 * time.Second
 	defaultConnScanInterval          = 30 * time.Second
 	defaultSenderQueueSize           = 512
+	defaultGoMemoryLimitPercent      = 70
 	unsafeLogPayloadEnv              = "NEFI_UNSAFE_ALLOW_LOG_PAYLOAD"
+	containerMemoryLimitEnv          = "NEFI_CONTAINER_MEMORY_LIMIT_BYTES"
 )
 
 var (
@@ -116,6 +118,7 @@ type agentConfig struct {
 	grpcUprobeScanInterval       time.Duration
 	connScanInterval             time.Duration
 	senderQueueSize              int
+	goMemoryLimitPercent         int
 	allowUnresolvedProcesses     bool
 }
 
@@ -150,6 +153,7 @@ func parseConfig() agentConfig {
 	flag.DurationVar(&cfg.grpcUprobeScanInterval, "grpc-uprobe-scan-interval", defaultGRPCUprobeScanInterval, "interval for scanning opt-in processes for Go gRPC uprobes")
 	flag.DurationVar(&cfg.connScanInterval, "conn-scan-interval", defaultConnScanInterval, "interval for scanning established TCP connections and sending topology hints")
 	flag.IntVar(&cfg.senderQueueSize, "sender-queue-size", defaultSenderQueueSize, "bounded gRPC sender queue size; full queue drops events instead of blocking capture")
+	flag.IntVar(&cfg.goMemoryLimitPercent, "go-memory-limit-percent", defaultGoMemoryLimitPercent, "Go runtime soft memory limit as a percentage of NEFI_CONTAINER_MEMORY_LIMIT_BYTES; 0 disables")
 	flag.BoolVar(&cfg.allowUnresolvedProcesses, "allow-unresolved-processes", false, "allow tracing processes that cannot be resolved to a Kubernetes pod")
 	flag.Parse()
 
@@ -176,6 +180,9 @@ func validateAgentConfig(cfg agentConfig) error {
 	}
 	if cfg.senderQueueSize <= 0 {
 		return fmt.Errorf("--sender-queue-size must be > 0")
+	}
+	if cfg.goMemoryLimitPercent < 0 || cfg.goMemoryLimitPercent > 90 {
+		return fmt.Errorf("--go-memory-limit-percent must be between 0 and 90")
 	}
 	if cfg.logPayload && !unsafeBoolEnv(unsafeLogPayloadEnv) {
 		return fmt.Errorf("--log-payload requires %s=1", unsafeLogPayloadEnv)
@@ -342,6 +349,11 @@ func pruneGRPCCaches(now time.Time) {
 
 func main() {
 	cfg := parseConfig()
+	goMemoryLimit, err := configureGoMemoryLimit(os.Getenv(containerMemoryLimitEnv), cfg.goMemoryLimitPercent)
+	if err != nil {
+		log.Fatalf("Invalid Go memory limit configuration: %v", err)
+	}
+	go runRuntimeMemoryLog(goMemoryLimit, runtimeMemoryLogInterval)
 	metrics := &agentmetrics.Counters{}
 
 	fmt.Println("============================================================")

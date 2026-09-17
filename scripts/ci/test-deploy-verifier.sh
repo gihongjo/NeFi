@@ -56,6 +56,9 @@ mutate_render() {
     invalid-sender-queue-size)
       sed 's/sender_queue_size: "512"/sender_queue_size: "0"/g'
       ;;
+    invalid-go-memory-limit-percent)
+      sed 's/go_memory_limit_percent: "70"/go_memory_limit_percent: "91"/g'
+      ;;
     openssl-enabled)
       sed 's/--enable-openssl-uprobe=false/--enable-openssl-uprobe=true/g'
       ;;
@@ -310,6 +313,9 @@ done
 
 echo "[ci] deploy verifier rejects invalid sender queue size"
 expect_failure "invalid-sender-queue-size" "sender_queue_size must be a positive integer"
+
+echo "[ci] deploy verifier rejects invalid Go memory limit percent"
+expect_failure "invalid-go-memory-limit-percent" "go_memory_limit_percent must be an integer between 0 and 90"
 
 echo "[ci] deploy verifier rejects enabled OpenSSL uprobe"
 expect_failure "openssl-enabled" "missing agent OpenSSL uprobe disabled arg"

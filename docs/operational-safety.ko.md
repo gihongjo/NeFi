@@ -80,6 +80,7 @@ reason 해석:
 - edge latency detail sample cap: 최근 1000개
 - edge latency detail method summary cap: 8개
 - agent sender queue: 기본 512개 이벤트, `sender_queue_size` / `--sender-queue-size`로 조정
+- agent Go runtime memory: container memory limit의 기본 70%, `go_memory_limit_percent` / `--go-memory-limit-percent`로 조정. `0`은 비활성화, 최댓값은 90
 - server in-memory event store 기본 capacity: 10000개, `store_capacity` / `--capacity`로 조정
 
 운영 기준:

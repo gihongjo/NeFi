@@ -12,6 +12,7 @@ data:
   grpc_uprobe_scan_interval: 5s
   conn_scan_interval: 30s
   sender_queue_size: "512"
+  go_memory_limit_percent: "70"
   enable_grpc_uprobe: "true"
   grpc_uprobe_targets: ""
   enable_sql_semantic: "false"
@@ -83,6 +84,7 @@ spec:
             - --grpc-uprobe-scan-interval=$(NEFI_GRPC_UPROBE_SCAN_INTERVAL)
             - --conn-scan-interval=$(NEFI_CONN_SCAN_INTERVAL)
             - --sender-queue-size=$(NEFI_SENDER_QUEUE_SIZE)
+            - --go-memory-limit-percent=$(NEFI_GO_MEMORY_LIMIT_PERCENT)
             - --enable-grpc-uprobe=$(NEFI_ENABLE_GRPC_UPROBE)
             - --grpc-uprobe-targets=$(NEFI_GRPC_UPROBE_TARGETS)
             - --enable-sql-semantic=$(NEFI_ENABLE_SQL_SEMANTIC)
@@ -144,6 +146,17 @@ spec:
                 configMapKeyRef:
                   name: nefi-agent-config
                   key: sender_queue_size
+            - name: NEFI_GO_MEMORY_LIMIT_PERCENT
+              valueFrom:
+                configMapKeyRef:
+                  name: nefi-agent-config
+                  key: go_memory_limit_percent
+            - name: NEFI_CONTAINER_MEMORY_LIMIT_BYTES
+              valueFrom:
+                resourceFieldRef:
+                  containerName: nefi-agent
+                  resource: limits.memory
+                  divisor: "1"
             - name: NEFI_ENABLE_GRPC_UPROBE
               valueFrom:
                 configMapKeyRef:

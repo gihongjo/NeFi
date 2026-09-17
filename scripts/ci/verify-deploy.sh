@@ -110,6 +110,16 @@ require_nonnegative_int() {
   fi
 }
 
+require_percent_up_to_90() {
+  local value="$1"
+  local reason="$2"
+
+  if [[ ! "$value" =~ ^[0-9]+$ ]] || (( value > 90 )); then
+    echo "[ci] ${reason} must be an integer between 0 and 90, got: ${value:-<empty>}" >&2
+    return 1
+  fi
+}
+
 require_duration() {
   local value="$1"
   local reason="$2"
@@ -246,6 +256,7 @@ require_agent_settings() {
   local grpc_uprobe_scan_interval
   local conn_scan_interval
   local sender_queue_size
+  local go_memory_limit_percent
 
   require_text "$file" "name: nefi-agent-config" "agent settings ConfigMap"
   require_text "$file" "trace_scope:" "agent trace scope setting"
@@ -255,6 +266,7 @@ require_agent_settings() {
   require_text "$file" "grpc_uprobe_scan_interval:" "agent gRPC uprobe scan interval setting"
   require_text "$file" "conn_scan_interval:" "agent connection scan interval setting"
   require_text "$file" "sender_queue_size:" "agent sender queue size setting"
+  require_text "$file" "go_memory_limit_percent:" "agent Go memory limit percent setting"
   require_text "$file" "enable_grpc_uprobe:" "agent gRPC uprobe enable setting"
   require_text "$file" "grpc_uprobe_targets:" "agent gRPC uprobe target setting"
   require_text "$file" "enable_sql_semantic:" "agent SQL semantic enable setting"
@@ -270,6 +282,9 @@ require_agent_settings() {
   require_text "$file" '--grpc-uprobe-scan-interval=$(NEFI_GRPC_UPROBE_SCAN_INTERVAL)' "agent gRPC uprobe scan interval arg"
   require_text "$file" '--conn-scan-interval=$(NEFI_CONN_SCAN_INTERVAL)' "agent connection scan interval arg"
   require_text "$file" '--sender-queue-size=$(NEFI_SENDER_QUEUE_SIZE)' "agent sender queue size arg"
+  require_text "$file" '--go-memory-limit-percent=$(NEFI_GO_MEMORY_LIMIT_PERCENT)' "agent Go memory limit percent arg"
+  require_text "$file" 'name: NEFI_CONTAINER_MEMORY_LIMIT_BYTES' "agent container memory limit env"
+  require_text "$file" 'resource: limits.memory' "agent container memory limit resource reference"
   require_text "$file" '--enable-grpc-uprobe=$(NEFI_ENABLE_GRPC_UPROBE)' "agent gRPC uprobe enable arg"
   require_text "$file" '--grpc-uprobe-targets=$(NEFI_GRPC_UPROBE_TARGETS)' "agent gRPC uprobe target arg"
   require_text "$file" '--enable-sql-semantic=$(NEFI_ENABLE_SQL_SEMANTIC)' "agent SQL semantic enable arg"
@@ -301,6 +316,7 @@ require_agent_settings() {
   grpc_uprobe_scan_interval="$(extract_config_value "$file" grpc_uprobe_scan_interval)"
   conn_scan_interval="$(extract_config_value "$file" conn_scan_interval)"
   sender_queue_size="$(extract_config_value "$file" sender_queue_size)"
+  go_memory_limit_percent="$(extract_config_value "$file" go_memory_limit_percent)"
 
   if [[ "$trace_scope" != "all-app-namespaces" ]]; then
     echo "[ci] trace_scope must remain all-app-namespaces for MVP topology coverage, got: ${trace_scope}" >&2
@@ -317,6 +333,7 @@ require_agent_settings() {
   require_duration "$grpc_uprobe_scan_interval" "grpc_uprobe_scan_interval"
   require_duration "$conn_scan_interval" "conn_scan_interval"
   require_positive_int "$sender_queue_size" "sender_queue_size"
+  require_percent_up_to_90 "$go_memory_limit_percent" "go_memory_limit_percent"
   require_bool "$enable_grpc_uprobe" "enable_grpc_uprobe"
   require_bool "$enable_sql_semantic" "enable_sql_semantic"
   require_bool "$enable_kafka_semantic" "enable_kafka_semantic"

@@ -111,6 +111,7 @@ allowed_pid_refresh_interval: 10s
 grpc_uprobe_scan_interval: 5s
 conn_scan_interval: 30s
 sender_queue_size: "512"
+go_memory_limit_percent: "70"
 enable_grpc_uprobe: "true"
 grpc_uprobe_targets: ""
 ```
@@ -275,7 +276,7 @@ agent는 `proto/nefi/v1/collector.proto`의 `NefiCollector.SendEvents` client-st
 - connection hint: `is_conn_hint`, `conn_direction`
 - telemetry: `agent_telemetry`
 
-agent sender는 기본 내부 queue 512개를 사용한다. `sender_queue_size` / `--sender-queue-size`로 조정할 수 있다. queue가 가득 차면 capture loop를 막지 않고 이벤트를 drop한다. server 연결이 끊기면 최대 30초 exponential backoff로 재연결한다.
+agent sender는 기본 내부 queue 512개를 사용한다. `sender_queue_size` / `--sender-queue-size`로 조정할 수 있다. queue가 가득 차면 capture loop를 막지 않고 이벤트를 drop한다. server 연결이 끊기면 최대 30초 exponential backoff로 재연결한다. Go runtime soft memory limit은 container memory limit의 기본 70%로 설정해 BPF/native memory 여유를 남기며, 5분 주기의 `[memory]` 로그로 heap과 GC 추세를 확인한다.
 
 ## server 처리 흐름
 
@@ -449,6 +450,7 @@ nefi는 다음 방식으로 Kubernetes 클러스터 오버헤드를 줄인다.
 - gRPC uprobe는 opt-in workload에만 attach한다.
 - OpenSSL/Go TLS uprobe는 기본 배포에서 꺼져 있다.
 - agent sender queue가 가득 차면 capture loop를 막지 않고 drop한다.
+- Go runtime은 Downward API로 받은 container memory limit의 기본 70%를 soft limit으로 사용한다. 나머지 30%는 BPF map, native allocation, executable/file mapping과 순간 peak를 위한 headroom이다.
 - store/hub subscriber도 non-blocking 전송을 사용한다.
 - aggregator는 트래픽 원본 수가 아니라 1초 bucket과 endpoint/edge cardinality에 비례해 메모리를 사용한다.
 - TCP hint scanner는 기본 30초 주기로 동작하고 기본 TTL 90초로 edge를 정리한다. 두 값은 운영 ConfigMap에서 canary 기준으로 조정한다.

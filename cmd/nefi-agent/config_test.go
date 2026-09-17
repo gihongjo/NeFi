@@ -34,6 +34,7 @@ func TestParseConfigOperationalTuningFlags(t *testing.T) {
 		"--grpc-uprobe-scan-interval=7s",
 		"--conn-scan-interval=45s",
 		"--sender-queue-size=1024",
+		"--go-memory-limit-percent=65",
 	)
 	if cfg.allowedPIDRefreshInterval != 12*time.Second {
 		t.Fatalf("allowedPIDRefreshInterval = %v, want 12s", cfg.allowedPIDRefreshInterval)
@@ -46,6 +47,9 @@ func TestParseConfigOperationalTuningFlags(t *testing.T) {
 	}
 	if cfg.senderQueueSize != 1024 {
 		t.Fatalf("senderQueueSize = %d, want 1024", cfg.senderQueueSize)
+	}
+	if cfg.goMemoryLimitPercent != 65 {
+		t.Fatalf("goMemoryLimitPercent = %d, want 65", cfg.goMemoryLimitPercent)
 	}
 }
 
@@ -92,6 +96,7 @@ func validAgentConfigForTest() agentConfig {
 		grpcUprobeScanInterval:    defaultGRPCUprobeScanInterval,
 		connScanInterval:          defaultConnScanInterval,
 		senderQueueSize:           defaultSenderQueueSize,
+		goMemoryLimitPercent:      defaultGoMemoryLimitPercent,
 	}
 }
 
@@ -124,6 +129,18 @@ func TestValidateAgentConfigRejectsInvalidOperationalTuning(t *testing.T) {
 			name: "sender queue size",
 			mutate: func(cfg *agentConfig) {
 				cfg.senderQueueSize = 0
+			},
+		},
+		{
+			name: "Go memory limit percent negative",
+			mutate: func(cfg *agentConfig) {
+				cfg.goMemoryLimitPercent = -1
+			},
+		},
+		{
+			name: "Go memory limit percent too high",
+			mutate: func(cfg *agentConfig) {
+				cfg.goMemoryLimitPercent = 91
 			},
 		},
 	}

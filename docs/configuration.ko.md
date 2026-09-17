@@ -204,6 +204,7 @@ agent ConfigMap:
 | `grpc_uprobe_scan_interval` | `--grpc-uprobe-scan-interval` | `5s` | opt-in gRPC workload가 많아 scanner CPU가 보이면 늘린다. 늘리면 attach 반영이 늦어진다. |
 | `conn_scan_interval` | `--conn-scan-interval` | `30s` | TCP-only edge freshness와 scan 부담의 균형값이다. 늘리면 TCP hint edge 갱신이 늦어진다. |
 | `sender_queue_size` | `--sender-queue-size` | `512` | server 연결 지연이나 순간 burst에서 drop을 줄이고 싶으면 늘린다. 늘리면 agent memory 사용량이 증가한다. |
+| `go_memory_limit_percent` | `--go-memory-limit-percent` | `70` | Downward API로 전달된 container memory limit 중 Go runtime이 사용할 soft limit 비율이다. 나머지는 BPF/native memory와 순간 allocation 여유로 남긴다. `0`은 비활성화하며 `90`을 초과할 수 없다. |
 
 server ConfigMap:
 
@@ -219,6 +220,8 @@ server ConfigMap:
 - server HTTP/gRPC correlation cache TTL: 30초
 - SSL/TLS uprobe scanner interval: 5초, 기능이 켜진 경우에만 동작
 - BPF map size와 내부 parser cap: 별도 설계 없이 운영 ConfigMap으로 노출하지 않는다.
+
+agent는 `NEFI_CONTAINER_MEMORY_LIMIT_BYTES`를 Kubernetes `resourceFieldRef: limits.memory`에서 받는다. 기본 `256Mi` limit과 `70%` 설정에서는 Go runtime soft limit이 약 `179MiB`다. agent 로그의 `[memory]` 항목은 5분마다 `heap_alloc_bytes`, `heap_inuse_bytes`, `heap_released_bytes`, `sys_bytes`, `num_gc`, `goroutines`, `go_limit_bytes`를 기록한다. limit에 근접한 상태에서 `heap_alloc_bytes`가 계속 증가하면 실제 live object 보존을, `heap_alloc_bytes`는 낮지만 RSS만 높으면 native/BPF/file mapping 메모리를 우선 조사한다.
 
 설정 변경 원칙:
 
