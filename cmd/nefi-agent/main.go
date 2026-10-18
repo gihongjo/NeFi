@@ -732,6 +732,28 @@ func recordFilteredSemanticCandidate(counts map[model.Protocol]uint64, event *mo
 		)
 		return
 	}
+	if event.Protocol == model.ProtoTLS {
+		payload := event.Payload()
+		var prefix [6]byte
+		copy(prefix[:], payload)
+		log.Printf("[DEBUG] filtered semantic candidate: protocol=%s count=%d pid=%d fd=%d size=%d captured=%d direction=%d remote_port=%d tls_b0=%d tls_b1=%d tls_b2=%d tls_b3=%d tls_b4=%d tls_b5=%d",
+			event.Protocol.String(),
+			count,
+			event.PID,
+			event.FD,
+			event.MsgSize,
+			len(payload),
+			event.Direction,
+			event.RemotePort,
+			prefix[0],
+			prefix[1],
+			prefix[2],
+			prefix[3],
+			prefix[4],
+			prefix[5],
+		)
+		return
+	}
 	log.Printf("[DEBUG] filtered semantic candidate: protocol=%s count=%d pid=%d fd=%d size=%d direction=%d remote_port=%d",
 		event.Protocol.String(), count, event.PID, event.FD, event.MsgSize, event.Direction, event.RemotePort)
 }
