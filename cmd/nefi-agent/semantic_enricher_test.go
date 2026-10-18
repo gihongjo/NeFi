@@ -1158,6 +1158,167 @@ func TestSemanticEnricherTLSPostgreSQLResponseRequiresOppositeDirection(t *testi
 	}
 }
 
+func TestSemanticEnricherTLSMySQLResponseLatency(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "mysql-tls-abc12-def34"
+
+	// A post-TLS auth response is not a semantic query and must not classify
+	// the connection as HTTP/2 before the first COM_QUERY packet arrives.
+	auth := dataEventWithPayload(
+		model.ProtoTLS,
+		108,
+		14,
+		500,
+		mysqlSemanticPacketWithSeq(2, []byte{0x00, 0x00, 0x00}),
+	)
+	if md := enricher.enrich(auth, podName); !reflect.DeepEqual(md, agentgrpc.EventMetadata{}) {
+		t.Fatalf("TLS MySQL auth metadata = %+v, want empty", md)
+	}
+	if len(enricher.hpackDecoders) != 0 {
+		t.Fatalf("TLS MySQL auth created HTTP/2 parser state: %+v", enricher.hpackDecoders)
+	}
+
+	req := dataEventWithPayload(
+		model.ProtoTLS,
+		108,
+		14,
+		3_000,
+		mysqlSemanticPacket(append([]byte{0x03}, []byte("SELECT * FROM accounts WHERE token = 'secret' AND id = 123")...)),
+	)
+	req.Direction = 1
+	req.MsgType = model.MsgResponse
+	reqMD := enricher.enrich(req, podName)
+	if reqMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		reqMD.SemanticOperation != "SELECT" ||
+		!strings.HasPrefix(reqMD.SemanticResource, "query:") ||
+		reqMD.SemanticResult != model.SemanticResultUnknown {
+		t.Fatalf("TLS MySQL request metadata = %+v", reqMD)
+	}
+	if shouldSendTraceEvent(model.ProtoTLS, reqMD) {
+		t.Fatal("incomplete TLS MySQL request should stay agent-side for correlation")
+	}
+
+	resp := dataEventWithPayload(
+		model.ProtoTLS,
+		108,
+		14,
+		12_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
+	)
+	resp.Direction = 0
+	resp.MsgType = model.MsgRequest
+	respMD := enricher.enrich(resp, podName)
+	if respMD.SemanticProtocol != model.SemanticProtocolMySQL ||
+		respMD.SemanticOperation != "SELECT" ||
+		respMD.SemanticStatus != "OK" ||
+		respMD.SemanticResult != model.SemanticResultSuccess {
+		t.Fatalf("TLS MySQL response metadata = %+v", respMD)
+	}
+	if respMD.LatencyNs != 9_000 {
+		t.Fatalf("TLS MySQL response LatencyNs = %d, want 9000", respMD.LatencyNs)
+	}
+	if !shouldSendTraceEvent(model.ProtoTLS, respMD) {
+		t.Fatal("completed TLS MySQL response should be sent as metadata")
+	}
+	serialized := fmt.Sprintf("%+v", respMD)
+	for _, forbidden := range []string{"token", "secret", "123"} {
+		if strings.Contains(serialized, forbidden) {
+			t.Fatalf("TLS MySQL metadata leaked %q: %s", forbidden, serialized)
+		}
+	}
+}
+
+func TestSemanticEnricherTLSMySQLResponseRequiresOppositeDirection(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "mysql-tls-abc12-def34"
+
+	req := dataEventWithPayload(
+		model.ProtoTLS,
+		109,
+		15,
+		1_000,
+		mysqlSemanticPacket(append([]byte{0x03}, []byte("SELECT * FROM accounts")...)),
+	)
+	req.Direction = 1
+	_ = enricher.enrich(req, podName)
+
+	sameDirectionResp := dataEventWithPayload(
+		model.ProtoTLS,
+		109,
+		15,
+		2_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
+	)
+	sameDirectionResp.Direction = 1
+	md := enricher.enrich(sameDirectionResp, podName)
+	if !reflect.DeepEqual(md, agentgrpc.EventMetadata{}) {
+		t.Fatalf("same-direction TLS MySQL response metadata = %+v, want empty", md)
+	}
+	key := semanticSQLKeyForEvent(req, podName, model.SemanticProtocolMySQL)
+	if got := len(enricher.sqlCache[key]); got != 1 {
+		t.Fatalf("TLS MySQL pending len = %d, want 1", got)
+	}
+}
+
+func TestSemanticEnricherTLSSQLPendingStateIsProtocolScoped(t *testing.T) {
+	enricher := newSemanticEnricher()
+	podName := "sql-tls-abc12-def34"
+
+	postgresReq := dataEventWithPayload(
+		model.ProtoTLS,
+		110,
+		16,
+		1_000,
+		pgSemanticMessage('Q', []byte("SELECT id FROM postgres_items\x00")),
+	)
+	postgresReq.Direction = 1
+	if md := enricher.enrich(postgresReq, podName); md.SemanticProtocol != model.SemanticProtocolPostgreSQL {
+		t.Fatalf("TLS PostgreSQL request metadata = %+v", md)
+	}
+
+	mysqlReq := dataEventWithPayload(
+		model.ProtoTLS,
+		110,
+		16,
+		2_000,
+		mysqlSemanticPacket(append([]byte{0x03}, []byte("SELECT id FROM mysql_items")...)),
+	)
+	mysqlReq.Direction = 1
+	if md := enricher.enrich(mysqlReq, podName); md.SemanticProtocol != model.SemanticProtocolMySQL {
+		t.Fatalf("TLS MySQL request metadata = %+v", md)
+	}
+
+	mysqlResp := dataEventWithPayload(
+		model.ProtoTLS,
+		110,
+		16,
+		5_000,
+		mysqlSemanticPacketWithSeq(1, []byte{0x00, 0x00, 0x00}),
+	)
+	mysqlResp.Direction = 0
+	mysqlMD := enricher.enrich(mysqlResp, podName)
+	if mysqlMD.SemanticProtocol != model.SemanticProtocolMySQL || mysqlMD.LatencyNs != 3_000 {
+		t.Fatalf("TLS MySQL response metadata = %+v, want isolated 3000ns latency", mysqlMD)
+	}
+
+	postgresResp := dataEventWithPayload(
+		model.ProtoTLS,
+		110,
+		16,
+		7_000,
+		pgSemanticMessage('C', []byte("SELECT 1\x00")),
+	)
+	postgresResp.Direction = 0
+	postgresMD := enricher.enrich(postgresResp, podName)
+	if postgresMD.SemanticProtocol != model.SemanticProtocolPostgreSQL || postgresMD.LatencyNs != 6_000 {
+		t.Fatalf("TLS PostgreSQL response metadata = %+v, want isolated 6000ns latency", postgresMD)
+	}
+
+	if len(enricher.sqlCache) != 0 {
+		t.Fatalf("TLS SQL pending state was not drained: %+v", enricher.sqlCache)
+	}
+}
+
 func TestSemanticEnricherDNSResponseLatency(t *testing.T) {
 	enricher := newSemanticEnricher()
 

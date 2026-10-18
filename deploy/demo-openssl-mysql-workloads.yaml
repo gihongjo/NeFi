@@ -1,0 +1,293 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nefi-demo
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openssl-mysql-init
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+data:
+  01-native-auth.sql: |
+    ALTER USER 'nefi'@'%' IDENTIFIED WITH mysql_native_password BY 'nefi-demo';
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openssl-mysql-target
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  selector:
+    app: openssl-mysql-target
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: mysql
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openssl-mysql-control
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  selector:
+    app: openssl-mysql-control
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: mysql
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openssl-mysql-target
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openssl-mysql-target
+  template:
+    metadata:
+      labels:
+        app: openssl-mysql-target
+    spec:
+      nodeSelector:
+        nefi-agent: enabled
+      containers:
+        - name: mysql
+          image: docker.io/library/mysql@sha256:563602a18ffd5be220968e8508d84c9dcd80fbffe69e28af51572db29e3285b2
+          imagePullPolicy: IfNotPresent
+          args:
+            - --mysql-native-password=ON
+            - --require-secure-transport=ON
+          env:
+            - name: MYSQL_DATABASE
+              value: nefi
+            - name: MYSQL_USER
+              value: nefi
+            - name: MYSQL_PASSWORD
+              value: nefi-demo
+            - name: MYSQL_ROOT_PASSWORD
+              value: nefi-root-demo
+          ports:
+            - name: mysql
+              containerPort: 3306
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - MYSQL_PWD=nefi-root-demo mysqladmin ping --protocol=TCP -h 127.0.0.1 -P 3306 -uroot --ssl-mode=REQUIRED --silent
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              cpu: 700m
+              memory: 768Mi
+          volumeMounts:
+            - name: init-sql
+              mountPath: /docker-entrypoint-initdb.d/01-native-auth.sql
+              subPath: 01-native-auth.sql
+              readOnly: true
+      volumes:
+        - name: init-sql
+          configMap:
+            name: openssl-mysql-init
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openssl-mysql-control
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openssl-mysql-control
+  template:
+    metadata:
+      labels:
+        app: openssl-mysql-control
+    spec:
+      nodeSelector:
+        nefi-agent: enabled
+      containers:
+        - name: mysql
+          image: docker.io/library/mysql@sha256:563602a18ffd5be220968e8508d84c9dcd80fbffe69e28af51572db29e3285b2
+          imagePullPolicy: IfNotPresent
+          args:
+            - --mysql-native-password=ON
+            - --require-secure-transport=ON
+          env:
+            - name: MYSQL_DATABASE
+              value: nefi
+            - name: MYSQL_USER
+              value: nefi
+            - name: MYSQL_PASSWORD
+              value: nefi-demo
+            - name: MYSQL_ROOT_PASSWORD
+              value: nefi-root-demo
+          ports:
+            - name: mysql
+              containerPort: 3306
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - MYSQL_PWD=nefi-root-demo mysqladmin ping --protocol=TCP -h 127.0.0.1 -P 3306 -uroot --ssl-mode=REQUIRED --silent
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              cpu: 700m
+              memory: 768Mi
+          volumeMounts:
+            - name: init-sql
+              mountPath: /docker-entrypoint-initdb.d/01-native-auth.sql
+              subPath: 01-native-auth.sql
+              readOnly: true
+      volumes:
+        - name: init-sql
+          configMap:
+            name: openssl-mysql-init
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openssl-mysql-client
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openssl-mysql-client
+  template:
+    metadata:
+      labels:
+        app: openssl-mysql-client
+    spec:
+      nodeSelector:
+        nefi-agent: enabled
+      containers:
+        - name: trafficgen
+          image: docker.io/library/mysql@sha256:563602a18ffd5be220968e8508d84c9dcd80fbffe69e28af51572db29e3285b2
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: MYSQL_PWD
+              value: nefi-demo
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              host="openssl-mysql-target"
+              until mysqladmin ping --protocol=TCP -h "${host}" -P 3306 -u nefi --ssl-mode=REQUIRED --connect-timeout=3 --silent >/dev/null 2>&1; do
+                sleep 1
+              done
+              while true; do
+                set +e
+                (
+                  count=0
+                  while true; do
+                    printf '%s\n' "CREATE TABLE IF NOT EXISTS tls_demo_items (id integer primary key, note varchar(64));"
+                    printf '%s\n' "INSERT INTO tls_demo_items (id, note) VALUES (1, 'secret-token-value') ON DUPLICATE KEY UPDATE note = VALUES(note);"
+                    printf '%s\n' "SELECT id FROM tls_demo_items WHERE id = 1 AND 'tenant-12345' = 'tenant-12345';"
+                    count=$((count + 1))
+                    echo "openssl mysql target traffic count=${count}" >&2
+                    sleep 1
+                  done
+                ) | mysql --protocol=TCP -h "${host}" -P 3306 -u nefi --ssl-mode=REQUIRED --connect-timeout=5 --database=nefi --batch --skip-column-names --unbuffered >/dev/null
+                rc=$?
+                set -e
+                echo "openssl mysql target client restarted status=${rc}"
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openssl-mysql-control-client
+  namespace: nefi-demo
+  labels:
+    app.kubernetes.io/part-of: nefi-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openssl-mysql-control-client
+  template:
+    metadata:
+      labels:
+        app: openssl-mysql-control-client
+    spec:
+      nodeSelector:
+        nefi-agent: enabled
+      containers:
+        - name: trafficgen
+          image: docker.io/library/mysql@sha256:563602a18ffd5be220968e8508d84c9dcd80fbffe69e28af51572db29e3285b2
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: MYSQL_PWD
+              value: nefi-demo
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              host="openssl-mysql-control"
+              until mysqladmin ping --protocol=TCP -h "${host}" -P 3306 -u nefi --ssl-mode=REQUIRED --connect-timeout=3 --silent >/dev/null 2>&1; do
+                sleep 1
+              done
+              while true; do
+                set +e
+                (
+                  count=0
+                  while true; do
+                    printf '%s\n' "CREATE TABLE IF NOT EXISTS tls_control_items (id integer primary key, note varchar(64));"
+                    printf '%s\n' "INSERT INTO tls_control_items (id, note) VALUES (1, 'control-secret-value') ON DUPLICATE KEY UPDATE note = VALUES(note);"
+                    printf '%s\n' "SELECT id FROM tls_control_items WHERE id = 1;"
+                    count=$((count + 1))
+                    echo "openssl mysql control traffic count=${count}" >&2
+                    sleep 1
+                  done
+                ) | mysql --protocol=TCP -h "${host}" -P 3306 -u nefi --ssl-mode=REQUIRED --connect-timeout=5 --database=nefi --batch --skip-column-names --unbuffered >/dev/null
+                rc=$?
+                set -e
+                echo "openssl mysql control client restarted status=${rc}"
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi

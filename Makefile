@@ -18,7 +18,7 @@
         demo-mongo-up demo-mongo-test demo-mongo-overhead demo-mongo-soak demo-mongo-down \
         demo-cassandra-up demo-cassandra-test demo-cassandra-overhead demo-cassandra-soak demo-cassandra-down \
         demo-cassandra-live-up demo-cassandra-live-test demo-cassandra-live-overhead demo-cassandra-live-soak demo-cassandra-live-down \
-        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate demo-openssl-h2-grpc-test demo-openssl-h2-grpc-validate demo-openssl-h2-grpc-custom-bio-test demo-openssl-h2-grpc-custom-bio-validate demo-openssl-custom-bio-test demo-openssl-custom-bio-validate demo-openssl-redis-up demo-openssl-redis-test demo-openssl-redis-overhead demo-openssl-redis-soak demo-openssl-redis-down demo-openssl-redis-validate demo-openssl-postgres-up demo-openssl-postgres-test demo-openssl-postgres-overhead demo-openssl-postgres-soak demo-openssl-postgres-down demo-openssl-postgres-validate \
+        demo-openssl-http-up demo-openssl-http-test demo-openssl-http-overhead demo-openssl-http-soak demo-openssl-http-down demo-openssl-http-validate demo-openssl-h2-grpc-test demo-openssl-h2-grpc-validate demo-openssl-h2-grpc-custom-bio-test demo-openssl-h2-grpc-custom-bio-validate demo-openssl-custom-bio-test demo-openssl-custom-bio-validate demo-openssl-redis-up demo-openssl-redis-test demo-openssl-redis-overhead demo-openssl-redis-soak demo-openssl-redis-down demo-openssl-redis-validate demo-openssl-postgres-up demo-openssl-postgres-test demo-openssl-postgres-overhead demo-openssl-postgres-soak demo-openssl-postgres-down demo-openssl-postgres-validate demo-openssl-mysql-up demo-openssl-mysql-test demo-openssl-mysql-overhead demo-openssl-mysql-soak demo-openssl-mysql-down demo-openssl-mysql-validate \
         demo-owner-up demo-owner-test demo-owner-down \
         bcc-test bcc-test-deploy bcc-test-logs bcc-test-clean help
 
@@ -714,6 +714,34 @@ demo-openssl-postgres-down:
 demo-openssl-postgres-validate:
 	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_TARGET=$(DEMO_NAMESPACE)/openssl-postgres-target NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-postgres NEFI_OPENSSL_DEMO_UP_TARGET=demo-openssl-postgres-up NEFI_OPENSSL_DEMO_DOWN_TARGET=demo-openssl-postgres-down NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-postgres-smoke.sh scripts/k8s-demo-openssl-http-validate.sh
 
+demo-openssl-mysql-up:
+	$(KUBECTL) apply -f deploy/demo-openssl-mysql-workloads.yaml
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-mysql-target --timeout=420s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-mysql-control --timeout=420s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-mysql-client --timeout=240s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-mysql-control-client --timeout=240s
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-mysql-client LOG_PATTERN="openssl mysql target traffic count=" LABEL="OpenSSL MySQL target" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-mysql-control-client LOG_PATTERN="openssl mysql control traffic count=" LABEL="OpenSSL MySQL control" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+
+demo-openssl-mysql-test:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-openssl-mysql-smoke.sh
+
+demo-openssl-mysql-overhead:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=openssl-mysql NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS=1 scripts/k8s-overhead-check.sh
+
+demo-openssl-mysql-soak:
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) NEFI_OVERHEAD_PROTOCOL=openssl-mysql NEFI_OVERHEAD_EXPECT_CONNECTED_AGENTS=1 NEFI_OVERHEAD_DURATION_SECONDS=$${NEFI_OPENSSL_MYSQL_SOAK_DURATION_SECONDS:-60} scripts/k8s-overhead-check.sh
+	KUBECTL=$(KUBECTL) NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) scripts/k8s-openssl-mysql-smoke.sh
+
+demo-openssl-mysql-down:
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete deployment openssl-mysql-target openssl-mysql-control openssl-mysql-client openssl-mysql-control-client --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) wait --for=delete pod -l 'app in (openssl-mysql-target,openssl-mysql-control,openssl-mysql-client,openssl-mysql-control-client)' --timeout=180s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service openssl-mysql-target openssl-mysql-control --ignore-not-found
+	$(KUBECTL) -n $(DEMO_NAMESPACE) delete configmap openssl-mysql-init --ignore-not-found
+
+demo-openssl-mysql-validate:
+	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_TARGET=$(DEMO_NAMESPACE)/openssl-mysql-target NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-mysql NEFI_OPENSSL_DEMO_UP_TARGET=demo-openssl-mysql-up NEFI_OPENSSL_DEMO_DOWN_TARGET=demo-openssl-mysql-down NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-mysql-smoke.sh scripts/k8s-demo-openssl-http-validate.sh
+
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
 	$(KUBECTL) -n $(OWNER_DEMO_NAMESPACE) rollout status deployment/owner-target --timeout=180s
@@ -899,6 +927,10 @@ help:
 	@echo "  make demo-openssl-postgres-up    Apply target/control PostgreSQL TLS workloads to the labelled canary node"
 	@echo "  make demo-openssl-postgres-test  Verify PostgreSQL TLS metadata-only topology and target isolation"
 	@echo "  make demo-openssl-postgres-down  Delete only PostgreSQL TLS demo resources"
+	@echo "  make demo-openssl-mysql-validate AGENT_IMAGE=... SERVER_IMAGE=...  Run one-node MySQL-over-TLS metadata, isolation, overhead, soak, and rollback gate"
+	@echo "  make demo-openssl-mysql-up       Apply target/control MySQL TLS workloads to the labelled canary node"
+	@echo "  make demo-openssl-mysql-test     Verify MySQL TLS metadata-only topology and target isolation"
+	@echo "  make demo-openssl-mysql-down     Delete only MySQL TLS demo resources"
 	@echo "  make demo-owner-up               Apply ownerReference validation workloads"
 	@echo "  make demo-owner-test             Smoke-test ownerReference workload kind/name topology"
 	@echo "  make demo-owner-down             Delete ownerReference validation workloads"
