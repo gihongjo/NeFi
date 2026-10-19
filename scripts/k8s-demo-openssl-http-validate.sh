@@ -113,6 +113,8 @@ server_patch_file="$tmp_dir/deployment-patch.json"
 baseline_log="$tmp_dir/baseline.log"
 candidate_log="$tmp_dir/candidate.log"
 soak_log="$tmp_dir/soak.log"
+pods_before="$tmp_dir/pods-before.json"
+pods_after="$tmp_dir/pods-after.json"
 state_changed=0
 server_state_changed=0
 workloads_applied=0
@@ -122,6 +124,11 @@ canary_node=""
 run_make() {
   echo "[openssl-http] make $*"
   "$MAKE_BIN" "$@" KUBECTL="$KUBECTL" KUBE_NAMESPACE="$NEFI_NAMESPACE" DEMO_NAMESPACE="$DEMO_NAMESPACE"
+}
+
+capture_pod_snapshot() {
+  "$KUBECTL" get pods -A -o json | \
+    python3 scripts/soak-restart-check.py snapshot --namespaces ""
 }
 
 run_smoke() {
@@ -402,6 +409,9 @@ fi
 
 run_smoke
 
+echo "[openssl-http] capturing all-namespace Pod identities after controlled rollouts"
+capture_pod_snapshot >"$pods_before"
+
 echo "[openssl-http] capturing TLS-enabled candidate overhead"
 NEFI_OVERHEAD_PROTOCOL="$OVERHEAD_PROTOCOL" \
 NEFI_OVERHEAD_DURATION_SECONDS="$OVERHEAD_DURATION_SECONDS" \
@@ -439,5 +449,9 @@ if (( run_soak )); then
 else
   echo "[openssl-http] skipping short soak because RUN_SOAK=${RUN_SOAK}"
 fi
+
+echo "[openssl-http] verifying Pod identity and restart stability during candidate measurement"
+capture_pod_snapshot >"$pods_after"
+python3 scripts/soak-restart-check.py compare "$pods_before" "$pods_after"
 
 echo "[openssl-http] PASS agent_image=${AGENT_IMAGE} server_image=${SERVER_IMAGE} node=${canary_node} capture_side=${CAPTURE_SIDE} expect_grpc=${expect_grpc} overhead_protocol=${OVERHEAD_PROTOCOL} target=${TARGET_WORKLOAD}"

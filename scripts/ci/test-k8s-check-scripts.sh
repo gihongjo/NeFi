@@ -37,6 +37,7 @@ bash -n \
   scripts/k8s-soak-test.sh
 
 scripts/ci/test-protocol-gate-check.sh
+python3 -B scripts/ci/test-soak-restart-check.py
 
 echo "[ci] k8s scripts embedded Python compiles"
 python3 - <<'PY'
@@ -1335,6 +1336,15 @@ reconnect = runner.index('run_make "$RECONNECT_TARGET"')
 smoke = runner.index("\nrun_smoke\n", reconnect)
 if not attached < reconnect < smoke:
     raise SystemExit("controlled TLS reconnect must run after attach and before semantic smoke")
+pod_baseline = runner.index('capture_pod_snapshot >"$pods_before"')
+candidate = runner.index('echo "[openssl-http] capturing TLS-enabled candidate overhead"')
+pod_result = runner.index('capture_pod_snapshot >"$pods_after"')
+pod_check = runner.index('python3 scripts/soak-restart-check.py compare "$pods_before" "$pods_after"')
+passed = runner.index('echo "[openssl-http] PASS agent_image=')
+if not smoke < pod_baseline < candidate < pod_result < pod_check < passed:
+    raise SystemExit("TLS candidate evidence must check Pod identities after reconnect and before PASS")
+if 'snapshot --namespaces ""' not in runner:
+    raise SystemExit("TLS candidate Pod stability must include all namespaces")
 makefile = Path("Makefile").read_text()
 target = makefile.split("demo-openssl-mysql-reconnect:\n", 1)[1].split("\n\n", 1)[0]
 restart = next(line for line in target.splitlines() if "rollout restart" in line)
@@ -2897,7 +2907,6 @@ require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES="
 require_text scripts/k8s-soak-test.sh 'NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB="$MAX_SERVER_MEMORY_MIB"'
 require_text scripts/k8s-soak-test.sh '"resource_thresholds"'
 require_text scripts/k8s-soak-test.sh 'print_soak_summary'
-require_text scripts/k8s-soak-test.sh '"protocol": sys.argv[9]'
 require_text scripts/k8s-soak-test.sh '"restart_check"'
 require_text scripts/k8s-soak-test.sh '"expectations"'
 require_text Makefile "NEFI_SOAK_OVERHEAD_PROTOCOL=base"
@@ -3064,7 +3073,7 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
       "server_memory_mib": 512
     }
   },
-  "restart_check": {"checked_containers": 2, "failures": []},
+  "restart_check": {"checked_pods": 2, "checked_containers": 2, "identity_checked": true, "failures": []},
   "smoke": {"enabled": true, "expectations": {"kafka": true}}
 }
 [demo] protocol cleanup summary
@@ -3573,7 +3582,7 @@ from pathlib import Path
 
 src = Path(sys.argv[1]).read_text(encoding="utf-8")
 Path(sys.argv[2]).write_text(
-    src.replace('  "restart_check": {"checked_containers": 2, "failures": []},\n  "smoke": {', '  "smoke": {', 1),
+    src.replace('  "restart_check": {"checked_pods": 2, "checked_containers": 2, "identity_checked": true, "failures": []},\n  "smoke": {', '  "smoke": {', 1),
     encoding="utf-8",
 )
 PY
@@ -3824,7 +3833,7 @@ def protocol_log(protocol_name):
         "failures": [],
         "max_drop_delta": 0,
         "overhead": {"protocol": spec.overhead_protocol, "resource_thresholds": thresholds},
-        "restart_check": {"checked_containers": 2, "failures": []},
+        "restart_check": {"checked_pods": 2, "checked_containers": 2, "identity_checked": True, "failures": []},
         "smoke": {"enabled": True, "expectations": {key: True for key in spec.soak_expectations}},
     }
     cleanup = {

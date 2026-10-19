@@ -1211,6 +1211,11 @@ def validate_soak(
     if not isinstance(restart, dict):
         failures.append("soak restart_check is missing")
     else:
+        if restart.get("identity_checked") is not True:
+            failures.append("soak restart_check.identity_checked is not true")
+        checked_pods = required_int_for(restart, "checked_pods")
+        if checked_pods is None or checked_pods <= 0:
+            failures.append("soak restart_check.checked_pods is not positive")
         checked_containers = required_int_for(restart, "checked_containers")
         if checked_containers is None or checked_containers <= 0:
             failures.append("soak restart_check.checked_containers is not positive")

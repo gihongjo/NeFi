@@ -118,7 +118,7 @@ UI/API를 외부 노출하거나 여러 운영자가 동시에 접속하는 환�
 도달한 새 `/ws` 연결은 503으로 거절되며, 이미 연결된 느린 client로 인한
 broadcast drop은 계속 `hub_client_drops`로 판단한다.
 
-`make demo-soak`는 기본 30분 동안 같은 overhead delta 기준을 적용하고, 시작/종료 시점의 container restart count를 비교한다. 또한 soak 전후에 `make demo-test`와 같은 topology smoke 기준을 실행해 HTTP/gRPC/DNS/Redis/node/external/service edge가 유지되는지 확인한다. 짧은 검증은 다음처럼 실행한다.
+`make demo-soak`는 기본 30분 동안 같은 overhead delta 기준을 적용하고, 시작/종료 시점의 Pod UID, Pod와 container status의 존재 여부, phase, 삭제 진행 상태와 init/일반 container restart count를 비교한다. Pod가 삭제되거나 같은 이름의 새 UID로 교체된 경우, container restart count가 초기화된 경우도 실패로 판단한다. Pending/Failed/Unknown 또는 container status가 불완전한 Pod가 있으면 안정 상태로 인정하지 않는다. 기존에 완료된 Succeeded Pod가 그대로 남아 있는 것은 허용한다. 또한 soak 전후에 `make demo-test`와 같은 topology smoke 기준을 실행해 HTTP/gRPC/DNS/Redis/node/external/service edge가 유지되는지 확인한다. 짧은 검증은 다음처럼 실행한다.
 
 ```bash
 NEFI_SOAK_DURATION_SECONDS=60 make demo-soak
@@ -150,12 +150,30 @@ soak가 통과하면 마지막에 structured summary를 출력한다. 이 summar
 `protocol`, `smoke.expectations`, `overhead.protocol`,
 `overhead.resource_thresholds`, `restart_check`가 포함되어 protocol별 canary
 evidence를 나중에 비교할 때 어떤 검증을 수행했는지 확인할 수 있다.
+`restart_check`에는 `identity_checked=true`, `checked_pods`, `checked_containers`,
+`failures`가 포함된다. Pod/restart 비교가 실패해도 `status=fail`인 summary를
+출력하며 종료 코드는 0이 아니다. Pod 목록 조회나 snapshot 파싱 자체가 실패하면
+성공 summary를 만들지 않는다. snapshot은 Pod spec/env를 보존하지 않고 식별자와
+상태만 남긴다.
+
+측정 중 정상적인 rollout/scale 또는 외부 관리 작업이 발생해도 비교 대상이 바뀌므로
+해당 측정은 실패다. 이는 nefi가 장애를 일으켰다는 판정이 아니라 안정성/오버헤드
+비교 조건이 유지되지 않았다는 뜻이다. 외부 작업이 끝난 안정 상태에서 다시 실행한다.
+시작/종료 snapshot만 비교하므로 중간에 생성됐다가 사라진 임시 Pod와 Deployment,
+Service 자체의 변경은 완전히 감지하지 못한다. 전체 기간의 변경 주체 확인에는
+Kubernetes audit log 등 별도 증거가 필요하다.
+
+OpenSSL `demo-openssl-*-validate`는 의도한 agent/server rollout과 demo client 재연결,
+첫 semantic smoke가 끝난 뒤 전체 namespace의 Pod snapshot을 잡고, candidate overhead와
+선택적 short soak 및 최종 smoke가 끝난 뒤 공통 검증기로 비교한다. 이 구간에서
+Pod/restart 변화가 있으면 PASS 전에 실패하고 기존 cleanup/rollback을 수행한다.
+이 비교가 보호하는 범위는 후보 측정 구간이며 초기 배포나 rollback 전체 기간은 아니다.
 
 환경변수:
 
 - `NEFI_SOAK_DURATION_SECONDS`: 기본 1800초
 - `NEFI_SOAK_MAX_DROP_DELTA`: 기본 0
-- `NEFI_SOAK_RESTART_NAMESPACES`: 기본 `nefi,nefi-demo,kube-system,calico-system,tigera-operator`
+- `NEFI_SOAK_RESTART_NAMESPACES`: 기본 `nefi,nefi-demo,kube-system,calico-system,tigera-operator`. `ingress-nginx`, `traefik` 등 운영 구성요소도 검사하려면 명시적으로 추가한다. 빈 문자열을 명시하면 전체 namespace를 비교한다.
 - `NEFI_SOAK_LOCAL_PORT`: 기본 18091
 - `NEFI_SOAK_OVERHEAD_OUTPUT`: 기본 `summary`. `full`이면 soak 내부 overhead check의 상세 JSON을 출력한다.
 - `NEFI_SOAK_RUN_SMOKE`: 기본 1. 0이면 soak 전후 topology smoke를 생략한다.

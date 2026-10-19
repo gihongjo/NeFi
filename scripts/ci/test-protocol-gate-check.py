@@ -262,7 +262,7 @@ def valid_soak(spec):
             "protocol": spec.overhead_protocol,
             "resource_thresholds": dict(RESOURCE_THRESHOLDS),
         },
-        "restart_check": {"checked_containers": 2, "failures": []},
+        "restart_check": {"checked_pods": 2, "checked_containers": 2, "identity_checked": True, "failures": []},
         "smoke": {
             "enabled": True,
             "expectations": {
@@ -451,6 +451,28 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     "soak restart_check.checked_containers is not positive",
                     gate.validate_soak(soak, spec, 0, True, True),
                 )
+            for identity in (None, False, "true", 1):
+                with self.subTest(protocol=protocol, field="restart_identity", identity=identity):
+                    soak = valid_soak(spec)
+                    if identity is None:
+                        soak["restart_check"].pop("identity_checked")
+                    else:
+                        soak["restart_check"]["identity_checked"] = identity
+                    self.assertIn(
+                        "soak restart_check.identity_checked is not true",
+                        gate.validate_soak(soak, spec, 0, True, True),
+                    )
+            for count in (None, 0, -1, True, "bad"):
+                with self.subTest(protocol=protocol, field="restart_checked_pods", count=count):
+                    soak = valid_soak(spec)
+                    if count is None:
+                        soak["restart_check"].pop("checked_pods")
+                    else:
+                        soak["restart_check"]["checked_pods"] = count
+                    self.assertIn(
+                        "soak restart_check.checked_pods is not positive",
+                        gate.validate_soak(soak, spec, 0, True, True),
+                    )
             with self.subTest(protocol=protocol, field="restart_failures_missing"):
                 soak = valid_soak(spec)
                 soak["restart_check"].pop("failures")

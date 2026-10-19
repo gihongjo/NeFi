@@ -17,7 +17,7 @@ MAX_AGENT_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_AGENT_CPU_MILLICORES:-}"
 MAX_AGENT_MEMORY_MIB="${NEFI_OVERHEAD_MAX_AGENT_MEMORY_MIB:-}"
 MAX_SERVER_CPU_MILLICORES="${NEFI_OVERHEAD_MAX_SERVER_CPU_MILLICORES:-}"
 MAX_SERVER_MEMORY_MIB="${NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB:-}"
-RESTART_NAMESPACES="${NEFI_SOAK_RESTART_NAMESPACES:-${NEFI_NAMESPACE},${DEMO_NAMESPACE},kube-system,calico-system,tigera-operator}"
+RESTART_NAMESPACES="${NEFI_SOAK_RESTART_NAMESPACES-${NEFI_NAMESPACE},${DEMO_NAMESPACE},kube-system,calico-system,tigera-operator}"
 SMOKE_EXPECT_SQL="${NEFI_SMOKE_EXPECT_SQL:-0}"
 SMOKE_EXPECT_KAFKA="${NEFI_SMOKE_EXPECT_KAFKA:-0}"
 SMOKE_EXPECT_AMQP="${NEFI_SMOKE_EXPECT_AMQP:-0}"
@@ -96,41 +96,16 @@ validate_optional_nonnegative_number "NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB" "$MAX
 
 before_restarts="$(mktemp)"
 after_restarts="$(mktemp)"
+restart_report="$(mktemp)"
 
 cleanup() {
-  rm -f "$before_restarts" "$after_restarts"
+  rm -f "$before_restarts" "$after_restarts" "$restart_report"
 }
 trap cleanup EXIT INT TERM
 
 collect_restarts() {
-  local pods_json
-  pods_json="$(mktemp)"
-  "$KUBECTL" get pods -A -o json >"$pods_json"
-  python3 - "$RESTART_NAMESPACES" "$pods_json" <<'PY'
-import json
-import sys
-
-namespaces = {ns.strip() for ns in sys.argv[1].split(",") if ns.strip()}
-with open(sys.argv[2], "r", encoding="utf-8") as f:
-    payload = json.load(f)
-out = {}
-
-for item in payload.get("items", []):
-    meta = item.get("metadata") or {}
-    status = item.get("status") or {}
-    namespace = meta.get("namespace") or ""
-    if namespaces and namespace not in namespaces:
-        continue
-    pod = meta.get("name") or ""
-    for group in ("initContainerStatuses", "containerStatuses"):
-        for container in status.get(group) or []:
-            name = container.get("name") or ""
-            key = f"{namespace}/{pod}/{name}"
-            out[key] = int(container.get("restartCount") or 0)
-
-print(json.dumps(out, sort_keys=True))
-PY
-  rm -f "$pods_json"
+  "$KUBECTL" get pods -A -o json | \
+    python3 scripts/soak-restart-check.py snapshot --namespaces "$RESTART_NAMESPACES"
 }
 
 print_resources() {
@@ -180,43 +155,19 @@ run_smoke_check() {
 }
 
 compare_restarts() {
-  python3 - "$before_restarts" "$after_restarts" <<'PY'
-import json
-import sys
-
-with open(sys.argv[1], "r", encoding="utf-8") as f:
-    before = json.load(f)
-with open(sys.argv[2], "r", encoding="utf-8") as f:
-    after = json.load(f)
-
-failures = []
-for key, after_count in sorted(after.items()):
-    before_count = int(before.get(key, 0))
-    if int(after_count) > before_count:
-        failures.append({
-            "container": key,
-            "before": before_count,
-            "after": int(after_count),
-            "delta": int(after_count) - before_count,
-        })
-
-summary = {
-    "checked_containers": len(after),
-    "restart_failures": failures,
-}
-
-if failures:
-    print("[soak] FAIL: container restart count increased")
-    print(json.dumps(summary, indent=2, sort_keys=True))
-    sys.exit(1)
-
-print("[soak] restart check PASS")
-print(json.dumps(summary, indent=2, sort_keys=True))
-PY
+  local rc=0
+  python3 scripts/soak-restart-check.py compare "$before_restarts" "$after_restarts" >"$restart_report" || rc=$?
+  if (( rc == 0 )); then
+    echo "[soak] restart and Pod identity check PASS"
+  else
+    echo "[soak] FAIL: restart or Pod identity evidence is not stable"
+  fi
+  cat "$restart_report"
+  return "$rc"
 }
 
 print_soak_summary() {
-  python3 - "$before_restarts" "$after_restarts" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$RUN_SMOKE" "$SMOKE_WAIT_SECONDS" "$SMOKE_OUTPUT" "$OVERHEAD_OUTPUT" "$OVERHEAD_PROTOCOL" "$RESTART_NAMESPACES" "$SMOKE_EXPECT_SQL" "$SMOKE_EXPECT_KAFKA" "$SMOKE_EXPECT_AMQP" "$SMOKE_EXPECT_NATS" "$SMOKE_EXPECT_MONGO" "$SMOKE_EXPECT_CASSANDRA" "$SMOKE_EXPECT_POSTGRES" "$SMOKE_EXPECT_MYSQL" "$SMOKE_MYSQL_SRC" "$SMOKE_MYSQL_DST_CONTAINS" "$SMOKE_CASSANDRA_SRC" "$SMOKE_CASSANDRA_DST_CONTAINS" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" <<'PY'
+  python3 - "$restart_report" "$DURATION_SECONDS" "$MAX_DROP_DELTA" "$RUN_SMOKE" "$SMOKE_WAIT_SECONDS" "$SMOKE_OUTPUT" "$OVERHEAD_OUTPUT" "$OVERHEAD_PROTOCOL" "$RESTART_NAMESPACES" "$SMOKE_EXPECT_SQL" "$SMOKE_EXPECT_KAFKA" "$SMOKE_EXPECT_AMQP" "$SMOKE_EXPECT_NATS" "$SMOKE_EXPECT_MONGO" "$SMOKE_EXPECT_CASSANDRA" "$SMOKE_EXPECT_POSTGRES" "$SMOKE_EXPECT_MYSQL" "$SMOKE_MYSQL_SRC" "$SMOKE_MYSQL_DST_CONTAINS" "$SMOKE_CASSANDRA_SRC" "$SMOKE_CASSANDRA_DST_CONTAINS" "$MAX_AGENT_CPU_MILLICORES" "$MAX_AGENT_MEMORY_MIB" "$MAX_SERVER_CPU_MILLICORES" "$MAX_SERVER_MEMORY_MIB" <<'PY'
 import json
 import sys
 
@@ -258,55 +209,39 @@ def compact_thresholds(values):
 
 
 with open(sys.argv[1], "r", encoding="utf-8") as f:
-    before = json.load(f)
-with open(sys.argv[2], "r", encoding="utf-8") as f:
-    after = json.load(f)
-
-restart_failures = []
-for key, after_count in sorted(after.items()):
-    before_count = int(before.get(key, 0))
-    after_count = int(after_count)
-    if after_count > before_count:
-        restart_failures.append({
-            "container": key,
-            "before": before_count,
-            "after": after_count,
-            "delta": after_count - before_count,
-        })
+    restart_check = json.load(f)
+restart_failures = restart_check["failures"]
 
 summary = {
-    "status": "pass",
-    "protocol": sys.argv[9],
-    "duration_seconds": maybe_int(sys.argv[3]),
-    "max_drop_delta": maybe_int(sys.argv[4]),
-    "restart_namespaces": [ns.strip() for ns in sys.argv[10].split(",") if ns.strip()],
-    "restart_check": {
-        "checked_containers": len(after),
-        "failures": restart_failures,
-    },
+    "status": "fail" if restart_failures else "pass",
+    "protocol": sys.argv[8],
+    "duration_seconds": maybe_int(sys.argv[2]),
+    "max_drop_delta": maybe_int(sys.argv[3]),
+    "restart_namespaces": [ns.strip() for ns in sys.argv[9].split(",") if ns.strip()],
+    "restart_check": restart_check,
     "smoke": {
-        "enabled": sys.argv[5] != "0",
-        "wait_seconds": maybe_int(sys.argv[6]),
-        "output": sys.argv[7],
+        "enabled": sys.argv[4] != "0",
+        "wait_seconds": maybe_int(sys.argv[5]),
+        "output": sys.argv[6],
         "expectations": {
-            "sql": boolish(sys.argv[11]),
-            "kafka": boolish(sys.argv[12]),
-            "amqp": boolish(sys.argv[13]),
-            "nats": boolish(sys.argv[14]),
-            "mongo": boolish(sys.argv[15]),
-            "cassandra": boolish(sys.argv[16]),
-            "postgres": boolish(sys.argv[17]) if sys.argv[17] else boolish(sys.argv[11]),
-            "mysql": boolish(sys.argv[18]) if sys.argv[18] else boolish(sys.argv[11]),
+            "sql": boolish(sys.argv[10]),
+            "kafka": boolish(sys.argv[11]),
+            "amqp": boolish(sys.argv[12]),
+            "nats": boolish(sys.argv[13]),
+            "mongo": boolish(sys.argv[14]),
+            "cassandra": boolish(sys.argv[15]),
+            "postgres": boolish(sys.argv[16]) if sys.argv[16] else boolish(sys.argv[10]),
+            "mysql": boolish(sys.argv[17]) if sys.argv[17] else boolish(sys.argv[10]),
         },
-        "mysql_source": sys.argv[19],
-        "mysql_target_contains": sys.argv[20],
-        "cassandra_source": sys.argv[21],
-        "cassandra_target_contains": sys.argv[22],
+        "mysql_source": sys.argv[18],
+        "mysql_target_contains": sys.argv[19],
+        "cassandra_source": sys.argv[20],
+        "cassandra_target_contains": sys.argv[21],
     },
     "overhead": {
-        "output": sys.argv[8],
-        "protocol": sys.argv[9],
-        "resource_thresholds": compact_thresholds(sys.argv[23:27]),
+        "output": sys.argv[7],
+        "protocol": sys.argv[8],
+        "resource_thresholds": compact_thresholds(sys.argv[22:26]),
     },
     "failures": restart_failures,
 }
@@ -345,7 +280,14 @@ NEFI_OVERHEAD_MAX_SERVER_MEMORY_MIB="$MAX_SERVER_MEMORY_MIB" \
 
 echo "[soak] collecting restart results"
 collect_restarts >"$after_restarts"
-compare_restarts
+restart_rc=0
+compare_restarts || restart_rc=$?
+if (( restart_rc != 0 )); then
+  if (( restart_rc == 1 )); then
+    print_soak_summary
+  fi
+  exit "$restart_rc"
+fi
 print_resources
 run_smoke_check "after"
 print_soak_summary
