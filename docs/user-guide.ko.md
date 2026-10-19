@@ -400,13 +400,13 @@ live Cassandra demo는 JVM 비용이 크므로 canary node와 짧은 soak에서�
 검증 후 제거한다. Cassandra live의 server/client pod CPU/memory도 검증 workload
 비용이며, nefi 오버헤드는 agent/server resource budget으로 분리해서 판단한다.
 
-OpenSSL HTTP/1.x, HTTP/2 gRPC, Redis, PostgreSQL TLS 관측은 아직 별도 canary 단계다. 기본 manifest의
+OpenSSL HTTP/1.x, HTTP/2 gRPC, Redis, PostgreSQL, MySQL TLS 관측은 별도 canary 단계다. 기본 manifest의
 `--enable-openssl-uprobe=false`는 유지하고, custom canary에서 한 workload에만
 `nefi.io/tls-uprobe=enabled`를 붙이거나 `--tls-uprobe-targets=namespace/workload`를
 명시한다. target이 없으면 TLS scanner와 전용 BPF PID/cgroup map이 fail-closed다.
 현재는 fd가 복원된 완료 HTTP response의 method/path/status/latency, gRPC
 response의 path/status/stream/latency, Redis response의 command/redacted key
-shape/status/latency, PostgreSQL response의 operation/query fingerprint/capped table/status/latency만 전송하며,
+shape/status/latency, PostgreSQL/MySQL response의 operation/query fingerprint/capped table/status/latency만 전송하며,
 TLS plaintext는 unsafe payload debug 모드에서도 agent 밖으로 보내지 않는다.
 구체적인 설정과 검증 기준은 [configuration.ko.md](configuration.ko.md)의
 `TLS Uprobe Canary`를 따른다.
@@ -439,6 +439,10 @@ RUN_SOAK=1 make demo-openssl-redis-validate \
 RUN_SOAK=1 make demo-openssl-postgres-validate \
   AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-postgres-<date>-<current-short-sha> \
   SERVER_IMAGE=ghcr.io/<owner>/nefi-server:openssl-postgres-<date>-<current-short-sha>
+
+RUN_SOAK=1 make demo-openssl-mysql-validate \
+  AGENT_IMAGE=ghcr.io/<owner>/nefi-agent:openssl-mysql-<date>-<current-short-sha> \
+  SERVER_IMAGE=ghcr.io/<owner>/nefi-server:openssl-mysql-<date>-<current-short-sha>
 ```
 
 runner는 원래 agent DaemonSet image, args, node selector와 server Deployment image를
@@ -452,7 +456,13 @@ HTTP/2 gRPC, TLS 호출 사이에 분할된 preface/frame, HEADERS/CONTINUATION 
 0이며 key/value 원문이 노출되지 않는지 확인한다. PostgreSQL gate는 동일 PostgreSQL/libssl
 image의 target/control server를 배치해 반대 방향 backend response로 완료된 query만
 `postgresql` semantic edge와 latency detail로 보이고 control event/edge는 0이며 SQL 원문과
-bind 값이 노출되지 않는지 확인한다. custom BIO는 같은 스레드의
+bind 값이 노출되지 않는지 확인한다. MySQL gate는 동일 MySQL 8.4/libssl target/control에서
+CREATE/INSERT/SELECT와 latency, control 0건, SQL/값 미노출을 검증한다. 이 gate는 attach
+확인 뒤 `openssl-mysql-client`와 `openssl-mysql-control-client` demo만 재연결한다.
+attach 이전의 장기 TLS 연결은 `SSL_set_fd`를 관측하지 못했고 다른 안전한 fd 근거도 없으면
+semantic을 수집하지 못할 수 있다. 일반 운영 workload를 자동 재시작하지 않으며, 연결이
+재성립되거나 fd 근거가 확보될 때까지 TCP hint 수준으로 관측한다.
+custom BIO는 같은 스레드의
 `sendto`/`sendmsg`/`recvfrom`/`recvmsg`에서 단일
 socket fd가 확인되거나, fork 상속 또는 PID 미등록 cgroup 허용 process에서 connected
 socket이 정확히 하나인 경우만 지원한다. scanner가 직접 등록한 장기 실행 PID에는 이 추론을

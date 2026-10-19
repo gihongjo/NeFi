@@ -527,9 +527,18 @@ log가 아직 조회되지 않은 race일 수 있다. 최신 cleanup script는 �
 `event_protocol_counts`에 `mysql(3)`이 없거나 `sample_protocol_events.mysql`이
 비어 있으면 queue/drop 문제가 아니라 live client/server I/O 경로 또는 post-auth
 framing 문제로 본다. 이 경우 agent 로그의 rate-limited `filtered semantic
-candidate: protocol=MySQL` 항목에서 `mysql_declared`, `mysql_seq`,
-`mysql_command`, `mysql_sql_first`, `mysql_after_header_nonzero` 숫자 필드를 먼저
-확인한다. raw SQL이나 payload 문자열을 로그로 남기지 않는다.
+candidate: protocol=MySQL` 항목에서 캡처 길이 `captured`, header-only 여부
+`mysql_header_only`, parser 판정 `mysql_kind`, 구조화 command `mysql_command`를
+확인한다. raw SQL이나 payload 바이트를 숫자로 인코딩한 로그도 남기지 않는다.
+
+MySQL TLS에서 `bpf_ssl_events_submitted > 0`인데 semantic이 0이면 readiness 등
+짧은 별도 연결의 TLS event만 잡힌 것인지 구분한다. attach 전에 만들어진 장기 연결은
+`SSL_set_fd`를 놓치고 socket-specific syscall에서도 fd를 얻지 못할 수 있다.
+`make demo-openssl-mysql-validate`는 attach 뒤 target/control demo client만 재연결해
+이 조건을 통제한다. 운영 application을 자동 재시작하거나 fd를 추측해서 연결하지 않는다.
+semantic edge와 latency는 있는데 smoke의 `target_event_count`만 0이면 event API의
+`remote_addr`와 legacy `remote_ip`도 확인한다. IPv4-mapped IPv6 소켓은 IPv4 주소와
+같은 nonzero `remote_ip`로 전송되어야 하며, native IPv6의 legacy 값은 0이어야 한다.
 
 사전 조건:
 
