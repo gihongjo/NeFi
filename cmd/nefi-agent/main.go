@@ -42,6 +42,7 @@ import (
 	agentpolicy "github.com/gihongjo/nefi/internal/agent/policy"
 	"github.com/gihongjo/nefi/internal/model"
 	"github.com/gihongjo/nefi/internal/semantic/http2parse"
+	"github.com/gihongjo/nefi/internal/semantic/mysqlparse"
 )
 
 // grpcStreamKey는 (pid, stream_id) 쌍으로 HTTP/2 스트림을 식별한다.
@@ -688,55 +689,19 @@ func recordFilteredSemanticCandidate(counts map[model.Protocol]uint64, event *mo
 	if count > 5 && count%100 != 0 {
 		return
 	}
-	if event.Protocol == model.ProtoMySQL {
+	if event.Protocol == model.ProtoMySQL || event.Protocol == model.ProtoTLS {
 		payload := event.Payload()
-		var declared uint32
-		var seq, command, bodyFirst, sqlFirst byte
-		afterHeaderNonZero := 0
-		if len(payload) >= 4 {
-			declared = uint32(payload[0]) | uint32(payload[1])<<8 | uint32(payload[2])<<16
-			seq = payload[3]
-		}
-		if len(payload) >= 5 {
-			command = payload[4]
-		}
-		if len(payload) >= 6 {
-			sqlFirst = payload[5]
-		}
-		if len(payload) >= 1 {
-			bodyFirst = payload[0]
-		}
-		limit := len(payload)
-		if limit > 20 {
-			limit = 20
-		}
-		for i := 4; i < limit; i++ {
-			if payload[i] != 0 {
-				afterHeaderNonZero++
+		kind, command := "none", "none"
+		if parsed := mysqlparse.Parse(payload); parsed != nil {
+			if parsed.Request != nil {
+				kind, command = "request", parsed.Request.Command
+			} else if parsed.Response != nil {
+				kind = "response"
 			}
 		}
-		log.Printf("[DEBUG] filtered semantic candidate: protocol=%s count=%d pid=%d fd=%d size=%d direction=%d remote_port=%d mysql_declared=%d mysql_seq=%d mysql_command=%d mysql_body_first=%d mysql_sql_first=%d mysql_after_header_nonzero=%d",
-			event.Protocol.String(),
-			count,
-			event.PID,
-			event.FD,
-			event.MsgSize,
-			event.Direction,
-			event.RemotePort,
-			declared,
-			seq,
-			command,
-			bodyFirst,
-			sqlFirst,
-			afterHeaderNonZero,
-		)
-		return
-	}
-	if event.Protocol == model.ProtoTLS {
-		payload := event.Payload()
-		var prefix [6]byte
-		copy(prefix[:], payload)
-		log.Printf("[DEBUG] filtered semantic candidate: protocol=%s count=%d pid=%d fd=%d size=%d captured=%d direction=%d remote_port=%d tls_b0=%d tls_b1=%d tls_b2=%d tls_b3=%d tls_b4=%d tls_b5=%d",
+		// Report framing and parser decisions, never bytes from the plaintext.
+		headerOnly := len(payload) == 4 && (payload[0] != 0 || payload[1] != 0 || payload[2] != 0)
+		log.Printf("[DEBUG] filtered semantic candidate: protocol=%s count=%d pid=%d fd=%d size=%d captured=%d direction=%d remote_port=%d mysql_header_only=%t mysql_kind=%s mysql_command=%s",
 			event.Protocol.String(),
 			count,
 			event.PID,
@@ -745,12 +710,9 @@ func recordFilteredSemanticCandidate(counts map[model.Protocol]uint64, event *mo
 			len(payload),
 			event.Direction,
 			event.RemotePort,
-			prefix[0],
-			prefix[1],
-			prefix[2],
-			prefix[3],
-			prefix[4],
-			prefix[5],
+			headerOnly,
+			kind,
+			command,
 		)
 		return
 	}
