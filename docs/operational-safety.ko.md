@@ -169,6 +169,15 @@ OpenSSL `demo-openssl-*-validate`는 의도한 agent/server rollout과 demo clie
 Pod/restart 변화가 있으면 PASS 전에 실패하고 기존 cleanup/rollback을 수행한다.
 이 비교가 보호하는 범위는 후보 측정 구간이며 초기 배포나 rollback 전체 기간은 아니다.
 
+단일 노드 canary는 요청한 patch JSON만 보고 범위가 제한됐다고 판단하지 않는다.
+OpenSSL runner는 첫 server 배포 전에 agent patch를 server dry-run하고,
+`scripts/canary-scope-check.py`로 API 서버 응답의 selector/image/args가 요청과
+일치하는지 검사한다. 각 agent patch 직전에도 같은 검사를 수행하며, rollout
+직후에는 DaemonSet generation/status와 실제 Running/Ready Pod가 선택 노드의
+1개인지 확인한다. 다른 노드에 후보 이미지 Pod가 있으면 Terminating 상태라도
+거부한다. 가드 실패 시 측정을 진행하지 않고 기존 cleanup/rollback을 수행한다.
+이 API 조회는 검증 실행 시에만 추가되며 agent의 상시 수집 루프에는 들어가지 않는다.
+
 환경변수:
 
 - `NEFI_SOAK_DURATION_SECONDS`: 기본 1800초

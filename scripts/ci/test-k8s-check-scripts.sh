@@ -38,6 +38,7 @@ bash -n \
 
 scripts/ci/test-protocol-gate-check.sh
 python3 -B scripts/ci/test-soak-restart-check.py
+python3 -B scripts/ci/test-canary-scope-check.py
 
 echo "[ci] k8s scripts embedded Python compiles"
 python3 - <<'PY'

@@ -108,6 +108,8 @@ fi
 tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/nefi-openssl-http.XXXXXX")"
 agent_snapshot="$tmp_dir/daemonset.json"
 agent_patch_file="$tmp_dir/daemonset-patch.json"
+agent_effective_file="$tmp_dir/daemonset-effective.json"
+agent_pods_file="$tmp_dir/agent-pods.json"
 server_snapshot="$tmp_dir/deployment.json"
 server_patch_file="$tmp_dir/deployment-patch.json"
 baseline_log="$tmp_dir/baseline.log"
@@ -219,12 +221,21 @@ print(json.dumps({
 PY
 }
 
+verify_agent_patch() {
+  "$KUBECTL" -n "$NEFI_NAMESPACE" patch daemonset "$AGENT_DAEMONSET" --type=strategic --patch-file "$agent_patch_file" --dry-run=server -o json >"$agent_effective_file"
+  python3 scripts/canary-scope-check.py --patch "$agent_patch_file" --effective "$agent_effective_file" --container "$AGENT_CONTAINER" --node "$canary_node"
+}
+
 patch_agent() {
   local enabled="$1"
   render_patch "$enabled"
-  "$KUBECTL" -n "$NEFI_NAMESPACE" patch daemonset "$AGENT_DAEMONSET" --type=strategic --patch-file "$agent_patch_file"
+  verify_agent_patch
   state_changed=1
+  "$KUBECTL" -n "$NEFI_NAMESPACE" patch daemonset "$AGENT_DAEMONSET" --type=strategic --patch-file "$agent_patch_file"
   "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "daemonset/${AGENT_DAEMONSET}" --timeout=240s
+  "$KUBECTL" -n "$NEFI_NAMESPACE" get daemonset "$AGENT_DAEMONSET" -o json >"$agent_effective_file"
+  "$KUBECTL" -n "$NEFI_NAMESPACE" get pods -l app=nefi-agent -o json >"$agent_pods_file"
+  python3 scripts/canary-scope-check.py --patch "$agent_patch_file" --effective "$agent_effective_file" --container "$AGENT_CONTAINER" --node "$canary_node" --pods "$agent_pods_file"
 }
 
 restore_agent() {
@@ -352,6 +363,10 @@ echo "[openssl-http] canary node: ${canary_node}"
 "$KUBECTL" -n "$NEFI_NAMESPACE" get deployment "$SERVER_DEPLOYMENT" -o json >"$server_snapshot"
 scripts/release/verify-build-source.sh "$AGENT_IMAGE"
 scripts/release/verify-build-source.sh "$SERVER_IMAGE"
+
+echo "[openssl-http] preflight: verifying server-rendered one-node agent patch before deployment"
+render_patch 0
+verify_agent_patch
 
 echo "[openssl-http] deploying the matching server image"
 patch_server
