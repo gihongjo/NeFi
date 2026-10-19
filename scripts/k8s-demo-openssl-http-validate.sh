@@ -208,11 +208,15 @@ restored = {
 }
 if "imagePullPolicy" in container:
     restored["imagePullPolicy"] = container["imagePullPolicy"]
+selector = pod_spec.get("nodeSelector")
+if selector is not None:
+    # Strategic merge retains omitted map keys; remove the canary-only key.
+    selector = {**selector, "nefi-agent": selector.get("nefi-agent")}
 print(json.dumps({
     "spec": {
         "template": {
             "spec": {
-                "nodeSelector": pod_spec.get("nodeSelector"),
+                "nodeSelector": selector,
                 "containers": [restored],
             },
         },

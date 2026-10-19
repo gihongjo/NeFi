@@ -143,6 +143,37 @@ class CanaryScopeTest(unittest.TestCase):
         self.assertLess(preflight, text.index("verify_agent_patch", preflight))
         self.assertLess(text.index("verify_agent_patch", preflight), deployment)
 
+    def test_restore_preserves_original_selector_without_leaving_canary_key(self):
+        text = (ROOT / "scripts/k8s-demo-openssl-http-validate.sh").read_text()
+        body = text.split("render_restore_patch() {\n", 1)[1].split("\nPY\n}\n", 1)[0] + "\nPY"
+        script = 'set -euo pipefail\nagent_snapshot="$1"\nagent_patch_file="$2"\nAGENT_CONTAINER=nefi-agent\n'
+        script += "render_restore_patch() {\n" + body + "\n}\nrender_restore_patch\n"
+        for selector in (None, {}, {"pool": "demo"}, {"pool": "demo", "nefi-agent": "enabled"}, {"nefi-agent": "disabled"}):
+            with self.subTest(selector=selector), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                original = {"spec": {"template": {"spec": {
+                    "nodeSelector": selector,
+                    "containers": [{"name": "nefi-agent", "image": "original:image", "args": ["--original"], "imagePullPolicy": "Always"}],
+                }}}}
+                (root / "snapshot.json").write_text(json.dumps(original))
+                result = subprocess.run(
+                    ["bash", "-c", script, "restore-test", str(root / "snapshot.json"), str(root / "patch.json")],
+                    text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                restored = json.loads((root / "patch.json").read_text())["spec"]["template"]["spec"]
+                actual = {**(selector or {}), "nefi-agent": "enabled"}
+                if restored["nodeSelector"] is None:
+                    actual = None
+                else:
+                    for key, value in restored["nodeSelector"].items():
+                        if value is None:
+                            actual.pop(key, None)
+                        else:
+                            actual[key] = value
+                self.assertEqual(actual, selector)
+                self.assertEqual(restored["containers"], original["spec"]["template"]["spec"]["containers"])
+
 
 if __name__ == "__main__":
     unittest.main()

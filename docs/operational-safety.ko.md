@@ -177,6 +177,9 @@ OpenSSL runner는 첫 server 배포 전에 agent patch를 server dry-run하고,
 1개인지 확인한다. 다른 노드에 후보 이미지 Pod가 있으면 Terminating 상태라도
 거부한다. 가드 실패 시 측정을 진행하지 않고 기존 cleanup/rollback을 수행한다.
 이 API 조회는 검증 실행 시에만 추가되며 agent의 상시 수집 루프에는 들어가지 않는다.
+원래 selector map이 비어 있지 않은 경우에도 rollback patch는 원래 값들을 보존하고,
+원래 없던 `nefi-agent` key만 명시적으로 삭제한다. strategic merge에서 해당 key를
+생략하기만 하면 canary selector가 남기 때문에, 원복 renderer를 별도 회귀 테스트로 검증한다.
 
 환경변수:
 
