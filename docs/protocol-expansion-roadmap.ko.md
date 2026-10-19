@@ -171,6 +171,33 @@ protocol parser는 payload 전체 보관이 아니라 request/response metadata�
 
 현재 agent semantic enricher는 HTTP, gRPC, DNS, Redis, SQL, Kafka, AMQP confirm-mode publish, NATS request-reply, MongoDB, Cassandra CQL, HPACK decoder cache에 TTL과 hard cap을 적용해 one-way traffic이나 응답 누락이 있어도 correlation cache가 무제한 증가하지 않게 한다. AMQP 1차 parser는 Basic.Return/Channel.Close/Connection.Close error status를 standalone metadata-only로 만들고, Confirm.Select가 관측된 채널에서는 Basic.Publish를 Basic.Ack/Basic.Nack과 매칭해 latency를 계산한다. NATS 일반 PUB/SUB/MSG는 standalone metadata-only 경로를 유지한다.
 
+#### NATS stream framing 기반
+
+TLS read/write 경계를 메시지 경계로 가정하지 않도록
+`internal/semantic/natsparse/stream.go`에 방향별 stream framer를 추가했다.
+형식 기준은 [NATS client protocol](https://docs.nats.io/reference/protocols/client)이다.
+기존 `Parse`와 metadata sanitizer를 재사용하며 PUB/MSG, HPUB/HMSG의 선언된
+전체 길이만큼 본문을 건너뛴다. 본문과 NATS header 값은 보관하거나 반환하지 않는다.
+CONNECT/INFO의 인증값도 metadata가 되지 않으며 처리한 control-line buffer는 지운다.
+
+- control line 1024 bytes, 한 Feed 입력 64KiB, body 길이 64MiB, Feed 결과 1024개 cap을 둔다. body cap은 할당 크기가 아니라 건너뛸 길이의 상한이다.
+- 정상적인 분할 입력은 상태를 이어가고, 병합된 메시지는 각각의 metadata와 최초 header-byte timestamp를 반환한다. 본문 내부의 protocol-looking line은 새 명령으로 해석하지 않는다.
+- 잘린 capture, 잘못된 CRLF/길이, 한도 초과는 해당 Feed 결과를 버리고 parser를 영구 invalid 상태로 만든다. 이후 본문 텍스트에서 임의 재동기화하지 않으며, 새 연결 경계가 확인된 경우에만 새 parser를 사용한다.
+- HPUB/HMSG는 프레임과 subject/reply metadata만 해석한다. NATS header status는 아직 해석하지 않으며 `OBSERVED`를 성공 응답으로 승격하면 안 된다. 연결 시 header status/error 처리부터 추가해야 한다.
+- 이 모듈은 아직 agent event loop에 연결하지 않았다. NATS TLS 지원 완료, topology 수집 증가, runtime overhead 개선을 의미하지 않는다. TLS 기본 off와 protocol opt-in 정책도 그대로다.
+
+정상/모든 단일 분할 위치/병합/본문 오인 방지/잘못된 입력/카디널리티 cap/본문
+chunk의 allocation 0 테스트와 race 검사, 120초 fuzz 5,606,343회가 통과했다.
+기존 demo manifest와 같은 digest의 격리된 로컬 NATS server에서 PUB/HPUB를 보내고,
+실제 MSG/HMSG 응답을 17-byte chunk로 읽는 통합 테스트도 통과했다. 이 시험은 평문
+프로토콜 프레이밍 확인이며 TLS uprobe/클러스터 canary 증거가 아니다. test container는 정리했다.
+통합 테스트는 `NEFI_NATS_STREAM_TEST_ADDR=<loopback-ip:port> go test ./internal/semantic/natsparse -run TestStreamLiveNATS -count=1`로 명시 실행하며 기본 test에서는 skip한다.
+
+후속 연결에는 신뢰할 수 있는 protocol/connection 식별, 방향별 parser cache의 TTL/cap,
+plain/TLS correlation key 분리, capture loss 시 pending state 폐기, 한 이벤트의 여러
+완료 메시지를 모두 전송하는 batch 경로가 필요하다. parser만 직접 호출해 지원을
+선언하지 않고 memory/OOM gate 이후 protocol별 TLS target/control gate로 검증한다.
+
 ### Server aggregation과 API
 
 server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protocol을 같은 semantic edge로 합친다.
