@@ -1253,6 +1253,8 @@ require_text Makefile "demo-openssl-mysql-overhead:"
 require_text Makefile "demo-openssl-mysql-soak:"
 require_text Makefile "demo-openssl-mysql-down:"
 require_text Makefile "demo-openssl-mysql-validate:"
+require_text Makefile "demo-openssl-mysql-reconnect:"
+require_text Makefile "NEFI_OPENSSL_RECONNECT_TARGET=demo-openssl-mysql-reconnect"
 require_text Makefile "NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-mysql"
 require_text Makefile "NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-mysql-smoke.sh"
 reject_text Makefile "delete -f deploy/demo-openssl-http-workloads.yaml"
@@ -1324,6 +1326,23 @@ require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OVERHEAD_PROTOCOL="
 require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_DEMO_UP_TARGET'
 require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_DEMO_DOWN_TARGET'
 require_text scripts/k8s-demo-openssl-http-validate.sh 'NEFI_OPENSSL_SMOKE_SCRIPT'
+python3 - <<'PY'
+from pathlib import Path
+
+runner = Path("scripts/k8s-demo-openssl-http-validate.sh").read_text()
+attached = runner.index("if (( attached == 0 )); then")
+reconnect = runner.index('run_make "$RECONNECT_TARGET"')
+smoke = runner.index("\nrun_smoke\n", reconnect)
+if not attached < reconnect < smoke:
+    raise SystemExit("controlled TLS reconnect must run after attach and before semantic smoke")
+makefile = Path("Makefile").read_text()
+target = makefile.split("demo-openssl-mysql-reconnect:\n", 1)[1].split("\n\n", 1)[0]
+restart = next(line for line in target.splitlines() if "rollout restart" in line)
+if restart.split("rollout restart", 1)[1].split() != [
+    "deployment/openssl-mysql-client", "deployment/openssl-mysql-control-client"
+]:
+    raise SystemExit("MySQL TLS reconnect must restart only the two controlled demo clients")
+PY
 require_text scripts/k8s-openssl-http-smoke.sh "control_semantic_edge_count"
 require_text scripts/k8s-openssl-http-smoke.sh "target_grpc_event_count"
 require_text scripts/k8s-openssl-http-smoke.sh "grpc_latency_ok"

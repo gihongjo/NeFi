@@ -1,6 +1,7 @@
 package grpc
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -94,6 +95,43 @@ func TestSenderCarriesIPv6WithoutLegacyIPv4(t *testing.T) {
 	got := <-s.ch
 	if got.RemoteIp != 0 || got.RemoteAddr != "2001:db8::17" || got.RemotePort != 8443 {
 		t.Fatalf("IPv6 proto endpoint = ip:%#x addr:%q port:%d", got.RemoteIp, got.RemoteAddr, got.RemotePort)
+	}
+}
+
+func TestSenderNormalizesBPFRemoteAddressCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		address  string
+		legacy   uint32
+		wantIP   uint32
+		wantAddr string
+	}{
+		{name: "mapped IPv4", address: "::ffff:10.100.193.121", wantIP: 0x0a64c179, wantAddr: "10.100.193.121"},
+		{name: "IPv4", address: "10.100.193.121", wantIP: 0x0a64c179, wantAddr: "10.100.193.121"},
+		{name: "native IPv6 clears stale legacy", address: "2001:db8::17", legacy: 0x0a000001, wantAddr: "2001:db8::17"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addr := netip.MustParseAddr(tc.address)
+			ev := &model.DataEvent{Protocol: model.ProtoTLS, RemoteIP: tc.legacy, RemotePort: 3306}
+			if addr.Is4() {
+				ev.RemoteFamily = model.AddressFamilyIPv4
+				v4 := addr.As4()
+				copy(ev.RemoteAddr[:], v4[:])
+			} else {
+				ev.RemoteFamily = model.AddressFamilyIPv6
+				ev.RemoteAddr = addr.As16()
+			}
+			original := *ev
+			s := &Sender{ch: make(chan *nefiv1.TraceEvent, 1), metrics: &agentmetrics.Counters{}}
+			s.Send(ev, "default", "database", "default", "client", model.EndpointKindWorkload)
+			got := <-s.ch
+			if got.RemoteIp != tc.wantIP || got.RemoteAddr != tc.wantAddr || got.RemotePort != 3306 {
+				t.Fatalf("endpoint = ip:%#x addr:%q port:%d, want %#x/%q/3306", got.RemoteIp, got.RemoteAddr, got.RemotePort, tc.wantIP, tc.wantAddr)
+			}
+			if *ev != original {
+				t.Fatal("sender mutated the source BPF event")
+			}
+		})
 	}
 }
 

@@ -20,6 +20,7 @@ OVERHEAD_PROTOCOL="${NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL:-openssl-http}"
 DEMO_UP_TARGET="${NEFI_OPENSSL_DEMO_UP_TARGET:-demo-openssl-http-up}"
 DEMO_DOWN_TARGET="${NEFI_OPENSSL_DEMO_DOWN_TARGET:-demo-openssl-http-down}"
 SMOKE_SCRIPT="${NEFI_OPENSSL_SMOKE_SCRIPT:-scripts/k8s-openssl-http-smoke.sh}"
+RECONNECT_TARGET="${NEFI_OPENSSL_RECONNECT_TARGET:-}"
 RUN_SOAK="${RUN_SOAK:-1}"
 OVERHEAD_DURATION_SECONDS="${NEFI_OPENSSL_HTTP_OVERHEAD_DURATION_SECONDS:-30}"
 SOAK_DURATION_SECONDS="${NEFI_OPENSSL_HTTP_SOAK_DURATION_SECONDS:-60}"
@@ -90,6 +91,10 @@ positive_integer NEFI_OPENSSL_HTTP_SOAK_DURATION_SECONDS "$SOAK_DURATION_SECONDS
   echo "[openssl-http] NEFI_OPENSSL_SMOKE_SCRIPT must be an executable scripts/ path: ${SMOKE_SCRIPT}" >&2
   exit 2
 }
+if [[ -n "$RECONNECT_TARGET" && ! "$RECONNECT_TARGET" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+  echo "[openssl-http] NEFI_OPENSSL_RECONNECT_TARGET must be a safe make target" >&2
+  exit 2
+fi
 
 run_soak=0
 if bool_enabled RUN_SOAK "$RUN_SOAK"; then
@@ -388,6 +393,11 @@ if (( attached == 0 )); then
   "$KUBECTL" -n "$NEFI_NAMESPACE" logs "pod/${agent_pod}" -c "$AGENT_CONTAINER" --tail=300 >&2 || true
   echo "[openssl-http] OpenSSL attach was not observed" >&2
   exit 1
+fi
+
+if [[ -n "$RECONNECT_TARGET" ]]; then
+  echo "[openssl-http] reconnecting controlled demo clients after OpenSSL attach"
+  run_make "$RECONNECT_TARGET"
 fi
 
 run_smoke

@@ -739,8 +739,16 @@ demo-openssl-mysql-down:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service openssl-mysql-target openssl-mysql-control --ignore-not-found
 	$(KUBECTL) -n $(DEMO_NAMESPACE) delete configmap openssl-mysql-init --ignore-not-found
 
+.PHONY: demo-openssl-mysql-reconnect
+demo-openssl-mysql-reconnect:
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout restart deployment/openssl-mysql-client deployment/openssl-mysql-control-client
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-mysql-client --timeout=240s
+	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-mysql-control-client --timeout=240s
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-mysql-client LOG_PATTERN="openssl mysql target traffic count=" LABEL="OpenSSL MySQL target" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+	$(MAKE) demo-wait-log DEPLOYMENT=openssl-mysql-control-client LOG_PATTERN="openssl mysql control traffic count=" LABEL="OpenSSL MySQL control" KUBECTL=$(KUBECTL) DEMO_NAMESPACE=$(DEMO_NAMESPACE)
+
 demo-openssl-mysql-validate:
-	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_TARGET=$(DEMO_NAMESPACE)/openssl-mysql-target NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-mysql NEFI_OPENSSL_DEMO_UP_TARGET=demo-openssl-mysql-up NEFI_OPENSSL_DEMO_DOWN_TARGET=demo-openssl-mysql-down NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-mysql-smoke.sh scripts/k8s-demo-openssl-http-validate.sh
+	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_TARGET=$(DEMO_NAMESPACE)/openssl-mysql-target NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-mysql NEFI_OPENSSL_DEMO_UP_TARGET=demo-openssl-mysql-up NEFI_OPENSSL_DEMO_DOWN_TARGET=demo-openssl-mysql-down NEFI_OPENSSL_SMOKE_SCRIPT=scripts/k8s-openssl-mysql-smoke.sh NEFI_OPENSSL_RECONNECT_TARGET=demo-openssl-mysql-reconnect scripts/k8s-demo-openssl-http-validate.sh
 
 demo-owner-up:
 	$(KUBECTL) apply -f deploy/demo-owner-workloads.yaml
