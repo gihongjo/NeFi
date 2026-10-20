@@ -212,6 +212,15 @@ RPC 완료에서 제외하는 status-aware correlation, 한 이벤트의 여러 
 
 ### Server aggregation과 API
 
+2026-10-20 messaging 검토에서 standalone AMQP/NATS 관측을 success로 집계하는
+현재 경로와 edge matrix의 완료 응답 기준이 충돌하는 것을 확인했다. unknown으로만
+바꾸어 edge를 없애는 수정은 하지 않는다. 관측 관계를 유지하면서 확인된 결과와
+분리하는 교차 계층 제안은 [messaging-result-semantics.ko.md](messaging-result-semantics.ko.md)에
+기록했다. 사용자에게서 관측과 확인된 결과를 분리하라는 승인을 받아 구현을 진행한다.
+분리된 API/UI의 검증은 아직 미완료다. 별도의 AMQP 정상 close
+오분류와 종료된 confirm state 잔존은 수정했지만 이로써 관측/결과 분리 전체가
+완료된 것은 아니다.
+
 server aggregator는 기존 edge summary 모델을 유지하되 non-HTTP protocol을 같은 semantic edge로 합친다.
 
 - topology edge의 `protocols[]`에 protocol label을 추가한다.

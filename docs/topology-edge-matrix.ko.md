@@ -44,6 +44,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 ## 공통 불변 조건
 
 - `traffic_metric` edge는 완료된 semantic response event에서만 생성한다. HTTP/gRPC는 기존 전용 필드를, DNS 이후 protocol은 generic semantic metadata를 사용한다.
+- 2026-10-20 확인한 미해결 불일치: standalone AMQP/NATS 관측이 success로 승격되는 경로는 위 완료 응답 기준에 부합하지 않는다. 관측을 버리지 않고 결과 metric과 분리하는 제안은 [messaging-result-semantics.ko.md](messaging-result-semantics.ko.md)에서 관리한다. 새 observed-only edge 모델은 아직 이 matrix의 구현 완료 행이 아니다. AMQP 정상 close code 200은 별도로 metric 후보에서 제외하고 종료된 confirm state를 제거한다.
 - remote endpoint identity는 canonical IPv4/IPv6 `remote_addr`를 우선 사용하고 legacy `remote_ip`는 IPv4 compatibility로만 유지한다. native IPv6가 서로 다른 external/loopback endpoint로 분리되고 IPv4-mapped IPv6는 IPv4 identity로 합쳐져야 한다.
 - TLS는 transport capture source이며 별도 topology protocol이 아니다. OpenSSL HTTP/1.x, HTTP/2 gRPC, Redis, PostgreSQL, MySQL canary도 `protocols[]`에는 각각 `http`, `grpc`, `redis`, `postgresql`, `mysql`만 넣고 fd가 없거나 parser가 확신하지 못한 평문은 edge로 만들지 않는다.
 - attach 이전에 성립한 장기 TLS 연결은 `SSL_set_fd` 또는 안전한 socket-specific fd 근거를 확보하지 못하면 semantic으로 승격하지 않는다. MySQL gate는 attach 후 demo client 두 개만 재연결한다. 이 검증을 기존 TLS 연결의 무중단 semantic 지원 근거로 해석하지 않는다.

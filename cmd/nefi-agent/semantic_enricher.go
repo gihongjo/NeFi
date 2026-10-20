@@ -1324,6 +1324,11 @@ func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent, podName string) agent
 			return agentgrpc.EventMetadata{}
 		}
 		return amqpPublishConfirmMetadata(entry, parsed, ev.TimestampNs)
+	case "CHANNEL_CLOSE", "CONNECTION_CLOSE":
+		e.clearAMQPClosedState(channelKey, parsed.Operation == "CONNECTION_CLOSE")
+		if !parsed.Error {
+			return agentgrpc.EventMetadata{}
+		}
 	}
 	return semanticStandaloneMetadata(
 		model.SemanticProtocolAMQP,
@@ -1335,6 +1340,22 @@ func (e *semanticEnricher) enrichAMQP(ev *model.DataEvent, podName string) agent
 		parsed.Truncated,
 		amqpparse.Attributes(parsed),
 	)
+}
+
+func (e *semanticEnricher) clearAMQPClosedState(key semanticAMQPChannelKey, connection bool) {
+	// Reopened channels reuse delivery tags; old pending confirms cannot survive.
+	for candidate := range e.amqpChannels {
+		if candidate.podName == key.podName && candidate.pid == key.pid && candidate.fd == key.fd &&
+			(connection || candidate.channel == key.channel) {
+			delete(e.amqpChannels, candidate)
+		}
+	}
+	for candidate := range e.amqpCache {
+		if candidate.podName == key.podName && candidate.pid == key.pid && candidate.fd == key.fd &&
+			(connection || candidate.channel == key.channel) {
+			delete(e.amqpCache, candidate)
+		}
+	}
 }
 
 func amqpPublishRequestMetadata(entry semanticAMQPPublishEntry) agentgrpc.EventMetadata {

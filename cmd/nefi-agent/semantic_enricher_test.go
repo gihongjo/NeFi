@@ -353,6 +353,19 @@ func amqpSemanticConfirmSelectFrame(channel uint16) []byte {
 	return amqpSemanticFrame(channel, body)
 }
 
+func amqpSemanticCloseFrame(channel uint16, connection bool, replyCode uint16) []byte {
+	class, method := uint16(20), uint16(40)
+	if connection {
+		class, method = 10, 50
+	}
+	body := binary.BigEndian.AppendUint16(nil, class)
+	body = binary.BigEndian.AppendUint16(body, method)
+	body = binary.BigEndian.AppendUint16(body, replyCode)
+	body = append(body, amqpSemanticShortString("private-close-text")...)
+	body = append(body, 0, 0, 0, 0)
+	return amqpSemanticFrame(channel, body)
+}
+
 func amqpSemanticAckFrame(channel uint16, deliveryTag uint64, multiple bool) []byte {
 	body := make([]byte, 4)
 	binary.BigEndian.PutUint16(body[0:2], 60)
@@ -3474,6 +3487,71 @@ func TestSemanticEnricherAMQPReturnError(t *testing.T) {
 	}
 	if strings.Contains(md.SemanticResource, "secret-token") || strings.Contains(md.SemanticStatus, "secret-token") {
 		t.Fatalf("amqp error metadata leaked reply text: %+v", md)
+	}
+}
+
+func TestSemanticEnricherAMQPCloseClearsOnlyMatchingState(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		connection bool
+		code       uint16
+	}{
+		{"normal-channel", false, 200}, {"error-channel", false, 404},
+		{"normal-connection", true, 200}, {"error-connection", true, 320},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			enricher := newSemanticEnricher()
+			base := semanticAMQPChannelKey{podName: "amqp-pod", pid: 100, fd: 10, channel: 1}
+			otherChannel, otherFD, otherPID, otherPod := base, base, base, base
+			otherChannel.channel = 2
+			otherFD.fd = 11
+			otherPID.pid = 101
+			otherPod.podName = "other-pod"
+			for _, key := range []semanticAMQPChannelKey{base, otherChannel, otherFD, otherPID, otherPod} {
+				enricher.setAMQPChannel(key, semanticAMQPChannelState{nextSeq: 2, expiresAt: time.Now().Add(semanticCacheTTL)})
+				enricher.setAMQPPublish(semanticAMQPPublishKey{podName: key.podName, pid: key.pid, fd: key.fd, channel: key.channel, seq: 1}, semanticAMQPPublishEntry{
+					operation: "PUBLISH", resource: "routing:old", timestamp: 100, direction: 0, expiresAt: time.Now().Add(semanticCacheTTL),
+				})
+			}
+			channel := uint16(1)
+			if tc.connection {
+				channel = 0
+			}
+			ev := dataEventWithPayload(model.ProtoAMQP, 100, 10, 200, amqpSemanticCloseFrame(channel, tc.connection, tc.code))
+			md := enricher.enrich(ev, base.podName)
+			if tc.code == 200 {
+				if hasSemanticTraceMetadata(md) || shouldSendTraceEvent(model.ProtoAMQP, md) {
+					t.Fatalf("normal close produced a semantic metric candidate: %+v", md)
+				}
+			} else if md.SemanticResult != model.SemanticResultError || md.SemanticStatusCode != int32(tc.code) {
+				t.Fatalf("error close was lost: %+v", md)
+			}
+			for _, key := range []semanticAMQPChannelKey{base, otherChannel, otherFD, otherPID, otherPod} {
+				keep := key != base && (!tc.connection || key == otherFD || key == otherPID || key == otherPod)
+				_, stateOK := enricher.amqpChannels[key]
+				_, pendingOK := enricher.amqpCache[semanticAMQPPublishKey{podName: key.podName, pid: key.pid, fd: key.fd, channel: key.channel, seq: 1}]
+				if stateOK != keep || pendingOK != keep {
+					t.Fatalf("key=%+v state=%v pending=%v want kept=%v", key, stateOK, pendingOK, keep)
+				}
+			}
+			ack := dataEventWithPayload(model.ProtoAMQP, 100, 10, 300, amqpSemanticAckFrame(1, 1, false))
+			ack.Direction = 1
+			if got := enricher.enrich(ack, base.podName); hasSemanticTraceMetadata(got) {
+				t.Fatalf("stale ACK completed a closed-channel publish: %+v", got)
+			}
+			selectEvent := dataEventWithPayload(model.ProtoAMQP, 100, 10, 400, amqpSemanticConfirmSelectFrame(1))
+			enricher.enrich(selectEvent, base.podName)
+			if enricher.amqpChannels[base].nextSeq != 1 {
+				t.Fatal("reopened channel did not restart its publish sequence")
+			}
+			publish := dataEventWithPayload(model.ProtoAMQP, 100, 10, 500, amqpSemanticPublishFrame("events", "new.route"))
+			enricher.enrich(publish, base.podName)
+			ack.TimestampNs = 700
+			got := enricher.enrich(ack, base.podName)
+			if got.SemanticResult != model.SemanticResultSuccess || got.SemanticResource != "routing:new.route" || got.LatencyNs != 200 {
+				t.Fatalf("new ACK did not complete the new publish: %+v", got)
+			}
+		})
 	}
 }
 

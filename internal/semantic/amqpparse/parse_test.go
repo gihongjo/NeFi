@@ -236,6 +236,22 @@ func TestParseChannelCloseError(t *testing.T) {
 	}
 }
 
+func TestParseNormalCloseIsNotAnError(t *testing.T) {
+	for _, wire := range [][]byte{
+		channelCloseFrame(200, "normal-close private-token", 0, 0),
+		connectionCloseFrame(200, "normal-close private-token", 0, 0),
+	} {
+		msg := Parse(wire)
+		if msg == nil || msg.Error || msg.StatusCode != 0 || msg.Status != statusObserved {
+			t.Fatalf("normal close incorrectly classified: %+v", msg)
+		}
+		attrs := Attributes(msg)
+		if attrs["status"] != "" || attrs["status_code"] != "" || strings.Contains(msg.Resource, "private-token") {
+			t.Fatalf("normal close exposed status/error or private text: %+v", attrs)
+		}
+	}
+}
+
 func assertNoAMQPInternalAttributes(t *testing.T, attrs map[string]string) {
 	t.Helper()
 	for _, key := range []string{"channel", "delivery_tag", "multiple", "close_class_id", "close_method_id"} {

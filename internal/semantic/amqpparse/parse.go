@@ -23,6 +23,7 @@ const (
 	methodNack               = 120
 	methodConfirmSelect      = 10
 	methodConfirmSelectOK    = 11
+	replySuccess             = 200
 	maxAMQPFieldLen          = 96
 	resourceUnknown          = "(unknown)"
 	statusObserved           = "OBSERVED"
@@ -170,17 +171,19 @@ func parseClose(operation string, resource string, channel uint16, args []byte, 
 	}
 	classID := binary.BigEndian.Uint16(args[off : off+2])
 	methodID := binary.BigEndian.Uint16(args[off+2 : off+4])
-	return &Message{
+	msg := &Message{
 		Operation:   operation,
 		Resource:    resource,
 		CloseClass:  classID,
 		CloseMethod: methodID,
 		Channel:     channel,
-		Status:      "ERROR_" + strconv.Itoa(int(replyCode)),
-		StatusCode:  int32(replyCode),
-		Error:       true,
+		Status:      statusObserved,
 		Truncated:   t,
 	}
+	if replyCode != replySuccess {
+		msg.Status, msg.StatusCode, msg.Error = "ERROR_"+strconv.Itoa(int(replyCode)), int32(replyCode), true
+	}
+	return msg
 }
 
 func parseAckNack(operation string, isError bool, channel uint16, args []byte, truncated bool) *Message {
