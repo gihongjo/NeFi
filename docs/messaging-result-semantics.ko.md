@@ -128,6 +128,11 @@ root 진단 명령이 cookie 소유권 문제를 일으켜 broker가 종료됐�
 
 ## Stream 연결의 추가 선행 조건
 
+FD 재사용의 opt-in 실패 재현과 공통 capture 계층의 승인/검증 경계는
+[연결 수명 설계](connection-lifecycle-design.ko.md)에서 관리한다. 현재 관측/결과 분리는
+완료된 이벤트의 분류를 고친 것이며, 다른 연결끼리의 잘못된 correlation까지 해결한
+것은 아니다. 그 경계의 재현 테스트는 아직 실패하고 신규 운영 승격의 선행 조건이다.
+
 `StreamParser`는 연속된 바이트라는 근거가 필요하다. 현재 `DataEvent`에는 timestamp,
 PID/fd, direction, MsgSize는 있지만 연결 generation/socket cookie나 방향별 stream
 offset/sequence는 없다. 다음 이유로 parser를 바로 호출하는 것만으로 지원을 선언할 수 없다.
