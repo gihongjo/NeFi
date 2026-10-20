@@ -450,8 +450,8 @@ func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agent
 
 // enrichTLS handles plaintext emitted by TLS uprobes. OpenSSL events are only
 // eligible when SSL_set_fd or unambiguous custom-BIO syscall correlation
-// supplied a real socket descriptor; this keeps request/response correlation
-// and remote endpoint resolution connection-safe.
+// supplied a real socket descriptor. This permits endpoint lookup but does not
+// prove connection lifetime or capture continuity across FD reuse.
 // Established HTTP/2 connections are handled first. New payloads are then
 // checked as HTTP/1.x, Redis, PostgreSQL, and MySQL in that order.
 // Non-HTTP protocols reuse their plaintext parser and bounded connection-local

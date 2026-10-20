@@ -162,11 +162,15 @@ HTTP/gRPC 전용 필드와 별개로 non-HTTP protocol을 담을 공통 metadata
 ### Parser와 correlation
 
 2026-10-20 공통 연결 수명 audit에서 FD 재사용 시 AMQP confirm/pending이 다음
-연결로 섞이는 P1 문제를 Linux/arm64 agent 입력 재현으로 확인했다. 같은 peer와 다른
-peer를 모두 포함하며 아직 수정되지 않았다. 공통 연결 identity/순서·손실 근거와
+연결로 섞이는 P1 문제를 Linux/arm64 agent 입력 재현으로 확인했다. 후속 audit은
+기본 HTTP/DNS/Redis/gRPC, 선택형 protocol, 지원 중인 TLS adapter와 SQL/CQL
+prepared metadata의 연결 간 오염도 확인했다. 정상 대조군 19개를 통과시킨 뒤
+재사용 검사 42개 중 41개가 실패했으며 아직 수정되지 않았다. 공통 연결 identity/순서·손실 근거와
 source별 ABI를 먼저 검토하는 [연결 수명 설계](connection-lifecycle-design.ko.md)를
 추가했다. 단순 close 알림이나 endpoint key 추가를 근본 해결로 간주하지 않고,
 이 결정과 검증 전에는 NATS stream/queue TLS를 운영 지원으로 승격하지 않는다.
+기존 기본 semantic 경로의 정확성도 같은 선행 작업에서 검토하며, 과거 정상 traffic
+smoke 통과를 FD 재사용/손실 경계의 정확성 증거로 해석하지 않는다.
 
 protocol parser는 payload 전체 보관이 아니라 request/response metadata를 만드는 데 집중한다.
 

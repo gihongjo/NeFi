@@ -28,8 +28,8 @@ Linux/arm64 컨테이너의 opt-in 재현 테스트에서 다음 두 문제가 �
 두 번째 사례는 새 연결의 setup/publish가 capture되지 않고 ACK부터 보인 상황이다.
 새 연결에 broker Ack가 실제로 어떻게 만들어졌는지를 재현한 kernel/network 시험이
 아니라, **현재 agent가 이 입력을 구별하지 못한다는 metadata 경로 재현**이다.
-live cluster에서 이 오집계를 관측했다는 뜻은 아니다. 다른 protocol cache에도 유사한
-key가 있으나 이번 직접 재현 범위는 AMQP이며, 전 protocol의 실증 완료로 일반화하지 않는다.
+live cluster에서 이 오집계를 관측했다는 뜻은 아니다. 초기 직접 재현은 AMQP였으며,
+아래의 후속 audit에서 다른 source와 prepared cache로 범위를 넓혔다.
 
 재현 코드는 `cmd/nefi-agent/connection_lifecycle_repro_linux_test.go`에 있다.
 수정된 동작을 요구하는 assertion을 유지하며, 현재는 명시적인 태그에서 실패한다.
@@ -40,6 +40,48 @@ key가 있으나 이번 직접 재현 범위는 AMQP이며, 전 protocol의 실�
 # Linux에서 실행. 현 소스에서는 두 테스트의 4개 subcase가 실패해야 문제를 재현한 것이다.
 go test -tags nefi_lifecycle_repro ./cmd/nefi-agent \
   -run '^TestReproAMQPNewSocket' -count=1
+```
+
+### 후속 Source/Cache Audit
+
+`973065d` 이후 동일한 입력 모델을 모든 현재 semantic protocol과 지원 중인 TLS
+adapter로 넓혔다. source별 정상 연결 대조군이 먼저 기존 correlation을 통과해야
+재사용 검사를 실행한다. 새 연결의 request/setup이 capture되지 않은 입력을 사용하며,
+동일 peer의 capture 필드가 정상 대조군과 구별되지 않는다는 점을 의도적으로 보존한다.
+향후 envelope가 추가되면 fixture에도 실제 연결 수명/연속성 근거를 넣어야 한다.
+
+| Source/State | 같은 peer 재사용 | 다른 peer 재사용 | 현재 재현된 영향 |
+| --- | --- | --- | --- |
+| HTTP/1.x | 실패 | 실패 | 이전 method/path와 300ns latency가 새 response에 붙음 |
+| HTTP/2 gRPC | 실패 | 실패 | 이전 stream path와 latency가 새 status에 붙음 |
+| decoded Go gRPC | 실패 | 실패 | 같은 PID/stream ID의 이전 path와 latency가 재사용됨. 여기의 FD는 socket FD가 아님 |
+| DNS | 실패 | 통과 | 같은 endpoint/transaction ID 재사용 시 이전 요청 latency가 붙음. 다른 peer는 현재 key로 분리됨 |
+| Redis | 실패 | 실패 | 이전 command/key shape를 성공으로 완료하고 latency를 만듦 |
+| PostgreSQL/MySQL | 실패 | 실패 | 이전 query fingerprint/operation의 성공과 latency를 만듦 |
+| Kafka/NATS/MongoDB/CQL | 실패 | 실패 | 재사용된 protocol correlation ID가 이전 요청을 완료함 |
+| TLS HTTP/1, HTTP/2 gRPC, Redis, PostgreSQL, MySQL | 실패 | 실패 | 유효한 FD만으로는 수명이 구분되지 않아 같은 오염이 발생 |
+| MySQL prepared statement | 실패 | 실패 | 새 execute에 이전 query fingerprint/table을 상속 |
+| PostgreSQL statement/portal | 실패 | 실패 | 새 execute에 이전 portal의 query fingerprint/table을 상속 |
+| CQL prepared statement | 실패 | 실패 | 새 execute에 이전 prepared metadata를 상속 |
+
+기본 HTTP/DNS/Redis/gRPC 경로도 설계 검토 대상이며 queue TLS만의 후순위 문제로
+한정하지 않는다. prepared/portal 재현은 새 execute request 자체가 들어오는 경우도
+검사하므로 pending 응답 cache만 정리하는 수정으로 충분하다고 보지 않는다.
+
+TLS gRPC fixture는 정상 경로처럼 HTTP/2 preface부터 공급한다. preface 없는 최초
+HEADERS가 무시되는 것을 연결 오염 방지의 성공으로 세지 않는다. DNS는 response
+자체의 question/status를 유지할 수 있으므로 성공 code 자체가 아니라 타 연결에서
+가져온 latency를 검사한다. 관측된 response의 직접 metadata와 추정된 request
+metadata를 구분하는 기준이다.
+
+정상 대조군 19개와 재사용 검사 42개를 포함한다. 기존 AMQP 4개를 합한 재사용
+검사 중 41개가 실패하고 DNS 다른 peer 1개가 통과했다. 이는 **수정 전 실패 재현**이며
+프로토콜 지원 gate 통과가 아니다. Linux/arm64 agent 입력 모델의 결과이므로 kernel
+capture/실제 broker/모든 traffic shape의 실증으로 일반화하지 않는다.
+
+```bash
+# 정상 대조군과 모든 미해결 재현을 함께 실행. 현재 종료 코드 1이 예상된다.
+go test -tags nefi_lifecycle_repro ./cmd/nefi-agent -run '^TestRepro' -count=1
 ```
 
 ## 단순 수정으로 부족한 이유
