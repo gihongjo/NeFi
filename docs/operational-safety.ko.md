@@ -181,6 +181,25 @@ OpenSSL runner는 첫 server 배포 전에 agent patch를 server dry-run하고,
 원래 없던 `nefi-agent` key만 명시적으로 삭제한다. strategic merge에서 해당 key를
 생략하기만 하면 canary selector가 남기 때문에, 원복 renderer를 별도 회귀 테스트로 검증한다.
 
+원복 성공은 patch/rollout의 성공만으로 판정하지 않는다. OpenSSL runner는 각 controller를
+다시 조회하고 `scripts/canary-restore-check.py`로 kind/name/namespace/UID 및 전체 Pod
+template이 최초 snapshot과 같은지 확인한 뒤 recovery 상태를 해제한다. 빈 `List`,
+누락된 식별자, 재생성된 controller, 남아 있는 canary selector는 실패다. API 조회 실패도
+실패로 전파하고 복구 snapshot을 보존한다. server patch의 응답을 받지 못한 경우에도
+이미 적용됐을 수 있으므로 mutation 전에 복구 필요 상태를 표시한다.
+
+2026-10-20 `d328ec9` TLS-off 단일 노드 30분 재검증은 마지막 정상 범위 확인이
+1467초인 시점 이후 로컬 PC에서 Kubernetes API로 `network is unreachable` 오류가
+발생해 중단됐다. 최종 overhead/soak summary가 없어 통과 증거가 아니다. 자동 원복도
+API 접속 실패로 종료 코드 1이었고, 연결 복구 후 보존한 patch를 다시 적용해 원복했다.
+빈 API List를 순회하던 임시 script의 성공 문구는 유효하지 않았으며 위 가드는 이
+오판을 막기 위한 것이다. 새 가드는 실제 원복된 agent/server 응답에서도 통과했다.
+원래 2-node agent와 server의 Pod template 일치, 두 Node Ready 및 기본 demo smoke를
+재확인했고, system/CNI 10개 Pod/21개 init+일반 container의 UID/restart는 유지됐다.
+전체 전후 비교에는 `lako-dev` migration Pod 6쌍의 제거/추가가 있으므로 전체 클러스터
+무변경을 주장하지 않는다. 메모리 예산과 별개로 안정적인 PC/API 연결이 확보된 구간의
+새 측정이 필요하다.
+
 환경변수:
 
 - `NEFI_SOAK_DURATION_SECONDS`: 기본 1800초

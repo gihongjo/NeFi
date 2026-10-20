@@ -223,6 +223,15 @@ server ConfigMap:
 
 agent는 `NEFI_CONTAINER_MEMORY_LIMIT_BYTES`를 Kubernetes `resourceFieldRef: limits.memory`에서 받는다. 기본 `256Mi` limit과 `70%` 설정에서는 Go runtime soft limit이 약 `179MiB`다. agent 로그의 `[memory]` 항목은 5분마다 `heap_alloc_bytes`, `heap_inuse_bytes`, `heap_released_bytes`, `sys_bytes`, `num_gc`, `goroutines`, `go_limit_bytes`를 기록한다. limit에 근접한 상태에서 `heap_alloc_bytes`가 계속 증가하면 실제 live object 보존을, `heap_alloc_bytes`는 낮지만 RSS만 높으면 native/BPF/file mapping 메모리를 우선 조사한다.
 
+주의: Go soft limit은 컨테이너 전체 메모리 상한이 아니다.
+[`debug.SetMemoryLimit`](https://pkg.go.dev/runtime/debug#SetMemoryLimit)은 Go runtime이
+관리하는 `Sys - HeapReleased`를 제어하고 kernel/BPF, non-Go allocation과 executable
+mapping은 포함하지 않는다. 2026-10-20 `d328ec9` TLS-off 한 노드 측정 중 cgroup v1의
+kernel charge 표본이 84,385,792 bytes(약 80.5MiB)였다. 설정된 Go 한도와의 단순 예산
+합계는 약 259.7MiB로 256MiB보다 크므로, 비율만으로 충분한 headroom을 보장할 수 없다.
+이 계산은 동시 peak나 OOM 재현을 뜻하지 않는다. 별도의 비-Go 예약 예산 반영은
+추가 설계/검증 대상이며, 현재 70% 정책이 장기 OOM을 해결했다고 보지 않는다.
+
 설정 변경 원칙:
 
 - canary overlay에서 먼저 변경하고 `make deploy-verify`, `make deploy-diff-canary`, `make deploy-canary`를 실행한다.
