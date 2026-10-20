@@ -76,20 +76,26 @@ type ProtocolSpec struct {
 type SemanticResult uint32
 
 const (
-	SemanticResultUnknown SemanticResult = 0
-	SemanticResultSuccess SemanticResult = 1
-	SemanticResultError   SemanticResult = 2
+	SemanticResultUnknown  SemanticResult = 0
+	SemanticResultSuccess  SemanticResult = 1
+	SemanticResultError    SemanticResult = 2
+	SemanticResultObserved SemanticResult = 3
 )
 
 // IsKnownSemanticResult reports whether result is a valid wire value for
 // TraceEvent.semantic_result.
 func IsKnownSemanticResult(result uint32) bool {
 	switch SemanticResult(result) {
-	case SemanticResultUnknown, SemanticResultSuccess, SemanticResultError:
+	case SemanticResultUnknown, SemanticResultSuccess, SemanticResultError, SemanticResultObserved:
 		return true
 	default:
 		return false
 	}
+}
+
+// IsCompletedSemanticResult excludes pending requests and protocol observations.
+func IsCompletedSemanticResult(result uint32) bool {
+	return result == uint32(SemanticResultSuccess) || result == uint32(SemanticResultError)
 }
 
 var protocolRegistry = []ProtocolSpec{

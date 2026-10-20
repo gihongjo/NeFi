@@ -456,28 +456,34 @@ type topoNode struct {
 }
 
 type topoEdge struct {
-	ID                  string   `json:"id"`
-	Source              string   `json:"source"`
-	Target              string   `json:"target"`
-	SourceType          string   `json:"source_type"`
-	TargetType          string   `json:"target_type"`
-	Kind                string   `json:"kind"`
-	ObservedBy          string   `json:"observed_by"`
-	ObservationSources  []string `json:"observation_sources,omitempty"`
-	Protocols           []string `json:"protocols,omitempty"`
-	ObservedOnly        bool     `json:"observed_only"`
-	HasSemanticMetrics  bool     `json:"has_semantic_metrics"`
-	SemanticCount       int64    `json:"semantic_count"`
-	TCPHintCount        int64    `json:"tcp_hint_count"`
-	MethodCount         int      `json:"method_count"`
-	MethodKeyLimit      int      `json:"method_key_limit,omitempty"`
-	MethodKeysTruncated bool     `json:"method_keys_truncated,omitempty"`
-	LastSeen            int64    `json:"last_seen,omitempty"`
-	Total               int64    `json:"total"`
-	Success             int64    `json:"success"`
-	Error               int64    `json:"error"`
-	SuccessRate         float64  `json:"success_rate"`
-	AvgLatencyMs        float64  `json:"avg_latency_ms"` // 평균 레이턴시 (ms), 0이면 미측정
+	ID                            string                          `json:"id"`
+	Source                        string                          `json:"source"`
+	Target                        string                          `json:"target"`
+	SourceType                    string                          `json:"source_type"`
+	TargetType                    string                          `json:"target_type"`
+	Kind                          string                          `json:"kind"`
+	ObservedBy                    string                          `json:"observed_by"`
+	ObservationSources            []string                        `json:"observation_sources,omitempty"`
+	Protocols                     []string                        `json:"protocols,omitempty"`
+	ConfirmedProtocols            []string                        `json:"confirmed_protocols,omitempty"`
+	ObservedOnly                  bool                            `json:"observed_only"`
+	HasSemanticMetrics            bool                            `json:"has_semantic_metrics"`
+	SemanticCount                 int64                           `json:"semantic_count"`
+	ObservedCount                 int64                           `json:"observed_count,omitempty"`
+	ObservedProtocolCounts        map[string]int64                `json:"observed_protocol_counts,omitempty"`
+	ObservationSummaries          []aggregator.ObservationSummary `json:"observation_summaries,omitempty"`
+	ObservationSummaryLimit       int                             `json:"observation_summary_limit,omitempty"`
+	ObservationSummariesTruncated bool                            `json:"observation_summaries_truncated,omitempty"`
+	TCPHintCount                  int64                           `json:"tcp_hint_count"`
+	MethodCount                   int                             `json:"method_count"`
+	MethodKeyLimit                int                             `json:"method_key_limit,omitempty"`
+	MethodKeysTruncated           bool                            `json:"method_keys_truncated,omitempty"`
+	LastSeen                      int64                           `json:"last_seen,omitempty"`
+	Total                         int64                           `json:"total"`
+	Success                       int64                           `json:"success"`
+	Error                         int64                           `json:"error"`
+	SuccessRate                   float64                         `json:"success_rate"`
+	AvgLatencyMs                  float64                         `json:"avg_latency_ms"` // 평균 레이턴시 (ms), 0이면 미측정
 }
 
 type topoResponse struct {
@@ -490,10 +496,12 @@ const (
 	edgeObservedByConnHint = "conn_hint"
 	edgeObservedByBoth     = "both"
 	edgeObservedByBackend  = "service_backend"
+	edgeObservedByProtocol = "protocol_observation"
 
-	edgeKindTrafficMetric  = "traffic_metric"
-	edgeKindTCPHint        = "tcp_hint"
-	edgeKindServiceBackend = "service_backend"
+	edgeKindTrafficMetric       = "traffic_metric"
+	edgeKindTCPHint             = "tcp_hint"
+	edgeKindServiceBackend      = "service_backend"
+	edgeKindProtocolObservation = "protocol_observation"
 )
 
 const (
@@ -503,10 +511,11 @@ const (
 )
 
 const (
-	namespaceSourceMetrics        = "metrics"
-	namespaceSourceTCPHint        = "tcp_hint"
-	namespaceSourceServiceBackend = "service_backend"
-	namespaceSourceK8s            = "k8s"
+	namespaceSourceMetrics             = "metrics"
+	namespaceSourceTCPHint             = "tcp_hint"
+	namespaceSourceServiceBackend      = "service_backend"
+	namespaceSourceK8s                 = "k8s"
+	namespaceSourceProtocolObservation = "protocol_observation"
 )
 
 // GET /api/v1/topology?limit=5000&namespace=default&window=300
@@ -573,43 +582,67 @@ func (h *Handler) getTopology(c *gin.Context) {
 		}
 		id := topologyEdgeID(ek.Src, ek.Dst)
 		observedBy := edgeObservedByMetrics
+		kind := edgeKindTrafficMetric
 		observationSources := []string{edgeObservedByMetrics}
+		if ec.Total == 0 {
+			kind, observedBy = edgeKindProtocolObservation, edgeObservedByProtocol
+			observationSources = []string{edgeObservedByProtocol}
+		} else if ec.ObservedCount > 0 {
+			observationSources = append(observationSources, edgeObservedByProtocol)
+		}
+		observationLimit := 0
+		var confirmedProtocols []string
+		if ec.ObservedCount > 0 {
+			observationLimit = aggregator.ObservationSummaryLimit()
+			for protocol, counts := range ec.ProtocolStats {
+				if counts.Total > 0 {
+					confirmedProtocols = append(confirmedProtocols, protocol)
+				}
+			}
+			sort.Strings(confirmedProtocols)
+		}
 		protocols := edgeProtocolsFromCounts(ec)
 		tcpHintCount := int64(0)
-		lastSeen := int64(0)
+		lastSeen := ec.LastSeen
 		if connEdge, ok := connEdges[id]; ok {
 			observedBy = edgeObservedByBoth
 			observationSources = append(observationSources, edgeObservedByConnHint)
 			protocols = appendProtocol(protocols, edgeProtocolTCP)
 			tcpHintCount = 1
-			lastSeen = connEdge.LastSeen.Unix()
+			lastSeen = max(lastSeen, connEdge.LastSeen.Unix())
 			upsertTopoNodeWithWorkloadKind(nodeSet, connEdge.Key.Src, connEdge.SourceType, connEdge.SourceWorkloadKind)
 			upsertTopoNodeWithWorkloadKind(nodeSet, connEdge.Key.Dst, connEdge.TargetType, connEdge.TargetWorkloadKind)
 			delete(connEdges, id)
 		}
 		edges = append(edges, topoEdge{
-			ID:                  id,
-			Source:              ek.Src,
-			Target:              ek.Dst,
-			SourceType:          endpointTypeFromID(ek.Src, ec.SrcType),
-			TargetType:          endpointTypeFromID(ek.Dst, ec.DstType),
-			Kind:                edgeKindTrafficMetric,
-			ObservedBy:          observedBy,
-			ObservationSources:  observationSources,
-			Protocols:           protocols,
-			ObservedOnly:        false,
-			HasSemanticMetrics:  ec.Total > 0,
-			SemanticCount:       ec.Total,
-			TCPHintCount:        tcpHintCount,
-			MethodCount:         len(ec.MethodKeys),
-			MethodKeyLimit:      aggregator.EdgeMethodKeyLimit(),
-			MethodKeysTruncated: ec.MethodKeysTruncated,
-			LastSeen:            lastSeen,
-			Total:               ec.Total,
-			Success:             ec.Success,
-			Error:               ec.Error,
-			SuccessRate:         rate,
-			AvgLatencyMs:        avgLatencyMs,
+			ID:                            id,
+			Source:                        ek.Src,
+			Target:                        ek.Dst,
+			SourceType:                    endpointTypeFromID(ek.Src, ec.SrcType),
+			TargetType:                    endpointTypeFromID(ek.Dst, ec.DstType),
+			Kind:                          kind,
+			ObservedBy:                    observedBy,
+			ObservationSources:            observationSources,
+			Protocols:                     protocols,
+			ConfirmedProtocols:            confirmedProtocols,
+			ObservedOnly:                  ec.Total == 0,
+			HasSemanticMetrics:            ec.Total > 0,
+			SemanticCount:                 ec.Total,
+			ObservedCount:                 ec.ObservedCount,
+			ObservedProtocolCounts:        ec.ObservedProtocolCounts(),
+			ObservationSummaries:          ec.ObservationSummaries(),
+			ObservationSummaryLimit:       observationLimit,
+			ObservationSummariesTruncated: ec.ObservationsTruncated,
+			TCPHintCount:                  tcpHintCount,
+			MethodCount:                   len(ec.MethodKeys),
+			MethodKeyLimit:                aggregator.EdgeMethodKeyLimit(),
+			MethodKeysTruncated:           ec.MethodKeysTruncated,
+			LastSeen:                      lastSeen,
+			Total:                         ec.Total,
+			Success:                       ec.Success,
+			Error:                         ec.Error,
+			SuccessRate:                   rate,
+			AvgLatencyMs:                  avgLatencyMs,
 		})
 	}
 
@@ -1001,6 +1034,9 @@ func (h *Handler) getEdgeLatency(c *gin.Context) {
 	}
 	for i := len(events) - 1; i >= 0; i-- {
 		ev := events[i]
+		if ev.SemanticResult == uint32(model.SemanticResultObserved) {
+			continue
+		}
 		localID, _ := aggregator.LocalEndpointIDWithResolver(ev, resolver)
 		remoteID, _ := aggregator.RemoteEndpointIDWithResolver(ev, resolver)
 
@@ -1160,6 +1196,9 @@ func recordEdgeMethodAttributes(acc *edgeMethodAccumulator, protocol string, att
 }
 
 func edgeSemanticFields(ev *nefiv1.TraceEvent) (protocol, method, path string, status int32, success, failed, ok bool) {
+	if ev.SemanticResult == uint32(model.SemanticResultObserved) {
+		return "", "", "", 0, false, false, false
+	}
 	if ev.SemanticProtocol != "" && ev.SemanticResult != uint32(model.SemanticResultUnknown) {
 		if !model.IsKnownSemanticResult(ev.SemanticResult) || !model.IsSemanticProtocolLabel(ev.SemanticProtocol) {
 			return "", "", "", 0, false, false, false
@@ -1296,7 +1335,12 @@ func (h *Handler) getNamespaces(c *gin.Context) {
 
 	stats := h.agg.Snapshot(300)
 	for _, s := range stats {
-		addNamespaceSource(sources, s.Namespace, namespaceSourceMetrics, true)
+		if s.Total > 0 {
+			addNamespaceSource(sources, s.Namespace, namespaceSourceMetrics, true)
+		}
+		if s.ObservedCount > 0 {
+			addNamespaceSource(sources, s.Namespace, namespaceSourceProtocolObservation, true)
+		}
 	}
 
 	if h.conns != nil {

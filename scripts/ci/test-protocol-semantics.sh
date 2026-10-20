@@ -130,6 +130,9 @@ require_text internal/server/api/handler_test.go "TestGetStats_EndpointStatsIncl
 require_text internal/server/api/handler_test.go "TestGetEdgeLatencyIncludesExpandedGenericProtocols"
 require_text internal/server/api/handler_test.go "TestGetEdgeLatencyFiltersByProtocol"
 require_text internal/server/hub/hub_test.go "TestMarshalStatsPreservesProtocolSeparatedEndpointStats"
+require_text internal/server/aggregator/observations_test.go "TestObservationCountersRemainSeparateAndBounded"
+require_text internal/server/api/observations_test.go "TestObservationMergedWithConfirmedAndTCP"
+require_text internal/server/hub/observations_test.go "TestMarshalObservationStatsAndEvent"
 
 echo "[ci] OpenSSL HTTP-over-TLS semantic guards"
 require_text bpf/ssl_trace.c "ssl_conn_fds"

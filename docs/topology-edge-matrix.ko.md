@@ -31,7 +31,10 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 | `TM-MYSQL-OPENSSL` | workload -> workload/service | `traffic_metric` | `metrics` | `mysql` | 있음 | 선택 | fd를 확보한 OpenSSL MySQL response가 반대 방향 query와 correlation된 경우만 operation/fingerprint/capped table/status/latency로 집계. attach 후 demo client 재연결, control 0건, IPv4-mapped 주소의 `remote_addr`/`remote_ip` 일치, SQL/값 미노출을 검증 |
 | `TM-SQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `postgresql` 또는 `mysql` | 있음 | 선택 | SQL operation/query fingerprint/table/status, SQL 원문/bind value 미노출, 기본 off gate |
 | `TM-KAFKA-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `kafka` | 있음 | 선택 | Kafka api/topic/error summary, record payload/key/value 미노출, 기본 off gate |
-| `TM-MESSAGING-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `amqp` 또는 `nats` | 있음 | 선택 | AMQP publish/deliver/return/close summary, return/close error status, confirm-mode Ack/Nack latency, NATS pub/sub/msg/request summary와 request-reply latency, message body 미노출, 기본 off gate |
+| `TM-MESSAGING-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `amqp` 또는 `nats` | 있음 | 선택 | correlation된 AMQP broker Ack/Nack, 명시적 오류, NATS request/reply 결과만 집계. broker Ack/reply 수신은 consumer 업무 성공을 의미하지 않음 |
+| `OBS-MESSAGING` | workload -> workload/service/external_ip | `protocol_observation` | `protocol_observation` | `amqp` 또는 `nats` | 없음 | 선택 | standalone PUB/SUB/MSG 및 confirm 없는 publish/deliver. observed_count와 capped operation/resource만 표시, 성공률·latency 제외 |
+| `MERGED-OBS-TCP` | workload -> workload | `protocol_observation` | `both` | messaging protocol + `tcp` | 없음 | 있음 | 관측 수와 TCP hint 유지, metric으로 승격하지 않음 |
+| `MERGED-OBS-RESULT` | workload -> workload | `traffic_metric` | `metrics` 또는 `both` | 관측/결과 protocol | 있음 | 선택 | 확인된 total과 observed_count 분리, confirmed_protocols로 관측 protocol의 latency 조회 차단 |
 | `TM-DOCUMENT-CQL-WORKLOAD` | workload -> workload/service | `traffic_metric` | `metrics` | `mongodb` 또는 `cassandra` | 있음 | 선택 | Mongo command/database/collection/status/latency, CQL query fingerprint/keyspace/table/status/latency, document/CQL 원문 미노출, 기본 off gate |
 | `TM-SERVICE` | workload -> service | `traffic_metric` | `metrics` | `http` 또는 `grpc` | 있음 | 없음 | Service endpoint type과 `service/<ns>/<name>` ID |
 | `TM-NODE` | node -> workload 또는 workload -> node | `traffic_metric` | `metrics` | `http` 또는 `grpc` | 있음 | 선택 | Node endpoint가 workload로 오인되지 않음 |
@@ -44,7 +47,7 @@ Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [pr
 ## 공통 불변 조건
 
 - `traffic_metric` edge는 완료된 semantic response event에서만 생성한다. HTTP/gRPC는 기존 전용 필드를, DNS 이후 protocol은 generic semantic metadata를 사용한다.
-- 2026-10-20 확인한 미해결 불일치: standalone AMQP/NATS 관측이 success로 승격되는 경로는 위 완료 응답 기준에 부합하지 않는다. 관측을 버리지 않고 결과 metric과 분리하는 제안은 [messaging-result-semantics.ko.md](messaging-result-semantics.ko.md)에서 관리한다. 새 observed-only edge 모델은 아직 이 matrix의 구현 완료 행이 아니다. AMQP 정상 close code 200은 별도로 metric 후보에서 제외하고 종료된 confirm state를 제거한다.
+- standalone AMQP/NATS는 `observed=3`으로 관계를 유지하고 결과 metric에서 분리한다. [messaging-result-semantics.ko.md](messaging-result-semantics.ko.md)에 wire/API/한도/배포 gate를 정의한다. AMQP 정상 close code 200은 metric 후보에서 제외하고 종료된 confirm state를 제거한다. 새 관측 모델의 live canary는 아직 미완료다.
 - remote endpoint identity는 canonical IPv4/IPv6 `remote_addr`를 우선 사용하고 legacy `remote_ip`는 IPv4 compatibility로만 유지한다. native IPv6가 서로 다른 external/loopback endpoint로 분리되고 IPv4-mapped IPv6는 IPv4 identity로 합쳐져야 한다.
 - TLS는 transport capture source이며 별도 topology protocol이 아니다. OpenSSL HTTP/1.x, HTTP/2 gRPC, Redis, PostgreSQL, MySQL canary도 `protocols[]`에는 각각 `http`, `grpc`, `redis`, `postgresql`, `mysql`만 넣고 fd가 없거나 parser가 확신하지 못한 평문은 edge로 만들지 않는다.
 - attach 이전에 성립한 장기 TLS 연결은 `SSL_set_fd` 또는 안전한 socket-specific fd 근거를 확보하지 못하면 semantic으로 승격하지 않는다. MySQL gate는 attach 후 demo client 두 개만 재연결한다. 이 검증을 기존 TLS 연결의 무중단 semantic 지원 근거로 해석하지 않는다.
@@ -70,6 +73,7 @@ Topology UI는 edge 의미를 다음 상태로 나눠 표시한다.
 | --- | --- | --- | --- |
 | `semantic_metric` | `traffic_metric` edge | `HTTP`, `GRPC`, `DNS`, `REDIS`, `SQL`, `KAFKA`, `AMQP`, `NATS`, `MONGO`, `CQL`, 기타 semantic protocol label, `METRIC` | total, success, error, success rate, protocol/operation/resource, latency |
 | `tcp_only` | `tcp_hint` edge | `TCP` | TCP hint count와 last seen만 표시. success/latency/method는 표시하지 않음 |
+| `protocol_only` | `protocol_observation` edge | `AMQP`, `NATS` | 결과 미확인 관측 수와 capped operation/resource, 선택적 TCP hints/last seen. 성공률·latency 제외 |
 | `metadata_only` | `service_backend` edge | `BACKEND` | service selector backend 관계만 표시. request count, success rate, latency는 표시하지 않음 |
 
 `service_backend` edge는 dotted amber line, `tcp_only` edge는 dashed slate line으로 표시한다. 두 edge 모두 traffic success color scale을 사용하지 않는다.
@@ -77,7 +81,7 @@ UI summary와 filter label은 TCP hint가 병합된 metric edge와 혼동되지 
 
 ## 검증 위치
 
-- API matrix: `internal/server/api/handler_test.go`
+- API matrix: `internal/server/api/handler_test.go`, `internal/server/api/observations_test.go`
 - Demo smoke: `scripts/k8s-smoke-test.sh`
 - Native IPv6 loopback smoke: `scripts/k8s-ipv6-loopback-smoke.sh`, `deploy/demo-ipv6-loopback-workload.yaml`, `make demo-ipv6-loopback-test`
 - OwnerReference smoke: `scripts/k8s-owner-smoke-test.sh`

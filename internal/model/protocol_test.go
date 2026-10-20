@@ -704,9 +704,9 @@ func mustProtocolSpec(t *testing.T, protocol Protocol) ProtocolSpec {
 }
 
 func TestSemanticResultWireValues(t *testing.T) {
-	if SemanticResultUnknown != 0 || SemanticResultSuccess != 1 || SemanticResultError != 2 {
-		t.Fatalf("semantic result wire values changed: unknown=%d success=%d error=%d",
-			SemanticResultUnknown, SemanticResultSuccess, SemanticResultError)
+	if SemanticResultUnknown != 0 || SemanticResultSuccess != 1 || SemanticResultError != 2 || SemanticResultObserved != 3 {
+		t.Fatalf("semantic result wire values changed: unknown=%d success=%d error=%d observed=%d",
+			SemanticResultUnknown, SemanticResultSuccess, SemanticResultError, SemanticResultObserved)
 	}
 }
 
@@ -715,14 +715,23 @@ func TestIsKnownSemanticResult(t *testing.T) {
 		uint32(SemanticResultUnknown),
 		uint32(SemanticResultSuccess),
 		uint32(SemanticResultError),
+		uint32(SemanticResultObserved),
 	} {
 		if !IsKnownSemanticResult(value) {
 			t.Fatalf("IsKnownSemanticResult(%d) = false, want true", value)
 		}
 	}
-	for _, value := range []uint32{3, 99, 1<<31 - 1} {
+	for _, value := range []uint32{4, 99, 1<<31 - 1} {
 		if IsKnownSemanticResult(value) {
 			t.Fatalf("IsKnownSemanticResult(%d) = true, want false", value)
+		}
+	}
+}
+
+func TestOnlyConfirmedSemanticResultsAreCompleted(t *testing.T) {
+	for _, value := range []uint32{0, 1, 2, 3, 4, 99} {
+		if got := IsCompletedSemanticResult(value); got != (value == 1 || value == 2) {
+			t.Fatalf("IsCompletedSemanticResult(%d)=%v", value, got)
 		}
 	}
 }

@@ -5,13 +5,13 @@
 2026-10-20 코드 검토에서 확인한 AMQP/NATS 집계 의미의 불일치를 기록한다.
 이 문서는 [protocol 확장 로드맵](protocol-expansion-roadmap.ko.md)의 metadata-only
 정책과 [edge matrix](topology-edge-matrix.ko.md)의 완료 응답 기준을 지키면서,
-단방향 messaging 의존성도 시각화하기 위한 수정 제안이다.
+단방향 messaging 의존성도 시각화하기 위한 결과 모델과 검증 기준이다.
 
-**관측/결과 분리는 사용자 승인을 받았으며 구현 중이다. 새 API 표현은 아직 미완료다.** 아래의 AMQP
-종료 처리만 별도로 수정했다. 메모리 정책, protocol 기본 활성화와 클러스터 배포는
-이 검토에서 변경하지 않는다.
+**사용자 승인에 따라 agent/server/UI에 관측/결과 분리를 구현했다. 클러스터 canary와
+운영 overhead/soak gate는 아직 미완료다.** 메모리 정책, protocol 기본 활성화와
+클러스터 배포는 이 변경에서 수정하지 않는다.
 
-## 확인한 현재 동작
+## 수정 전 확인한 동작
 
 | 위치 | 현재 동작 | 문제 |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ correlation 자체와 standalone 관측의 의미 문제는 구분한다.
 - 정상 종료 오분류와 pending 잔존은 수정 전 회귀 테스트에서 각각 실패하는 것을 재현했다. 이 수정은 standalone publish/deliver의 관측과 성공 분리 전체를 해결한 것이 아니다.
 - 추가 map 순회는 close 처리 시에만 수행하며 기존 bounded cache를 사용한다. 상시 scanner, 새 BPF map, protocol enable 변경은 없다. 운영 close 폭주 시 CPU 비용까지 0이라고 주장하지 않는다.
 
-## 권장 결과 모델
+## 결과 모델
 
 | 분류 | 예 | topology | 성공/실패·latency |
 | --- | --- | --- | --- |
@@ -51,15 +51,43 @@ correlation 자체와 standalone 관측의 의미 문제는 구분한다.
 본문에 들어 있는 업무 성공/실패를 알 수 있다는 뜻이 아니다. metadata-only를 유지하며
 UI에 표시하는 결과의 의미를 protocol별로 명시해야 한다.
 
-## 구현 제안
+## 구현 계약
 
-1. `pending/unknown=0`, `success=1`, `error=2`는 유지하고 명시적인 observation 결과를 추가한다. 후보 값은 `observed=3`이다. 현재 proto는 uint32지만 validator, sender, collector, REST/WebSocket serializer와 문서의 값 정의를 함께 변경해야 한다. pending을 observed로 재해석하지 않는다.
+1. `pending/unknown=0`, `success=1`, `error=2`를 유지하고 `observed=3`을 추가했다. proto uint32 필드 번호와 기존 wire 값은 바꾸지 않았다. pending을 observed로 재해석하지 않는다.
 2. AMQP/NATS agent에서 관측과 확인된 결과를 명시적으로 분기한다. NATS 1xx control이나 알려지지 않은 header status를 성공 reply로 승격하지 않는다. AMQP confirm/consumer ack를 혼동하지 않는다.
 3. 기존 `total/success/error/semantic_count/latency`는 확인된 결과 기준을 유지한다. 별도의 bounded `observed_count`와 protocol/operation/resource 관측 summary를 추가해 단방향 관계가 사라지지 않게 한다. 관측 수는 중복 제거된 업무 요청 수라는 의미가 아니다.
-4. observed-only edge의 kind/source/UI 분류를 새로 정의한다. 예시 이름은 `protocol_observation`이며 최종 이름과 schema는 구현 시 확정한다. `tcp_only`나 Service backend로 오인하지 않고, protocol badge와 관측 수는 표시하되 성공률/latency는 숨긴다. 결과 metric/TCP와 병합돼도 관측 수와 결과 수를 분리한다.
+4. observed-only edge의 kind와 observation source는 `protocol_observation`, UI state는 `protocol_only`다. `tcp_only`나 Service backend로 오인하지 않고, protocol badge와 관측 수는 표시하되 성공률/latency는 숨긴다. 결과 metric/TCP와 병합돼도 관측 수와 결과 수를 분리한다.
 5. Dashboard/Topology/edge detail/Latency 및 REST/WebSocket client를 함께 검증한다. 관측만 있을 때 0% 또는 100% 성공으로 표시하지 않는다. 관측 metadata가 latency sample, 성공 status code 0 분포와 RPS에 들어가지 않게 한다.
 6. 기존 `hasCompletedTLSMetadata`의 unknown 여부 검사도 새 observation 값을 완료 결과로 취급하지 않도록 고친다. 초기 관측 분리는 plaintext 선택형 경로에서 검증하고, TLS observation을 허용하는 정책은 별도 신뢰도/격리 gate로 검증한다.
 7. 구버전 collector는 새 결과 값을 거부할 수 있다. agent/server/UI를 같은 소스의 이미지로 검증하고 한 노드에서 canary/원복한다. 기존 결과 metric과 기본 on protocol이 보존되는지 확인한 뒤 승격한다.
+
+### API와 저장 한도
+
+- 기존 `total/success/error/semantic_count/avg_latency_ms`는 확인된 protocol 결과만 센다. 관측 전용 edge의 이 값들은 호환상 0이며 UI는 이를 0% 성공률 또는 0ms 측정값으로 표시하지 않는다.
+- `observed_count`는 미확인 관측 수, `observed_protocol_counts`는 protocol별 미확인 관측 수다. 양쪽 workload의 관측이 함께 들어오면 각각 세므로 업무 메시지 수나 중복 제거된 요청 수가 아니다.
+- `observation_summaries[]`에는 `protocol/operation/resource/count`만 담는다. edge의 1초 bucket과 조회 window 병합 결과 각각 최대 64개 key를 보관한다. `observation_summary_limit`, `observation_summaries_truncated`로 생략을 알리며 전체 관측 수는 계속 누적한다. cap 이후 새 key를 순회해 복원하지 않는다.
+- Dashboard/REST stats/WebSocket stats의 관측 행은 Pod/protocol당 하나로 합친다. `method=OBSERVED`, `path=(observations)`이며 실제 operation/resource는 Topology의 capped 상세에서 확인한다.
+- 결과와 관측이 섞인 edge는 `traffic_metric`을 유지하며 `confirmed_protocols`로 실제 결과가 있는 protocol을 알려준다. 관측만 있는 protocol을 선택하면 다른 protocol의 latency를 조회하지 않는다.
+- NATS `PUBLISH/SUBSCRIBE/REQUEST`, AMQP `PUBLISH` 관측은 command 방향을 사용한다. NATS `MESSAGE`, AMQP `DELIVER`는 응답/전달 방향을 사용해 client -> broker 의존성을 유지한다. 관측은 latency 시계열과 status 분포에서 제외한다.
+- sender와 collector는 `observed=3`의 latency/status code/완료 status 속성을 제거하며 상충하는 HTTP/gRPC 완료 metadata도 지운다. 원문 payload는 계속 전송/보관하지 않는다.
+
+### 비용과 검증 범위
+
+새 BPF map, probe, scanner, polling loop는 추가하지 않았다. 관측 counter와 bounded summary map,
+API 직렬화 비용 및 bucket 구조체 필드 크기는 증가한다. 상세 map은 관측이 들어올 때만 만들고
+관측이 없는 edge에는 새 API 상세 필드를 보내지 않는다. 로컬 microbenchmark는 운영
+CPU/RSS 예산이나 이전 버전 대비 개선을 입증하지 않으므로 단일 노드 측정을 대체하지 않는다.
+
+검증 코드는 `semantic_observations_test.go`, 각 계층의 `observations_test.go`,
+`scripts/ui-topology-filter-check.mjs`, `scripts/ui-topology-screenshot-check.mjs`에 있다.
+현재 소스로 재배포하지 않았으므로 아래의 live canary 완료 기준은 남아 있다.
+
+2026-10-20 로컬 검증:
+
+- `make ci-protocol-semantics ci-protocol-docs ci-ui-topology`: 통과. protocol registry/BPF ABI guard, 기존 parser/집계/API/Hub와 UI 빌드 회귀 검사를 포함한다.
+- host `go test -race`의 model/sender/collector/aggregator/API/Hub: 통과. Linux/arm64 컨테이너의 agent/sender/collector/aggregator race 검사도 통과했다.
+- `npm --prefix ui run test:topology:screenshot`: 설치된 Chrome을 별도 테스트 브라우저로 사용해 통과. canvas nonblank, 관측 전용 패널의 성공률·latency 부재, 관측 필터의 no-fetch, 혼합 edge, 기존 SQL/DNS/messaging 상세, Dashboard WebSocket/REST를 검증했다. 실제 클러스터 통신 결과가 아니라 고정 fixture 기반 UI 증거다.
+- 기존 method-cap API 테스트의 고정 50ms 대기를 집계 완료 조건/3초 제한으로 교체했다. 해당 테스트와 observation API 회귀를 race 모드에서 10회 반복해 통과했다.
 
 ## Stream 연결의 추가 선행 조건
 

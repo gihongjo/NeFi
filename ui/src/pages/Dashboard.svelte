@@ -59,6 +59,7 @@
     total:   filtered.reduce((s, e) => s + e.total,   0),
     success: filtered.reduce((s, e) => s + e.success, 0),
     error:   filtered.reduce((s, e) => s + e.error,   0),
+    observed: filtered.reduce((s, e) => s + (e.observed_count || 0), 0),
     get rate() {
       return this.total > 0 ? this.success / this.total * 100 : null;
     },
@@ -156,7 +157,7 @@
   {#if filtered.length > 0}
     <div class="summary">
       <div class="stat-card">
-        <div class="label">전체 요청</div>
+        <div class="label">확인된 결과</div>
         <div class="value">{summary.total.toLocaleString()}</div>
       </div>
       <div class="stat-card">
@@ -171,6 +172,12 @@
         <div class="stat-card">
           <div class="label">전체 성공률</div>
           <div class="value" style="color:{rateColor(summary.rate)}">{summary.rate.toFixed(1)}%</div>
+        </div>
+      {/if}
+      {#if summary.observed > 0}
+        <div class="stat-card" data-testid="dashboard-observations">
+          <div class="label">관측 (결과 미확인)</div>
+          <div class="value">{summary.observed.toLocaleString()}</div>
         </div>
       {/if}
     </div>
@@ -193,7 +200,7 @@
             <th>Resource</th>
             <th>성공률</th>
             <th>레이턴시</th>
-            <th>요청 수</th>
+            <th>결과 / 관측 수</th>
           </tr>
         </thead>
         <tbody>
@@ -206,24 +213,33 @@
               <td><span class="operation">{ep.method || '—'}</span></td>
               <td class="resource">{ep.path || '—'}</td>
               <td>
+                {#if ep.total > 0}
                 <div class="rate-bar">
                   <div class="bar-bg">
                     <div class="bar-fill" style="width:{ep.success_rate}%;background:{rateColor(ep.success_rate)}"></div>
                   </div>
                   <span class="rate-text" style="color:{rateColor(ep.success_rate)}">{ep.success_rate.toFixed(1)}%</span>
                 </div>
+                {:else}
+                  <span class="muted">—</span>
+                {/if}
               </td>
               <td class="latency">
-                {#if ep.avg_latency_ms > 0}
+                {#if ep.total > 0 && ep.avg_latency_ms > 0}
                   <span style="color:{latencyColor(ep.avg_latency_ms)}">{ep.avg_latency_ms.toFixed(1)} ms</span>
                 {:else}
                   <span style="color:#475569">—</span>
                 {/if}
               </td>
               <td class="count">
+                {#if ep.total > 0}
                 {ep.total.toLocaleString()} req
                 &nbsp;/&nbsp;
                 <span style="color:#f87171">{ep.error} err</span>
+                {/if}
+                {#if ep.observed_count > 0}
+                  <span>{ep.observed_count.toLocaleString()} observed</span>
+                {/if}
               </td>
             </tr>
           {/each}

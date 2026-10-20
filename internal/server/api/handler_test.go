@@ -904,8 +904,17 @@ func TestGetTopology_EdgeMethodKeyCapMetadata(t *testing.T) {
 	}
 	s := &fakeStore{events: events}
 
-	r := newRouter(s)
-	time.Sleep(50 * time.Millisecond)
+	agg := aggregator.New(s)
+	defer agg.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for agg.SnapshotEdges(60)[aggregator.EdgeKey{Src: "default/client", Dst: "default/api"}].Total != int64(len(events)) {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for the method-cap input events to be aggregated")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	r := gin.New()
+	New(s, agg, nil, nil).Register(r)
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest("GET", "/api/v1/topology", nil)
 	r.ServeHTTP(w, req)

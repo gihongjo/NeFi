@@ -19,6 +19,7 @@ export function edgeKind(edge) {
   const observedBy = edgeObservedBy(edge);
   const sources = Array.isArray(edge?.observation_sources) ? edge.observation_sources : [];
   if (observedBy === 'service_backend' || sources.includes('service_backend')) return 'service_backend';
+  if ((edge?.total || 0) === 0 && (edge?.observed_count || 0) > 0) return 'protocol_observation';
   if (observedBy === 'conn_hint') return 'tcp_hint';
   return 'traffic_metric';
 }
@@ -38,6 +39,7 @@ export function rateColor(rate) {
 
 export function edgeColor(edge, observedOnly, kind = edgeKind(edge)) {
   if (kind === 'service_backend') return '#f59e0b';
+  if (kind === 'protocol_observation') return '#22d3ee';
   return observedOnly ? '#94a3b8' : rateColor(edge?.success_rate);
 }
 
@@ -60,6 +62,7 @@ export function edgeLabelStyle(edge) {
 export function edgeMetricState(edge) {
   const kind = edgeKind(edge || {});
   if (kind === 'service_backend') return 'metadata_only';
+  if (kind === 'protocol_observation') return 'protocol_only';
   if (kind === 'tcp_hint' || edgeObservedOnly(edge)) return 'tcp_only';
   return 'semantic_metric';
 }
@@ -75,16 +78,32 @@ function normalizeSelectedProtocols(selectedProtocols) {
     .filter(Boolean);
 }
 
+export function edgeObservationCount(edge, selectedProtocols = []) {
+  const selected = normalizeSelectedProtocols(selectedProtocols);
+  if (selected.length === 0) return edge?.observed_count || 0;
+  return Object.entries(edge?.observed_protocol_counts || {}).reduce((sum, [protocol, count]) =>
+    sum + (protocolSelectionMatches([protocol], selected) ? count : 0), 0);
+}
+
+export function edgeObservationSummaries(edge, selectedProtocols = []) {
+  return (edge?.observation_summaries || []).filter(summary =>
+    protocolSelectionMatches([summary.protocol], selectedProtocols));
+}
+
 export function latencyEdgeMatchesProtocolFilter(edge, selectedProtocols = []) {
   const selected = normalizeSelectedProtocols(selectedProtocols);
   if (selected.length === 0) return edgeHasMetricDetails(edge);
   if (!protocolSelectionMatches(edgeProtocols(edge), selected)) return false;
-  if (edgeHasMetricDetails(edge)) return true;
+  if (edgeHasMetricDetails(edge)) {
+    if (!protocolSelectionAllowsSemanticLatency(selected)) return selected.includes('tcp');
+    return latencyEdgeCanFetchDetail(edge, selected);
+  }
   return edgeMetricState(edge) === 'tcp_only' && selected.includes('tcp');
 }
 
 export function latencyEdgeCanFetchDetail(edge, selectedProtocols = []) {
-  return edgeHasMetricDetails(edge) && protocolSelectionAllowsSemanticLatency(selectedProtocols);
+  return edgeHasMetricDetails(edge) && protocolSelectionAllowsSemanticLatency(selectedProtocols) &&
+    protocolSelectionMatches(edge?.confirmed_protocols || edgeProtocols(edge), selectedProtocols);
 }
 
 export function edgePanelDisplay(edge) {
@@ -98,8 +117,9 @@ export function edgePanelDisplay(edge) {
     showTrafficCounters: metricState === 'semantic_metric',
     showSemanticCount: metricState === 'semantic_metric',
     showMethodCount: metricState === 'semantic_metric',
-    showTCPHintCount: metricState === 'tcp_only' || (metricState === 'semantic_metric' && hasTCPHints),
-    showLastSeen: metricState === 'tcp_only' || (metricState === 'semantic_metric' && !!edge?.last_seen),
+    showObservedCount: (edge?.observed_count || 0) > 0,
+    showTCPHintCount: metricState === 'tcp_only' || (metricState !== 'metadata_only' && hasTCPHints),
+    showLastSeen: metricState === 'tcp_only' || (metricState !== 'metadata_only' && !!edge?.last_seen),
     showMethodTruncation: metricState === 'semantic_metric' && !!edge?.method_keys_truncated,
   };
 }
@@ -118,15 +138,16 @@ export function edgeTooltipDisplay(edge) {
     showProtocol: metricState !== 'metadata_only',
     showTrafficCounters: metricState === 'semantic_metric',
     showCounts: metricState === 'semantic_metric',
-    showTCPHintCount: metricState === 'tcp_only',
+    showObservedCount: (edge?.observed_count || 0) > 0,
+    showTCPHintCount: metricState === 'tcp_only' || (metricState === 'protocol_only' && (edge?.tcp_hint_count || 0) > 0),
     showMetricAbsent: metricState !== 'semantic_metric',
     showMethodTruncation: metricState === 'semantic_metric' && !!edge?.method_keys_truncated,
-    showLastSeen: metricState === 'tcp_only' || (metricState === 'semantic_metric' && !!edge?.last_seen),
+    showLastSeen: metricState === 'tcp_only' || (metricState !== 'metadata_only' && !!edge?.last_seen),
     meaning: metricState === 'metadata_only'
       ? 'Service backend metadata'
       : metricState === 'tcp_only'
         ? 'TCP connection only'
-        : '',
+        : metricState === 'protocol_only' ? 'Protocol observation; outcome unconfirmed' : '',
   };
 }
 
@@ -159,6 +180,7 @@ export function emptyTopologySummary() {
     nodes: 0,
     edges: 0,
     trafficMetricEdges: 0,
+    protocolObservationEdges: 0,
     tcpHintEdges: 0,
     tcpOnlyEdges: 0,
     serviceBackendEdges: 0,
@@ -170,6 +192,7 @@ function shouldShowEdge(edge, options) {
   const kind = edgeKind(edge);
   if (kind === 'service_backend') return options.showServiceBackends;
   if (kind === 'tcp_hint') return options.showTcpHints;
+  if (kind === 'protocol_observation') return options.showProtocolObservations;
   return options.showTrafficMetrics;
 }
 
@@ -183,6 +206,7 @@ export function buildTopologyGraph(data, options = {}) {
   const opts = {
     namespaceFilter: '',
     showTrafficMetrics: true,
+    showProtocolObservations: true,
     showTcpHints: true,
     showServiceBackends: true,
     showConnectedOnly: false,
@@ -219,6 +243,7 @@ export function buildTopologyGraph(data, options = {}) {
 
     const kind = edgeKind(e);
     if (kind === 'service_backend') summary.serviceBackendEdges += 1;
+    else if (kind === 'protocol_observation') summary.protocolObservationEdges += 1;
     else if (kind === 'tcp_hint') {
       summary.tcpHintEdges += 1;
       summary.tcpOnlyEdges += 1;
@@ -268,10 +293,16 @@ export function buildTopologyGraph(data, options = {}) {
         observed_only,
         observation_sources: e.observation_sources || [],
         protocols: edgeProtocols(e),
+        confirmed_protocols: e.confirmed_protocols,
         has_semantic_metrics: !!e.has_semantic_metrics,
         metric_state: edgeMetricState(e),
         has_metric_details: edgeHasMetricDetails(e),
         semantic_count: e.semantic_count || 0,
+        observed_count: e.observed_count || 0,
+        observed_protocol_counts: e.observed_protocol_counts || {},
+        observation_summaries: e.observation_summaries || [],
+        observation_summary_limit: e.observation_summary_limit || 0,
+        observation_summaries_truncated: !!e.observation_summaries_truncated,
         tcp_hint_count: e.tcp_hint_count || 0,
         method_count: e.method_count || 0,
         method_key_limit: e.method_key_limit || 0,

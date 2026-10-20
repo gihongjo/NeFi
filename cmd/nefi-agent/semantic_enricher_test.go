@@ -3430,7 +3430,7 @@ func TestSemanticEnricherAMQPPublish(t *testing.T) {
 		md.SemanticOperation != "PUBLISH" ||
 		md.SemanticResource != "routing:tenant.order.created" ||
 		md.SemanticStatus != "OBSERVED" ||
-		md.SemanticResult != model.SemanticResultSuccess ||
+		md.SemanticResult != model.SemanticResultObserved ||
 		md.SemanticAttributes["direction"] != "producer" ||
 		md.SemanticAttributes["exchange"] != "events" ||
 		md.SemanticAttributes["routing_key"] != "tenant.order.created" {
@@ -3453,7 +3453,7 @@ func TestSemanticEnricherAMQPDeliver(t *testing.T) {
 		md.SemanticOperation != "DELIVER" ||
 		md.SemanticResource != "routing:tenant.order.created" ||
 		md.SemanticStatus != "OBSERVED" ||
-		md.SemanticResult != model.SemanticResultSuccess ||
+		md.SemanticResult != model.SemanticResultObserved ||
 		md.SemanticAttributes["direction"] != "consumer" ||
 		md.SemanticAttributes["exchange"] != "events" ||
 		md.SemanticAttributes["routing_key"] != "tenant.order.created" {
@@ -3806,7 +3806,7 @@ func TestSemanticEnricherNATSPublishAndError(t *testing.T) {
 	if pubMD.SemanticProtocol != model.SemanticProtocolNATS ||
 		pubMD.SemanticOperation != "PUBLISH" ||
 		pubMD.SemanticResource != "subject:tenant.orders" ||
-		pubMD.SemanticResult != model.SemanticResultSuccess ||
+		pubMD.SemanticResult != model.SemanticResultObserved ||
 		pubMD.SemanticAttributes["direction"] != "producer" {
 		t.Fatalf("publish metadata = %+v", pubMD)
 	}
@@ -3917,7 +3917,7 @@ func TestSemanticEnricherNATSSameDirectionMessageDoesNotCloseRequest(t *testing.
 	if sameDirectionMD.SemanticProtocol != model.SemanticProtocolNATS ||
 		sameDirectionMD.SemanticOperation != "MESSAGE" ||
 		sameDirectionMD.SemanticResource != "subject:_INBOX.reply.1" ||
-		sameDirectionMD.SemanticResult != model.SemanticResultSuccess ||
+		sameDirectionMD.SemanticResult != model.SemanticResultObserved ||
 		sameDirectionMD.LatencyNs != 0 {
 		t.Fatalf("same-direction message metadata = %+v", sameDirectionMD)
 	}
@@ -3959,7 +3959,7 @@ func TestSemanticEnricherNATSSkipsUnmatchedReplyMessage(t *testing.T) {
 	if respMD.SemanticProtocol != model.SemanticProtocolNATS ||
 		respMD.SemanticOperation != "MESSAGE" ||
 		respMD.SemanticResource != "subject:_INBOX.missing" ||
-		respMD.SemanticResult != model.SemanticResultSuccess ||
+		respMD.SemanticResult != model.SemanticResultObserved ||
 		respMD.SemanticAttributes["direction"] != "consumer" ||
 		respMD.LatencyNs != 0 {
 		t.Fatalf("unmatched response metadata = %+v", respMD)

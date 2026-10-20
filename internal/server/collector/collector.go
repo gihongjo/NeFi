@@ -93,6 +93,10 @@ func (s *Service) processTraceEvent(event *nefiv1.TraceEvent) {
 	// Payload is a legacy wire field. Clear it before any enrichment or storage
 	// so a stale or third-party sender cannot re-enable server-side parsing.
 	event.Payload = nil
+	if event.SemanticResult == uint32(model.SemanticResultObserved) {
+		event.HttpMethod, event.HttpPath, event.HttpContentType, event.HttpStatus = "", "", "", 0
+		event.GrpcPath, event.GrpcStreamId, event.GrpcStatus = "", 0, -1
+	}
 	s.enrichGRPCPeer(event)
 	event.HttpPath = model.FilterHTTPPath(event.HttpPath)
 	event.GrpcPath = model.FilterGRPCPath(event.GrpcPath)
@@ -100,6 +104,12 @@ func (s *Service) processTraceEvent(event *nefiv1.TraceEvent) {
 	event.SemanticResource = model.FilterSemanticFieldValue(event.SemanticResource)
 	event.SemanticStatus = model.FilterSemanticFieldValue(event.SemanticStatus)
 	event.SemanticAttributes = model.FilterSemanticProtocolAttributes(event.SemanticProtocol, event.SemanticAttributes)
+	if event.SemanticResult == uint32(model.SemanticResultObserved) {
+		event.LatencyNs = 0
+		event.SemanticStatusCode, event.SemanticStatus = 0, "OBSERVED"
+		delete(event.SemanticAttributes, "status")
+		delete(event.SemanticAttributes, "status_code")
+	}
 	s.store.Add(event)
 }
 

@@ -399,13 +399,16 @@ func hasUsefulSemanticAttributes(protocol string, attrs map[string]string) bool 
 }
 
 func hasCompletedTLSMetadata(metadata agentgrpc.EventMetadata) bool {
+	if metadata.SemanticResult == model.SemanticResultObserved {
+		return false
+	}
 	if metadata.HTTPStatus > 0 && metadata.HTTPMethod != "" && model.FilterHTTPPath(metadata.HTTPPath) != "" {
 		return true
 	}
 	if model.IsValidGRPCStatus(metadata.GRPCStatus) && model.FilterGRPCPath(metadata.GRPCPath) != "" {
 		return true
 	}
-	return metadata.SemanticResult != model.SemanticResultUnknown && hasSemanticTraceMetadata(metadata)
+	return model.IsCompletedSemanticResult(uint32(metadata.SemanticResult)) && hasSemanticTraceMetadata(metadata)
 }
 
 func (e *semanticEnricher) enrichHTTP(ev *model.DataEvent, podName string) agentgrpc.EventMetadata {
@@ -1580,12 +1583,16 @@ func (e *semanticEnricher) popNATSResponse(key semanticNATSKey, responseDirectio
 }
 
 func semanticStandaloneMetadata(protocol string, operation string, resource string, status string, statusCode int32, isError bool, truncated bool, attrs map[string]string) agentgrpc.EventMetadata {
-	result := model.SemanticResultSuccess
+	result := model.SemanticResultObserved
 	if isError {
 		result = model.SemanticResultError
 		if statusCode == 0 {
 			statusCode = 1
 		}
+	} else {
+		status, statusCode = "OBSERVED", 0
+		delete(attrs, "status")
+		delete(attrs, "status_code")
 	}
 	return agentgrpc.EventMetadata{
 		SemanticProtocol:   protocol,

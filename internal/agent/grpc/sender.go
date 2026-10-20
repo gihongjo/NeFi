@@ -137,6 +137,14 @@ func (s *Sender) SendWithMetadata(ev *model.DataEvent, namespace, podName, remot
 		SemanticAttributes: model.FilterSemanticProtocolAttributes(metadata.SemanticProtocol, metadata.SemanticAttributes),
 		SemanticTruncated:  metadata.SemanticTruncated,
 	}
+	if semanticResult == model.SemanticResultObserved {
+		proto.LatencyNs = 0
+		proto.HttpMethod, proto.HttpPath, proto.HttpContentType, proto.HttpStatus = "", "", "", 0
+		proto.GrpcPath, proto.GrpcStreamId, proto.GrpcStatus = "", 0, -1
+		proto.SemanticStatusCode, proto.SemanticStatus = 0, "OBSERVED"
+		delete(proto.SemanticAttributes, "status")
+		delete(proto.SemanticAttributes, "status_code")
+	}
 	select {
 	case s.ch <- proto:
 		s.metrics.IncEventsEnqueued()

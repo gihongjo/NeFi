@@ -239,6 +239,31 @@ const statsPayload = {
   ],
 };
 
+const observationEdgeID = 'nefi-demo/client->nefi-demo/nats-broker';
+topology.nodes.push({ id: 'nefi-demo/nats-broker', namespace: 'nefi-demo', display_name: 'nats-broker', type: 'workload' });
+topology.edges.push({
+  id: observationEdgeID, source: 'nefi-demo/client', target: 'nefi-demo/nats-broker',
+  source_type: 'workload', target_type: 'workload', kind: 'protocol_observation',
+  observed_by: 'both', observation_sources: ['protocol_observation', 'conn_hint'],
+  protocols: ['nats', 'tcp'], observed_only: true, has_semantic_metrics: false,
+  total: 0, success: 0, error: 0, success_rate: 0, avg_latency_ms: 0,
+  semantic_count: 0, observed_count: 9, observed_protocol_counts: { nats: 9 },
+  tcp_hint_count: 1, method_count: 0, last_seen: now,
+  observation_summaries: [{ protocol: 'nats', operation: 'PUBLISH', resource: 'subject:orders', count: 9 }],
+  observation_summary_limit: 64, observation_summaries_truncated: true,
+});
+const mixedEdge = topology.edges.find(edge => edge.id === 'nefi-demo/client->nefi-demo/server');
+Object.assign(mixedEdge, {
+  protocols: ['http', 'nats', 'tcp'], confirmed_protocols: ['http'],
+  observation_sources: ['metrics', 'protocol_observation', 'conn_hint'],
+  observed_count: 4, observed_protocol_counts: { nats: 4 },
+  observation_summaries: [{ protocol: 'nats', operation: 'PUBLISH', resource: 'subject:notifications', count: 4 }],
+  observation_summary_limit: 64,
+});
+statsPayload.endpoints.push({ namespace: 'nefi-demo', workload_name: 'client', pod_name: 'client-7d9f',
+  protocol: 'nats', method: 'OBSERVED', path: '(observations)', total: 0, success: 0, error: 0,
+  success_rate: 0, avg_latency_ms: 0, observed_count: 9 });
+
 const latencyByEdge = {
   'nefi-demo/client->nefi-demo/server': {
     avg_latency_ms: 4.2,
@@ -683,7 +708,7 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     await page.goto(`${baseURL}/topology?__nefi_test=1`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(1500);
-    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 6, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 7, null, { timeout: 5000 });
 
     const bodyText = await page.locator('body').innerText();
     assert.match(bodyText, /4\s+metrics/);
@@ -695,6 +720,21 @@ async function main() {
     assert.ok(stats.canvases > 0, 'cytoscape canvas should be present');
     assert.ok(stats.coloredPixels > 500, `cytoscape canvas should be nonblank, got ${stats.coloredPixels} colored pixels`);
 
+    latencyRequests.length = 0;
+    const observationText = await selectEdgePanelText(page, observationEdgeID);
+    assert.match(observationText, /Outcome unconfirmed/);
+    assert.match(observationText, /Observations \(unconfirmed\)/);
+    assert.match(observationText, /9 observations/);
+    assert.match(observationText, /subject:orders/);
+    assert.match(observationText, /최대 64개/);
+    assert.match(observationText, /TCP hints/);
+    assert.doesNotMatch(observationText, /Success rate|P50|P95|0\.0%|100\.0%/);
+    assert.equal(latencyRequests.length, 0, 'observation-only panel must not fetch latency');
+    await page.screenshot({ path: outputPath.replace(/\.png$/, '-observations.png'), fullPage: false });
+    await page.getByLabel('Observations', { exact: true }).uncheck();
+    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().protocolObservationEdges === 0);
+    await page.getByLabel('Observations', { exact: true }).check();
+
     const semanticText = await selectEdgePanelText(page, 'nefi-demo/client->nefi-demo/server');
     assert.match(semanticText, /metrics/);
     assert.match(semanticText, /Total/);
@@ -705,6 +745,17 @@ async function main() {
       const text = document.querySelector('[data-testid="topology-edge-panel"]')?.innerText || '';
       return text.includes('P50') && text.includes('P95');
     }, null, { timeout: 5000 });
+
+    assert.match(await page.getByTestId('observation-summary').innerText(), /4 observations/);
+    latencyRequests.length = 0;
+    await page.locator('.protocol-filters label', { hasText: 'NATS' }).locator('input').check();
+    await page.waitForFunction(() => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('Outcome unconfirmed'));
+    const mixedFilteredText = await page.getByTestId('topology-edge-panel').innerText();
+    assert.match(mixedFilteredText, /subject:notifications/);
+    assert.doesNotMatch(mixedFilteredText, /Success rate|P50|100\.0%/);
+    assert.equal(latencyRequests.length, 0, 'NATS observation filter must not fetch confirmed HTTP latency');
+    await page.locator('.protocol-filters .filter-clear').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="topology-edge-panel"]')?.innerText.includes('P50'));
 
     latencyRequests.length = 0;
     await page.locator('.protocol-filters label', { hasText: 'TCP' }).locator('input').check();
@@ -720,7 +771,7 @@ async function main() {
       'topology TCP-only protocol filter should not fetch semantic latency detail',
     );
     await page.locator('.protocol-filters .filter-clear').click();
-    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 6, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__nefiTopologyTest?.summary?.().edges === 7, null, { timeout: 5000 });
 
     const dnsText = await selectEdgePanelText(page, 'nefi-demo/client->kube-system/coredns');
     assert.match(dnsText, /DNS/);
@@ -846,7 +897,14 @@ async function main() {
     await page.waitForSelector('table tbody tr', { timeout: 5000 });
     const dashboardLiveText = await page.locator('body').innerText();
     assert.match(dashboardLiveText, /Live/);
-    assert.match(dashboardLiveText, /전체 요청/);
+    assert.match(dashboardLiveText, /확인된 결과/);
+    await page.locator('.protocol-filters label', { hasText: 'NATS' }).locator('input').check();
+    await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 1);
+    const observationRow = await page.locator('tbody tr').innerText();
+    assert.match(observationRow, /9 observed/);
+    assert.doesNotMatch(observationRow, /0\.0%|100\.0%|\d+ req|\d+ err|\d+ ms/);
+    assert.equal(await page.getByTestId('dashboard-observations').count(), 1);
+    await page.locator('.protocol-filters .filter-clear').click();
     assert.match(dashboardLiveText, /Protocol/);
     assert.match(dashboardLiveText, /Operation/);
     assert.match(dashboardLiveText, /Resource/);
@@ -869,7 +927,7 @@ async function main() {
     await page.locator('select').selectOption('300');
     await page.waitForSelector('table tbody tr', { timeout: 5000 });
     const dashboardRESTText = await page.locator('body').innerText();
-    assert.match(dashboardRESTText, /전체 요청/);
+    assert.match(dashboardRESTText, /확인된 결과/);
     assert.match(dashboardRESTText, /Protocol/);
     assert.match(dashboardRESTText, /Operation/);
     assert.match(dashboardRESTText, /Resource/);
@@ -897,7 +955,7 @@ async function main() {
 }
 
 main().catch(err => {
-  console.error(`[ui-topology-screenshot] FAIL: ${err.message}`);
+  console.error(`[ui-topology-screenshot] FAIL: ${err.stack || err.message}`);
   const launchFailure = String(err.stack || err.message);
   if (isMacSandboxLaunchFailure(err)) {
     console.error('[ui-topology-screenshot] Chromium is present, but this macOS execution sandbox blocked browser launch.');

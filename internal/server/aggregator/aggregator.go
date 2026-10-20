@@ -247,11 +247,12 @@ type EndpointKey struct {
 
 // Counts는 한 bucket 내 한 엔드포인트의 요청 카운터다.
 type Counts struct {
-	Total        int32
-	Success      int32 // 2xx
-	Error        int32 // 4xx, 5xx
-	LatencySum   int64 // 누적 latency (ns), latency가 있는 이벤트만 합산
-	LatencyCount int32 // latency가 측정된 이벤트 수
+	Total         int32
+	ObservedCount int32
+	Success       int32 // 2xx
+	Error         int32 // 4xx, 5xx
+	LatencySum    int64 // 누적 latency (ns), latency가 있는 이벤트만 합산
+	LatencyCount  int32 // latency가 측정된 이벤트 수
 }
 
 // EdgeKey는 workload 간 트래픽 방향을 나타낸다.
@@ -263,43 +264,49 @@ type EdgeKey struct {
 
 // EdgeCounts는 한 bucket 내 한 엣지의 트래픽 카운터다.
 type EdgeCounts struct {
-	Total               int64
-	Success             int64
-	Error               int64
-	LatencySum          int64 // ns 누적
-	LatencyCount        int64
-	SrcType             string
-	DstType             string
-	HTTPCount           int64
-	GRPCCount           int64
-	ProtocolCounts      map[string]int64
-	ProtocolStats       map[string]EdgeProtocolCounts
-	MethodKeys          map[string]struct{}
-	MethodKeysTruncated bool
+	Total                 int64
+	ObservedCount         int64
+	LastSeen              int64
+	ObservationKeys       map[ObservationKey]int64
+	ObservationsTruncated bool
+	Success               int64
+	Error                 int64
+	LatencySum            int64 // ns 누적
+	LatencyCount          int64
+	SrcType               string
+	DstType               string
+	HTTPCount             int64
+	GRPCCount             int64
+	ProtocolCounts        map[string]int64
+	ProtocolStats         map[string]EdgeProtocolCounts
+	MethodKeys            map[string]struct{}
+	MethodKeysTruncated   bool
 }
 
 // EdgeProtocolCounts는 edge bucket 안에서 protocol별 시계열을 만들기 위한 카운터다.
 type EdgeProtocolCounts struct {
-	Total        int64
-	Success      int64
-	Error        int64
-	LatencySum   int64
-	LatencyCount int64
+	Total         int64
+	ObservedCount int64
+	Success       int64
+	Error         int64
+	LatencySum    int64
+	LatencyCount  int64
 }
 
 // EndpointStat는 윈도우 집계 결과 하나다.
 type EndpointStat struct {
-	Namespace    string  `json:"namespace"`
-	WorkloadName string  `json:"workload_name"` // Deployment/StatefulSet 이름 (pod 이름에서 파싱)
-	PodName      string  `json:"pod_name"`
-	Protocol     string  `json:"protocol,omitempty"`
-	Method       string  `json:"method"`
-	Path         string  `json:"path"`
-	Total        int32   `json:"total"`
-	Success      int32   `json:"success"`
-	Error        int32   `json:"error"`
-	SuccessRate  float64 `json:"success_rate"`   // 0.0~100.0
-	AvgLatencyMs float64 `json:"avg_latency_ms"` // 평균 레이턴시 (ms), 측정값 없으면 0
+	Namespace     string  `json:"namespace"`
+	WorkloadName  string  `json:"workload_name"` // Deployment/StatefulSet 이름 (pod 이름에서 파싱)
+	PodName       string  `json:"pod_name"`
+	Protocol      string  `json:"protocol,omitempty"`
+	Method        string  `json:"method"`
+	Path          string  `json:"path"`
+	Total         int32   `json:"total"`
+	ObservedCount int32   `json:"observed_count,omitempty"`
+	Success       int32   `json:"success"`
+	Error         int32   `json:"error"`
+	SuccessRate   float64 `json:"success_rate"`   // 0.0~100.0
+	AvgLatencyMs  float64 `json:"avg_latency_ms"` // 평균 레이턴시 (ms), 측정값 없으면 0
 }
 
 type bucket struct {
@@ -361,6 +368,7 @@ func (a *Aggregator) Snapshot(windowSec int) []EndpointStat {
 		for k, c := range b.stats {
 			m := merged[k]
 			m.Total += c.Total
+			m.ObservedCount += c.ObservedCount
 			m.Success += c.Success
 			m.Error += c.Error
 			m.LatencySum += c.LatencySum
@@ -382,17 +390,18 @@ func (a *Aggregator) Snapshot(windowSec int) []EndpointStat {
 			avgLatencyMs = float64(c.LatencySum) / float64(c.LatencyCount) / 1e6
 		}
 		result = append(result, EndpointStat{
-			Namespace:    namespace,
-			WorkloadName: workloadName,
-			PodName:      k.PodName,
-			Protocol:     k.Protocol,
-			Method:       k.Method,
-			Path:         k.Path,
-			Total:        c.Total,
-			Success:      c.Success,
-			Error:        c.Error,
-			SuccessRate:  rate,
-			AvgLatencyMs: avgLatencyMs,
+			Namespace:     namespace,
+			WorkloadName:  workloadName,
+			PodName:       k.PodName,
+			Protocol:      k.Protocol,
+			Method:        k.Method,
+			Path:          k.Path,
+			Total:         c.Total,
+			ObservedCount: c.ObservedCount,
+			Success:       c.Success,
+			Error:         c.Error,
+			SuccessRate:   rate,
+			AvgLatencyMs:  avgLatencyMs,
 		})
 	}
 	return result
@@ -441,8 +450,8 @@ func (a *Aggregator) consume() {
 	}
 }
 
-// record는 완료된 semantic 응답 이벤트를 현재 초의 bucket에 기록한다.
-// 요청 이벤트(status/result 미확정)는 집계에서 제외한다.
+// record keeps confirmed results and observations separate; pending requests
+// remain excluded from both counters.
 func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 	protocol, method, path, isSuccess, isError, ok := semanticRecordFields(ev)
 	if !ok {
@@ -455,6 +464,12 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 		Protocol:  protocol,
 		Method:    method,
 		Path:      path,
+	}
+	observed := ev.SemanticResult == uint32(model.SemanticResultObserved)
+	if observed {
+		// Resource detail lives in the capped edge summaries. Endpoint stats use
+		// one observation row per Pod/protocol, avoiding new cardinality growth.
+		key.Method, key.Path = "OBSERVED", "(observations)"
 	}
 	sec := time.Now().Unix()
 
@@ -469,13 +484,17 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 	}
 	b := &a.buckets[len(a.buckets)-1]
 	c := b.stats[key]
-	c.Total++
+	if observed {
+		c.ObservedCount++
+	} else {
+		c.Total++
+	}
 	if isSuccess {
 		c.Success++
 	} else if isError {
 		c.Error++
 	}
-	if ev.LatencyNs > 0 {
+	if !observed && ev.LatencyNs > 0 {
 		c.LatencySum += int64(ev.LatencyNs)
 		c.LatencyCount++
 	}
@@ -487,6 +506,9 @@ func (a *Aggregator) record(ev *nefiv1.TraceEvent) {
 
 func semanticRecordFields(ev *nefiv1.TraceEvent) (protocol, method, path string, isSuccess, isError, ok bool) {
 	if ev == nil {
+		return "", "", "", false, false, false
+	}
+	if ev.SemanticResult == uint32(model.SemanticResultObserved) && !model.IsSemanticProtocolLabel(ev.SemanticProtocol) {
 		return "", "", "", false, false, false
 	}
 	if ev.SemanticProtocol != "" && ev.SemanticResult != uint32(model.SemanticResultUnknown) {
@@ -534,7 +556,8 @@ func semanticResourceOrDefault(resource string) string {
 // recordEdge는 응답 이벤트에서 workload 간 엣지 카운터를 edgeBucket에 기록한다.
 // 이미 a.mu.Lock() 상태에서 호출된다.
 func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, protocol, method, path string, isSuccess, isError bool) {
-	if ev.PodName == "" {
+	observed := ev.SemanticResult == uint32(model.SemanticResultObserved)
+	if ev.PodName == "" || observed && ev.Direction > 1 {
 		return
 	}
 
@@ -551,7 +574,11 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, protocol, meth
 	// 요청 방향: Direction 0(SEND=응답 송신) → 로컬이 서버 → 리모트→로컬
 	//            Direction 1(RECV=응답 수신) → 로컬이 클라이언트 → 로컬→리모트
 	var src, dst, srcType, dstType string
-	if ev.Direction == 0 {
+	reverse := ev.Direction == 0
+	if observed && observationIsClientCommand(protocol, method) {
+		reverse = !reverse
+	}
+	if reverse {
 		src, dst = remoteID, localID
 		srcType, dstType = remoteKind, localKind
 	} else {
@@ -573,6 +600,12 @@ func (a *Aggregator) recordEdge(sec int64, ev *nefiv1.TraceEvent, protocol, meth
 	}
 	if ec.DstType == "" {
 		ec.DstType = dstType
+	}
+	if observed {
+		ec.LastSeen = sec
+		ec.addObservation(protocol, method, path)
+		eb.edges[ek] = ec
+		return
 	}
 	ec.Total++
 	if isSuccess {
@@ -599,10 +632,7 @@ func (ec *EdgeCounts) addProtocol(protocol string, isSuccess, isError bool, late
 	if protocol == "" {
 		return
 	}
-	if ec.ProtocolCounts == nil {
-		ec.ProtocolCounts = make(map[string]int64, 1)
-	}
-	ec.ProtocolCounts[protocol]++
+	ec.countProtocol(protocol)
 	if ec.ProtocolStats == nil {
 		ec.ProtocolStats = make(map[string]EdgeProtocolCounts, 1)
 	}
@@ -682,6 +712,7 @@ func mergeProtocolStats(dst map[string]EdgeProtocolCounts, src map[string]EdgePr
 	for protocol, counts := range src {
 		merged := dst[protocol]
 		merged.Total += counts.Total
+		merged.ObservedCount += counts.ObservedCount
 		merged.Success += counts.Success
 		merged.Error += counts.Error
 		merged.LatencySum += counts.LatencySum
@@ -776,7 +807,7 @@ func (a *Aggregator) SnapshotEdgeTimeseries(src, dst string, windowSec int) []Ti
 			continue
 		}
 		ec, ok := eb.edges[ek]
-		if !ok {
+		if !ok || ec.Total == 0 {
 			continue
 		}
 		avgMs := 0.0
@@ -874,6 +905,11 @@ func (a *Aggregator) SnapshotEdges(windowSec int) map[EdgeKey]EdgeCounts {
 				m.DstType = ec.DstType
 			}
 			m.Total += ec.Total
+			m.ObservedCount += ec.ObservedCount
+			m.LastSeen = max(m.LastSeen, ec.LastSeen)
+			var observationTruncated bool
+			m.ObservationKeys, observationTruncated = mergeObservationKeys(m.ObservationKeys, ec.ObservationKeys)
+			m.ObservationsTruncated = m.ObservationsTruncated || ec.ObservationsTruncated || observationTruncated
 			m.Success += ec.Success
 			m.Error += ec.Error
 			m.LatencySum += ec.LatencySum

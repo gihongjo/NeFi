@@ -465,4 +465,39 @@ const tcpOnlyConnected = graph({
 assert.deepEqual(ids(tcpOnlyConnected, true), ['nefi-demo/client->10.0.0.15']);
 assert.deepEqual(ids(tcpOnlyConnected, false), ['10.0.0.15', 'nefi-demo/client']);
 
+const observationEdge = {
+  id: 'demo/client->demo/broker', source: 'demo/client', target: 'demo/broker',
+  kind: 'protocol_observation', observed_by: 'both', observed_only: true,
+  protocols: ['nats', 'tcp'], has_semantic_metrics: false, total: 0,
+  observed_count: 7, observed_protocol_counts: { nats: 7 }, tcp_hint_count: 1,
+  observation_summaries: [{ protocol: 'nats', operation: 'PUBLISH', resource: 'subject:orders', count: 7 }],
+  observation_summary_limit: 64, observation_summaries_truncated: true,
+};
+const observationsGraph = buildTopologyGraph({ edges: [observationEdge] });
+const observation = edge(observationsGraph, observationEdge.id);
+assert.equal(observationsGraph.summary.protocolObservationEdges, 1);
+assert.equal(observationsGraph.summary.trafficMetricEdges, 0);
+assert.equal(observationsGraph.summary.tcpOnlyEdges, 0);
+assert.equal(observation.metric_state, 'protocol_only');
+assert.equal(observation.color, '#22d3ee');
+assert.equal(observation.observed_count, 7);
+assert.equal(observation.observation_summaries[0].operation, 'PUBLISH');
+assert.equal(observation.observation_summaries_truncated, true);
+assert.equal(edgePanelDisplay(observation).showTrafficCounters, false);
+assert.equal(edgePanelDisplay(observation).showObservedCount, true);
+assert.equal(edgePanelDisplay(observation).showTCPHintCount, true);
+assert.equal(edgeTooltipDisplay(observation).showMetricAbsent, true);
+assert.equal(edgeTooltipDisplay(observation).showCounts, false);
+for (const selected of [[], ['nats'], ['tcp']]) {
+  assert.equal(latencyEdgeMatchesProtocolFilter(observation, selected), false);
+  assert.equal(latencyEdgeCanFetchDetail(observation, selected), false);
+}
+assert.equal(buildTopologyGraph({ edges: [observationEdge] }, { showProtocolObservations: false }).summary.edges, 0);
+const mixedObservation = { ...observationEdge, kind: 'traffic_metric', total: 1, has_semantic_metrics: true,
+  observed_only: false, protocols: ['http', 'nats', 'tcp'], confirmed_protocols: ['http'] };
+assert.equal(latencyEdgeCanFetchDetail(mixedObservation, ['nats']), false);
+assert.equal(latencyEdgeCanFetchDetail(mixedObservation, ['http']), true);
+assert.equal(latencyEdgeMatchesProtocolFilter(mixedObservation, ['nats']), false);
+assert.equal(latencyEdgeCanFetchDetail(mixedObservation, []), true);
+
 console.log('[ui-topology-filter] PASS');
