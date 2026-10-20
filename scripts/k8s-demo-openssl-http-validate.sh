@@ -248,7 +248,14 @@ restore_agent() {
   render_restore_patch || return $?
   "$KUBECTL" -n "$NEFI_NAMESPACE" patch daemonset "$AGENT_DAEMONSET" --type=strategic --patch-file "$agent_patch_file" || return $?
   "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "daemonset/${AGENT_DAEMONSET}" --timeout=240s || return $?
+  verify_restore "$agent_snapshot" "daemonset/${AGENT_DAEMONSET}" "$tmp_dir/agent-restored.json" || return $?
   state_changed=0
+}
+
+verify_restore() {
+  local snapshot="$1" resource="$2" restored="$3"
+  "$KUBECTL" --request-timeout=30s -n "$NEFI_NAMESPACE" get "$resource" -o json >"$restored" || return $?
+  python3 scripts/canary-restore-check.py --snapshot "$snapshot" --restored "$restored" || return $?
 }
 
 render_server_patch() {
@@ -280,8 +287,8 @@ PY
 
 patch_server() {
   render_server_patch "$SERVER_IMAGE"
-  "$KUBECTL" -n "$NEFI_NAMESPACE" patch deployment "$SERVER_DEPLOYMENT" --type=strategic --patch-file "$server_patch_file"
   server_state_changed=1
+  "$KUBECTL" -n "$NEFI_NAMESPACE" patch deployment "$SERVER_DEPLOYMENT" --type=strategic --patch-file "$server_patch_file"
   "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "deployment/${SERVER_DEPLOYMENT}" --timeout=240s
 }
 
@@ -308,6 +315,7 @@ PY
   render_server_patch "$original_image" || return $?
   "$KUBECTL" -n "$NEFI_NAMESPACE" patch deployment "$SERVER_DEPLOYMENT" --type=strategic --patch-file "$server_patch_file" || return $?
   "$KUBECTL" -n "$NEFI_NAMESPACE" rollout status "deployment/${SERVER_DEPLOYMENT}" --timeout=240s || return $?
+  verify_restore "$server_snapshot" "deployment/${SERVER_DEPLOYMENT}" "$tmp_dir/server-restored.json" || return $?
   server_state_changed=0
 }
 
