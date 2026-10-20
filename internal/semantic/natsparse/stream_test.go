@@ -81,6 +81,142 @@ func TestStreamHeaderMessagesSkipAllHeadersAndBody(t *testing.T) {
 	}
 }
 
+func streamHeaderFrame(command, headers, body string) []byte {
+	return []byte(fmt.Sprintf("%s %d %d\r\n%s%s\r\n", command, len(headers), len(headers)+len(body), headers, body))
+}
+
+func TestStreamHeaderStatusesAcrossEverySplit(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, headers string
+		code                   int32
+		isError                bool
+	}{
+		{"no-responders", "HMSG subject sid", "NATS/1.0 503 private-description\r\nAuthorization: private-token\r\n\r\n", 503, true},
+		{"status-field", "HMSG subject sid", "NATS/1.0\r\nStatus: 409\r\nDescription: private-description\r\n\r\n", 409, true},
+		{"control", "HMSG subject sid", "NATS/1.0 100 Idle Heartbeat\r\n\r\n", 100, false},
+		{"declared-200-not-RPC-success", "HMSG subject sid", "NATS/1.0 200\r\n\r\n", 200, false},
+		{"unknown", "HMSG subject sid", "NATS/1.0 900\r\n\r\n", 900, false},
+		{"case-preserved", "HMSG subject sid", "NATS/1.0\r\nstatus: 503\r\n\r\n", 0, false},
+		{"publish-not-response", "HPUB subject", "NATS/1.0 503\r\n\r\n", 503, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire := streamHeaderFrame(tc.command, tc.headers, "private-body")
+			for split := 0; split <= len(wire); split++ {
+				var parser StreamParser
+				first, a := parser.Feed(wire[:split], 10, false)
+				second, b := parser.Feed(wire[split:], 20, false)
+				out := append(first, second...)
+				if !a || !b || len(out) != 1 {
+					t.Fatalf("split=%d out=%+v ok=%v/%v", split, out, a, b)
+				}
+				got := out[0]
+				if got.HeaderStatusCode != tc.code || got.Message.Error != tc.isError {
+					t.Fatalf("split=%d out=%+v", split, got)
+				}
+				if tc.isError {
+					if got.Message.Status != statusError || got.Message.StatusCode != tc.code {
+						t.Fatalf("error not preserved: %+v", got)
+					}
+				} else if got.Message.Status != statusObserved || got.Message.StatusCode != 0 {
+					t.Fatalf("unconfirmed message promoted to RPC result: %+v", got)
+				}
+				if strings.Contains(fmt.Sprint(out, parser), "private-") {
+					t.Fatal("header value, description or body retained")
+				}
+			}
+		})
+	}
+}
+
+func TestStreamMalformedHeaderSectionsFailClosed(t *testing.T) {
+	for _, headers := range []string{
+		"NOTS/1.0\r\n\r\n", "NATS/1.0 50\r\n\r\n", "NATS/1.0 5030\r\n\r\n",
+		"NATS/1.0 000\r\n\r\n", "NATS/1.0 +503\r\n\r\n", "NATS/1.0 503private\r\n\r\n",
+		"NATS/1.0 \r\n\r\n", "NATS/1.0\t\r\n\r\n",
+		"NATS/1.0 503\r\nStatus: 200\r\n\r\n", "NATS/1.0\r\nStatus: 503\r\nStatus: 503\r\n\r\n",
+		"NATS/1.0\r\nStatus: 50\r\n\r\n", "NATS/1.0\r\nStatus:\r\n\r\n",
+		"NATS/1.0\r\nStatus: 503 private\r\n\r\n", "NATS/1.0\r\nStatus : 503\r\n\r\n",
+		"NATS/1.0\r\nNo-Colon\r\n\r\n", "NATS/1.0\r\n\r\nExtra: private\r\n",
+		"NATS/1.0\r\nX: private\r\n", "NATS/1.0\r\nX: private\n\r\n",
+	} {
+		wire := streamHeaderFrame("HMSG s id", headers, "")
+		for split := 0; split <= len(wire); split++ {
+			var parser StreamParser
+			first, a := parser.Feed(wire[:split], 1, false)
+			second, b := parser.Feed(wire[split:], 1, false)
+			if a && b || len(first)+len(second) != 0 {
+				t.Fatalf("accepted invalid headers %q at %d", headers, split)
+			}
+			if out, ok := parser.Feed(streamPUB("fake.resync", ""), 1, false); ok || len(out) != 0 {
+				t.Fatal("invalid header stream resynced")
+			}
+		}
+	}
+	var parser StreamParser
+	if _, ok := parser.Feed([]byte(fmt.Sprintf("HMSG s id %d %d\r\n", MaxStreamHeaderBytes+1, MaxStreamHeaderBytes+1)), 1, false); ok {
+		t.Fatal("accepted oversized header budget")
+	}
+}
+
+func TestStreamHeaderValuesDoNotAllocateOrRetainPayload(t *testing.T) {
+	var baseline StreamParser
+	wire := fmt.Sprintf("HMSG s id %d %d\r\nNATS/1.0\r\nAuthorization: ", MaxStreamHeaderBytes, MaxStreamHeaderBytes)
+	if _, ok := baseline.Feed([]byte(wire), 1, false); !ok {
+		t.Fatal("header rejected")
+	}
+	chunk := bytes.Repeat([]byte("private-token"), 128)
+	allocs := testing.AllocsPerRun(1000, func() {
+		parser := baseline
+		if out, ok := parser.Feed(chunk, 2, false); !ok || len(out) != 0 {
+			t.Fatal("header value generated metadata")
+		}
+		if bytes.Contains(parser.line[:], []byte("private-token")) {
+			t.Fatal("header value retained")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("header value allocated: %v", allocs)
+	}
+}
+
+func TestStreamHeaderBudgetAndStatusReset(t *testing.T) {
+	prefix, suffix := "NATS/1.0 503\r\nX: ", "\r\n\r\n"
+	headers := prefix + strings.Repeat("v", MaxStreamHeaderBytes-len(prefix)-len(suffix)) + suffix
+	wire := streamHeaderFrame("HMSG s id", headers, "private-body")
+	wire = append(wire, []byte("MSG s id 0\r\n\r\n")...)
+	var parser StreamParser
+	out, ok := parser.Feed(wire, 1, false)
+	if !ok || len(out) != 2 || out[0].HeaderStatusCode != 503 || out[1].HeaderStatusCode != 0 || out[1].Message.Error {
+		t.Fatalf("header cap or state reset failed: %+v ok=%v", out, ok)
+	}
+	parser = StreamParser{}
+	if _, ok := parser.Feed([]byte("HMSG s id 23 23\r\nNATS/1.0 503\r\n"), 1, false); !ok {
+		t.Fatal("partial header rejected")
+	}
+	if out, ok := parser.Feed([]byte("private-loss"), 2, true); ok || len(out) != 0 || parser.headers.hasStatus {
+		t.Fatal("capture loss did not clear pending status")
+	}
+}
+
+func BenchmarkStreamHeaderFraming(b *testing.B) {
+	for _, size := range []int{64, MaxStreamHeaderBytes} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			prefix, suffix := "NATS/1.0\r\nX: ", "\r\n\r\n"
+			headers := prefix + strings.Repeat("v", size-len(prefix)-len(suffix)) + suffix
+			wire := streamHeaderFrame("HMSG s id", headers, "")
+			b.ReportAllocs()
+			b.SetBytes(int64(len(wire)))
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				var parser StreamParser
+				if out, ok := parser.Feed(wire, 1, false); !ok || len(out) != 1 {
+					b.Fatal("header frame rejected")
+				}
+			}
+		})
+	}
+}
+
 func TestStreamCaptureLossAndMalformedInputCannotResync(t *testing.T) {
 	cases := []string{
 		"unknown-body-fragment\r\nPUB fake 0\r\n\r\n", "PUB s -1\r\n", "PUB s +1\r\n", "PUB s 18446744073709551616\r\n",
@@ -149,6 +285,8 @@ func FuzzStreamChunkBoundaries(f *testing.F) {
 	f.Add(streamPUB("subject", "PUB hidden 0\r\n\r\n"), uint16(8))
 	f.Add([]byte("INFO {}\r\nSUB subject id\r\n"), uint16(10))
 	f.Add([]byte("unknown\r\nPUB fake 0\r\n\r\n"), uint16(2))
+	f.Add(streamHeaderFrame("HMSG s id", "NATS/1.0 503 No Responders\r\n\r\n", ""), uint16(23))
+	f.Add(streamHeaderFrame("HMSG s id", "NATS/1.0\r\nStatus: 100\r\n\r\n", ""), uint16(12))
 	f.Fuzz(func(t *testing.T, wire []byte, position uint16) {
 		if len(wire) > 4096 {
 			return

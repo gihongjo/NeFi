@@ -177,13 +177,14 @@ TLS read/write 경계를 메시지 경계로 가정하지 않도록
 `internal/semantic/natsparse/stream.go`에 방향별 stream framer를 추가했다.
 형식 기준은 [NATS client protocol](https://docs.nats.io/reference/protocols/client)이다.
 기존 `Parse`와 metadata sanitizer를 재사용하며 PUB/MSG, HPUB/HMSG의 선언된
-전체 길이만큼 본문을 건너뛴다. 본문과 NATS header 값은 보관하거나 반환하지 않는다.
+전체 길이만큼 본문을 건너뛴다. 본문과 일반 NATS header 값은 보관하거나 반환하지 않는다.
 CONNECT/INFO의 인증값도 metadata가 되지 않으며 처리한 control-line buffer는 지운다.
 
-- control line 1024 bytes, 한 Feed 입력 64KiB, body 길이 64MiB, Feed 결과 1024개 cap을 둔다. body cap은 할당 크기가 아니라 건너뛸 길이의 상한이다.
+- control line 1024 bytes, 한 Feed 입력 64KiB, body 길이 64MiB, header section 16KiB, Feed 결과 1024개 cap을 둔다. body/header cap은 할당 크기가 아니라 처리할 길이의 상한이다. header section은 본문과 달리 프레이밍/상태 검증을 위해 byte 단위로 검사하므로 별도의 작은 상한을 둔다.
 - 정상적인 분할 입력은 상태를 이어가고, 병합된 메시지는 각각의 metadata와 최초 header-byte timestamp를 반환한다. 본문 내부의 protocol-looking line은 새 명령으로 해석하지 않는다.
 - 잘린 capture, 잘못된 CRLF/길이, 한도 초과는 해당 Feed 결과를 버리고 parser를 영구 invalid 상태로 만든다. 이후 본문 텍스트에서 임의 재동기화하지 않으며, 새 연결 경계가 확인된 경우에만 새 parser를 사용한다.
-- HPUB/HMSG는 프레임과 subject/reply metadata만 해석한다. NATS header status는 아직 해석하지 않으며 `OBSERVED`를 성공 응답으로 승격하면 안 된다. 연결 시 header status/error 처리부터 추가해야 한다.
+- HPUB/HMSG의 `NATS/1.0` version과 CRLF, 선언된 header 끝을 검증하며 inline status 및 대소문자를 구분하는 `Status` field에서 3자리 숫자만 추출한다. 설명문/인증값/기타 header 값은 저장하지 않는다. 중복 status나 모호한 framing은 영구 invalid로 처리한다. 이는 bounded strict subset이며 모든 비표준 header 표현을 수용하는 범용 NATS client decoder가 아니다. 형식과 case 정책은 [NATS client protocol](https://docs.nats.io/reference/protocols/client), [ADR-4](https://github.com/nats-io/nats-architecture-and-design/blob/main/adr/ADR-4.md), 상태 표현은 [공식 Go client](https://github.com/nats-io/nats.go/blob/v1.47.0/nats.go#L3730-L3772)를 참고한다.
+- `StreamMessage.HeaderStatusCode`는 관측된 protocol status이며 RPC 완료/성공 자체가 아니다. HMSG의 4xx/5xx만 `Message.Error=true`, `Status=ERROR`, 해당 error code로 표시한다. HPUB에 담긴 status는 publish 실패로 판단하지 않고, 1xx 제어 메시지·상태 없는 메시지·명시된 2xx도 이 parser 단독으로 `OK`나 semantic success로 승격하지 않는다. 이후 correlation 연결에서는 1xx를 pending request 완료로 처리하면 안 된다.
 - 이 모듈은 아직 agent event loop에 연결하지 않았다. NATS TLS 지원 완료, topology 수집 증가, runtime overhead 개선을 의미하지 않는다. TLS 기본 off와 protocol opt-in 정책도 그대로다.
 
 정상/모든 단일 분할 위치/병합/본문 오인 방지/잘못된 입력/카디널리티 cap/본문
@@ -193,9 +194,20 @@ chunk의 allocation 0 테스트와 race 검사, 120초 fuzz 5,606,343회가 통�
 프로토콜 프레이밍 확인이며 TLS uprobe/클러스터 canary 증거가 아니다. test container는 정리했다.
 통합 테스트는 `NEFI_NATS_STREAM_TEST_ADDR=<loopback-ip:port> go test ./internal/semantic/natsparse -run TestStreamLiveNATS -count=1`로 명시 실행하며 기본 test에서는 skip한다.
 
+2026-10-20 header 상태 검증 보강에서 정상/오류/제어 status, 모든 단일 분할 위치,
+header 16KiB 경계, 중복/잘못된 status와 CRLF, capture loss 및 다음 frame 상태 초기화
+테스트가 통과했다. 일반 header 값 처리도 body chunk와 같이 allocation 0이며, 완전한
+header frame의 metadata/output 생성 microbenchmark는 5 allocations, 약 352-360 bytes다.
+이는 로컬 Darwin/arm64 parser 측정이지 agent/클러스터 overhead 측정이나 기존 대비
+증감 비교가 아니다. race/vet, Linux arm64 test binary cross-compile과 각 60초 fuzz
+2회(3,086,470회, 마지막 보강 후 3,636,788회)가 통과했다. 같은 digest의 격리된 로컬 NATS server가 실제로 생성한
+`503 No Responders` 응답을 17-byte chunk로 받아 오류로 구분하는 통합 테스트도 통과했고
+test container는 제거했다. 클러스터 배포나 memory 정책 변경은 하지 않았다.
+
 후속 연결에는 신뢰할 수 있는 protocol/connection 식별, 방향별 parser cache의 TTL/cap,
-plain/TLS correlation key 분리, capture loss 시 pending state 폐기, 한 이벤트의 여러
-완료 메시지를 모두 전송하는 batch 경로가 필요하다. parser만 직접 호출해 지원을
+plain/TLS correlation key 분리, capture loss 시 pending state 폐기, 1xx 제어 메시지를
+RPC 완료에서 제외하는 status-aware correlation, 한 이벤트의 여러 완료 메시지를 모두
+전송하는 batch 경로가 필요하다. parser만 직접 호출해 지원을
 선언하지 않고 memory/OOM gate 이후 protocol별 TLS target/control gate로 검증한다.
 
 ### Server aggregation과 API

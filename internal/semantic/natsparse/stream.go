@@ -10,6 +10,7 @@ import (
 const (
 	MaxStreamControlLine = 1024
 	MaxStreamBodyBytes   = 64 << 20
+	MaxStreamHeaderBytes = 16 << 10
 	MaxStreamChunkBytes  = 64 << 10
 	MaxStreamMessages    = 1024
 )
@@ -18,6 +19,9 @@ const (
 type StreamMessage struct {
 	Message     Message
 	TimestampNs uint64
+	// HeaderStatusCode is an observed NATS header status, not an RPC result.
+	// In particular, 1xx control messages must not complete a pending request.
+	HeaderStatusCode int32
 }
 
 // StreamParser frames one already-identified NATS connection direction. It skips
@@ -32,6 +36,7 @@ type StreamParser struct {
 	trailer   uint8
 	pending   *Message
 	failed    bool
+	headers   headerScanner
 }
 
 // Feed accepts contiguous captured bytes. A false result invalidates all output
@@ -46,6 +51,22 @@ func (p *StreamParser) Feed(payload []byte, timestampNs uint64, truncated bool) 
 	}
 	var out []StreamMessage
 	for len(payload) > 0 {
+		if p.headers.remaining > 0 {
+			n, ok := p.headers.feed(payload)
+			if !ok {
+				return p.invalidate()
+			}
+			payload = payload[n:]
+			if p.headers.remaining == 0 {
+				if p.pending.Operation == operationMessage && p.headers.status >= 400 && p.headers.status < 600 {
+					p.pending.Status, p.pending.StatusCode, p.pending.Error = statusError, p.headers.status, true
+				}
+				if p.remaining == 0 {
+					p.trailer = 1
+				}
+			}
+			continue
+		}
 		if p.remaining > 0 {
 			n := min(p.remaining, uint64(len(payload)))
 			p.remaining -= n
@@ -67,10 +88,11 @@ func (p *StreamParser) Feed(payload []byte, timestampNs uint64, truncated bool) 
 			p.trailer++
 			if p.trailer == 3 {
 				if p.pending != nil {
-					out = append(out, StreamMessage{Message: *p.pending, TimestampNs: p.startedAt})
+					out = append(out, StreamMessage{Message: *p.pending, TimestampNs: p.startedAt, HeaderStatusCode: p.headers.status})
 				}
 				p.pending = nil
 				p.trailer = 0
+				p.headers = headerScanner{}
 			}
 		} else {
 			if p.lineSize == 0 {
@@ -89,7 +111,7 @@ func (p *StreamParser) Feed(payload []byte, timestampNs uint64, truncated bool) 
 			if p.lineSize < 2 || p.line[p.lineSize-2] != '\r' {
 				return p.invalidate()
 			}
-			msg, size, body, ok := parseStreamHeader(p.line[:p.lineSize-2])
+			msg, size, headerSize, body, ok := parseStreamHeader(p.line[:p.lineSize-2])
 			clear(p.line[:p.lineSize])
 			p.lineSize = 0
 			if !ok {
@@ -97,7 +119,8 @@ func (p *StreamParser) Feed(payload []byte, timestampNs uint64, truncated bool) 
 			}
 			if body {
 				p.pending = msg
-				p.remaining = size
+				p.remaining = size - headerSize
+				p.headers = headerScanner{remaining: headerSize, first: true}
 				if size == 0 {
 					p.trailer = 1
 				}
@@ -117,32 +140,32 @@ func (p *StreamParser) invalidate() ([]StreamMessage, bool) {
 	return nil, false
 }
 
-func parseStreamHeader(line []byte) (*Message, uint64, bool, bool) {
+func parseStreamHeader(line []byte) (*Message, uint64, uint64, bool, bool) {
 	fields := strings.Fields(string(line))
 	if len(fields) == 0 {
-		return nil, 0, false, false
+		return nil, 0, 0, false, false
 	}
 	command := strings.ToUpper(fields[0])
 	switch command {
 	case "PUB", "MSG":
 		msg := parseLine(line, false)
 		if msg == nil {
-			return nil, 0, false, false
+			return nil, 0, 0, false, false
 		}
 		size, err := strconv.ParseUint(fields[len(fields)-1], 10, 64)
-		return msg, size, true, err == nil && size <= MaxStreamBodyBytes
+		return msg, size, 0, true, err == nil && size <= MaxStreamBodyBytes
 	case "HPUB", "HMSG":
 		minimum := 4
 		if command == "HMSG" {
 			minimum = 5
 		}
 		if len(fields) != minimum && len(fields) != minimum+1 {
-			return nil, 0, false, false
+			return nil, 0, 0, false, false
 		}
 		headerSize, errHeader := strconv.ParseUint(fields[len(fields)-2], 10, 64)
 		totalSize, errTotal := strconv.ParseUint(fields[len(fields)-1], 10, 64)
-		if errHeader != nil || errTotal != nil || headerSize < uint64(len("NATS/1.0\r\n\r\n")) || headerSize > totalSize || totalSize > MaxStreamBodyBytes {
-			return nil, 0, false, false
+		if errHeader != nil || errTotal != nil || headerSize < uint64(len("NATS/1.0\r\n\r\n")) || headerSize > MaxStreamHeaderBytes || headerSize > totalSize || totalSize > MaxStreamBodyBytes {
+			return nil, 0, 0, false, false
 		}
 		reply := ""
 		if len(fields) == minimum+1 {
@@ -154,27 +177,25 @@ func parseStreamHeader(line []byte) (*Message, uint64, bool, bool) {
 		} else if reply != "" {
 			operation = operationRequest
 		}
-		// Header values/status are deliberately not decoded. OBSERVED is not
-		// proof of success; a caller must not promote HMSG to an OK reply.
-		return subjectMessage(operation, fields[1], "", reply, false), totalSize, true, true
+		return subjectMessage(operation, fields[1], "", reply, false), totalSize, headerSize, true, true
 	case "SUB", "-ERR":
 		msg := parseLine(line, false)
-		return msg, 0, false, msg != nil
+		return msg, 0, 0, false, msg != nil
 	case "UNSUB":
 		if len(fields) == 2 {
-			return nil, 0, false, true
+			return nil, 0, 0, false, true
 		}
 		if len(fields) == 3 {
 			_, err := strconv.ParseUint(fields[2], 10, 64)
-			return nil, 0, false, err == nil
+			return nil, 0, 0, false, err == nil
 		}
 	case "PING", "PONG", "+OK":
-		return nil, 0, false, len(fields) == 1
+		return nil, 0, 0, false, len(fields) == 1
 	case "INFO", "CONNECT":
 		if start := bytes.IndexAny(line, " \t"); start >= 0 {
 			data := bytes.TrimSpace(line[start:])
-			return nil, 0, false, len(data) > 0 && data[0] == '{' && json.Valid(data)
+			return nil, 0, 0, false, len(data) > 0 && data[0] == '{' && json.Valid(data)
 		}
 	}
-	return nil, 0, false, false
+	return nil, 0, 0, false, false
 }
