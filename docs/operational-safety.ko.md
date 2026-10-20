@@ -216,6 +216,34 @@ API 접속 실패로 종료 코드 1이었고, 연결 복구 후 보존한 patch
 - `NEFI_SOAK_OVERHEAD_PROTOCOL`: soak 내부 overhead summary의 protocol context label. 기본은 `NEFI_OVERHEAD_PROTOCOL` 값 또는 `base`이며 `demo-<protocol>-soak` target은 이 값을 자동으로 설정한다.
 - `NEFI_SMOKE_OUTPUT`: `make demo-test` 상세 수준. 기본 `full`, `summary`로 줄일 수 있다.
 
+## Agent 메모리 진단 snapshot
+
+Go와 커널 메모리 예산을 검토할 때는 기존 `kubectl top`과 함께 다음 명령을 사용한다.
+현재 context/KUBECONFIG에서 명시한 agent Pod 하나만 읽으며 배포나 메모리 정책을
+변경하지 않는다. 자동 node/Pod 선택이나 polling은 하지 않는다.
+
+```bash
+python3 -B scripts/k8s-agent-memory-snapshot.py \
+  --namespace nefi --pod <현재-agent-pod-name>
+```
+
+- `get pod`, `logs`, `exec -- cat`을 사용한다. 호출자에게 Pod/log 조회와 `pods/exec` 권한이 필요하다. manifest/RBAC 권한을 자동 추가하지 않는다.
+- Pod의 `nefi-agent` label/container, Running/Ready 상태와 read-only `/host/sys/fs/cgroup` host mount를 확인한다. exec의 `/proc/self/cgroup` 경로 마지막 요소가 API의 현재 container ID와 정확히 일치해야 카운터를 읽는다. `/`, 상대 경로, namespace 때문에 숨겨진 경로, 다른 container/Pod/node cgroup은 추측하지 않고 실패한다.
+- 현재 manifest의 표준 host mount layout을 대상으로 v1 `memory/`와 v2 unified 경로를 지원한다. 수집 전후 Pod UID/container ID/image/restart count가 바뀌면 유효한 snapshot을 출력하지 않는다.
+- `cgroup.current_bytes`, `limit_bytes`, `kernel_bytes`, allowlist 통계와 이벤트/실패 카운터를 JSON으로 기록한다. 누락된 optional 값은 `null`과 `missing_optional`로 남기며 0으로 만들지 않는다. 필수 파일/API 조회 실패나 잘못된 숫자는 종료 코드 1이다.
+- `limit_bytes`는 선택한 cgroup 파일의 값이며 상위 cgroup까지 합산한 유효 제한을 계산하지 않는다. v2 `memory.max=max`는 `null`이고 상위 제한이 없다는 뜻이 아니다. v1의 큰 unlimited 표현도 파일의 숫자 그대로다. v2 `memory.events`는 해당 hierarchy 범위이고, v1 `failcnt`는 한도 도달 카운터이지 OOM kill 횟수가 아니다. 파일 의미는 [Linux v1](https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v1/memory.html), [v2](https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html) 문서를 따른다.
+- `kernel_bytes`는 전체 kernel charge 표본이지 BPF에만 귀속한 양이 아니다. v1 usage는 metrics-server working set과 다른 카운터이므로 `kubectl top`과 값이 같을 필요가 없다.
+- Go는 최근 10분/최대 200개 로그 중 `[memory]`의 알려진 숫자 필드만 반환한다. `go_runtime.sample.managed_bytes`는 해당 로그의 `Sys - HeapReleased`다. 표본 timestamp를 별도로 기록하며, 로그가 없으면 `available=false`다. `reported.go_limit_bytes=0`은 agent가 제한을 구성하지 않았다는 로그값이지 외부 `GOMEMLIMIT`까지 조회한 실제 runtime 한도가 아니다.
+- `non_atomic=true`다. cgroup 파일끼리, Go 로그와 cgroup 카운터 사이에 시간차가 있다. 둘을 빼서 정확한 비-Go 사용량을 계산하지 않는다. `exec cat`의 짧은 프로세스도 표본에 영향을 줄 수 있으므로 이 진단을 0-overhead 측정이라고 보지 않는다.
+- stdout에는 정제된 JSON만 출력하고 Pod spec/env, raw log, kubectl 인증 오류 원문은 보존/출력하지 않는다. 이것만으로 protocol overhead/soak gate를 통과한 것으로 판단하지 않는다.
+
+2026-10-20 기존 `protocol-20260702-fccf8dc0cba2` agent 한 Pod에서 v1 live 확인을
+수행했다. 표본은 container usage 113,250,304 bytes(약 108MiB), kernel charge
+83,193,856 bytes(약 79.3MiB), memory limit 268,435,456 bytes와 `failcnt=0`이었다.
+구버전의 Go memory 로그는 없어서 `go_runtime.available=false`였다. 이는 해당 시점의
+진단 표본이며 새 memory 정책, 장기 OOM 안정성 또는 운영 최대 사용량의 증거가 아니다.
+v2는 fixture 회귀 테스트로 확인했으며 v2 Kubernetes live 검증은 아직 하지 않았다.
+
 ## 운영 규모별 resource budget
 
 아래 값은 MVP 이후 운영 승격을 위한 초기 gate다. 실제 클러스터의 평상시 기준이 더 엄격하면 그 기준을 우선한다. 기준 초과는 즉시 장애라는 뜻이 아니라 prod 확장 중단, target 축소, 설정 축소, rollback 판단을 시작해야 한다는 뜻이다.

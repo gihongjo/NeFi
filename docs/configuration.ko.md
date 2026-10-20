@@ -232,6 +232,11 @@ kernel charge 표본이 84,385,792 bytes(약 80.5MiB)였다. 설정된 Go 한도
 이 계산은 동시 peak나 OOM 재현을 뜻하지 않는다. 별도의 비-Go 예약 예산 반영은
 추가 설계/검증 대상이며, 현재 70% 정책이 장기 OOM을 해결했다고 보지 않는다.
 
+`python3 -B scripts/k8s-agent-memory-snapshot.py --namespace nefi --pod <agent-pod-name>`은
+현재 container에 연결된 cgroup 카운터와 선택적 Go memory 로그를 읽는다. 상시 agent
+루프나 기본 설정을 변경하지 않는 수동 진단이다. 표본 해석과 지원 범위는
+[운영 안전 문서](operational-safety.ko.md)의 `Agent 메모리 진단 snapshot`을 참고한다.
+
 설정 변경 원칙:
 
 - canary overlay에서 먼저 변경하고 `make deploy-verify`, `make deploy-diff-canary`, `make deploy-canary`를 실행한다.
