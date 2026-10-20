@@ -379,9 +379,23 @@ agent BPF protocol filter가 `HTTP,HTTP2,DNS,Redis` 기본값으로 돌아갔다
 `stale_optional_topology_edges`는 현재 활성 protocol 증거로 보지 않는다. gated
 검증은 이 cleanup 상태를 `protocol_cleanup` summary로 요구한다.
 
+관측/결과 분리 버전에서 NATS PUB/SUB/unsolicited MSG와 confirm 없는 AMQP
+publish/deliver는 `protocol_observation` 관계로 표시한다. Dashboard의 관측 수는
+확인된 결과 수와 별개다. 이 관계에 성공률과 latency가 없는 것은 정상이며,
+broker Ack나 reply 수신도 consumer 업무 처리 성공을 뜻하지 않는다.
+Topology의 `Observations` 필터와 capped operation/resource 상세에서 확인한다.
+
+현재 승격 로그에는 `observation_contract_version=1`과
+`observation_contract_violations=[]`가 있어야 한다. AMQP/NATS는
+`observation_event_protocol_counts`와 `observation_topology_protocol_counts`에 대상
+protocol의 양수 count도 요구하며 기존 confirmed response latency 조건도 유지한다.
+새 계약을 기록하지 않은 과거 로그는 현재 버전의 승격 근거로 쓰지 않는다.
+
 AMQP demo는 실제 RabbitMQ confirm-mode publish와 Basic.Ack latency correlation을
 검증한다. AMQP trafficgen은 ACK/NACK frame이 BPF에서 분할되지 않도록
-`recv(4096)` 기반 buffered read를 사용한다. MySQL 기본 demo는 frame-aware
+`recv(4096)` 기반 buffered read를 사용한다. 같은 연결의 별도 channel 2에서는
+confirm 없는 발행도 만들어 관측 관계를 검사한다. 관측 발행은 성공 응답으로 세지 않으며,
+데모 traffic이 증가했으므로 이전 overhead 로그를 그대로 재사용하지 않는다. MySQL 기본 demo는 frame-aware
 sink/client로 parser/topology 경로를 빠르게 검증하고,
 `make demo-mysql-live-test`는 실제 MySQL 8.x server/client 경로에서 command,
 query fingerprint/table/status, latency correlation을 검증한다. MySQL live

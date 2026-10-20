@@ -581,6 +581,8 @@ kubectl -n nefi rollout status daemonset/nefi-agent --timeout=180s
 - MongoDB에서 document/filter/update body가 보이면 사용을 중단한다.
 - latency detail이나 UI의 `methods[].attributes`에 `document`, `query`, `payload`, `body`, `key_value` 같은 금지 필드가 보이면 사용을 중단하고 server allowlist와 parser metadata 생성을 함께 수정한다.
 - AMQP Basic.Return, Channel.Close, Connection.Close는 error status만 노출한다. reply-text 원문이 보이면 사용을 중단하고 parser redaction 경로를 수정한다.
+- `protocol_observation`/`outcome unconfirmed` 관계는 성공 여부를 모르는 정상 관측 상태다. 성공률·latency가 없는 것이 오류는 아니다. 관측 수를 요청 성공 수로 해석하지 않는다.
+- gate의 `observation_contract_violations`가 비어 있지 않으면 관측의 완료 status/latency 오염, 잘못된 edge 분류 또는 summary cap/count 위반을 확인한다. `observation_contract_version`이 없거나 지원되지 않는 오류는 새 계약 이전의 로그라는 뜻이므로 현재 이미지로 다시 검증한다. AMQP/NATS의 관측 event/topology count가 없다고 기존 confirmed response 검사를 끄거나 로그에 count를 수동으로 채우지 않는다.
 - AMQP publish latency는 Confirm.Select가 관측된 channel에서 Basic.Publish와 Basic.Ack/Basic.Nack을 매칭해 계산한다. edge는 있는데 latency가 0이면 publisher confirm mode가 켜졌는지, trafficgen/client가 ACK/NACK frame을 작은 `recv_exact` 호출로 쪼개지 않고 `recv(4096)` 같은 buffered read로 수신하는지, Ack/Nack frame이 AMQP로 분류되는지 확인한다.
 - NATS request latency는 `PUB subject reply-to`와 같은 연결의 reply subject `MSG`를 매칭해 계산한다. edge는 있는데 latency가 0이면 trafficgen/responder가 reply `MSG`를 만들고 있는지와 `enable_nats_semantic` 설정을 함께 확인한다.
 - MongoDB semantic edge는 requestID/responseTo correlation으로 latency를 계산하므로, edge는 보이는데 latency가 0이면 response frame이 BPF에서 MongoDB로 분류되는지와 `enable_mongo_semantic` 설정을 함께 확인한다.

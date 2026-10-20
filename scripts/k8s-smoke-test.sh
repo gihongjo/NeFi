@@ -2,6 +2,7 @@
 set -euo pipefail
 
 KUBECTL="${KUBECTL:-kubectl}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NEFI_NAMESPACE="${NEFI_NAMESPACE:-nefi}"
 DEMO_NAMESPACE="${DEMO_NAMESPACE:-nefi-demo}"
 LOCAL_PORT="${NEFI_SMOKE_LOCAL_PORT:-18080}"
@@ -178,7 +179,7 @@ done
 
 curl -fsS "http://127.0.0.1:${LOCAL_PORT}/healthz" >/dev/null
 
-python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" "$EXPECT_KAFKA" "$EXPECT_AMQP" "$EXPECT_NATS" "$EXPECT_MONGO" "$EXPECT_CASSANDRA" "$EXPECT_POSTGRES" "$EXPECT_MYSQL" "$TOPOLOGY_WINDOW_SECONDS" "$EDGE_LATENCY_WINDOW_SECONDS" <<'PY'
+python3 - "$LOCAL_PORT" "$DEMO_NAMESPACE" "$WAIT_SECONDS" "$OUTPUT" "$EXPECT_SQL" "$EXPECT_KAFKA" "$EXPECT_AMQP" "$EXPECT_NATS" "$EXPECT_MONGO" "$EXPECT_CASSANDRA" "$EXPECT_POSTGRES" "$EXPECT_MYSQL" "$TOPOLOGY_WINDOW_SECONDS" "$EDGE_LATENCY_WINDOW_SECONDS" "$SCRIPT_DIR" <<'PY'
 import base64
 import hashlib
 import json
@@ -189,6 +190,10 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+
+sys.path.insert(0, sys.argv[15])
+from observation_contract import VERSION as OBSERVATION_CONTRACT_VERSION
+from observation_contract import edge_violations, event_violations, observation_counts
 
 port = sys.argv[1]
 demo_ns = sys.argv[2]
@@ -234,12 +239,15 @@ def sources(edge):
 
 
 def has_semantic_summary(edge, protocol):
+    confirmed = edge.get("confirmed_protocols", list(protocols(edge)))
     return (
         protocol in protocols(edge)
         and "metrics" in sources(edge)
         and bool(edge.get("has_semantic_metrics"))
         and (edge.get("semantic_count") or 0) > 0
         and (edge.get("method_count") or 0) > 0
+        and isinstance(confirmed, list)
+        and protocol in confirmed
     )
 
 
@@ -393,7 +401,13 @@ def summarize_edge(edge):
         "target_type",
         "kind",
         "protocols",
+        "confirmed_protocols",
         "observation_sources",
+        "observed_count",
+        "observed_protocol_counts",
+        "observation_summaries",
+        "observation_summary_limit",
+        "observation_summaries_truncated",
         "total",
         "semantic_count",
         "tcp_hint_count",
@@ -674,6 +688,10 @@ def summarize_smoke(last):
         "event_protocol_counts": last.get("event_protocol_counts", {}),
         "event_semantic_protocol_counts": last.get("event_semantic_protocol_counts", {}),
         "event_semantic_operation_counts": last.get("event_semantic_operation_counts", {}),
+        "observation_contract_version": last.get("observation_contract_version"),
+        "observation_contract_violations": last.get("observation_contract_violations"),
+        "observation_event_protocol_counts": last.get("observation_event_protocol_counts", {}),
+        "observation_topology_protocol_counts": last.get("observation_topology_protocol_counts", {}),
         "topology_protocol_counts": last.get("topology_protocol_counts", {}),
         "optional_protocol_expectations": last.get("optional_protocol_expectations", {}),
         "optional_protocol_window": last.get("optional_protocol_window", {}),
@@ -1254,6 +1272,22 @@ def semantic_fields_clean(message):
     return True
 
 
+def observation_summary_fields_clean(edges):
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        summaries = edge.get("observation_summaries") or []
+        if not isinstance(summaries, list):
+            return False
+        for summary in summaries:
+            if not isinstance(summary, dict) or not semantic_fields_clean({
+                "semantic_operation": summary.get("operation"),
+                "semantic_resource": summary.get("resource"),
+            }):
+                return False
+    return True
+
+
 def path_fields_clean(message):
     if not isinstance(message, dict):
         return True
@@ -1485,7 +1519,10 @@ def websocket_payload_clean():
             sock.sendall(req.encode("ascii"))
             response = b""
             while b"\r\n\r\n" not in response:
-                response += sock.recv(4096)
+                chunk = sock.recv(4096)
+                if not chunk:
+                    return False, "websocket closed before handshake"
+                response += chunk
                 if len(response) > 16384:
                     return False, "websocket handshake response too large"
             header_text = response.decode("iso-8859-1")
@@ -1497,6 +1534,9 @@ def websocket_payload_clean():
             _, buffered = response.split(b"\r\n\r\n", 1)
             ws_deadline = time.time() + 10
             saw_event = False
+            saw_semantic = False
+            required_observations = {protocol for protocol, expected in (("amqp", expect_amqp), ("nats", expect_nats)) if expected}
+            observed_protocols = set()
             while time.time() < ws_deadline:
                 sock.settimeout(max(0.5, min(3, ws_deadline - time.time())))
                 try:
@@ -1527,8 +1567,16 @@ def websocket_payload_clean():
                     return False, "websocket event exposed unfiltered HTTP/gRPC path"
                 if semantic_status_code_violations({"events": [msg]}):
                     return False, "websocket event exposed inconsistent semantic status/code"
+                if event_violations([msg]):
+                    return False, "websocket event violated observation/result separation"
                 if msg.get("semantic_protocol"):
+                    saw_semantic = True
+                if msg.get("semantic_result") == 3:
+                    observed_protocols.add(msg.get("semantic_protocol"))
+                if saw_semantic and required_observations <= observed_protocols:
                     return True, ""
+            if saw_semantic and required_observations - observed_protocols:
+                return False, "websocket messaging observation not observed"
             if saw_event:
                 return False, "websocket semantic event message not observed"
         return False, "websocket event message not observed"
@@ -1536,6 +1584,8 @@ def websocket_payload_clean():
         return False, f"websocket check timed out: {exc}"
     except OSError as exc:
         return False, f"websocket check failed: {exc}"
+    except RuntimeError:
+        return False, "websocket frame ended prematurely"
 
 
 def endpoint_allowed(endpoint, endpoint_type):
@@ -1597,6 +1647,14 @@ while time.time() < deadline:
     path_fields_clean_result = events_path_fields_clean(events_resp)
     status_code_violations = semantic_status_code_violations(events_resp)
     status_codes_consistent = not status_code_violations
+    observation_violations = event_violations(events) + edge_violations(edges)
+    if not observation_summary_fields_clean(edges):
+        observation_violations.append({"scope": "edge", "reason": "observation summary violates metadata policy"})
+    observed_events, observed_edges = observation_counts(events, edges)
+    observation_coverage_ok = (
+        (not expect_amqp or observed_events.get("amqp", 0) > 0 and observed_edges.get("amqp", 0) > 0)
+        and (not expect_nats or observed_events.get("nats", 0) > 0 and observed_edges.get("nats", 0) > 0)
+    )
     kafka_status_violations = kafka_status_code_violations(events_resp)
     kafka_status_codes_sane = not kafka_status_violations
     ws_payload_clean, ws_payload_error = websocket_payload_clean()
@@ -1730,6 +1788,10 @@ while time.time() < deadline:
 
     last = {
         "event_count": len(events),
+        "observation_contract_version": OBSERVATION_CONTRACT_VERSION,
+        "observation_contract_violations": observation_violations,
+        "observation_event_protocol_counts": observed_events,
+        "observation_topology_protocol_counts": observed_edges,
         "node_count": len(nodes),
         "edge_count": len(edges),
         "topology_window_sec": topology_window_seconds,
@@ -1842,6 +1904,8 @@ while time.time() < deadline:
         and semantic_fields_clean_result
         and path_fields_clean_result
         and status_codes_consistent
+        and not observation_violations
+        and observation_coverage_ok
         and kafka_status_codes_sane
         and ws_payload_clean
         and not unexpected_edges
@@ -1864,7 +1928,7 @@ amqp_expectation = ", AMQP semantic edge and latency detail" if expect_amqp else
 nats_expectation = ", NATS semantic edge and latency detail" if expect_nats else ""
 mongo_expectation = ", MongoDB semantic edge and latency detail" if expect_mongo else ""
 cassandra_expectation = ", Cassandra semantic edge and latency detail" if expect_cassandra else ""
-print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free, path-only, semantic status-code consistent, Kafka status-code sane, and allowlisted events/websocket messages, and no unexpected namespace endpoints")
+print(f"[smoke] FAIL: expected HTTP semantic edge, gRPC semantic event, gRPC semantic edge, gRPC latency detail, DNS semantic edge, Redis semantic edge{sql_expectation}{kafka_expectation}{amqp_expectation}{nats_expectation}{mongo_expectation}{cassandra_expectation}, external IP edge, node edge, service edge, service backend edge, payload-free, path-only, semantic status-code consistent, Kafka status-code sane, and allowlisted events/websocket messages, observation/result separation with AMQP/NATS observation coverage, and no unexpected namespace endpoints")
 print(json.dumps(last, indent=2, sort_keys=True))
 sys.exit(1)
 PY

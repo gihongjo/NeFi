@@ -942,6 +942,16 @@ def validate_smoke(smoke: dict[str, Any] | None, spec: ProtocolSpec) -> list[str
     failures.extend(
         validate_empty_list(smoke.get("kafka_status_code_violations"), "kafka_status_code_violations"),
     )
+    if type(smoke.get("observation_contract_version")) is not int or smoke["observation_contract_version"] != 1:
+        failures.append("smoke observation_contract_version is missing or unsupported")
+    failures.extend(validate_empty_list(smoke.get("observation_contract_violations"), "observation_contract_violations"))
+    for label in spec.semantic_labels:
+        if label not in ("amqp", "nats"):
+            continue
+        for field in ("observation_event_protocol_counts", "observation_topology_protocol_counts"):
+            counts = smoke.get(field)
+            if not isinstance(counts, dict) or positive_int_for(counts, label) is None:
+                failures.append(f"smoke {field}.{label} is not positive")
 
     return failures
 

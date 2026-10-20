@@ -940,6 +940,10 @@ require_text scripts/k8s-smoke-test.sh "MAX_SEMANTIC_FIELD_VALUE_LEN"
 require_text scripts/k8s-smoke-test.sh "websocket_payload_clean"
 require_text scripts/k8s-smoke-test.sh "path-only"
 require_text scripts/k8s-smoke-test.sh "payload-free, path-only, semantic status-code consistent, Kafka status-code sane, and allowlisted events/websocket messages"
+require_text scripts/k8s-smoke-test.sh "observation/result separation with AMQP/NATS observation coverage"
+require_text scripts/k8s-smoke-test.sh "observation_contract_version"
+require_text scripts/k8s-smoke-test.sh "observation_contract_violations"
+require_text scripts/k8s-smoke-test.sh "websocket event violated observation/result separation"
 require_text scripts/k8s-smoke-test.sh "websocket event exposed unsafe semantic fields"
 require_text scripts/k8s-smoke-test.sh "websocket event exposed unfiltered HTTP/gRPC path"
 require_text scripts/k8s-smoke-test.sh "websocket event exposed inconsistent semantic status/code"
@@ -2986,6 +2990,8 @@ cat >"$tmp_dir/protocol-gate-valid.log" <<'LOG'
     ]
   },
   "semantic_status_code_violations": [],
+  "observation_contract_version": 1,
+  "observation_contract_violations": [],
   "kafka_status_code_violations": []
 }
 [overhead] PASS
@@ -3739,6 +3745,10 @@ def protocol_log(protocol_name):
         "unexpected_optional_api_events": {},
         "stale_optional_topology_edges": {},
         "semantic_status_code_violations": [],
+        "observation_contract_version": 1,
+        "observation_contract_violations": [],
+        "observation_event_protocol_counts": {label: 8 for label in spec.semantic_labels if label in ("amqp", "nats")},
+        "observation_topology_protocol_counts": {label: 1 for label in spec.semantic_labels if label in ("amqp", "nats")},
         "kafka_status_code_violations": [],
     }
     for check in spec.latency_checks:

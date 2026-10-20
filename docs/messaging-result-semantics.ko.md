@@ -89,6 +89,43 @@ CPU/RSS 예산이나 이전 버전 대비 개선을 입증하지 않으므로 �
 - `npm --prefix ui run test:topology:screenshot`: 설치된 Chrome을 별도 테스트 브라우저로 사용해 통과. canvas nonblank, 관측 전용 패널의 성공률·latency 부재, 관측 필터의 no-fetch, 혼합 edge, 기존 SQL/DNS/messaging 상세, Dashboard WebSocket/REST를 검증했다. 실제 클러스터 통신 결과가 아니라 고정 fixture 기반 UI 증거다.
 - 기존 method-cap API 테스트의 고정 50ms 대기를 집계 완료 조건/3초 제한으로 교체했다. 해당 테스트와 observation API 회귀를 race 모드에서 10회 반복해 통과했다.
 
+## 배포 전 검증 도구
+
+`scripts/observation_contract.py`는 REST event/topology와 WebSocket event의 관측 계약을
+검사한다. 관측의 성공 status/latency 오염, 잘못된 kind/source, protocol별 관측 합계,
+summary 64개 cap/중복/누락, 혼합 edge의 confirmed_protocols와 결과 성공률을 확인한다.
+smoke는 관측 summary에도 기존 metadata redaction 검사를 적용한다. 검출 결과는 위치와
+사유만 반환하며 body/resource 원문을 오류 메시지에 복사하지 않는다.
+
+모든 protocol 승격 로그에는 `observation_contract_version=1`과
+`observation_contract_violations=[]`가 필요하다. AMQP/NATS는
+`observation_event_protocol_counts`와 `observation_topology_protocol_counts`에서 대상
+protocol의 양수 count도 요구한다. 기존 confirmed reply/Ack/Nack latency/detail 조건을
+대체하지 않으며 두 종류의 evidence를 모두 확인한다. API 호출별 window가 다르므로
+event 수와 topology 수가 같아야 한다는 조건은 두지 않는다.
+
+검증은 명시적으로 실행하는 smoke/CI에서만 동작한다. agent/server의 상시 polling,
+BPF ABI, protocol 기본 flag, 메모리 정책은 바꾸지 않는다. 이전 성공 로그를 새 계약의
+운영 승격 증거로 재해석하지 않으며, 새 이미지로 다시 canary해야 한다.
+
+AMQP demo는 같은 연결의 channel 2에서 confirm 없는 `nefi.demo.observed` 발행을,
+channel 1에서 Confirm.Select 이후 기존 `nefi.demo` 발행/Ack를 만든다. 새 Pod/연결은
+추가하지 않지만 데모 traffic 자체는 증가하므로 새 overhead evidence를 캡처해야 한다.
+YAML은 기존 Kubernetes YAML decoder로 읽고 embedded Python의 실제 전송 순서를
+offline socket으로 검증한다. `NEFI_AMQP_DEMO_TEST_ADDR=<loopback-ip:port>`를 명시하면
+같은 프로그램을 로컬 RabbitMQ에서 3회 실행하는 opt-in 테스트도 제공한다. 기본 CI는
+네트워크에 연결하지 않는다. 이 테스트는 broker와의 frame 호환성 검사이며 BPF capture나
+현재 agent의 운영 메모리 예산을 입증하지 않는다.
+
+2026-10-20 검증 도구 보강 결과: `make ci-protocol-gate-check`,
+`make ci-k8s-check-scripts`, `make ci-protocol-docs`, `make ci-security-privacy`가
+통과했다. 기본 관측 계약 테스트는 12개 통과/명시적 broker 시험 1개 skip이며,
+demo manifest와 같은 RabbitMQ digest의 격리된 로컬 broker를 지정한 실행에서는
+13개 모두 통과했다. 관측/confirm 채널을 함께 사용하는 실제 demo 프로그램을 새
+연결로 3회 실행했고 사용한 container/익명 volume은 제거했다. 최초 로컬 준비 검사의
+root 진단 명령이 cookie 소유권 문제를 일으켜 broker가 종료됐으며, broker 사용자로
+진단해 해결한 뒤 재검증했다. 이 실패는 nefi agent OOM이나 클러스터 장애가 아니다.
+
 ## Stream 연결의 추가 선행 조건
 
 `StreamParser`는 연속된 바이트라는 근거가 필요하다. 현재 `DataEvent`에는 timestamp,
@@ -99,6 +136,7 @@ offset/sequence는 없다. 다음 이유로 parser를 바로 호출하는 것만
 - 4096-byte capture보다 긴 syscall의 누락분, ringbuf reserve 실패와 FD/PID 재사용을 구분해야 한다. MsgSize로 확인한 capture truncation은 즉시 parser/pending state를 폐기해야 한다. sender drop은 parser 입력 누락이 아니라 이미 만든 metadata의 전송 손실이므로 별도로 판정한다.
 - ringbuf의 전역 drop 카운터만으로 특정 연결의 모든 chunk가 연속이었다고 입증할 수 없다. 연결 식별과 sequence/offset 같은 근거 또는 보수적인 무효화 정책을 먼저 설계해야 한다.
 - cache TTL/cap 만료 후 본문 중간에서 새 parser를 만들어 재동기화하면 body를 control line으로 오인할 수 있다. plain/TLS source와 방향도 correlation key에서 분리해야 한다.
+- AMQP confirm state도 현재 `(pod,pid,fd,channel)` key를 사용한다. protocol close를 관측하면 정리하지만, close 없이 끊긴 socket의 FD/channel 재사용까지 같은 연결로 볼 위험은 별도 lifecycle/generation 검증이 필요하다. 위 데모의 관측 채널은 confirm을 켜지 않으며 이 FD 재사용 경계를 입증하는 시험은 아니다.
 - 한 syscall에 여러 메시지가 있으면 기존의 metadata 1개 반환/전송 경로를 batch 경로로 확장해야 한다. 결과별 최초 header timestamp와 올바른 remote metadata를 보존한다.
 
 필요한 BPF ABI 확장은 크기/정렬/양 아키텍처 generated 파일/fresh checkout build와

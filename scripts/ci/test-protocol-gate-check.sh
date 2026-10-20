@@ -13,3 +13,4 @@ PYTHONPYCACHEPREFIX="$tmp_dir/pycache" python3 -m py_compile \
 
 echo "[ci] protocol gate checker unit tests"
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/ci/test-protocol-gate-check.py
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/ci/test-observation-contract.py

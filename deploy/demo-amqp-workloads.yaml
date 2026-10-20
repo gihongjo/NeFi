@@ -142,6 +142,11 @@ spec:
                           raise RuntimeError("received Basic.Nack")
                   raise TimeoutError(f"timed out waiting for AMQP {class_id}.{method_id}")
 
+              def publish(sock, body, routing_key, channel=1):
+                  sock.sendall(method(channel, 60, 40, b"\x00\x00" + shortstr("amq.topic") + shortstr(routing_key) + b"\x00"))
+                  sock.sendall(frame(FRAME_HEADER, channel, struct.pack(">HHQH", 60, 0, len(body), 0)))
+                  sock.sendall(frame(FRAME_BODY, channel, body))
+
               def publish_once():
                   body = b"ping"
                   with socket.create_connection(("rabbitmq", 5672), timeout=5) as sock:
@@ -169,11 +174,12 @@ spec:
                       wait_method(sock, buf, 10, 41)
                       sock.sendall(method(1, 20, 10, shortstr("")))
                       wait_method(sock, buf, 20, 11)
+                      sock.sendall(method(2, 20, 10, shortstr("")))
+                      wait_method(sock, buf, 20, 11)
+                      publish(sock, body, "nefi.demo.observed", channel=2)
                       sock.sendall(method(1, 85, 10, b"\x00"))
                       wait_method(sock, buf, 85, 11)
-                      sock.sendall(method(1, 60, 40, b"\x00\x00" + shortstr("amq.topic") + shortstr("nefi.demo") + b"\x00"))
-                      sock.sendall(frame(FRAME_HEADER, 1, struct.pack(">HHQH", 60, 0, len(body), 0)))
-                      sock.sendall(frame(FRAME_BODY, 1, body))
+                      publish(sock, body, "nefi.demo")
                       wait_method(sock, buf, 60, 80)
 
               successes = 0

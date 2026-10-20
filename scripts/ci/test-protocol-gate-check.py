@@ -134,6 +134,10 @@ def valid_smoke(spec):
         "stale_optional_topology_edges": {},
         "semantic_status_code_violations": [],
         "kafka_status_code_violations": [],
+        "observation_contract_version": 1,
+        "observation_contract_violations": [],
+        "observation_event_protocol_counts": {label: 8 for label in spec.semantic_labels if label in ("amqp", "nats")},
+        "observation_topology_protocol_counts": {label: 1 for label in spec.semantic_labels if label in ("amqp", "nats")},
     }
     for check in spec.latency_checks:
         detail_key, detail_protocol = gate.LATENCY_DETAIL_BY_CHECK[check]
@@ -535,6 +539,33 @@ class ProtocolGateCheckTest(unittest.TestCase):
                     "smoke kafka_status_code_violations is not a list",
                     gate.validate_smoke(smoke, spec),
                 )
+
+    def test_observation_contract_is_required_for_all_protocols(self):
+        for protocol, spec in gate.PROTOCOLS.items():
+            for value in (None, True, 1.0, 2):
+                with self.subTest(protocol=protocol, version=value):
+                    smoke = valid_smoke(spec)
+                    smoke["observation_contract_version"] = value
+                    self.assertIn("smoke observation_contract_version is missing or unsupported", gate.validate_smoke(smoke, spec))
+            for value in (None, {}, [{"reason": "observation claims success"}]):
+                with self.subTest(protocol=protocol, violations=value):
+                    smoke = valid_smoke(spec)
+                    smoke["observation_contract_violations"] = value
+                    self.assertTrue(any("observation_contract_violations" in error for error in gate.validate_smoke(smoke, spec)))
+
+    def test_messaging_gate_requires_observation_and_confirmed_evidence(self):
+        for protocol in ("amqp", "nats"):
+            spec = gate.PROTOCOLS[protocol]
+            for field in ("observation_event_protocol_counts", "observation_topology_protocol_counts"):
+                for counts in (None, {}, {protocol: 0}, {protocol: True}, {protocol: 1.5}):
+                    with self.subTest(protocol=protocol, field=field, counts=counts):
+                        smoke = valid_smoke(spec)
+                        smoke[field] = counts
+                        self.assertIn(f"smoke {field}.{protocol} is not positive", gate.validate_smoke(smoke, spec))
+            smoke = valid_smoke(spec)
+            detail_key, _ = gate.LATENCY_DETAIL_BY_CHECK[spec.latency_checks[0]]
+            smoke[detail_key]["sample_count"] = 0
+            self.assertTrue(gate.validate_smoke(smoke, spec), "observations cannot replace confirmed latency evidence")
 
     def test_smoke_rejects_boolean_numeric_evidence(self):
         spec = gate.PROTOCOLS["kafka"]

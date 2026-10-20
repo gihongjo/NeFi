@@ -660,6 +660,17 @@ Cassandra 운영 승격 전에는 실제 Cassandra server/client 기반 live smo
 
 ## 완료 기준
 
+2026-10-20 관측/결과 분리 이후의 승격 로그에는 `observation_contract_version=1`과
+`observation_contract_violations=[]`를 필수로 둔다. smoke는 REST event/topology와
+WebSocket event에서 관측이 성공·오류·latency 지표로 바뀌지 않는지 검증한다.
+AMQP/NATS는 `observation_event_protocol_counts`와
+`observation_topology_protocol_counts`에 대상 protocol의 양수 count도 있어야 한다.
+기존 confirmed response latency/detail/overhead/soak 조건을 관측으로 대체하지 않는다.
+과거 live 기록은 당시 구현의 역사적 evidence이며 이 새 계약의 운영 승격 증거는 아니다.
+검증 모듈/회귀는 `scripts/observation_contract.py`, `scripts/ci/test-observation-contract.py`와
+`make ci-protocol-gate-check`, `make ci-k8s-check-scripts`로 관리한다. 현재 계약을 적용한
+새 이미지의 단일 노드 canary는 아직 미완료이고 메모리 정책도 변경하지 않았다.
+
 각 protocol은 다음 조건을 모두 만족해야 완료로 본다.
 
 - raw payload 없이 topology semantic edge가 생성된다.
