@@ -1,521 +1,539 @@
-# nefi 구조와 작동 원리
+# nefi 아키텍처: 통신 관측에서 화면까지
 
-이 문서는 현재 MVP 구현 기준으로 nefi의 코드 구조, Kubernetes 배포 형태, 이벤트 수집부터 UI 표시까지의 런타임 흐름을 정리한다.
+> 작성 기준: 2026-10-31, `c387fcf`의 제품 코드와 빌드·배포·검증 정의를 대조했다.
+> 현재 구현을 설명하는 문서이며, 개발 계획이나 현재 클러스터 배포 상태의 증명은 아니다.
 
-## 목표와 범위
+nefi는 **운영체제가 본 통신을 Kubernetes workload의 관계와 지표로 번역하는 도구**다.
+각 노드의 agent가 통신을 관측하고, 중앙 server가 결과를 모아 웹 화면에 제공한다.
+애플리케이션마다 SDK나 사이드카를 넣는 구조는 아니다.
 
-nefi의 목표는 Kubernetes 클러스터 안의 모든 application namespace에 대해 서비스 간 네트워크 관계를 시각화하는 것이다. 이를 위해 애플리케이션 코드 수정, 사이드카 주입, Pod 재시작 없이 노드 단위 agent가 eBPF로 네트워크 이벤트를 관측하고, server가 이를 topology와 metric으로 집계한다.
+처음에는 1~4장으로 전체 흐름을 잡고, 이후 필요한 계층을 찾아 읽으면 된다.
 
-현재 기본 정책은 다음과 같다.
+## 목차
 
-- 기본 관측 범위는 `all-app-namespaces`다.
-- `kube-system`, `kube-public`, `kube-node-lease`, `nefi`, `calico-system`, `tigera-operator`는 기본 제외한다.
-- `calico*`, `kubelet`, `containerd*`, `kube-proxy`, `coredns` 같은 핵심 프로세스는 기본 deny한다.
-- HTTP/gRPC semantic metric은 수집하지만, gRPC uprobe는 opt-in workload에만 붙인다.
-- OpenSSL/Go TLS uprobe는 Kubernetes manifest에서 기본 비활성화 상태다. 켜더라도 `nefi.io/tls-uprobe=enabled` 또는 명시 target이 있는 workload만 TLS 전용 BPF PID/cgroup map을 통과한다. OpenSSL HTTP/1.x, HTTP/2 gRPC, Redis, PostgreSQL, MySQL은 `SSL_set_fd`, 같은 스레드의 socket-specific custom BIO syscall, 또는 fork 상속/PID 미등록 cgroup 허용 process의 단일 connected socket으로 fd를 복원한 경우에만 metadata-only canary 경로로 처리하며, 현재 MVP의 기본 topology metric 경로에는 포함되지 않는다. Go TLS 평문은 fd를 안전하게 연결할 수 없어 semantic 전송하지 않는다. custom BIO의 live evidence는 IPv4 client까지다.
-- HTTP/HTTP2/gRPC semantic metadata는 agent가 구조화 필드로 생성한다. raw payload는 agent/server 경계를 통과하지 않으며 server collector에는 payload parser가 없다.
+1. [전체 구조](#1-전체-구조)
+2. [핵심 용어와 데이터](#2-핵심-용어와-데이터)
+3. [관계를 만드는 세 경로](#3-관계를-만드는-세-경로)
+4. [HTTP 요청 하나를 따라가기](#4-http-요청-하나를-따라가기)
+5. [agent의 책임](#5-agent의-책임)
+6. [프로토콜과 선택형 uprobe](#6-프로토콜과-선택형-uprobe)
+7. [server의 저장과 집계](#7-server의-저장과-집계)
+8. [API와 화면](#8-api와-화면)
+9. [실행 설정과 배포](#9-실행-설정과-배포)
+10. [손실·오버헤드·보안](#10-손실오버헤드보안)
+11. [현재 한계와 미완료 기능](#11-현재-한계와-미완료-기능)
+12. [읽기·수정·디버깅 순서](#12-읽기수정디버깅-순서)
 
-## 전체 구조
+## 1. 전체 구조
 
-```
-Application process
+```text
+Application processes on each Kubernetes node
   |
-  | syscall tracepoint / optional uprobe
-  v
-eBPF programs
-  - source/bpf/nefi_trace.c
-  - source/bpf/grpc_trace.c
-  - source/bpf/ssl_trace.c
-  |
-  | shared ring buffer + event_stats
-  v
-nefi-agent DaemonSet
-  - BPF loader
-  - K8s PID/IP resolver
-  - trace policy and PID allowlist
-  - gRPC sender
-  - TCP connection hint scanner
-  - agent telemetry
-  |
-  | CollectorService.SendEvents client stream
-  v
-nefi-server Deployment
-  - collector
-  - in-memory event store
-  - TCP hint connstore
-  - sliding-window aggregator
-  - WebSocket hub
-  - REST API
-  |
-  | HTTP / WebSocket
-  v
-Web UI
-  - Dashboard
-  - Topology
-  - Latency
-  - Settings
+  +-- socket I/O --> eBPF --> shared ring buffer --> nefi-agent
+  |                                                   |
+  +-- /proc socket state --> TCP connection scanner ---+
+                                                      |
+                               Kubernetes names + protocol metadata
+                                                      |
+                                        gRPC stream (:9090)
+                                                      v
+                                                nefi-server
+                                       +--------------+--------------+
+                                       |              |              |
+                                    events         TCP hints      telemetry
+                                       |              |              |
+                                     Store        ConnStore      AgentState
+                                       |
+                                   Aggregator
+                                       |
+                Kubernetes metadata ---+---> REST API / WebSocket (:8080)
+                                                        |
+                                                    Svelte UI
 ```
 
-## 저장소 구성
-
-| 경로 | 역할 |
-| --- | --- |
-| `source/cmd/nefi-agent` | agent 진입점. 설정 파싱, BPF 로더 초기화, K8s resolver, 정책 적용, 이벤트 루프, telemetry와 connection hint 전송을 담당한다. |
-| `source/cmd/nefi-server` | server 진입점. gRPC collector와 HTTP/API/UI 서버를 실행한다. |
-| `source/bpf/nefi_trace.c` | syscall tracepoint 기반 socket I/O 캡처. `connect`, `accept`, `read`, `write`, `sendto`, `sendmsg`, `recvfrom`, `recvmsg`, `writev`, `readv`, `close`와 short-lived child 보강용 `sched_process_fork/exit`을 추적한다. |
-| `source/bpf/grpc_trace.c` | Go gRPC HTTP/2 header uprobe. Go gRPC 내부 함수에서 이미 디코딩된 `:path`, `grpc-status` 헤더를 캡처한다. |
-| `source/bpf/ssl_trace.c` | OpenSSL/Go TLS plaintext uprobe. OpenSSL은 `SSL_set_fd`/`SSL_free`, `SSL_set0_rbio`/`SSL_set0_wbio`, socket-specific custom BIO syscall과 fork/exit lifecycle로 `SSL* -> fd`를 추적한다. fork 상속 또는 PID 미등록 cgroup 허용 process만 단일 connected socket fallback을 쓸 수 있고 두 번째 fd에서는 fail-closed하며, 현재 manifest 기본값에서는 꺼져 있다. custom BIO live evidence는 IPv4 client까지다. |
-| `source/internal/model` | BPF C 구조체와 Go 구조체가 공유하는 이벤트 레이아웃과 endpoint kind 상수를 정의한다. |
-| `source/internal/semantic/*parse` | HTTP/gRPC/DNS/Redis/SQL/Kafka/AMQP/NATS/MongoDB/Cassandra CQL payload에서 metadata-only semantic summary를 추출하는 parser들이다. |
-| `source/internal/agent/ebpf` | bpf2go 생성물, BPF object 로딩, tracepoint/uprobe attach, ring buffer read, attach 상태 추적을 담당한다. |
-| `source/internal/agent/k8s` | host PID와 remote IP를 Kubernetes Pod, Service, Node로 해석한다. |
-| `source/internal/agent/policy` | namespace/process 기반 trace 허용 정책을 평가한다. |
-| `source/internal/agent/grpc` | agent에서 server로 `TraceEvent`를 client-streaming gRPC로 전송한다. agent-side semantic metadata만 구조화 필드로 전달하고 captured payload는 전송하지 않는다. |
-| `source/internal/server/app` | server 컴포넌트 조립과 생명주기 관리. |
-| `source/internal/server/collector` | agent stream 수신, 구조화 metadata sanitation, gRPC peer 보정, legacy payload 폐기, store 기록을 담당한다. |
-| `source/internal/server/store` | server의 단일 event source 인터페이스. |
-| `source/internal/server/store/memory` | 인메모리 ring buffer store 구현. |
-| `source/internal/server/connstore` | TCP-only connection hint edge를 TTL 기반으로 유지한다. |
-| `source/internal/server/aggregator` | semantic response event를 1초 bucket과 최대 5분 window로 집계한다. |
-| `source/internal/server/k8s` | Pod/Service와 ReplicaSet ownerReference를 읽어 service backend와 workload identity metadata를 제공한다. |
-| `source/internal/workload` | Kubernetes client에 직접 의존하지 않는 workload identity와 resolver 인터페이스를 정의한다. |
-| `source/internal/server/api` | `/api/v1/*` REST API와 topology 응답 모델을 제공한다. |
-| `source/internal/server/hub` | `/ws` WebSocket. 최근 event history와 1초 단위 stats를 브라우저로 push한다. |
-| `source/ui/src` | Svelte UI 원본. Dashboard, Topology, Latency, Settings 화면을 구성한다. |
-| `web` | server binary에 embed되는 UI 빌드 결과와 fallback HTML. |
-| `source/proto/nefi/v1` | agent-server 간 gRPC contract. |
-| `support/deploy/base` | Kustomize base manifest. |
-| `support/deploy/overlays/canary` | 1대 노드 canary 배포 overlay. |
-| `support/deploy/overlays/prod` | 전체 schedulable worker node 배포 overlay. |
-| `support/scripts/ci`, `support/scripts/release` | 배포 검증, smoke/overhead/soak, release gate 자동화. |
-
-## Kubernetes 배포 모델
-
-### nefi-agent
-
-`nefi-agent`는 DaemonSet으로 실행된다. 노드의 프로세스와 socket을 관측해야 하므로 다음 권한과 설정이 필요하다.
-
-- `hostPID: true`
-- `hostNetwork: true`
-- `privileged: true`
-- `/sys/kernel/debug`, `/sys/fs/bpf`, `/lib/modules`, `/usr/src` hostPath mount
-- Pod, Service, Node list 권한
-
-agent ConfigMap의 주요 값:
-
-```yaml
-trace_scope: all-app-namespaces
-exclude_namespaces: kube-system,kube-public,kube-node-lease,nefi,calico-system,tigera-operator
-deny_processes: calico*,kubelet,containerd,containerd-shim*,dockerd,etcd,kube-proxy,coredns,kube-apiserver,kube-controller-manager,kube-scheduler
-allowed_pid_refresh_interval: 10s
-grpc_uprobe_scan_interval: 5s
-conn_scan_interval: 30s
-sender_queue_size: "512"
-go_memory_limit_percent: "70"
-enable_grpc_uprobe: "true"
-grpc_uprobe_targets: ""
-```
-
-`grpc_uprobe_targets`가 빈 값이면 `nefi.io/grpc-uprobe=true` 또는 `nefi.io/grpc-uprobe=enabled` annotation/label이 있는 workload만 gRPC uprobe 대상이 된다.
-
-### nefi-server
-
-`nefi-server`는 Deployment 1 replica로 실행된다.
-
-- gRPC collector: `:9090`
-- HTTP/API/UI/WebSocket: `:8080`
-- Pod, Service, ReplicaSet list/watch 권한
-
-server ConfigMap의 주요 값:
-
-```yaml
-store_capacity: "10000"
-conn_hint_ttl: 90s
-```
-
-server Pod는 두 개의 ClusterIP Service로 분리해 노출한다. `nefi-server`는 HTTP/API/UI/WebSocket `8080`만 제공하고, `nefi-collector`는 agent write 경로인 gRPC collector `9090`만 제공한다. agent는 `nefi-collector.nefi.svc.cluster.local:9090`로 gRPC stream을 연결한다.
-
-server의 Kubernetes metadata lister가 활성화되면 같은 ownerReference resolver가 topology API, semantic edge aggregator, TCP hint connstore에 함께 주입된다. 이 경로가 활성화된 경우 Deployment Pod는 ReplicaSet owner chain을 따라 Deployment 이름으로 집계되고, Job/StatefulSet/DaemonSet/standalone Pod는 Pod ownerReference 또는 Pod 이름을 기준으로 집계된다.
-
-### overlay
-
-MVP 운영 경로는 Kustomize overlay다.
-
-- canary overlay: `nefi-agent=enabled` nodeSelector를 유지해 agent를 1대 노드에만 배포한다.
-- prod overlay: canary nodeSelector를 제거해 전체 schedulable worker node로 확장한다.
-
-배포 전후 검증 기준은 `support/docs/deployment.ko.md`, `support/docs/operational-safety.ko.md`, `support/docs/release-readiness.ko.md`를 따른다.
-
-## 이벤트 수집 흐름
-
-### 1. BPF 프로그램 로딩
-
-agent 시작 시 `source/internal/agent/ebpf.New()`가 `source/bpf/nefi_trace.c`에서 생성된 BPF object를 로드하고 syscall tracepoint에 attach한다.
-
-주요 BPF map:
-
-- `events`: 4 MB ring buffer. 모든 tracepoint/uprobe 이벤트가 이곳으로 들어온다.
-- `event_stats`: BPF 제출 수와 ringbuf reserve 실패 수를 저장하는 per-CPU array.
-- `allowed_pids`: agent가 주기적으로 갱신하는 host PID allowlist.
-- `allowed_cgroups`: short-lived process gap을 줄이기 위한 cgroup allowlist. cgroup v1/hybrid 환경에서는 fork 상속 보강이 주 역할을 한다.
-- `socket_fds`: socket으로 확인된 `(pid, fd)` 목록.
-- `conn_info`: `(pid, fd)`별 address family, 16-byte remote address, legacy IPv4, port. BPF/Go 공유 값은 24 bytes다.
-- `conn_state`: HTTP/2 등 stateful protocol 감지를 위한 연결 상태.
-- `protocol_enable_mask`: main tracepoint BPF에서 submit할 protocol bitmask. 기본 protocol은 켜고, SQL/Kafka/AMQP/NATS/MongoDB/Cassandra CQL은 canary flag가 켜진 경우에만 포함한다.
-
-`source/bpf/nefi_trace.c`, `source/bpf/grpc_trace.c`, `source/bpf/ssl_trace.c`는 모두 같은 `data_event_t` 레이아웃을 사용한다. Go 쪽 `source/internal/model.DataEvent`와 C 쪽 `data_event_t`는 4160 bytes packed layout이 정확히 일치해야 한다. 기존 IPv4 `remote_ip` offset은 유지하고, 뒤에 `remote_family`와 16-byte `remote_addr`를 추가해 additive API migration과 BPF ring buffer ABI를 함께 유지한다.
-
-### 2. PID allowlist와 trace policy
-
-agent는 Kubernetes resolver를 먼저 초기화한 뒤, host PID를 Kubernetes Pod로 해석한다.
-
-PID 해석 흐름:
-
-1. `/proc/<pid>/cgroup`에서 Pod UID를 파싱한다.
-2. in-cluster Kubernetes API로 현재 노드의 Pod 목록을 가져온다.
-3. Pod UID -> namespace/pod name으로 매핑한다.
-4. cluster-wide Pod `PodIPs`, Service `ClusterIPs`, Node IPv4/IPv6 address map도 주기적으로 갱신한다.
-
-policy 평가 흐름:
-
-1. PID가 Pod로 해석되지 않으면 기본적으로 제외한다.
-2. system/CNI namespace면 제외한다.
-3. `exclude_namespaces`에 있으면 제외한다.
-4. `trace_scope=namespaces`일 때는 `trace_namespaces`에 있는 namespace만 허용한다.
-5. deny process pattern에 맞으면 제외한다.
-
-허용된 PID와 cgroup 목록은 기본 10초마다 BPF `allowed_pids`, `allowed_cgroups` map으로 재조정된다. BPF 프로그램은 이벤트를 만들기 전에 이 allowlist를 확인하므로, user-space 이벤트 루프까지 올라오는 불필요한 이벤트를 줄인다. `sched_process_fork`는 이미 허용된 application process의 child PID를 즉시 `allowed_pids`에 상속하고, `sched_process_exit`는 종료 PID를 제거해 shell loop나 curl 같은 짧은 child process 누락을 줄인다.
-
-### 3. syscall tracepoint 이벤트
-
-주요 흐름:
-
-1. `connect`/`accept` 계열 tracepoint에서 IPv4/IPv6 socket fd와 remote endpoint를 기록한다. `accept(..., NULL, ...)`처럼 sockaddr가 없는 경우에는 `/proc/<pid>/net/tcp{,6}` scanner가 보강한다.
-2. `write`/`read`/`sendto`/`sendmsg`/`recvfrom`/`recvmsg`/`writev`/`readv` 계열 tracepoint에서 socket payload를 최대 4096 bytes 캡처한다.
-3. protocol heuristic으로 HTTP/1.x, HTTP/2/gRPC, DNS, Redis, SQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL 등 Pixie-compatible protocol number를 부여한다.
-4. `close`에서 socket 관련 map 상태를 정리한다.
-5. ring buffer에 `data_event_t`를 제출한다.
-
-agent 이벤트 루프는 protocol registry를 기준으로 server 전송 대상을 결정한다. HTTP/1.x, HTTP/2/gRPC, DNS, Redis, Go gRPC header는 기본 경로에 포함된다. PostgreSQL/MySQL, Kafka, AMQP, NATS, MongoDB, Cassandra CQL은 각각의 `enable_*_semantic` flag가 켜진 agent에서만 user-space filter와 BPF `protocol_enable_mask`에 포함된다. TLS는 main syscall BPF 기본 mask에 포함하지 않으며, OpenSSL/Go TLS uprobe를 명시적으로 켠 canary 경로에서만 별도로 평가한다. TLS scanner와 별도 `allowed_pids`, `allowed_cgroups` BPF map은 `nefi.io/tls-uprobe` metadata 또는 `--tls-uprobe-targets` allowlist를 함께 적용한다. `sched_process_fork`는 허용 parent의 짧은 child PID를 즉시 상속하고 별도 marker로 구분하며, `sched_process_exit`에서 정리한다. scanner는 fork-heavy server의 `/proc/<pid>/root` alias가 같은 libssl object를 가리킬 때 device/inode 기준으로 uprobe set을 한 번만 붙인다. OpenSSL HTTP/1.x, HTTP/2 gRPC, Redis, PostgreSQL은 `SSL_set_fd`, 같은 스레드의 socket-specific custom BIO syscall, 또는 fork 상속/PID 미등록 cgroup 허용 process에서 정확히 하나만 관측된 connected socket으로 fd가 복원된 이벤트만 connection-safe correlation 대상으로 삼는다. 두 번째 socket이 보이면 해당 process fallback은 모호 상태로 고정하고, scanner가 직접 등록한 장기 실행 PID에는 이 추론을 적용하지 않는다. fallback은 8192-entry LRU로 제한한다. HTTP/2 gRPC request/response cache는 fd와 stream id를 포함하고 frame/HPACK parser는 connection direction별로 분리한다. parser는 분할 preface/frame과 HEADERS/CONTINUATION을 재조립하되 frame payload와 header block 각각 16KiB, 최대 1024개 connection-direction, TTL 30초로 제한하고 truncated capture나 한도 초과 입력에서 상태를 폐기한다. TLS HTTP/2 state는 connection preface를 확인한 fd에서만 양방향으로 공유하고, PostgreSQL Startup/Auth처럼 아직 protocol이 확정되지 않은 frame은 HPACK state를 만들지 않는다. Redis TLS request는 plaintext Redis와 같은 bounded connection cache에만 남고 반대 방향 response가 완료되어야 전송되며, RESP로 판정한 frame은 HPACK cache를 생성하지 않는다. PostgreSQL TLS도 plaintext SQL parser와 bounded pending cache를 재사용하고, TLS BPF의 direction placeholder와 무관하게 strict frontend/backend frame parser와 반대 방향 response를 근거로 완료한다. TLS SQL correlation key에는 semantic protocol을 포함해 이후 MySQL TLS와 상태가 충돌하지 않게 한다. client response endpoint는 dual-stack `connect` 기반 TLS 전용 bounded cache를, server response endpoint는 main BPF와 공유한 accept `conn_info`를 사용한다. fd가 없거나 지원하지 않는 TLS 평문은 agent에서 버린다. 다만 opt-in protocol frame 중 semantic metadata가 만들어지지 않은 control/state-only frame은 agent 내부 correlation cache 갱신에만 사용하고 server/store/API/WebSocket으로 보내지 않는다. OpenSSL custom BIO의 live canary evidence는 아직 IPv4 client에 한정한다.
-
-HTTP/1.x, HTTP/2/gRPC, Go gRPC header와 DNS/Redis 이후 non-HTTP protocol은 agent에서 semantic metadata로 승격한 뒤 구조화 필드로 전송한다. raw payload 전송 경로는 존재하지 않는다. TLS uprobe 이벤트는 현재 기본 topology metric 경로가 아니며, OpenSSL canary도 HTTP method/path/status/latency, gRPC path/status/stream/latency, Redis command/redacted key shape/status/latency 또는 PostgreSQL/MySQL operation/query fingerprint/capped table/status/latency metadata만 전송한다. 나머지 TLS 위 DB/queue와 Go TLS는 connection-safe fd 연결과 protocol별 검증 뒤 별도 단계에서 다룬다.
-
-MySQL TLS도 plaintext MySQL parser와 protocol별로 분리한 bounded SQL cache를 재사용한다.
-attach 전에 성립한 장기 TLS 연결은 `SSL_set_fd`를 놓치고 안전한 fd 근거도 얻지 못하면
-semantic을 수집하지 못할 수 있다. MySQL canary runner는 attach 확인 뒤 target/control의
-demo client 두 개만 재연결한다. 운영 application을 자동 재시작하지 않으며, 해당 연결의
-semantic이 없더라도 독립적인 TCP hint 관측은 유지한다. sender는 BPF event의 canonical
-주소에서 `remote_addr`와 legacy `remote_ip`를 함께 생성하므로 IPv4-mapped IPv6도 IPv4
-compatibility 값이 일치하고 native IPv6는 legacy 0을 유지한다.
-
-### 4. gRPC semantic uprobe
-
-Go gRPC method/status/latency를 얻기 위해 `source/bpf/grpc_trace.c`가 Go gRPC 내부 함수에 uprobe를 붙인다.
-
-대상 함수:
-
-- `google.golang.org/grpc/internal/transport.(*loopyWriter).writeHeader`
-- `google.golang.org/grpc/internal/transport.(*http2Client).operateHeaders`
-- `google.golang.org/grpc/internal/transport.(*http2Server).operateHeaders`
-
-attach 절차:
-
-1. `GRPCScanner`가 기본 5초마다 `/proc`을 스캔한다. 이 주기는 `grpc_uprobe_scan_interval` / `--grpc-uprobe-scan-interval`로 조정한다.
-2. PID filter로 허용된 opt-in workload만 남긴다.
-3. Go build info에서 `google.golang.org/grpc` 의존성을 확인한다.
-4. ELF symbol table에서 함수 주소를 찾고 파일 오프셋으로 변환한다.
-5. 세 uprobe를 attach한다.
-
-이 uprobe는 HPACK을 직접 디코딩하지 않는다. Go runtime 안에서 이미 디코딩된 header field를 읽어 `name\0value\0` payload로 보낸다.
-
-gRPC header 이벤트의 특징:
-
-- `protocol = 14`
-- `fd = HTTP/2 stream_id`
-- `direction = 0`이면 header send
-- `direction = 1`이면 header receive
-- `msg = "name\0value\0"`
-
-remote endpoint는 uprobe context에서 직접 알 수 없다. agent는 HTTP/2 socket 이벤트와 TCP connection hint에서 `(pid, stream_id)` 또는 `(pid, single remote)` cache를 만들고, gRPC header 이벤트에 remote 정보를 보강한다. 같은 agent-side semantic enricher가 `:path`와 `grpc-status`를 같은 stream id로 매칭해 latency를 계산한다.
-
-### 5. TCP connection hint
-
-semantic request/response 이벤트가 아직 없어도 topology edge를 보여주기 위해 agent는 기본 30초마다 established socket을 스캔한다. 이 주기는 `conn_scan_interval` / `--conn-scan-interval`로 조정한다.
-
-흐름:
-
-1. 허용 PID의 socket fd를 조회한다.
-2. remote IP를 Pod, Service, Node 또는 외부 IP로 해석한다.
-3. local/remote port와 Service 여부로 방향을 추론한다.
-4. payload 없는 `is_conn_hint=true` 이벤트를 server로 보낸다.
-5. server `connstore`가 기본 90초 TTL로 edge를 유지한다. 이 TTL은 `conn_hint_ttl` / `--conn-hint-ttl`로 조정한다.
-
-connection hint는 `tcp_hint` edge로 표시되며, method/status/latency 같은 semantic metric은 없다.
-
-### 6. agent telemetry
-
-agent는 10초마다 telemetry message를 보낸다.
-
-주요 필드:
-
-- user-space event read/filter/enqueue/drop/send count
-- connection hint enqueue/drop/send count
-- telemetry enqueue/drop/send count
-- resolver 마지막 성공/실패 상태
-- BPF event submitted/reserve failed count
-- gRPC uprobe attached/failed/retry_pending count, failure reason summary, target status summary
-
-server는 telemetry-only message를 store에 넣지 않고 agent 상태 registry에 기록한다. UI의 agent status와 `make demo-overhead`, `make demo-soak` 검증이 이 값을 사용한다.
-
-## agent에서 server로 전송되는 데이터
-
-agent는 `source/proto/nefi/v1/collector.proto`의 `NefiCollector.SendEvents` client-streaming RPC를 사용한다.
-
-전송 단위는 `TraceEvent`다.
-
-주요 필드:
-
-- 기본 이벤트: timestamp, pid, fd, size, direction, protocol, msg type, comm
-- local endpoint: namespace, pod_name, node_name
-- remote endpoint: canonical IPv4/IPv6 `remote_addr`, compatibility용 IPv4 `remote_ip`, remote_port, remote_ns, remote_pod, remote_kind
-- payload: legacy wire compatibility 필드. agent sender는 설정하지 않고 collector는 수신 즉시 폐기
-- HTTP metadata: agent-side semantic enricher가 구조화 필드로 채움
-- gRPC metadata: agent-side semantic enricher가 구조화 필드로 채움
-- connection hint: `is_conn_hint`, `conn_direction`
-- telemetry: `agent_telemetry`
-
-agent sender는 기본 내부 queue 512개를 사용한다. `sender_queue_size` / `--sender-queue-size`로 조정할 수 있다. queue가 가득 차면 capture loop를 막지 않고 이벤트를 drop한다. server 연결이 끊기면 최대 30초 exponential backoff로 재연결한다. Go runtime soft memory limit은 container memory limit의 기본 70%로 설정해 BPF/native memory 여유를 남기며, 5분 주기의 `[memory]` 로그로 heap과 GC 추세를 확인한다.
-
-## server 처리 흐름
-
-### 1. app 조립
-
-`source/internal/server/app.New()`는 server 컴포넌트를 조립한다.
-
-생성 순서:
-
-1. server metrics counter
-2. memory store
-3. TCP hint connstore
-4. agent registry
-5. aggregator
-6. WebSocket hub
-7. optional Kubernetes pod/service lister
-8. gRPC collector
-9. Gin HTTP router와 API/UI route
-
-server 종료 시에는 gRPC, HTTP, hub, aggregator, store 순서로 정리한다.
-
-### 2. collector
-
-collector는 agent stream에서 메시지를 읽고 종류별로 처리한다.
-
-- telemetry message: agent registry에만 기록한다.
-- connection hint: connstore에 기록하고 store에는 넣지 않는다.
-- trace event: legacy `Payload` wire field를 즉시 비우고 path와 protocol metadata를 sanitation한 뒤 memory store에 넣는다.
-- gRPC response: client-side 구조화 request metadata에서 확인한 remote workload를 bounded TTL peer cache로 보강한다. 같은 server workload/stream key가 여러 client에 대응하면 모호한 값으로 보고 보강하지 않는다.
-
-HTTP, HTTP/2, gRPC payload parsing과 request/response correlation은 모두 agent에서 끝난다. collector에는 HTTP parser, HPACK decoder, payload fallback cache가 없다. 따라서 구버전 또는 제3자 sender가 legacy `Payload` 필드를 채워도 metadata로 승격되지 않으며 REST `/events`와 WebSocket history에도 노출되지 않는다. stdout payload dump인 `--log-payload=true`는 agent 로컬 기능이고 별도 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1` guard가 있어야 agent가 시작된다.
-
-### 3. memory store
-
-memory store는 최근 이벤트를 ring buffer로 보관하고, subscriber에게 non-blocking으로 전파한다.
-
-- 기본 capacity: 10000 events, `store_capacity` / `--capacity`로 조정
-- subscriber channel size: 256
-- store가 가득 차면 오래된 이벤트를 덮어쓴다.
-- subscriber가 느리면 backpressure 없이 drop하고 `store_subscriber_drops`를 증가시킨다.
-
-현재 MVP에서는 영구 저장소가 없다. server 재시작 시 history와 집계 상태는 초기화된다.
-
-### 4. aggregator
-
-aggregator는 store를 구독하고 semantic response event를 집계한다. HTTP/gRPC는 legacy 전용 필드도 지원하고, DNS/Redis/SQL/Kafka/AMQP/NATS/MongoDB/Cassandra CQL은 generic semantic metadata를 사용한다.
-
-- bucket 단위: 1초
-- 최대 window: 300초
-- 기본 WebSocket stats window: 60초
-- endpoint stat: namespace, workload, pod, protocol, operation/resource, total, success, error, avg latency
-- edge stat: src, dst, total, success, error, protocol counts, protocol/operation/resource key set
-- edge별 protocol/operation/resource key cap: 64개 (`model.SemanticOperationResourceKeyLimit`)
-- K8s metadata resolver가 있으면 endpoint stat의 `workload_name`과 edge endpoint ID는 ownerReference 기반 workload identity를 우선 사용하고, resolver가 없으면 기존 Pod 이름 heuristic fallback을 사용한다.
-
-요청 이벤트는 아직 status와 latency가 확정되지 않았기 때문에 집계에서 제외한다. response 이벤트가 들어올 때 성공률과 latency가 계산된다.
-
-### 5. connstore
-
-connstore는 TCP connection hint edge를 유지한다.
-
-- TTL: 기본 90초, `conn_hint_ttl` / `--conn-hint-ttl`로 조정
-- semantic metric 없음
-- topology에서 `kind=tcp_hint`, `observed_by=conn_hint`, `protocols=["tcp"]`로 표시된다.
-
-semantic edge와 같은 src/dst의 hint가 동시에 있으면 topology 응답에서 `observed_by=both`, `observation_sources=["metrics","conn_hint"]`로 병합된다.
-
-### 6. WebSocket hub
-
-`GET /ws`는 WebSocket 연결을 제공한다.
-
-동작:
-
-- 연결 직후 최근 100개 event history를 먼저 전송한다.
-- 이후 store event를 실시간 전송한다.
-- aggregator 60초 window stats를 1초마다 전송한다.
-- `websocket_max_clients` / `--websocket-max-clients`가 0보다 크면 동시 client 수가 상한에 도달한 새 연결은 upgrade 전에 503으로 거절한다. 기본값 0은 기존처럼 무제한이다.
-- 느린 client는 hub queue에서 drop되며 `hub_client_drops`가 증가한다.
-
-Dashboard는 `window=60`일 때 WebSocket stats를 사용하고, 다른 window에서는 REST polling을 사용한다.
-
-## REST API
-
-주요 API:
-
-| endpoint | 역할 |
-| --- | --- |
-| `GET /healthz` | server liveness probe |
-| `GET /api/v1/stats?window=60` | endpoint 단위 semantic protocol sliding-window metric |
-| `GET /api/v1/events?limit=100&namespace=default` | 최근 event history |
-| `GET /api/v1/topology?limit=5000&namespace=default&window=300` | topology node/edge 응답 |
-| `GET /api/v1/topology/edge/latency?src=...&dst=...&window=300` | 특정 edge latency P50/P95/P99, method summary, timeseries |
-| `GET /api/v1/namespaces` | metrics, hint, service backend, K8s metadata에서 발견한 namespace 목록 |
-| `GET /api/v1/agents` | agent 연결 상태와 telemetry |
-
-## topology 모델
-
-지원 edge 조합과 검증 기준은 [topology-edge-matrix.ko.md](topology-edge-matrix.ko.md)에 고정한다.
-
-### node type
-
-현재 topology node type:
-
-- `workload`: Kubernetes ownerReference 기반 workload endpoint. resolver가 없으면 Pod 이름 heuristic fallback을 사용한다.
-- `service`: Kubernetes Service ClusterIP endpoint
-- `node`: Kubernetes node endpoint. ID 형식은 `node/<node-name>`
-- `loopback`: loopback IP endpoint
-- `external_ip`: Kubernetes 객체로 해석되지 않은 외부 IP
-- `external`: 기타 외부 endpoint
-
-`workload` node는 Kubernetes ownerReference resolver가 kind를 확인한 경우 `workload_kind`를 함께 노출한다. 값은 `Deployment`, `StatefulSet`, `DaemonSet`, `Job`, `Pod` 같은 Kubernetes owner kind이며, resolver가 없거나 fallback만 사용한 경우 생략될 수 있다.
-
-hostNetwork Pod의 PodIP는 node IP와 같을 수 있다. resolver는 remote IP lookup에서 hostNetwork PodIP를 제외해 node traffic이 임의의 infra Pod edge로 오인되지 않도록 한다.
-
-### edge kind
-
-topology edge는 세 출처를 합쳐 만든다.
-
-| kind | 출처 | 의미 |
+| 단위 | 하는 일 | 하지 않는 일 |
 | --- | --- | --- |
-| `traffic_metric` | aggregator | semantic response event에서 나온 metric edge |
-| `tcp_hint` | connstore | established socket scan으로 확인한 TCP-only edge |
-| `service_backend` | server K8s lister | 관측된 Service와 backend workload 사이의 보조 edge |
+| eBPF | socket I/O의 제한된 내용과 PID·FD·시간·상대 주소 관측 | Kubernetes 이름이나 성공률을 직접 결정하지 않음 |
+| agent | 관측 대상 선택, Kubernetes 식별, protocol parsing, 요청/응답 연결, metadata 전송 | 원문을 server로 보내거나 장기 이력을 저장하지 않음 |
+| server | metadata 정제, 최근 저장, 집계, topology 구성, API 제공 | payload에서 HTTP/SQL 등을 다시 parsing하지 않음 |
+| UI | 목록·그래프·지연시간 상세 표시 | 자체적으로 socket을 관측하거나 결과를 확정하지 않음 |
 
-edge 응답의 중요한 필드:
+주요 기술은 BPF C와 `bpf2go`/`cilium/ebpf`, Go/gRPC/Gin, Svelte/Vite/Cytoscape,
+Kubernetes/Kustomize다. BPF object는 빌드 때 생성하고 Go loader가 로드한다.
+파일·로그의 CO-RE 표기만으로 현재 capture가 kernel socket 수명을 검증한다고 해석하면 안 된다.
 
-- `observed_by`: `metrics`, `conn_hint`, `both`, `service_backend`
-- `observation_sources`: edge를 만든 source 목록
-- `protocols`: `http`, `grpc`, `dns`, `redis`, `postgresql`, `mysql`, `kafka`, `amqp`, `nats`, `mongodb`, `cassandra`, `tcp`
-- `has_semantic_metrics`: method/status/latency metric이 있는지 여부
-- `semantic_count`: semantic response count
-- `tcp_hint_count`: TCP hint 존재 여부
-- `method_count`: edge에서 관측된 protocol/operation/resource key 수. 필드명은 기존 API 호환성을 위해 유지한다.
-- `success_rate`, `avg_latency_ms`: semantic metric이 있을 때 의미가 있다.
+제품 구현은 [source](../../source/), 운영 도구와 문서는 [support](../)에 있다.
+전체 폴더 분류는 [저장소 구조](repository-layout.ko.md)를 참고한다.
 
-### 방향 계산
+### 목표와 안전 범위
 
-semantic response event에서 edge 방향은 “호출한 쪽 -> 호출받은 쪽”으로 정규화한다.
+- 기본 목표는 **모든 application namespace의 네트워크 관계 시각화**다.
+- `kube-system`, `nefi`, `calico-system` 등 system/CNI namespace와 핵심 프로세스는 local tracing에서 제외한다.
+- application이 DNS 등 system 서비스에 접근하면 상대가 화면에 나타날 수 있다. system 프로세스에 직접 uprobe를 붙였다는 뜻은 아니다.
+- 일반 관측 범위와 uprobe 허용 목록은 별개다. 특정 workload만 gRPC uprobe에 허용해도 다른 application의 TCP 관계 관측을 함께 끄지는 않는다.
 
-- response를 로컬 프로세스가 `recv`한 경우: local이 client, remote가 server이므로 `local -> remote`
-- response를 로컬 프로세스가 `send`한 경우: remote가 client, local이 server이므로 `remote -> local`
+## 2. 핵심 용어와 데이터
 
-TCP hint는 agent가 `conn_direction`을 보낸다.
+| 용어 | 의미 |
+| --- | --- |
+| PID | host 프로세스 번호. Pod 식별의 출발점 |
+| FD | 프로세스가 사용하는 socket 등의 번호. 재사용되므로 연결 고유 ID가 아님 |
+| workload | Deployment·StatefulSet 등 Pod를 묶어 표현하는 대상 |
+| endpoint | 그래프의 끝점. workload, Service, Node, 주소 기반 대상 등이 있음 |
+| semantic metadata | HTTP method/status, Redis command처럼 protocol 의미를 해석한 정보 |
+| correlation | 요청을 기억했다가 대응하는 응답과 연결하는 처리 |
+| TCP hint | 연결 상태를 관측했다는 정보. 요청 수나 성공 여부는 모름 |
+| ring buffer | 고정된 공간을 순환 사용하는 버퍼. 커널 전달용과 server 저장용은 서로 다름 |
 
-- remote가 Service면 `local -> remote`
-- local port가 ephemeral이고 remote port가 non-ephemeral이면 `local -> remote`
-- remote port가 ephemeral이고 local port가 non-ephemeral이면 `remote -> local`
-- 둘 다 애매하면 hint를 버린다.
+### DataEvent: 커널에서 agent로
 
-## UI 작동 방식
+[BPF C 구조체](../../source/bpf/nefi_trace.c)와 [Go 구조체](../../source/internal/model/events.go)가 대응한다.
+현재 ABI는 **4160 bytes packed layout**이며 최대 4096-byte 메시지 영역을 포함한다.
+PID, FD, 방향, protocol 번호, 상대 주소, 관측 시각과 제한된 원문이 들어 있다.
+C/Go 필드 순서·크기를 함께 맞춰야 하며, 연결 수명 ID와 방향별 연속성 정보는 아직 없다.
 
-UI는 `source/ui/src`의 Svelte 앱이고, 빌드 결과가 `source/web/dist`에 들어가 server binary에 embed된다.
+### TraceEvent: agent에서 server로
 
-화면별 데이터 경로:
+계약은 [events.proto](../../source/proto/nefi/v1/events.proto)다.
+Pod/namespace/node 이름과 HTTP/gRPC 또는 generic semantic metadata를 담는다.
+같은 메시지 형식에 `is_conn_hint`와 `agent_telemetry`도 있지만 server에서는 별도로 처리한다.
 
-- Dashboard: `/ws` stats 또는 `/api/v1/stats`
-- Topology: 10초마다 `/api/v1/topology`
-- Latency: `/api/v1/topology`와 `/api/v1/topology/edge/latency`
-- Sidebar namespace filter: 30초마다 `/api/v1/namespaces`
-- Agent status badge: `/api/v1/agents`
+`payload`는 호환용 필드만 남아 있다. sender는 채우지 않고 collector는 들어온 값도 지운다.
+canonical 주소는 `remote_addr`이며 `remote_ip`는 IPv4 호환용으로 유지한다.
 
-Topology UI는 cytoscape.js와 dagre layout을 사용한다. edge source에 따라 semantic metric, TCP hint, service backend edge를 구분해 표시한다.
-Dashboard, Topology, Latency는 같은 UI protocol registry label을 사용한다. Dashboard의 protocol filter는 `/ws` 또는 `/api/v1/stats`의 endpoint metric 행을 좁히고, Topology/Latency의 protocol filter는 topology edge와 edge latency detail query를 좁힌다. 따라서 TCP-only connection hint는 Topology/Latency에서는 edge로 보일 수 있지만 Dashboard endpoint metric table에서는 빈 결과가 될 수 있다. TCP만 선택한 경우에는 semantic latency detail query를 보내지 않고 connection hint 전용 설명 상태를 표시한다.
+**I/O 이벤트 하나, protocol 메시지 하나, 논리적 요청 하나는 같지 않다.**
+요청이 여러 I/O로 나뉘거나 한 I/O에 여러 frame이 들어올 수 있다.
+MySQL/Kafka의 합성 prefix 경로에서는 `msg_size`도 실제 I/O 길이와 다를 수 있다.
 
-## 오버헤드 제어 지점
+## 3. 관계를 만드는 세 경로
 
-nefi는 다음 방식으로 Kubernetes 클러스터 오버헤드를 줄인다.
+### A. Protocol 해석
 
-- BPF 레벨에서 `allowed_pids` map을 확인해 불필요한 PID 이벤트 생성을 줄인다.
-- system/CNI namespace와 핵심 프로세스를 기본 제외한다.
-- gRPC uprobe는 opt-in workload에만 attach한다.
-- OpenSSL/Go TLS uprobe는 기본 배포에서 꺼져 있다.
-- agent sender queue가 가득 차면 capture loop를 막지 않고 drop한다.
-- Go runtime은 Downward API로 받은 container memory limit의 기본 70%를 soft limit으로 사용한다. 나머지 30%는 BPF map, native allocation, executable/file mapping과 순간 peak를 위한 headroom이다.
-- store/hub subscriber도 non-blocking 전송을 사용한다.
-- aggregator는 트래픽 원본 수가 아니라 1초 bucket과 endpoint/edge cardinality에 비례해 메모리를 사용한다.
-- TCP hint scanner는 기본 30초 주기로 동작하고 기본 TTL 90초로 edge를 정리한다. 두 값은 운영 ConfigMap에서 canary 기준으로 조정한다.
-
-운영에서 봐야 하는 주요 counter:
-
-- agent: `events_dropped`, `conn_hints_dropped`, `telemetry_dropped`
-- BPF: `bpf_main_ringbuf_reserve_failed`, `bpf_grpc_ringbuf_reserve_failed`, `bpf_ssl_ringbuf_reserve_failed`
-- gRPC attach: `grpc_uprobe_attached`, `grpc_uprobe_failed`, `grpc_uprobe_retry_pending`, `grpc_uprobe_failure_reasons`, `grpc_uprobe_targets`
-- server: `store_subscriber_drops`, `hub_client_drops`
-
-## 현재 구현 한계와 개선 방향
-
-현재 MVP 기준으로 남아 있는 설계상 한계는 다음과 같다.
-
-- HTTP/HTTP2/gRPC semantic metadata는 agent-side에서 생성되며, server collector의 fallback payload parser와 HPACK/connection cache는 제거됐다.
-- store가 인메모리이므로 server 재시작 시 history와 집계 상태가 사라진다.
-- Go gRPC uprobe는 Go build info와 ELF symbol table에 의존한다. stripped binary 또는 함수 symbol mismatch에서는 attach가 실패하거나 retry pending이 남을 수 있다. agent는 실패를 `stripped_binary`, `symbol_not_found`, `permission_denied`, `file_missing`, `invalid_elf`, `unsupported_runtime`, `attach_failed` 같은 reason으로 분류하고 `/api/v1/agents`에 `namespace/workload` 단위 target status를 노출한다. host `/proc` path는 API에 노출하지 않고 agent 로그에만 남긴다. 방어적으로 server API도 telemetry diagnostic 문자열과 target/reason의 `/proc/<pid>/...` 경로를 `[redacted-proc-path]`로 치환한다.
-- HTTP/2 socket parser는 best-effort다. Go gRPC uprobe가 opt-in workload에서 더 정확한 method/status/latency 경로다.
-- main syscall BPF와 TCP scanner의 dual-stack endpoint 경로는 IPv4 base smoke와 native IPv6 loopback HTTP smoke를 통과했다. 실제 dual-stack Kubernetes의 Pod/Service/external IPv6 routing은 별도 cluster gate가 남아 있다.
-- OpenSSL/Go TLS uprobe는 기본 manifest에서 꺼져 있다. OpenSSL HTTP/1.x와 HTTP/2 gRPC의 `SSL_set_fd` server path, curl/OpenSSL 3.3 custom BIO IPv4 client path, 분할 frame과 HEADERS/CONTINUATION 재조립은 단일 노드 live canary, overhead 비교, 60초 soak를 통과했다. Redis 및 PostgreSQL TLS도 target/control semantic과 latency, control 0건, 원문 미노출, overhead/short soak를 통과했다. MySQL TLS는 2026-10-19 `9253049`에서 attach 후 demo client 재연결 조건으로 같은 gate를 통과했다. 이는 OpenSSL 전체 parity, attach 전 장기 연결의 무중단 관측, 운영 overhead 상한을 의미하지 않는다. 16KiB를 넘는 HTTP/2 frame/header block, 4096-byte BPF capture에서 잘린 TLS chunk, plain `read/write` BIO, 한 process의 여러 socket, 비동기·다중 스레드 BIO, OpenSSL custom BIO IPv6 client, Go TLS와 나머지 TLS 위 DB/queue protocol은 추가 canary와 protocol별 parser 검증 전까지 지원 범위로 보지 않는다.
-- API/UI 인증은 아직 없다. 현재는 port-forward 또는 내부 접근을 전제로 하며, 운영 노출 기준은 [security-privacy.ko.md](security-privacy.ko.md)를 따른다.
-- server는 단일 replica 인메모리 구조다. 다중 replica나 장기 보관은 post-MVP 저장소 설계가 필요하다.
-
-## 검증 명령
-
-기본 manifest 검증:
-
-```bash
-make deploy-verify
+```text
+eBPF -> agent parser/correlation -> TraceEvent -> Store -> Aggregator
 ```
 
-canary 배포와 검증:
+요청/응답을 해석해 method·operation·status·latency 등을 만든다.
+단, AMQP/NATS의 발행·구독·전달 관측은 확인된 성공·실패와 구분한다.
 
-```bash
-make deploy-diff-canary
-make deploy-canary
-make demo-test
-make demo-overhead
-NEFI_SOAK_DURATION_SECONDS=1800 make demo-soak
+### B. TCP 연결 관측
+
+```text
+/proc socket scan -> is_conn_hint -> ConnStore -> topology API
 ```
 
-prod 확장:
+시작 직후와 기본 30초 주기로 ESTABLISHED TCP socket을 스캔한다.
+이미 열렸거나 protocol을 해석하지 못한 연결에도 관계를 표시하기 위한 경로다.
+주기 사이에 끝난 짧은 연결은 놓칠 수 있다.
 
-```bash
-make deploy-diff-prod
-make deploy-prod
-make demo-test
-make demo-overhead
+방향은 Service 주소 여부와 port 범위를 이용해 추정한다. ephemeral 기준은 `32768`이며
+모호한 경우 hint를 보내지 않는다. 모든 환경의 연결 방향을 확정하는 방법은 아니다.
+
+### C. Kubernetes metadata
+
+```text
+Service selector + Running Pod labels + ownerReference -> Service backend relation
 ```
 
-상태 확인 API:
+실제 관측에 나타난 Service에 한해 selector와 일치하는 Running Pod의 workload를 연결한다.
+EndpointSlice/readiness나 실제 load-balancing 결과를 복원한 것은 아니다.
+특정 요청이 그 backend로 전달됐다는 뜻도 아니다.
 
-```bash
-kubectl port-forward -n nefi svc/nefi-server 18081:8080
-curl -s http://127.0.0.1:18081/api/v1/agents | jq .
-curl -s http://127.0.0.1:18081/api/v1/topology | jq .
+### 화면의 선은 모두 같은 의미가 아니다
+
+| UI metric state | 근거 | 지표 해석 |
+| --- | --- | --- |
+| `semantic_metric` | protocol 결과로 집계한 event | 관측된 결과 범위의 성공률·latency |
+| `protocol_only` | 발행·구독·전달 등의 observation | 결과 미확인. 성공률·latency에는 포함하지 않음 |
+| `tcp_only` | TCP connection hint | 연결만 관측. 요청 지표 없음 |
+| `metadata_only` | Service backend metadata | 설정상 관계이며 트래픽 증거가 아님 |
+
+API의 `kind`는 각각 `traffic_metric`, `protocol_observation`, `tcp_hint`, `service_backend`다.
+UI 상태로의 변환은 [topologyGraph.js](../../source/ui/src/lib/topologyGraph.js)가 담당한다.
+
+`observed_by=both`는 semantic 근거와 TCP hint가 겹친다는 뜻이다.
+client/server 양쪽의 동일 요청을 검증했다거나 중복 제거했다는 뜻은 아니다.
+
+## 4. HTTP 요청 하나를 따라가기
+
+예시는 `frontend -> catalog`, `GET /products -> 200 OK`다.
+정상적으로 요청과 응답을 관측하고 연결한 경우 다음 순서로 처리한다.
+
+| 단계 | 처리 | 주 코드 |
+| --- | --- | --- |
+| 1 | syscall 진입 인자를 저장하고 완료 시 socket I/O 캡처 | [nefi_trace.c](../../source/bpf/nefi_trace.c) |
+| 2 | ring buffer를 읽어 `DataEvent`로 변환 | [loader.go](../../source/internal/agent/ebpf/loader.go) |
+| 3 | PID와 상대 주소를 Kubernetes 대상으로 해석하고 정책 적용 | [agent main](../../source/cmd/nefi-agent/main.go), [resolver](../../source/internal/agent/k8s/resolver.go) |
+| 4 | 요청의 method/path/시각을 캐시에 저장 | [enrichHTTP](../../source/cmd/nefi-agent/semantic_enricher.go) |
+| 5 | 응답 status를 읽고 캐시와 연결해 시간 차 계산 | 같은 enricher |
+| 6 | metadata를 `TraceEvent`로 만들어 전송 큐에 넣음 | [sender.go](../../source/internal/agent/grpc/sender.go) |
+| 7 | collector가 정제한 event를 저장하고 구독자에게 전달 | [collector](../../source/internal/server/collector/collector.go), [memory store](../../source/internal/server/store/memory/store.go) |
+| 8 | endpoint/edge의 결과와 latency 집계 | [aggregator.go](../../source/internal/server/aggregator/aggregator.go) |
+| 9 | 집계와 TCP/metadata 관계를 합쳐 graph 응답 생성 | [handler.go](../../source/internal/server/api/handler.go) |
+| 10 | graph와 상세 표시 | [Topology.svelte](../../source/ui/src/pages/Topology.svelte) |
+
+응답 SEND는 local이 server이므로 edge 방향을 뒤집고,
+응답 RECV는 local이 client이므로 local에서 remote로 향하게 한다.
+단순히 송신 방향으로만 화살표를 그리지 않는다.
+
+latency는 해당 관측 지점의 요청/응답 시간 차다. 순수 network RTT나
+애플리케이션 내부 실행 시간만을 측정한 것이 아니다.
+현재 HTTP 캐시는 `(pod, PID, FD)` 중심이다. 이 정상 예시가 모든 연결 상황의 정확성을 보장하지는 않는다.
+
+## 5. agent의 책임
+
+### 시작 순서
+
+1. CLI 설정을 검증하고 Go soft memory limit과 자체 상태 로그를 설정한다.
+2. Kubernetes resolver를 초기화한다. 초기화 실패 시 안전한 대상 선택을 위해 종료한다.
+3. 기본 BPF를 로드·attach하고 protocol mask와 PID/cgroup allowlist를 설정한다.
+4. 설정에 따라 기존 socket seed와 선택형 TLS/gRPC loader·scanner를 시작한다.
+5. server 주소가 있으면 sender, telemetry, TCP scanner와 semantic enricher를 시작한다.
+6. ring buffer를 읽으며 filtering, 식별, parsing, 전송을 반복한다.
+
+server 주소가 없으면 stdout/debug 경로다. 이때 server 전송용 semantic pipeline과 TCP hint 전송을 시작하지 않는다.
+
+### 관측 대상 선택
+
+[policy](../../source/internal/agent/policy/policy.go)는 namespace와 process deny 규칙을 평가한다.
+기본 `trace_scope=all-app-namespaces`이며 Pod를 찾지 못한 프로세스는 기본 제외한다.
+
+허용 결과는 `allowed_pids`, `allowed_cgroups` BPF map에 기본 10초마다 반영한다.
+`sched_process_fork`는 허용 parent의 짧은 child를 보강하고 exit에서 정리한다.
+이는 불필요한 payload 생성을 줄이지만 probe 실행 비용까지 없애는 것은 아니다.
+
+### Kubernetes 식별은 agent와 server에 나뉜다
+
+| 위치 | 책임 |
+| --- | --- |
+| agent resolver | `/proc/<pid>/cgroup`의 Pod UID, 해당 노드 Pod, cluster-wide Pod/Service/Node 주소 연결 |
+| server metadata lister | ownerReference로 Pod를 workload로 묶고 Service backend 관계 제공 |
+
+두 컴포넌트는 metadata를 기본 30초마다 갱신한다.
+agent는 hostNetwork Pod를 상대 PodIP lookup에서 제외하고 알려진 Node 주소를 별도 endpoint로 해석한다.
+이를 통해 node IP가 임의의 infra Pod 이름으로 붙는 것을 피한다.
+
+server는 Deployment의 경우 `Pod -> ReplicaSet -> Deployment` owner chain을 따른다.
+resolver가 없거나 해석에 실패하면 Pod 이름 heuristic fallback이 남아 있다.
+주소 기반 `external_ip`라는 분류만으로 실제 클러스터 외부임을 증명하지는 못한다.
+
+### BPF와 agent의 경계
+
+- BPF는 socket FD/주소 추적, 작은 probe buffer로 protocol 추론, 제한된 capture 제출을 담당한다.
+- agent는 protocol parser, pending 요청, prepared statement, stream 상태와 metadata 정제를 담당한다.
+- `protocol_enable_mask`는 선택하지 않은 protocol의 기본 BPF 전송을 제한한다.
+- MySQL/Kafka에는 분할 header 저장·prefix 합성 경로가 있어 모든 입력을 순수한 연속 byte로 취급하면 안 된다.
+- 현재 `close`는 BPF map을 지우지만 agent에 연결 종료나 새 수명 ID를 전달하지 않는다.
+
+관련 구현은 [기본 BPF](../../source/bpf/nefi_trace.c), [loader/scanner](../../source/internal/agent/ebpf),
+[semantic enricher](../../source/cmd/nefi-agent/semantic_enricher.go)에 있다.
+
+## 6. 프로토콜과 선택형 uprobe
+
+### 구현과 기본 활성화는 다르다
+
+[protocol registry](../../source/internal/model/protocol.go)는 protocol 번호·표시 이름·parser·필터·redaction 정책을 묶는다.
+registry 항목이나 parser 테스트가 있다는 사실은 운영 지원 gate 완료와 다르다.
+
+| 경로 | 현재 기본/선택 상태 | metadata 예 |
+| --- | --- | --- |
+| HTTP/1.x | 기본 semantic 경로 | method, path, status, correlation latency |
+| HTTP/2 기반 gRPC | 기본 capture/해석 경로. 관측 시작점과 HPACK 상태에 의존 | RPC path, status, stream ID |
+| DNS | 기본 semantic 경로 | qtype, 제한된 이름 요약, rcode |
+| Redis | 기본 semantic 경로 | command, redacted key shape, OK/ERR |
+| PostgreSQL / MySQL | `--enable-sql-semantic` opt-in | operation, query fingerprint, 제한된 table, error code |
+| Kafka | `--enable-kafka-semantic` opt-in | API, topic, 방향, status |
+| AMQP | `--enable-amqp-semantic` opt-in | publish/deliver/confirm, 제한된 exchange/route |
+| NATS | `--enable-nats-semantic` opt-in | publish/subscribe/message, 제한된 subject |
+| MongoDB | `--enable-mongo-semantic` opt-in | command, database/collection, status |
+| Cassandra CQL | `--enable-cassandra-semantic` opt-in | operation, keyspace/table, status |
+| TCP hint | server 전송 설정이 있으면 별도 scanner | protocol 내용 없이 연결 관계 |
+
+parser는 [internal/semantic](../../source/internal/semantic)에 있다.
+parser는 bytes를 해석하고 enricher는 요청/응답의 상태를 관리한다.
+모든 parser가 임의의 분할·합쳐진 frame과 손실을 완전히 처리하는 공통 TCP 재조립 엔진은 아니다.
+
+### 관측과 결과 분리
+
+| generic `semantic_result` | 의미 | 집계 |
+| --- | --- | --- |
+| `0` | 요청/unknown/pending | 완료 결과로 집계하지 않음 |
+| `1` | protocol이 확인한 success | 성공 결과 |
+| `2` | protocol이 확인한 error | 오류 결과 |
+| `3` | observed, 결과 미확인 | `observed_count`와 제한된 summary만 증가 |
+
+예를 들어 confirm 없는 AMQP publish를 성공으로 세지 않는다.
+broker ACK가 있어도 consumer의 업무 처리 완료를 뜻하는 것은 아니다.
+sender와 collector는 observed event의 latency/status와 충돌하는 HTTP/gRPC 완료 필드를 제거한다.
+자세한 의미는 [메시징 결과 설계](messaging-result-semantics.ko.md)에 있다.
+
+### Go gRPC uprobe
+
+[grpc_trace.c](../../source/bpf/grpc_trace.c)는 Go gRPC 내부 함수에서 디코딩된 `:path`, `grpc-status`를 얻는다.
+socket I/O와 다른 capture source이며 binary 옵션과 workload opt-in이 함께 필요하다.
+opt-in은 `nefi.io/grpc-uprobe=true|enabled` 또는 `--grpc-uprobe-targets`다.
+symbol/Go binary 조건, attach 실패와 재시도 상태는 별도 tracker가 관리한다.
+
+**현재 decoded header 이벤트의 FD는 socket FD가 아니라 stream ID다.**
+PID/stream 기반 agent 캐시와 server의 제한적인 peer 보정이 있고 모호한 peer는 거부하지만,
+진짜 연결 수명 식별의 대체물은 아니다. scanner 활성화만으로 method/status 수집을 보장하지 않는다.
+
+### TLS uprobe
+
+[ssl_trace.c](../../source/bpf/ssl_trace.c)는 OpenSSL/GoTLS 평문 관측 경로다.
+모든 암호화 통신을 자동으로 해석하는 별도 semantic protocol이 아니다.
+
+- base manifest는 OpenSSL/GoTLS 모두 off다. 명시 workload만 별도 PID/cgroup allowlist를 통과한다.
+- opt-in은 `nefi.io/tls-uprobe=true|enabled` 또는 `--tls-uprobe-targets`다.
+- OpenSSL은 `SSL_set_fd`, `SSL_free`, `SSL_set0_rbio`, `SSL_set0_wbio`와 같은-thread socket syscall 등으로 FD 연결을 시도한다.
+- fork 상속/PID 미등록 cgroup 허용 process에만 제한적인 단일 socket fallback이 있다. 여러 socket이면 모호 상태로 처리한다.
+- 상대 주소는 dual-stack `connect` 기반 TLS 전용 cache와 main accept의 `conn_info`로 보강한다.
+- OpenSSL HTTP/1.x, HTTP/2 gRPC, Redis, PostgreSQL, MySQL 처리 경로가 있다. FD 근거가 없거나 지원하지 않는 평문은 semantic 전송하지 않는다.
+- HTTP/2 frame/header block 한도는 각각 16KiB다. HPACK state는 방향별로 분리하고 1024개 entry와 TTL 등으로 제한한다.
+- GoTLS의 안전한 FD 연결은 미해결이며 현재 semantic 전송 대상으로 인정하지 않는다. queue TLS도 완료 기능이 아니다.
+
+**유효한 FD를 얻었다고 connection-safe correlation이 완성된 것은 아니다.**
+FD 재사용 문제는 TLS에도 적용된다. 과거 custom BIO live evidence는 IPv4 client 범위이며,
+모든 architecture/방향의 지원 검증으로 확대해 해석하지 않는다.
+
+선택형 canary 명령은 `demo-openssl-http-validate`, `demo-openssl-h2-grpc-validate`,
+`demo-openssl-custom-bio-validate`, `demo-openssl-h2-grpc-custom-bio-validate`,
+`demo-openssl-redis-validate`, `demo-openssl-postgres-validate`, `demo-openssl-mysql-validate`다.
+matching agent image와 `SERVER_IMAGE`, 운영 gate가 필요하다.
+실행 절차는 [사용자 가이드](user-guide.ko.md)와 [protocol 로드맵](protocol-expansion-roadmap.ko.md)을 따른다.
+
+## 7. server의 저장과 집계
+
+[server main](../../source/cmd/nefi-server/main.go)이 설정을 받아
+[app/server.go](../../source/internal/server/app/server.go)로 컴포넌트를 조립한다.
+collector는 metadata를 정제하고 다음 세 갈래로 분배한다.
+
+```text
+TraceEvent stream
+  +-- agent_telemetry --> AgentState registry --> /api/v1/agents
+  +-- is_conn_hint   --> ConnStore -----------> topology API
+  +-- other event    --> sanitize --> Memory Store
+                                         +--> Aggregator --> stats / topology / timeseries
+                                         +--> Hub --------> WebSocket events
+                                         +---------------> recent events / latency samples
 ```
 
-운영 중 drop, reserve failure, gRPC attach failure, system/CNI restart 증가가 보이면 prod 확장을 멈추고 `support/docs/troubleshooting.ko.md`와 `support/docs/operational-safety.ko.md` 기준으로 원인을 분리한다.
+TCP hint와 telemetry까지 모두 event store에 쌓는 것은 아니다.
+
+| 컴포넌트 | 저장 단위와 수명 | 주의점 |
+| --- | --- | --- |
+| Memory Store | 최근 event, 기본 10,000개 ring | 가득 차면 오래된 event 덮어쓰기. 재시작 시 사라짐 |
+| Aggregator | 1초 bucket, 최대 300초, endpoint/edge counters | server 처리 시각 기준. 구독 전달 drop은 집계 누락으로 이어질 수 있음 |
+| ConnStore | 방향이 있는 endpoint pair, 기본 TTL 90초 | 같은 edge hint는 갱신. hint count는 socket 수나 요청 수가 아님 |
+| AgentState | 접속 stream과 마지막 telemetry | 진단 상태이며 영구 이력/인증된 identity 저장소가 아님 |
+
+최근 event가 덮어써져도 aggregator가 이미 받은 bucket은 남을 수 있다.
+그래서 그래프 지표는 있는데 상세 sample은 적거나 없는 상황이 생긴다.
+
+### 무엇을 집계하는가
+
+- HTTP는 `http_status != 0`인 event를 받아 2xx/3xx를 성공, 4xx 이상을 오류로 분류한다.
+- gRPC는 유효한 status와 RPC path가 있어야 하며 status `0`을 성공으로 본다.
+- generic semantic은 알려진 protocol의 success/error와 observed를 분리한다.
+- 평균 latency는 `LatencyNs > 0`인 결과 event만 분모에 넣는다. `0`은 미측정 표현으로 쓰인다.
+- method/operation/resource 요약과 observation summary는 각 edge의 한도 64개로 제한하고 생략 여부를 표시한다.
+
+현재 숫자는 **관측 event 기반 집계**다. HTTP 최종 응답 판정이나 client/server 양쪽의
+전역 request ID 기반 중복 제거를 완성한 계측 모델로 간주하면 안 된다.
+protocol별 correlation 한계도 함께 적용된다.
+
+### graph 구성
+
+server의 workload resolver를 aggregator, ConnStore, API에 공유한다.
+`workload`, `service`, `node`, 주소 기반 endpoint를 구분하며 알려진 Node는 `node/<node-name>`으로 표현한다.
+
+API는 semantic edge와 TCP edge를 source/target ID로 합친 뒤 관측된 Service의 backend 관계를 추가한다.
+이는 실제 호출 경로 전체를 복원한 것이 아니다.
+topology의 `limit`는 최근 event 조회 등에 쓰이며 모든 graph edge 수의 강제 상한은 아니다.
+
+## 8. API와 화면
+
+UI 원본은 [source/ui](../../source/ui), 공통 API 호출은 [client.js](../../source/ui/src/api/client.js)다.
+Svelte가 화면 상태를 관리하고 Cytoscape가 topology를 그린다.
+
+| 화면 | 주소 | 갱신 방식 |
+| --- | --- | --- |
+| Dashboard | `/` | 60초 window는 WebSocket stats. 다른 window는 기본 2초 REST polling |
+| Topology | `/topology` | 기본 10초 조회, edge 선택 시 latency 상세 조회 |
+| Latency | `/latency` | 기본 10초 조회, 선택한 edge의 protocol별 상세 조회 |
+| Settings | `/settings` | browser localStorage의 테마·그래프 옵션. cluster 설정 화면은 아님 |
+
+공통 namespace 목록은 기본 30초마다 갱신한다.
+browser WebSocket에는 재연결 시도가 있지만 영구 replay나 무제한 재시도 기능은 없다.
+
+| server 경로 | 의미 |
+| --- | --- |
+| `/healthz` | HTTP server 생존 확인. agent 연결이나 관측 정확성의 합격 판정은 아님 |
+| `/api/v1/agents` | agent 연결·telemetry·attach 진단과 server drop |
+| `/api/v1/stats` | endpoint 집계. window 기본 60초, 최대 300초 |
+| `/api/v1/events` | 최근 metadata event 목록 |
+| `/api/v1/topology` | semantic, observation, TCP, backend를 합친 graph |
+| `/api/v1/topology/edge/latency` | 제한된 sample, percentile, method summary, 시계열 |
+| `/api/v1/namespaces` | metadata/관측 근거를 합친 namespace 목록 |
+| `/ws` | 최근 event history 최대 100개와 이후 event/stats push |
+
+### latency 상세 읽는 법
+
+- 최근 저장 event를 최대 10,000개 범위에서 스캔한다. 서로 다른 namespace의 edge는 양쪽에 조회량을 나눈다.
+- percentile용 양수 latency sample은 최대 1,000개, 반환 method summary는 최대 8개다.
+- `samples_truncated`, `scan_limited`, `method_summaries_truncated`는 상세 생략 신호다.
+- 현재 `window`는 aggregator 시계열에 적용된다. raw event 스캔에는 동일한 시간 cutoff를 적용하지 않는다.
+- 따라서 percentile은 지정 시간 구간의 전체 요청이 아니라 **현재 저장·스캔한 표본**의 분포다. 시계열 평균과 상세 평균이 다를 수 있다.
+- observation과 TCP hint는 완료 latency sample로 사용하지 않는다.
+
+UI는 `confirmed_protocols` 등으로 mixed edge의 다른 protocol 지표를 잘못 보여주지 않도록 한다.
+숫자 `0`을 곧바로 성공률 0%나 latency 0ms로 해석하지 않고 edge 근거를 먼저 구분해야 한다.
+
+## 9. 실행 설정과 배포
+
+### binary와 manifest의 기본값은 다르다
+
+아래는 저장소 설정이며 실제 배포 image/ConfigMap을 조회한 결과가 아니다.
+
+| 항목 | binary 기본값 | base manifest |
+| --- | --- | --- |
+| application 관측 범위 | `all-app-namespaces` | 동일 |
+| Go gRPC uprobe | off | on, 단 workload opt-in 필요 |
+| 기존 socket seed | off | on |
+| SQL/Kafka/AMQP/NATS/MongoDB/CQL semantic | off | 모두 off |
+| OpenSSL/GoTLS uprobe | off | 모두 off |
+| event/payload 로그 | off | off |
+| sender queue | 512개 | 512개 |
+| Go soft memory target | container 한도 환경 값에 설정 비율 적용 | 70% |
+
+PID/cgroup 갱신 10초, gRPC scanner 5초, TCP scanner 30초, telemetry 10초가 기본이다.
+세부 flag와 환경 변수는 [설정 문서](configuration.ko.md)를 따른다.
+
+### Kubernetes 구성
+
+- agent는 DaemonSet이며 host PID/network, privileged 권한과 hostPath를 사용한다.
+- server는 기본 Deployment 1 replica다. 두 Service가 같은 server를 바라본다.
+- `nefi-collector:9090`은 gRPC write, `nefi-server:8080`은 HTTP/API/UI/WebSocket 경로다.
+- agent RBAC는 Pod/Service/Node list, server RBAC는 Pod/Service/ReplicaSet metadata 조회를 허용한다.
+- base/canary는 `nefi-agent=enabled` nodeSelector를 사용하고 prod overlay는 제거한다.
+- label이 여러 노드에 있으면 canary도 여러 agent가 배치될 수 있으므로 실제 배치 검사가 필요하다.
+- base의 agent/server limit은 각각 CPU 500m, memory 256Mi다. 실제 overhead 측정값은 아니다.
+
+정의는 [base](../deploy/base), [canary](../deploy/overlays/canary), [prod](../deploy/overlays/prod)에 있다.
+현재 manifest는 과거 `protocol-20260702-fccf8dc0cba2` image를 가리킨다.
+**현재 source 기능이 그 image에 모두 들어 있다고 가정하지 않는다.**
+
+### 빌드와 생성물
+
+- 루트 `go.work`가 `source/go.mod`를 연결한다. Go import 경로는 `github.com/gihongjo/nefi/...`다.
+- proto 원본은 `source/proto`, 생성 Go 코드는 `source/gen/go`다.
+- BPF 생성 `.go`와 `.o`는 `source/internal/agent/ebpf`에 함께 있으며 `make generate-ebpf`로 재생성한다.
+- UI는 `source/ui`에서 `source/web/dist`로 빌드하고 server는 `embedui` tag로 포함한다.
+- 일반 `source/web` 빌드는 empty filesystem stub이다. UI 빌드만 하고 `embedui` 없이 server를 빌드하면 UI가 포함되지 않는다.
+- 루트 Makefile이 `support/Makefile`을 연결한다. Dockerfile·CI·release 도구는 support 아래에 있다.
+
+명령과 경로 대응은 [저장소 구조](repository-layout.ko.md)에 있다.
+직전 정리에서 발견한 Docker 용량 부족, 기존 server arm64 설정과 dependency audit 경고도 그 문서에 구분해 기록돼 있다.
+
+## 10. 손실·오버헤드·보안
+
+### 느린 처리보다 제한된 손실을 선택하는 지점
+
+| 지점 | 정책 | 신호 |
+| --- | --- | --- |
+| BPF ring buffer | 4MiB. reserve 실패 시 event 생략 | `bpf_*_ringbuf_reserve_failed` |
+| sender queue | 기본 512개. full이면 capture를 막지 않고 drop | `events_dropped`, hint/telemetry drop |
+| gRPC 전송 | 실패한 event drop. 1~30초 backoff로 재연결 | sent/drop과 연결 상태 |
+| Store 구독 채널 | 구독자당 256개. 느리면 전달 생략 | `store_subscriber_drops` |
+| WebSocket client | client당 256개 send queue. 느리면 전달 생략 | `hub_client_drops` |
+
+장애 후 모두 재전송하는 durable queue나 exactly-once 처리는 없다.
+`events_sent`도 server가 영구 저장했다는 per-event ACK가 아니다.
+bucket이 최대 300개여도 endpoint/edge cardinality와 구독자 수에 따라 메모리는 달라진다.
+
+### 메모리와 자체 진단
+
+agent에는 protocol별 TTL/cap이 있다. 일반 pending TTL은 30초이며,
+MySQL/PostgreSQL/CQL prepared metadata는 5분·최대 2048개 같은 별도 한도를 사용한다.
+cap은 상태 증가를 제한할 뿐 parser 정확성이나 총 메모리 상한을 보장하지 않는다.
+
+Go memory limit은 **soft target**이다. BPF map·kernel charge는 Go 한도 밖의 부담이다.
+256Mi에서 70%를 Go에 배정했다고 OOM 안전성이 증명되지 않는다.
+미승인 128MiB 목표나 추가 reserve 정책을 현재 구현으로 설명하지 않는다.
+
+진단은 telemetry, attach tracker, 5분 주기 runtime memory 로그와 [운영 도구](../scripts)에 나뉜다.
+overhead는 동일 부하의 baseline/canary로 비교해야 한다. 폴더 구조나 resource request만으로 측정이 끝난 것은 아니다.
+
+### 전송·접근과 프라이버시
+
+- parser는 agent 내부에서 제한된 원문을 읽는다. 경계는 "원문 미관측"이 아니라 "agent 밖으로 원문 미전송"이다.
+- sender/collector는 path·semantic field·attribute를 정제한다. generic attribute에는 registry allowlist와 길이 제한을 적용한다.
+- 예외적인 payload stdout 로그에는 `--log-payload`와 `NEFI_UNSAFE_ALLOW_LOG_PAYLOAD=1`이 필요하다. 기본 운영에서는 사용하지 않는다.
+- collector는 현재 insecure gRPC이며 agent 인증/mTLS가 없다. browser API에도 사용자 로그인 기능이 없다.
+- CORS/WebSocket origin 검사는 인증의 대체물이 아니다. ClusterIP도 내부 client의 identity를 검증하지 않는다.
+- collector 외부 노출은 금지한다. NetworkPolicy 예제는 선택 적용이며 hostNetwork/CNI별 동작을 검증해야 한다.
+
+상세 기준은 [보안·프라이버시](security-privacy.ko.md), [collector write 경로](collector-write-path-security.ko.md),
+[운영 안전](operational-safety.ko.md)을 따른다.
+
+## 11. 현재 한계와 미완료 기능
+
+| 항목 | 현재 상태 |
+| --- | --- |
+| 연결 수명 분리 | PID/FD·stream ID 재사용으로 과거 pending/confirm/prepared/HPACK 상태가 새 연결에 섞일 수 있는 P1 재현이 있음 |
+| 공통 연결 ID/순서/손실 envelope | 설계 단계. DataEvent ABI에 아직 없음 |
+| NATS stream parser | bounded `StreamParser`와 테스트는 있지만 agent의 `enrichNATS`는 여전히 `natsparse.Parse` 호출. 통합 완료가 아님 |
+| capture 완전성 | truncation, ringbuf loss, 분할 I/O, 늦은 attach와 동시 I/O를 모든 protocol에서 해결한 상태가 아님 |
+| 미해석 UDP 관계 | TCP scanner는 UDP를 보완하지 않음. DNS semantic 관측과 임의 UDP flow의 포괄적 시각화는 다름 |
+| gRPC/TLS 전체 지원 | workload, binary/symbol/FD와 관측 경계에 의존. 선택형 경로가 전역 지원을 뜻하지 않음 |
+| 정확한 업무 요청 수 | 관측 event 기반이며 전역 중복 제거/완전한 request accounting을 보장하지 않음 |
+| latency 전체 분포 | 제한된 최근 sample이며 지정 시간 구간의 전체 분포를 보장하지 않음 |
+| 장기 이력·HA | 영구 DB, 재시작 복구, 여러 server 간 공유 집계가 없음 |
+| 분산 trace | 하나의 사용자 요청이 여러 서비스를 거친 인과관계나 trace tree를 복원하지 않음 |
+
+연결 수명 문제는 [설계와 실패 재현](connection-lifecycle-design.ko.md)에 정리돼 있다.
+agent 입력 모델의 재현이며 live cluster 오집계 확인과 다르다.
+기본 테스트와 별도의 `nefi_lifecycle_repro` 태그에서 현재 실패하도록 남아 있다.
+**기본 CI green은 P1 해결이나 protocol 운영 승격 완료의 증거가 아니다.**
+
+후속 구현은 [protocol 확장 로드맵](protocol-expansion-roadmap.ko.md),
+개선 우선순위는 [개선 로드맵](improvement-roadmap.ko.md)에서 관리한다.
+이 문서는 미완료 계획을 현재 기능으로 합쳐 설명하지 않는다.
+
+## 12. 읽기·수정·디버깅 순서
+
+### 처음 읽는 순서
+
+1. [DataEvent](../../source/internal/model/events.go)와 [TraceEvent](../../source/proto/nefi/v1/events.proto)의 차이를 본다.
+2. [agent main](../../source/cmd/nefi-agent/main.go)의 초기화와 event loop를 읽는다.
+3. [enricher](../../source/cmd/nefi-agent/semantic_enricher.go)의 `enrichHTTP`와 테스트로 요청/응답 하나를 따라간다.
+4. [sender](../../source/internal/agent/grpc/sender.go), [collector](../../source/internal/server/collector/collector.go), [store](../../source/internal/server/store/memory/store.go), [aggregator](../../source/internal/server/aggregator/aggregator.go)를 연결해 읽는다.
+5. [API](../../source/internal/server/api/handler.go), [graph 변환](../../source/ui/src/lib/topologyGraph.js), [화면](../../source/ui/src/pages)을 대조한다.
+6. [TCP scanner](../../source/internal/agent/ebpf/sockscanner.go)와 [ConnStore](../../source/internal/server/connstore/store.go)로 "연결만 아는 경우"를 비교한다.
+7. 이후 [BPF](../../source/bpf), [선택형 loader](../../source/internal/agent/ebpf), protocol parser와 운영 가드로 넓힌다.
+
+### 수정 대상별 영향 범위
+
+| 대상 | 함께 볼 코드/계약 |
+| --- | --- |
+| 새 protocol | registry -> BPF mask/inference -> parser -> enricher -> proto/sender -> collector -> aggregator/API -> UI -> demo/gate |
+| workload 식별 | agent resolver -> server owner resolver -> aggregator/ConnStore/API의 공통 identity |
+| capture ABI | 세 BPF producer -> Go DataEvent -> layout test -> 양 arch `.go/.o` -> loader |
+| metric 의미 | enricher -> collector 정제 -> 집계 -> 제한된 상세 -> UI의 missing/truncated 표시 |
+| 운영 설정 | CLI 기본값 -> base/overlay ConfigMap/args -> 배포 검증 -> 사용자 가이드 |
+
+### 디버깅 출발점
+
+| 증상 | 먼저 확인할 경계 |
+| --- | --- |
+| 아무 관계도 없음 | agent 배치/연결, resolver, policy, server 주소, TCP scanner와 API 접근 |
+| TCP 선만 있음 | protocol 활성화, payload 관측, 암호화/attach 상태, parser/correlation |
+| 관측 수는 있지만 성공률 없음 | `protocol_only`인지 확인. 의도된 결과 미확인 상태일 수 있음 |
+| edge 평균과 상세가 다름 | aggregator window와 store scan/sample 한도, drop과 turnover |
+| gRPC method 없음 | workload opt-in, symbol/attach 진단, stream/HPACK 근거. scanner on만 확인하지 않음 |
+| server 재시작 후 이력 없음 | 인메모리 저장소이며 영구 복구 기능이 없음 |
+
+학습용 변경은 parser 단위 테스트부터 시작할 수 있다. macOS의 전체 Go 테스트는
+Linux-only agent 코드를 실행하지 않으므로 Linux 테스트와 양 architecture 검증이 별도로 필요하다.
+실제 배포는 [배포 가이드](deployment.ko.md), [release gate](release-readiness.ko.md),
+[rollback](rollback.ko.md)을 따른다. 문서를 이해하기 위해 운영 workload를 재시작할 필요는 없다.
