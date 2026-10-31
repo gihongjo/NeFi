@@ -2,11 +2,16 @@
 # 루트 레벨 바이너리 (make server, make agent 결과물)
 /nefi-server
 /nefi-agent
+/source/nefi-server
+/source/nefi-agent
+/support/artifacts/
+/go.work.sum
+__pycache__/
 
 # 일반 오브젝트 파일은 제외한다.
 # bpf2go generated .go 파일은 .o를 go:embed하므로 agent 산출물만 커밋한다.
 *.o
-!internal/agent/ebpf/*trace_*_bpfel.o
+!source/internal/agent/ebpf/*trace_*_bpfel.o
 
 # 일반 Go 빌드 출력
 bin/
@@ -40,11 +45,12 @@ Thumbs.db
 *.crt
 
 # ── 프론트엔드 ────────────────────────────────────────────
-ui/node_modules/
-web/dist/
+source/ui/node_modules/
+source/web/dist/
 
 # ── 개인 노트 / 학습 자료 ─────────────────────────────────
 explain_eBPF2Go
+!/support/notes/explain_eBPF2Go
 
 # ── Claude Code 로컬 설정 ─────────────────────────────────
 .claude/
@@ -53,3 +59,4 @@ explain_eBPF2Go
 *.log
 tmp/
 /.tmp-*/
+/source/.tmp-*/

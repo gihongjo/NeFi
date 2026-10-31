@@ -1,0 +1,24 @@
+{
+  "name": "nefi-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test:topology": "node ../../support/scripts/ui-topology-filter-check.mjs",
+    "test:topology:screenshot": "node ../../support/scripts/ui-topology-screenshot-check.mjs",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "playwright": "^1.61.0",
+    "svelte": "^5.56.3",
+    "vite": "^6.4.3"
+  },
+  "dependencies": {
+    "cytoscape": "^3.34.0",
+    "cytoscape-dagre": "^4.0.0",
+    "cytoscape-fcose": "^2.2.0"
+  }
+}

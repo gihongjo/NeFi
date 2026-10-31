@@ -9,6 +9,15 @@ permissions:
   contents: read
 
 jobs:
+  repository-layout:
+    name: Product and support layout
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Check repository layout
+        run: make ci-layout
+
   go-test:
     name: Go tests
     runs-on: ubuntu-latest
@@ -19,11 +28,12 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: source/go.mod
+          cache-dependency-path: source/go.sum
           cache: true
 
       - name: Run Go tests
-        run: scripts/ci/test-go.sh
+        run: support/scripts/ci/test-go.sh
 
   arm64-compile:
     name: Linux arm64 compile
@@ -35,11 +45,12 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: source/go.mod
+          cache-dependency-path: source/go.sum
           cache: true
 
       - name: Compile Linux arm64 packages
-        run: scripts/ci/test-arm64-compile.sh
+        run: support/scripts/ci/test-arm64-compile.sh
 
   linux-agent-test:
     name: Linux agent tests
@@ -52,7 +63,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Run Linux agent tests
-        run: scripts/ci/test-linux-agent.sh
+        run: support/scripts/ci/test-linux-agent.sh
 
   generated-ebpf-check:
     name: Generated eBPF artifacts
@@ -65,7 +76,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Verify generated eBPF artifacts
-        run: scripts/ci/verify-generated-ebpf.sh
+        run: support/scripts/ci/verify-generated-ebpf.sh
 
   deploy-manifest-check:
     name: Kubernetes manifests
@@ -78,7 +89,7 @@ jobs:
         uses: azure/setup-kubectl@v4
 
       - name: Verify deploy manifests
-        run: scripts/ci/verify-deploy.sh
+        run: support/scripts/ci/verify-deploy.sh
 
   release-scripts:
     name: Release helper scripts
@@ -91,7 +102,7 @@ jobs:
         uses: azure/setup-kubectl@v4
 
       - name: Test release scripts
-        run: scripts/ci/test-release-scripts.sh
+        run: support/scripts/ci/test-release-scripts.sh
 
   ui-audit:
     name: UI dependency audit
@@ -105,13 +116,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: source/ui/package-lock.json
 
       - name: Install UI dependencies
-        run: npm --prefix ui ci
+        run: npm --prefix source/ui ci
 
       - name: Audit UI dependencies
-        run: npm --prefix ui audit --audit-level=moderate
+        run: npm --prefix source/ui audit --audit-level=moderate
 
   docker-build:
     name: Docker image builds
@@ -124,4 +135,4 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build images
-        run: scripts/ci/build-images.sh
+        run: support/scripts/ci/build-images.sh

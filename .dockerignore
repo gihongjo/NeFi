@@ -8,6 +8,12 @@
 # Local build artifacts
 /nefi-server
 /nefi-agent
+source/nefi-server
+source/nefi-agent
+support/artifacts/
+support/legacy/demo/
+support/notes/
+**/__pycache__/
 bin/
 *.exe
 *.out
@@ -20,8 +26,8 @@ tmp/
 *.o
 
 # Frontend dependencies and generated bundles
-ui/node_modules/
-web/dist/
+source/ui/node_modules/
+source/web/dist/
 
 # Local OS/editor files
 .DS_Store

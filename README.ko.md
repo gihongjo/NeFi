@@ -6,6 +6,14 @@ nefi는 eBPF를 이용해 서비스 간 통신의 메타데이터를 커널 레�
 
 > English documentation: [README.md](README.md)
 
+## 저장소 구분
+
+- [source](source/): 제품 소스, 단위 테스트, proto와 자동 생성 코드, UI 원본 및 UI embed 패키지입니다. Go 모듈은 `source/go.mod`에 있습니다.
+- [support](support/): 배포 설정, 빌드 정의, 검증 스크립트, 문서와 과거 실험 자료입니다.
+- 루트 `Makefile`은 `support/Makefile`을 호출하는 진입점이고 `go.work`는 `source` 모듈을 연결합니다. 기존 `make` 명령은 루트에서 실행하며, 전체 Go 테스트는 `go test ./source/...` 또는 `cd source && go test ./...`입니다.
+
+자세한 분류와 경로는 [저장소 구조](support/docs/repository-layout.ko.md)를 참고하세요.
+
 ---
 
 ## 배경
@@ -62,13 +70,13 @@ nefi는 이 세 가지를 모두 쓰지 않습니다. 커널 syscall에 eBPF 프
   (통계, 1초 push)        (10초 간격)
 ```
 
-현재 코드 구조와 런타임 데이터 흐름의 상세 설명은 [docs/architecture-runtime.ko.md](docs/architecture-runtime.ko.md)를 참고하세요.
+현재 코드 구조와 런타임 데이터 흐름의 상세 설명은 [support/docs/architecture-runtime.ko.md](support/docs/architecture-runtime.ko.md)를 참고하세요.
 
-설치, UI 확인, topology 해석, 운영 검증을 한 흐름으로 따라가려면 [docs/user-guide.ko.md](docs/user-guide.ko.md)를 참고하세요.
+설치, UI 확인, topology 해석, 운영 검증을 한 흐름으로 따라가려면 [support/docs/user-guide.ko.md](support/docs/user-guide.ko.md)를 참고하세요.
 
-운영 노출 전 API/UI/WebSocket 접근 경로와 민감정보 노출 범위는 [docs/security-privacy.ko.md](docs/security-privacy.ko.md)를 기준으로 검토하세요.
+운영 노출 전 API/UI/WebSocket 접근 경로와 민감정보 노출 범위는 [support/docs/security-privacy.ko.md](support/docs/security-privacy.ko.md)를 기준으로 검토하세요.
 
-collector `9090` write 경로와 agent identity 선택 기준은 [docs/collector-write-path-security.ko.md](docs/collector-write-path-security.ko.md)를 기준으로 검토하세요.
+collector `9090` write 경로와 agent identity 선택 기준은 [support/docs/collector-write-path-security.ko.md](support/docs/collector-write-path-security.ko.md)를 기준으로 검토하세요.
 
 ---
 
@@ -110,19 +118,19 @@ Topology edge 응답은 기존 `observed_by` 필드를 유지하면서
 
 ### 로드맵
 
-상세 MVP 개발 로드맵은 [MVP_ROADMAP.ko.md](MVP_ROADMAP.ko.md)를 기준으로 관리합니다.
+상세 MVP 개발 로드맵은 [MVP_ROADMAP.ko.md](support/docs/MVP_ROADMAP.ko.md)를 기준으로 관리합니다.
 
-사용자 가이드는 [docs/user-guide.ko.md](docs/user-guide.ko.md)에서 관리합니다.
+사용자 가이드는 [support/docs/user-guide.ko.md](support/docs/user-guide.ko.md)에서 관리합니다.
 
-MVP 이후 지속 개선 후보와 우선순위는 [docs/improvement-roadmap.ko.md](docs/improvement-roadmap.ko.md)에서 관리합니다.
+MVP 이후 지속 개선 후보와 우선순위는 [support/docs/improvement-roadmap.ko.md](support/docs/improvement-roadmap.ko.md)에서 관리합니다.
 
-새 개선 후보를 찾는 절차는 [docs/improvement-discovery.ko.md](docs/improvement-discovery.ko.md)에 정리합니다.
+새 개선 후보를 찾는 절차는 [support/docs/improvement-discovery.ko.md](support/docs/improvement-discovery.ko.md)에 정리합니다.
 
-Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [docs/protocol-expansion-roadmap.ko.md](docs/protocol-expansion-roadmap.ko.md)에 정리합니다.
+Pixie 수준의 protocol coverage로 확장하기 위한 단계별 계획은 [support/docs/protocol-expansion-roadmap.ko.md](support/docs/protocol-expansion-roadmap.ko.md)에 정리합니다.
 
-Topology edge 조합과 기대 의미는 [docs/topology-edge-matrix.ko.md](docs/topology-edge-matrix.ko.md)에 고정합니다.
+Topology edge 조합과 기대 의미는 [support/docs/topology-edge-matrix.ko.md](support/docs/topology-edge-matrix.ko.md)에 고정합니다.
 
-collector `9090` write 경로의 신뢰 경계와 agent identity 선택지는 [docs/collector-write-path-security.ko.md](docs/collector-write-path-security.ko.md)에 정리합니다.
+collector `9090` write 경로의 신뢰 경계와 agent identity 선택지는 [support/docs/collector-write-path-security.ko.md](support/docs/collector-write-path-security.ko.md)에 정리합니다.
 
 - [ ] 영구 저장소 연동 (현재 서버 재시작 시 데이터 초기화)
 - [ ] 알림 기능 — 성공률·레이턴시 임계값 기반 알림
@@ -131,7 +139,7 @@ collector `9090` write 경로의 신뢰 경계와 agent identity 선택지는 [d
 - [ ] Helm chart (post-MVP, MVP 설치 경로는 Kustomize)
 
 MVP release readiness, 현재 live/manifest image 상태와 다음 hardening 항목은
-[docs/release-readiness.ko.md](docs/release-readiness.ko.md)에서 관리합니다.
+[support/docs/release-readiness.ko.md](support/docs/release-readiness.ko.md)에서 관리합니다.
 
 ---
 
@@ -176,11 +184,11 @@ kubectl port-forward -n nefi svc/nefi-server 8080:8080
 
 `make deploy-diff-*`는 live cluster와 overlay 차이를 보여주며, 차이가 있는 경우에도 diff 검토를 위해 성공으로 종료합니다. 출력 내용을 확인한 뒤 `deploy-canary` 또는 `deploy-prod`를 실행하세요.
 
-자세한 canary -> prod 전환 기준은 [docs/deployment.ko.md](docs/deployment.ko.md)를 따릅니다.
-image tag와 app version 매핑 규칙은 [docs/release-versioning.ko.md](docs/release-versioning.ko.md)를 따릅니다.
-rollback 절차는 [docs/rollback.ko.md](docs/rollback.ko.md)를 따릅니다.
-resource limit, namespace exclude, gRPC allowlist 설정은 [docs/configuration.ko.md](docs/configuration.ko.md)를 따릅니다.
-문제 진단 순서는 [docs/troubleshooting.ko.md](docs/troubleshooting.ko.md)를 따릅니다.
+자세한 canary -> prod 전환 기준은 [support/docs/deployment.ko.md](support/docs/deployment.ko.md)를 따릅니다.
+image tag와 app version 매핑 규칙은 [support/docs/release-versioning.ko.md](support/docs/release-versioning.ko.md)를 따릅니다.
+rollback 절차는 [support/docs/rollback.ko.md](support/docs/rollback.ko.md)를 따릅니다.
+resource limit, namespace exclude, gRPC allowlist 설정은 [support/docs/configuration.ko.md](support/docs/configuration.ko.md)를 따릅니다.
+문제 진단 순서는 [support/docs/troubleshooting.ko.md](support/docs/troubleshooting.ko.md)를 따릅니다.
 
 flat YAML은 호환성을 위해 남아 있지만, fresh checkout 재현성 검증은 overlay 기준으로 수행합니다.
 

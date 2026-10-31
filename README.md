@@ -6,6 +6,14 @@ nefi uses eBPF to capture metadata for service-to-service traffic at the kernel 
 
 > 한국어 문서는 [README.ko.md](README.ko.md)를 참고하세요.
 
+## Repository Layout
+
+- [source](source/): product code, unit tests, protocol definitions, generated bindings, UI sources, and the UI embedding package. The Go module lives in `source/go.mod`.
+- [support](support/): deployment manifests, build definitions, verification scripts, documentation, notes, and legacy experiments.
+- The root `Makefile` includes `support/Makefile`; `go.work` connects the source module. Run existing `make` targets from the root. Run Go tests with `go test ./source/...` or `cd source && go test ./...`.
+
+See the [repository layout guide](support/docs/repository-layout.ko.md) for details.
+
 ---
 
 ## Motivation
@@ -102,21 +110,21 @@ metadata without requiring a detail-panel lookup.
 
 ### Roadmap
 
-The detailed MVP roadmap is tracked in [MVP_ROADMAP.ko.md](MVP_ROADMAP.ko.md).
+The detailed MVP roadmap is tracked in [MVP_ROADMAP.ko.md](support/docs/MVP_ROADMAP.ko.md).
 
-The Korean user guide for installation, UI usage, topology interpretation, and operational checks is tracked in [docs/user-guide.ko.md](docs/user-guide.ko.md).
+The Korean user guide for installation, UI usage, topology interpretation, and operational checks is tracked in [support/docs/user-guide.ko.md](support/docs/user-guide.ko.md).
 
-Post-MVP improvement candidates and priorities are tracked in [docs/improvement-roadmap.ko.md](docs/improvement-roadmap.ko.md) (Korean).
+Post-MVP improvement candidates and priorities are tracked in [support/docs/improvement-roadmap.ko.md](support/docs/improvement-roadmap.ko.md) (Korean).
 
-Methods for discovering new post-MVP improvement candidates are tracked in [docs/improvement-discovery.ko.md](docs/improvement-discovery.ko.md) (Korean).
+Methods for discovering new post-MVP improvement candidates are tracked in [support/docs/improvement-discovery.ko.md](support/docs/improvement-discovery.ko.md) (Korean).
 
-Protocol expansion toward Pixie-like coverage is tracked in [docs/protocol-expansion-roadmap.ko.md](docs/protocol-expansion-roadmap.ko.md) (Korean).
+Protocol expansion toward Pixie-like coverage is tracked in [support/docs/protocol-expansion-roadmap.ko.md](support/docs/protocol-expansion-roadmap.ko.md) (Korean).
 
-Security/privacy exposure criteria for API/UI/WebSocket access are tracked in [docs/security-privacy.ko.md](docs/security-privacy.ko.md) (Korean).
+Security/privacy exposure criteria for API/UI/WebSocket access are tracked in [support/docs/security-privacy.ko.md](support/docs/security-privacy.ko.md) (Korean).
 
-Collector `9090` write-path trust boundaries and agent identity options are tracked in [docs/collector-write-path-security.ko.md](docs/collector-write-path-security.ko.md) (Korean).
+Collector `9090` write-path trust boundaries and agent identity options are tracked in [support/docs/collector-write-path-security.ko.md](support/docs/collector-write-path-security.ko.md) (Korean).
 
-Supported topology edge combinations are tracked in [docs/topology-edge-matrix.ko.md](docs/topology-edge-matrix.ko.md) (Korean).
+Supported topology edge combinations are tracked in [support/docs/topology-edge-matrix.ko.md](support/docs/topology-edge-matrix.ko.md) (Korean).
 
 - [ ] Persistent storage (server restart currently loses all data)
 - [ ] Alerting — configurable thresholds on success rate or latency
@@ -125,7 +133,7 @@ Supported topology edge combinations are tracked in [docs/topology-edge-matrix.k
 - [ ] Helm chart (post-MVP; Kustomize is the MVP install path)
 
 MVP release readiness, current live/manifest image state, and next hardening
-items are tracked in [docs/release-readiness.ko.md](docs/release-readiness.ko.md).
+items are tracked in [support/docs/release-readiness.ko.md](support/docs/release-readiness.ko.md).
 
 ---
 
@@ -170,11 +178,11 @@ kubectl port-forward -n nefi svc/nefi-server 8080:8080
 
 `make deploy-diff-*` shows differences between the live cluster and the selected overlay, and exits successfully even when differences exist so the diff can be reviewed. Inspect the output before running `deploy-canary` or `deploy-prod`.
 
-For the detailed canary-to-prod checklist, follow [docs/deployment.ko.md](docs/deployment.ko.md).
-Image tag and app version mapping rules are documented in [docs/release-versioning.ko.md](docs/release-versioning.ko.md).
-Rollback procedures are documented in [docs/rollback.ko.md](docs/rollback.ko.md).
-Resource limits, namespace exclusions, and gRPC allowlists are documented in [docs/configuration.ko.md](docs/configuration.ko.md).
-Troubleshooting steps are documented in [docs/troubleshooting.ko.md](docs/troubleshooting.ko.md).
+For the detailed canary-to-prod checklist, follow [support/docs/deployment.ko.md](support/docs/deployment.ko.md).
+Image tag and app version mapping rules are documented in [support/docs/release-versioning.ko.md](support/docs/release-versioning.ko.md).
+Rollback procedures are documented in [support/docs/rollback.ko.md](support/docs/rollback.ko.md).
+Resource limits, namespace exclusions, and gRPC allowlists are documented in [support/docs/configuration.ko.md](support/docs/configuration.ko.md).
+Troubleshooting steps are documented in [support/docs/troubleshooting.ko.md](support/docs/troubleshooting.ko.md).
 
 The flat YAML files are kept for compatibility, but fresh-checkout reproducibility is verified through the overlays.
 
@@ -211,7 +219,7 @@ make agent-deploy  AGENT_IMAGE=<registry>/nefi-agent:<tag>
 ### Regenerate eBPF bindings
 
 The `bpf2go` generated Go files and embedded `.o` files under
-`internal/agent/ebpf/` are committed so Linux cross-build tests work from a
+`source/internal/agent/ebpf/` are committed so Linux cross-build tests work from a
 clean checkout. Regenerate them through the Docker Linux toolchain:
 
 ```bash

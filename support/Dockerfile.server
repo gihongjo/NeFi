@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1
+
+# support/Dockerfile.server — nefi-server 멀티스테이지 빌드
+#
+# Stage 1 (ui):  Svelte + Vite 빌드 → source/web/dist/ 생성
+# Stage 2 (go):  Go 빌드 (source/web/dist embed 포함)
+# Stage 3 (run): distroless 런타임
+
+ARG TARGETARCH=amd64
+
+# ── ui ───────────────────────────────────────────────────────────────────────
+FROM node:22-alpine AS ui
+
+WORKDIR /src/source/ui
+COPY source/ui/package.json source/ui/package-lock.json* ./
+RUN npm ci
+
+COPY source/ui/ ./
+# Vite writes to the sibling source/web/dist directory.
+RUN npm run build
+
+# ── build ────────────────────────────────────────────────────────────────────
+FROM golang:1.25 AS build
+
+ARG TARGETARCH
+WORKDIR /src
+
+COPY source/go.mod source/go.sum ./source/
+RUN cd source && go mod download
+
+COPY . .
+# ui 빌드 결과물 복사 (embed 대상)
+COPY --from=ui /src/source/web/dist ./source/web/dist
+
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+    go build -tags=embedui -ldflags="-s -w" -o /out/nefi-server ./source/cmd/nefi-server
+
+# ── runtime ──────────────────────────────────────────────────────────────────
+FROM gcr.io/distroless/static-debian12
+
+COPY --from=build /out/nefi-server /nefi-server
+
+EXPOSE 9090 8080
+
+ENTRYPOINT ["/nefi-server"]
