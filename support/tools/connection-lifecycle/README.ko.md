@@ -1,0 +1,83 @@
+# Socket cookie 최소 진단 도구
+
+CL-2의 독립 실험이다. 제품 agent에 연결하지 않으며 FD 재사용 문제의 수정 완료를
+의미하지 않는다. Go dependency는 루트 `go.work`와 `source/go.mod`를 사용한다.
+아래 명령은 **저장소 루트**에서 실행한다.
+
+## 확인하려는 것
+
+- BTF `tcp_sendmsg`/`tcp_recvmsg`의 첫 번째 인자 `struct sock *`에서
+  `bpf_get_socket_cookie`를 호출할 수 있는가.
+- 그 값이 같은 socket의 `SO_COOKIE`와 일치하는가. 최초 I/O는 `SO_COOKIE` 조회
+  전에 실행해 helper가 아직 생성되지 않은 cookie도 만들 수 있는지 검사한다.
+- `dup`으로 만든 alias는 같은 값을 유지하고, `dup3`로 FD를 다른 socket으로
+  교체하면 I/O가 새 cookie로 구분되는가.
+- 교체 전 시작한 blocking read는 교체 후에도 원래 socket에 귀속되는가.
+
+Linux 5.15 upstream의
+[BTF tracing helper dispatch](https://github.com/torvalds/linux/blob/v5.15/kernel/trace/bpf_trace.c),
+[TCP I/O 함수](https://github.com/torvalds/linux/blob/v5.15/net/ipv4/tcp.c)를 근거로
+선정했다. 소스에 존재한다는 사실은 실제 배포 커널의 verifier/attach 성공 증거가 아니다.
+
+## 단계별 실행
+
+권한 없는 검사와 양 아키텍처 교차 컴파일:
+
+```bash
+make ci-lifecycle-probe
+```
+
+Linux 실행 파일 생성. `GOARCH`는 시험할 노드에 맞춘다:
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build \
+  -o /tmp/nefi-connection-probe \
+  support/tools/connection-lifecycle/probe.go \
+  support/tools/connection-lifecycle/main_linux.go
+```
+
+허가된 격리 Linux 환경에서 프로그램 load만 검사한다. **기본값은 attach하지 않는다.**
+
+```bash
+/tmp/nefi-connection-probe -mode load
+```
+
+load와 attach는 다르다. 임시 attach와 loopback 통신을 허용한 환경에서만 다음을 실행한다:
+
+```bash
+/tmp/nefi-connection-probe -mode self-test
+```
+
+JSON에 `kernel`, `arch`, `mode`, `loaded`, `attached`, `checks`를 기록한다.
+실패 시 exit code 1과 `error`, 가능한 경우 verifier log를 반환한다.
+부분적인 `loaded`/`checks`가 있어도 실패 결과를 성공으로 해석하지 않는다.
+`load` 성공만으로 I/O cookie 일치, lifecycle 또는 semantic 정확성을 주장하지 않는다.
+
+## 안전 범위
+
+- 외부 목적지로 접속하지 않는다. 통신은 자기 프로세스의 IPv4 loopback뿐이다.
+- helper 호출 전에 자기 PID namespace와 TGID를 검사한다. 컨테이너 PID를 host TGID와
+  직접 비교하지 않는다. payload, kernel pointer, FD, endpoint를 map에 복사하지 않는다.
+- 단, fentry 자체는 커널 함수에 전역으로 붙는다. 다른 프로세스도 필터를 통과하기
+  전의 짧은 코드를 실행하므로 운영 노드에서 무승인 실행하지 않는다.
+- map은 최대 16개 key, value는 방향별 entry counter 두 개다. map full/zero cookie는
+  key 0에 계수하고 최종 검사를 실패시킨다. pin이나 영구 설정 변경은 하지 않는다.
+- 반환 시 link/program/map FD를 닫고 프로세스 종료 시 커널도 FD를 회수한다.
+  receive/send timeout은 5초이며 in-flight 진입 확인은 BPF counter를 2초간 조회한다.
+- load에는 해당 커널의 BPF 권한, self-test에는 추가 tracing 권한과 loopback이 필요하다.
+  BTF/함수/helper/권한 부족 실패를 특정 helper 미지원으로 단정하지 않는다.
+- 이 진단 전용 namespace helper와 PID scope를 제품의 host-wide 관측 정책으로 사용하지 않는다.
+
+## 아직 증명하지 않는 것
+
+- syscall payload와 cookie를 같은 I/O에 결합하는 제품 capture 경로, byte 순서와 실제
+  I/O 완료 길이, ringbuf 손실, syscall 간 동시성.
+- 같은 socket의 disconnect/reconnect를 구분하는 connection epoch. cookie는 socket
+  수명이지 매 연결 세션 번호가 아니다.
+- `close` 후 새 socket 생성, `close_range`, fork/PID 재사용, IPv6/UDP, map eviction,
+  운영 장기 연결, OpenSSL/Go TLS/decoded gRPC source 연결.
+- kernel 5.15/amd64, 다른 vendor kernel과 arm64의 동등성. 각 환경에서 따로 실행해야 한다.
+- 운영 CPU/memory/drop overhead. counter map의 구조체 크기가 실제 map 메모리는 아니다.
+
+이 경계와 [연결 수명 설계](../../docs/connection-lifecycle-design.ko.md)의 matrix가
+충족되기 전에는 공통 envelope를 확정하거나 protocol 확장 gate를 완료 처리하지 않는다.

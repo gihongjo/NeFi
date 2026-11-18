@@ -179,6 +179,10 @@ proto:
 ci-layout:
 	PYTHONDONTWRITEBYTECODE=1 python3 support/scripts/ci/test-repository-layout.py
 
+.PHONY: ci-lifecycle-probe
+ci-lifecycle-probe:
+	bash support/scripts/ci/test-lifecycle-probe.sh
+
 deploy-verify:
 	KUBECTL=$(KUBECTL) support/scripts/ci/verify-deploy.sh
 
@@ -304,7 +308,7 @@ ci-ui-audit:
 ci-build:
 	support/scripts/ci/build-images.sh
 
-ci: ci-layout ci-test ci-linux-agent ci-linux-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-semantics ci-ui-topology ci-ui-audit ci-build
+ci: ci-layout ci-lifecycle-probe ci-test ci-linux-agent ci-linux-compile ci-generated ci-deploy ci-deploy-policy ci-release-scripts ci-k8s-check-scripts ci-roadmap ci-security-privacy ci-protocol-docs ci-protocol-semantics ci-ui-topology ci-ui-audit ci-build
 
 ## BCC Test
 

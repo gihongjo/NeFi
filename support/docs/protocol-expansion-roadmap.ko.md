@@ -172,6 +172,12 @@ source별 ABI를 먼저 검토하는 [연결 수명 설계](connection-lifecycle
 기존 기본 semantic 경로의 정확성도 같은 선행 작업에서 검토하며, 과거 정상 traffic
 smoke 통과를 FD 재사용/손실 경계의 정확성 증거로 해석하지 않는다.
 
+2026-11-18 연결 수명 우선 해결 방향으로 CL-2의 독립 socket cookie 진단 도구와
+권한 없는 검사/양 아키텍처 컴파일 gate를 추가했다. 운영 producer/ABI에는 연결하지
+않았으며 BPF load/attach는 아직 미검증이다. 구현/실행 증거와 제한은 위 연결 수명
+설계 및 [진단 도구 안내](../tools/connection-lifecycle/README.ko.md)에 기록한다.
+따라서 이 추가만으로 P1 해결 또는 queue protocol 운영 승격을 주장하지 않는다.
+
 protocol parser는 payload 전체 보관이 아니라 request/response metadata를 만드는 데 집중한다.
 
 - parser 패키지는 `source/internal/semantic/<protocol>parse`로 분리한다.

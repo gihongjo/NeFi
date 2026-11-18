@@ -35,6 +35,9 @@ jobs:
       - name: Run Go tests
         run: support/scripts/ci/test-go.sh
 
+      - name: Check lifecycle probe without BPF privileges
+        run: make ci-lifecycle-probe
+
   arm64-compile:
     name: Linux arm64 compile
     runs-on: ubuntu-latest

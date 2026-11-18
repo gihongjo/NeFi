@@ -3,8 +3,9 @@
 ## 상태
 
 2026-10-20 `3f6b772` 소스 기준으로 확인한 P1 정확성 문제와 공통 기반 설계 초안이다.
-**구현 완료 문서가 아니다.** 공통 capture 기반 변경에 관한 사용자 결정 전에는
-BPF ABI, 기본 protocol/메모리 정책, cluster 배포를 변경하지 않는다.
+**구현 완료 문서가 아니다.** 사용자는 연결 수명/FD 재사용을 우선 해결하도록
+선택했다. 2026-11-18 현재 CL-2의 독립 capability 진단을 진행하며, 최종 식별자와
+ABI는 확정하지 않았다. 기본 protocol/메모리 정책과 cluster 배포도 변경하지 않는다.
 
 이 선행 작업은 [protocol 확장 로드맵](protocol-expansion-roadmap.ko.md)의 queue TLS와
 NATS stream 연결을 위한 것이다. 목표는 모든 application namespace의 network topology를
@@ -118,15 +119,51 @@ FD map의 connect/accept timestamp만을 최종 근거로 삼지 않는다. 생�
 
 현재 프로그램은 일반 syscall tracepoint이며 kernel 구조체 CO-RE 접근 기반은 없다.
 따라서 socket cookie helper 한 줄을 추가하는 작업으로 간주하지 않는다.
-Linux v6.12의 일반 tracepoint helper dispatch에는 `bpf_get_socket_cookie`가 직접
-등록되지 않는다. 실제 대상인 5.15 커널의 helper/attach/BTF capability와 verifier를
-별도로 확인해야 한다. 근거: [Linux tracepoint helper dispatch](https://github.com/torvalds/linux/blob/v6.12/kernel/trace/bpf_trace.c),
+Linux v5.15 upstream의 일반 syscall tracepoint helper dispatch와 BTF tracing의
+dispatch는 다르다. BTF tracing의 `tracing_prog_func_proto`에는
+`bpf_get_socket_cookie(struct sock *)`와 `sk_storage_get` 경로가 있다.
+`tcp_sendmsg`/`tcp_recvmsg`는 실제 I/O socket을 첫 인자로 받으므로 최소 probe의
+후보로 삼는다. 실제 vendor 5.15 커널의 helper/attach/BTF capability와 verifier를
+별도로 확인해야 한다. 근거: [Linux 5.15 helper dispatch](https://github.com/torvalds/linux/blob/v5.15/kernel/trace/bpf_trace.c),
+[Linux 5.15 TCP I/O](https://github.com/torvalds/linux/blob/v5.15/net/ipv4/tcp.c),
 [libbpf CO-RE와 BTF](https://docs.kernel.org/bpf/libbpf/libbpf_overview.html).
 
 2026-10-20 read-only 조회에서 현재 두 Node는 `amd64`, `5.15.0-139-generic`이며 두
 agent container에서 `/sys/kernel/btf/vmlinux`가 읽기 가능한 것을 확인했다. 이는
 feature 구현/프로그램 load/attach의 성공 증거가 아니다. 이 조회에서 배포나 probe는
 추가하지 않았고 기존 `protocol-20260702-fccf8dc0cba2` image를 유지했다.
+
+### 식별자 후보와 현재 검증 범위
+
+| 후보 | 역할과 판단 |
+| --- | --- |
+| socket cookie (`u64` / Go `uint64`) | 1순위 검증 후보. FD alias와 별개인 socket 수명 식별자이며 실제 I/O socket에서 얻어야 함 |
+| `sk_storage` + 발급 ID | socket-local 상태 저장 수단. cookie와 병용 가능하나 allocation 실패, clone/동시성, map 재생성을 처리해야 함 |
+| socket pointer 내부 map + generation | 대안 후보. pointer 재사용/해제 누락에 취약하며 raw pointer는 외부 전송 금지 |
+| PID/FD + generation | 부분 완화책일 뿐 검증된 socket identity로 채택하지 않음. 누락된 경계와 in-flight I/O에 불충분 |
+
+cookie는 같은 socket의 수명 동안 유지된다. 그러나 같은 socket이 `AF_UNSPEC`
+disconnect 뒤 다시 연결되는 경우는 별도의 connection epoch가 필요하다.
+cookie만 추가해 모든 connection lifetime이 해결된 것으로 보지 않는다.
+근거: [cookie helper](https://github.com/torvalds/linux/blob/v5.15/include/uapi/linux/bpf.h),
+[connect(2)](https://man7.org/linux/man-pages/man2/connect.2.html).
+reload/boot/node 범위와 source별 identity도 따로 명시해야 한다.
+
+CL-2 최소 도구는 `support/tools/connection-lifecycle/`에 추가했다.
+[실행 방법과 안전 범위](../tools/connection-lifecycle/README.ko.md)를 따른다.
+기본 `load` 모드는 attach하지 않으며, 명시적 `self-test`는 임시 TCP fentry와
+자기 PID namespace/TGID의 loopback I/O로 cookie/SO_COOKIE 일치, dup/dup3,
+교체 전 시작한 read의 귀속과 방향별 entry 횟수를 검사한다. payload를 읽지 않으며
+제품 syscall/SSL/gRPC producer나 ABI에 연결하지 않는다.
+
+2026-11-18 로컬 확인 결과:
+
+- macOS의 권한 없는 evidence/명령어 encoding 검사 통과.
+- Linux amd64/arm64 진단 및 fixture test 교차 컴파일 통과. **실행 통과가 아니다.**
+- Docker VM은 `6.12.72-linuxkit`/arm64로 운영 5.15/amd64와 다르다.
+- Docker 내부 공간 부족으로 새 컨테이너 생성이 실패했다. 따라서 현재 이 도구의
+  Linux fixture 실행, BPF load/attach, I/O cookie 일치는 아직 확인하지 못했다.
+- 운영 노드 probe/배포, CPU/memory/drop 측정은 하지 않았다. CL-2는 미완료다.
 
 ### 공통 envelope
 
@@ -180,9 +217,9 @@ AMQP 관측과 확인된 결과의 분리, normal close/control 제외 정책은
 | CL-5 | queue TLS 및 다른 stateful protocol 전환 | protocol/source별 canary, target/control 격리, drop/overhead/soak/원복 |
 | CL-6 | 운영 지원 범위 확정 | 모든 application namespace topology, unsupported-node 진단, 사용자 가이드/edge matrix 일치 |
 
-사용자에게 공통 기반 변경 방향을 질문했다. 승인 전에는 CL-2 이후의 운영 구현,
-ABI 변경, attach 또는 배포를 시작하지 않는다. 메모리 정책/단일 노드 128MiB 시험에
-관한 별도 질문과 이 설계 결정도 혼동하지 않는다.
+사용자가 연결 수명/FD 재사용 우선 해결을 선택해 CL-2의 독립 조사/진단 도구까지
+진행했다. 최종 ABI와 운영 attach/배포는 capability 증거와 범위를 확인한 후 진행한다.
+메모리 정책/단일 노드 128MiB 시험에 관한 별도 질문과 이 설계 결정도 혼동하지 않는다.
 
 ## 검증 Matrix
 
