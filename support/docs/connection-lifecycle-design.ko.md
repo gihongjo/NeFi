@@ -165,6 +165,45 @@ CL-2 최소 도구는 `support/tools/connection-lifecycle/`에 추가했다.
   Linux fixture 실행, BPF load/attach, I/O cookie 일치는 아직 확인하지 못했다.
 - 운영 노드 probe/배포, CPU/memory/drop 측정은 하지 않았다. CL-2는 미완료다.
 
+같은 날 후속으로 두 운영 노드를 **읽기 전용**으로 재조회했다. 모두 여전히
+amd64/`5.15.0-139-generic`, 기존 `protocol-20260702-fccf8dc0cba2` agent였으며,
+각 Pod의 `/sys/kernel/btf/vmlinux`를 로컬 inspector로 스트리밍해 검사했다.
+두 BTF는 5,273,546 bytes로 SHA-256도 같았다. `tcp_sendmsg`는 3개,
+`tcp_recvmsg`는 6개의 인자를 가지며 첫 두 인자는 각각 `struct sock *`,
+`struct msghdr *`, 반환은 signed 32-bit 정수다.
+[검사 기록](evidence/connection-lifecycle-btf-20261118.json)에 범위와 한계를 남겼다.
+이 결과로 후보 함수 형식은 확인했지만 helper/verifier/load/attach는 여전히 미검증이다.
+
+### Connection epoch와 실제 I/O 귀속의 추가 경계
+
+Linux 5.15의 `__inet_stream_connect`는 `AF_UNSPEC`에 대해 기존 `sk`의 disconnect를
+호출하고 socket 상태를 unconnected로 바꾼다. `tcp_disconnect`는 같은 `sk`의 상태와
+송수신 큐/sequence를 정리한다. 따라서 FD/peer뿐 아니라 cookie까지 같아도 이전
+semantic state를 이어 쓰면 안 되는 경로다. 다음 epoch를 단순 `connect` 호출 횟수로
+발급하지 않고 실제 연결 전환·실패·중복 호출·Fast Open을 구분하는 근거를 검증해야 한다.
+근거: [inet connect](https://github.com/torvalds/linux/blob/v5.15/net/ipv4/af_inet.c),
+[TCP disconnect](https://github.com/torvalds/linux/blob/v5.15/net/ipv4/tcp.c).
+
+`tcp_set_state`/`inet_sock_set_state`를 epoch 근거 후보로 쓸 때에도 현재 task를 socket
+owner로 단정하지 않는다. TCP 수신 처리의 `tcp_finish_connect`와 passive-open 경로에서도
+상태가 바뀌므로 task/PID 기반 필터만으로는 모든 상태 전환을 보장할 수 없다는 설계
+판단이다. kernel 소유 상태와 수집 허용 workload를 별개로 연결해야 하며, 관측하지 않은
+전환을 새 epoch로 추정하거나 진단 도구의 자기 TGID 필터를 그대로 복사하지 않는다.
+근거: [TCP 수신 상태 전환](https://github.com/torvalds/linux/blob/v5.15/net/ipv4/tcp_input.c),
+[상태 tracepoint](https://github.com/torvalds/linux/blob/v5.15/include/trace/events/sock.h).
+
+최소 fentry 진단은 socket identity 후보를 확인할 뿐이다. 제품 payload와 연결할 때는
+I/O 진입에서 획득한 socket/epoch와 실제 완료 길이를 함께 검증해야 한다. 종료 시점에
+FD table을 다시 읽거나 현재 epoch를 대입하면 교체 전 시작한 I/O를 새 연결에 붙일 수
+있다. epoch 변화 중 진행되던 I/O는 이전 epoch에 귀속할 근거가 없으면 ambiguous다.
+또한 kernel return은 signed 값으로 읽어 실패를 큰 양수 byte 수로 오해하지 않으며,
+fexit 인자/반환 위치를 운영 5.15의 인자 수나 다른 커널의 signature 하나로 고정하지 않는다.
+
+이후 최소 검증은 (1) 격리 Linux의 load/attach와 기존 dup3 시험,
+(2) close/FD 재사용 및 같은 socket disconnect/reconnect,
+(3) 실제 I/O 완료와 epoch 결합 순이다. 이 증거 전에는 cookie-only envelope를 제품에
+적용하지 않는다. UDP/DNS, TLS, decoded gRPC는 별도 source 근거가 필요하다.
+
 ### 공통 envelope
 
 ABI 확정 전 다음 정보를 구분해 설계한다. 아직 필드명, 크기, offset을 확정한 것은 아니다.

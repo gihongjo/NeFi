@@ -8,6 +8,7 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -r "$tmp_dir"' EXIT
 
 echo "[ci] lifecycle probe evidence checks (no BPF load/attach)"
+go test "$PROBE/btf-inspect/main.go" "$PROBE/btf-inspect/main_test.go"
 if [ "$(go env GOOS)" = linux ]; then
   go test "$PROBE/probe.go" "$PROBE/main_linux.go" "$PROBE/probe_test.go" "$PROBE/main_linux_test.go"
 else

@@ -1,0 +1,47 @@
+{
+  "date": "2026-11-18",
+  "scope": "read-only kubectl get nodes/pods and exec cat /sys/kernel/btf/vmlinux; local BTF parsing",
+  "nodes": [
+    {
+      "name": "main-cluster01-default-worker-node-0",
+      "pod": "nefi-agent-797d4",
+      "arch": "amd64",
+      "kernel": "5.15.0-139-generic",
+      "btf_sha256": "ecfa92c865c64cddca8319bdd10875053261a9d48cf22b2c696e15289ee2aa31",
+      "btf_bytes": 5273546
+    },
+    {
+      "name": "main-cluster01-default-worker-node-1",
+      "pod": "nefi-agent-d5fd7",
+      "arch": "amd64",
+      "kernel": "5.15.0-139-generic",
+      "btf_sha256": "ecfa92c865c64cddca8319bdd10875053261a9d48cf22b2c696e15289ee2aa31",
+      "btf_bytes": 5273546
+    }
+  ],
+  "functions_on_both_nodes": [
+    {
+      "name": "tcp_sendmsg",
+      "parameters": 3,
+      "socket_arg": "struct sock*",
+      "message_arg": "struct msghdr*",
+      "return": "signed int32"
+    },
+    {
+      "name": "tcp_recvmsg",
+      "parameters": 6,
+      "socket_arg": "struct sock*",
+      "message_arg": "struct msghdr*",
+      "return": "signed int32"
+    }
+  ],
+  "proven": ["named BTF functions exist with the inspected argument and return shapes"],
+  "not_proven": [
+    "BPF helper/verifier/program load/tracing attach support",
+    "I/O cookie binding and same-socket connection epoch",
+    "payload continuity and protocol correctness",
+    "CPU, memory, drops or operational overhead"
+  ],
+  "cluster_changes": false,
+  "bpf_programs_loaded_or_attached": false
+}

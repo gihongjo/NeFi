@@ -21,6 +21,18 @@ Linux 5.15 upstream의
 
 ## 단계별 실행
 
+커널 BTF 파일만 검사하는 도구는 macOS/Linux에서 모두 실행할 수 있다.
+BPF syscall을 호출하지 않으며 인가된 파일이나 stdin만 읽는다. 입력 상한은 64MiB다.
+
+```bash
+go run support/tools/connection-lifecycle/btf-inspect/main.go < /path/to/vmlinux.btf
+```
+
+필요한 함수, socket/message 인자의 구조체 pointer 형식과 signed 32-bit 반환 형식을
+검사하고 함수별 인자 수와 입력 SHA-256을 JSON으로 출력한다. 잘못된 형식이나 누락은
+exit code 1이다. 인자 수를 고정하지 않으며 **BTF 검사 통과는 helper/load/attach 지원
+증거가 아니다.** 신뢰할 수 있는 커널 BTF를 입력하고 raw BTF 자체는 저장소에 넣지 않는다.
+
 권한 없는 검사와 양 아키텍처 교차 컴파일:
 
 ```bash
@@ -81,3 +93,7 @@ JSON에 `kernel`, `arch`, `mode`, `loaded`, `attached`, `checks`를 기록한다
 
 이 경계와 [연결 수명 설계](../../docs/connection-lifecycle-design.ko.md)의 matrix가
 충족되기 전에는 공통 envelope를 확정하거나 protocol 확장 gate를 완료 처리하지 않는다.
+
+2026-11-18 두 운영 노드의 읽기 전용 BTF 검사 결과는
+[evidence](../../docs/evidence/connection-lifecycle-btf-20261118.json)에 있다.
+이 확인에서 프로그램을 load/attach하거나 image/spec을 변경하지 않았다.
