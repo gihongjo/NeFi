@@ -620,6 +620,7 @@ demo-cassandra-live-down:
 	$(KUBECTL) -n $(DEMO_NAMESPACE) delete service cassandra-live --ignore-not-found
 
 demo-openssl-http-up:
+	KUBECTL="$(KUBECTL)" bash support/scripts/ensure-demo-tls.sh http
 	$(KUBECTL) apply -f support/deploy/demo-openssl-http-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-http-target --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-http-control --timeout=180s
@@ -668,6 +669,7 @@ demo-openssl-custom-bio-validate:
 	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_CAPTURE_SIDE=client support/scripts/k8s-demo-openssl-http-validate.sh
 
 demo-openssl-redis-up:
+	KUBECTL="$(KUBECTL)" bash support/scripts/ensure-demo-tls.sh redis
 	$(KUBECTL) apply -f support/deploy/demo-openssl-redis-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-redis-target --timeout=180s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-redis-control --timeout=180s
@@ -696,6 +698,7 @@ demo-openssl-redis-validate:
 	KUBECTL=$(KUBECTL) MAKE_BIN=$${MAKE_BIN:-make} NEFI_NAMESPACE=$(KUBE_NAMESPACE) DEMO_NAMESPACE=$(DEMO_NAMESPACE) AGENT_IMAGE=$(AGENT_IMAGE) SERVER_IMAGE=$(SERVER_IMAGE) RUN_SOAK=$(RUN_SOAK) NEFI_OPENSSL_HTTP_TARGET=$(DEMO_NAMESPACE)/openssl-redis-target NEFI_OPENSSL_HTTP_OVERHEAD_PROTOCOL=openssl-redis NEFI_OPENSSL_DEMO_UP_TARGET=demo-openssl-redis-up NEFI_OPENSSL_DEMO_DOWN_TARGET=demo-openssl-redis-down NEFI_OPENSSL_SMOKE_SCRIPT=support/scripts/k8s-openssl-redis-smoke.sh support/scripts/k8s-demo-openssl-http-validate.sh
 
 demo-openssl-postgres-up:
+	KUBECTL="$(KUBECTL)" bash support/scripts/ensure-demo-tls.sh postgres
 	$(KUBECTL) apply -f support/deploy/demo-openssl-postgres-workloads.yaml
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-postgres-target --timeout=240s
 	$(KUBECTL) -n $(DEMO_NAMESPACE) rollout status deployment/openssl-postgres-control --timeout=240s
